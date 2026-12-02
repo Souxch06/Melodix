@@ -33,11 +33,14 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install build tools
-        run: sdkmanager --install "build-tools;35.0.0"
+      - name: Install the needed Android SDK packages
+        # The runner already has the Android SDK; only the packages this build needs are requested.
+        # setup-android@v3 requested the obsolete 'tools' package, which no longer exists.
+        run: |
+          set -euo pipefail
+          test -n "${ANDROID_HOME:-}" || { echo "::error::ANDROID_HOME is not set on the runner"; exit 1; }
+          (yes || true) | sdkmanager --licenses > /dev/null
+          sdkmanager --install "platform-tools" "build-tools;35.0.0"
 
       - name: Build and sign
         shell: bash
