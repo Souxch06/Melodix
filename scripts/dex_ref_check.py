@@ -63,6 +63,20 @@ def walk(names, cls, table, supers):
     return True if cur and cur not in table else False
 
 
+# shortcut: the modules (settings, bridge, local, demo) are Java compiled into their own DEX, not smali; a reference to
+# one of their methods is accepted when its Java source declares a method of that name. Upgrade: index the Java too.
+MODULE_SOURCES = ("settings/src", "bridge/src", "local/src", "demo/src")
+
+
+def java_declares(cls, name):
+    rel = cls[1:] + ".java"
+    for base in MODULE_SOURCES:
+        p = os.path.join(base, rel)
+        if os.path.isfile(p) and re.search(r"\b%s\s*\(" % re.escape(name), io.open(p, encoding="utf8", errors="replace").read()):
+            return True
+    return False
+
+
 def main():
     roots = sys.argv[1:] or ["smali", "smali_classes2", "smali_classes3"]
     roots = [r for r in roots if os.path.isdir(r)]
@@ -88,7 +102,8 @@ def main():
                         cls, name = mi.group(1), mi.group(2)
                         # same-class refs declared with no args in the pattern
                         if cls not in methods:
-                            problems.append((path, i, f"missing class {cls}", s[:110]))
+                            if not java_declares(cls, name):
+                                problems.append((path, i, f"missing class {cls}", s[:110]))
                         elif not walk(name, cls, methods, supers):
                             problems.append((path, i, f"missing method {cls}->{name}", s[:110]))
                         continue
