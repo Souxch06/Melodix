@@ -153,13 +153,13 @@ jobs:
 
           # The signer must be the temporary key, and no other.
           expected_digest="$(tr -d ':' < "$RUNNER_TEMP/branchtest-fingerprint.txt" | tr 'A-F' 'a-f')"
-          grep -q "SHA-256 digest: ${expected_digest}" "$RUNNER_TEMP/verify.txt"
+          grep -q "SHA-256 digest: ${expected_digest}" "$RUNNER_TEMP/verify.txt" || { echo "::error::The APK signer is not the temporary test key"; cat "$RUNNER_TEMP/verify.txt"; exit 1; }
 
-          java -jar "$RUNNER_TEMP/apktool.jar" d -f -s "$apk" -o "$RUNNER_TEMP/decoded" >/dev/null
-          grep -q "$(cat "$RUNNER_TEMP/branchtest-fingerprint.txt")" "$RUNNER_TEMP/decoded/res/values/strings.xml"
+          java -jar "$RUNNER_TEMP/apktool.jar" d -f "$apk" -o "$RUNNER_TEMP/decoded" >/dev/null
+          grep -q "$(cat "$RUNNER_TEMP/branchtest-fingerprint.txt")" "$RUNNER_TEMP/decoded/res/values/strings.xml" || { echo "::error::expected_signature_sha256 does not carry the temporary key digest"; exit 1; }
 
           f="$RUNNER_TEMP/decoded/smali/com/melodix/music/AndBridge.smali"
-          test -f "$f"
+          test -f "$f" || { echo "::error::AndBridge.smali was not decoded: $f"; ls "$RUNNER_TEMP/decoded" | head; exit 1; }
           read_line=$(grep -n 'const-string v0, "playing"' "$f" | head -1 | cut -d: -f1)
           bridge_line=$(grep -n 'Lzi1;->b(Z)V' "$f" | head -1 | cut -d: -f1)
           test -n "$read_line" && test -n "$bridge_line"
