@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Layout tests for the settings pages (Robolectric runs the framework measure and layout on the JVM).
+  Run from settings/robolectric:
+    mvn test -Dmelodix.root=../.. -Dmelodix.androidjar=/path/android-all-13.jar -Dmelodix.monitorjar=/path/monitor.jar
+  monitor.jar is classes.jar extracted from androidx.test:monitor:1.7.1 (maven.google.com).
+
+  Tests on the REAL built APK (profile app-apk, active only when -Dmelodix.apk is given): AppLayoutTest loads the APK's
+  compiled resources and inflates, measures, lays out and draws the real activity_main of every variant with the real
+  view classes of the app. See the javadoc of AppLayoutTest for the exact command.
+-->
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>melodix.test</groupId>
+  <artifactId>settings-render</artifactId>
+  <version>1</version>
+  <properties>
+    <melodix.root>../..</melodix.root>
+    <melodix.casts>none</melodix.casts>
+    <maven.compiler.source>11</maven.compiler.source>
+    <maven.compiler.target>11</maven.compiler.target>
+    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+  </properties>
+  <repositories><repository><id>google</id><url>https://maven.google.com</url></repository></repositories>
+  <dependencies>
+    <dependency><groupId>androidx.test</groupId><artifactId>monitor</artifactId><version>1.7.1</version><scope>system</scope><systemPath>${melodix.monitorjar}</systemPath></dependency>
+    <dependency><groupId>android</groupId><artifactId>android-compile</artifactId><version>13</version><scope>system</scope><systemPath>${melodix.androidjar}</systemPath></dependency>
+    <dependency><groupId>org.robolectric</groupId><artifactId>robolectric</artifactId><version>4.13</version><scope>test</scope></dependency>
+    <dependency><groupId>junit</groupId><artifactId>junit</artifactId><version>4.13.2</version><scope>test</scope></dependency>
+  </dependencies>
+  <build>
+    <sourceDirectory>${melodix.root}/settings/src</sourceDirectory>
+    <testSourceDirectory>src/test/java</testSourceDirectory>
+    <plugins>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-compiler-plugin</artifactId>
+        <configuration><excludes><exclude>**/CoverLoadWatch.java</exclude></excludes></configuration>
+      </plugin>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-surefire-plugin</artifactId>
+        <!-- AppLayoutTest needs an APK: it runs only through the app-apk profile below -->
+        <configuration><excludes><exclude>**/AppLayoutTest.java</exclude></excludes></configuration>
+      </plugin>
+      <plugin>
+        <groupId>org.codehaus.mojo</groupId>
+        <artifactId>build-helper-maven-plugin</artifactId>
+        <version>3.5.0</version>
+        <executions><execution><phase>generate-sources</phase><goals><goal>add-source</goal></goals>
+          <configuration><sources><source>${melodix.root}/library/src</source><source>${melodix.root}/bridge/src</source><source>${melodix.root}/docs/audits/2026-11-04-preview-historique-glass/native-candidat/preview-extras</source></sources></configuration>
+        </execution></executions>
+      </plugin>
+    </plugins>
+  </build>
+  <profiles>
+    <profile>
+      <id>app-apk</id>
+      <activation><property><name>melodix.apk</name></property></activation>
+      <build>
+        <plugins>
+          <plugin>
+            <groupId>org.apache.maven.plugins</groupId>
+            <artifactId>maven-resources-plugin</artifactId>
+            <executions><execution>
+              <id>app-test-config</id>
+              <phase>process-test-resources</phase>
+              <goals><goal>copy-resources</goal></goals>
+              <configuration>
+                <outputDirectory>${project.build.directory}/app-test-config</outputDirectory>
+                <resources><resource><directory>src/apptest</directory><filtering>true</filtering></resource></resources>
+              </configuration>
+            </execution></executions>
+          </plugin>
+          <plugin>
+            <groupId>org.apache.maven.plugins</groupId>
+            <artifactId>maven-surefire-plugin</artifactId>
+            <executions><execution>
+              <id>app-layout</id>
+              <phase>test</phase>
+              <goals><goal>test</goal></goals>
+              <configuration>
+                <excludes combine.self="override"><exclude>none</exclude></excludes>
+                <includes><include>**/AppLayoutTest.java</include></includes>
+                <additionalClasspathElements><additionalClasspathElement>${project.build.directory}/app-test-config</additionalClasspathElement></additionalClasspathElements>
+                <systemPropertyVariables><melodix.apk>${melodix.apk}</melodix.apk><melodix.casts>${melodix.casts}</melodix.casts></systemPropertyVariables>
+              </configuration>
+            </execution></executions>
+          </plugin>
+        </plugins>
+      </build>
+    </profile>
+  </profiles>
+</project>
