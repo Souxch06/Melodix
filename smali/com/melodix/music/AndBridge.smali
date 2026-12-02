@@ -3226,6 +3226,11 @@
     .line 39
     sget-object v5, Lcom/melodix/music/WebService;->u:Ljava/lang/String;
     sput-object p1, Lcom/melodix/music/WebService;->u:Ljava/lang/String;
+    # The playing flag must be current before the republish: zi1.b reads it to set the session state.
+    const-string v0, "playing"
+    invoke-virtual {p0, v0}, Lorg/json/JSONObject;->optBoolean(Ljava/lang/String;)Z
+    move-result v0
+    sput-boolean v0, Lcom/melodix/music/WebService;->s:Z
     # Republish the native session metadata only when the title or artist changed.
     sget-object v6, Lcom/melodix/music/WebService;->v:Ljava/lang/String;
     sget-object v7, Lcom/melodix/music/WebService;->u:Ljava/lang/String;
