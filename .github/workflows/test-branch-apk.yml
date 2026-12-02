@@ -33,14 +33,30 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Install the needed Android SDK packages
-        # The runner already has the Android SDK; only the packages this build needs are requested.
-        # setup-android@v3 requested the obsolete 'tools' package, which no longer exists.
+      - name: Locate sdkmanager and install the needed Android SDK packages
+        # The runner already has the Android SDK; sdkmanager is not on PATH, so its real path is found here.
+        # Only platform-tools and build-tools 35.0.0 are requested.
         run: |
           set -euo pipefail
-          test -n "${ANDROID_HOME:-}" || { echo "::error::ANDROID_HOME is not set on the runner"; exit 1; }
-          (yes || true) | sdkmanager --licenses > /dev/null
-          sdkmanager --install "platform-tools" "build-tools;35.0.0"
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          if [[ -z "$sdk" || ! -d "$sdk" ]]; then echo "::error::No Android SDK directory (ANDROID_HOME=${ANDROID_HOME:-unset})"; exit 1; fi
+          echo "SDK root: $sdk"
+          ls -la "$sdk/cmdline-tools" 2>/dev/null || echo "no cmdline-tools directory under $sdk"
+          sdkm=""
+          for candidate in "$sdk/cmdline-tools/latest/bin/sdkmanager" "$sdk"/cmdline-tools/*/bin/sdkmanager "$sdk/tools/bin/sdkmanager"; do
+            if [[ -x "$candidate" ]]; then sdkm="$candidate"; break; fi
+          done
+          if [[ -z "$sdkm" ]]; then
+            echo "::error::sdkmanager not found under $sdk; files named sdkmanager:"
+            find "$sdk" -maxdepth 5 -name sdkmanager 2>/dev/null | head -20 || true
+            exit 1
+          fi
+          echo "sdkmanager: $sdkm"
+          echo "$(dirname "$sdkm")" >> "$GITHUB_PATH"
+          echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
+          (yes || true) | "$sdkm" --sdk_root="$sdk" --licenses > /dev/null
+          "$sdkm" --sdk_root="$sdk" --install "platform-tools" "build-tools;35.0.0"
+          test -x "$sdk/build-tools/35.0.0/apksigner"
 
       - name: Build and sign
         shell: bash
