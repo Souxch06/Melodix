@@ -3225,8 +3225,6 @@
     invoke-virtual {p1}, Ljava/lang/Object;->getClass()Ljava/lang/Class;
     .line 39
     sget-object v5, Lcom/melodix/music/WebService;->u:Ljava/lang/String;
-    invoke-static {p1}, Lcom/melodix/music/PreviewPlayerController;->artistFor(Ljava/lang/String;)Ljava/lang/String;
-    move-result-object p1
     sput-object p1, Lcom/melodix/music/WebService;->u:Ljava/lang/String;
     # Republish the native session metadata only when the title or artist changed.
     sget-object v6, Lcom/melodix/music/WebService;->v:Ljava/lang/String;
