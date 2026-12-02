@@ -43,14 +43,22 @@
     // Keep Melodix's own rows (about row opens the diagnostic), add the sleep timer and Spotify's real settings.
     function msRows() {
         var base = buildSpotifySettingsRows().filter(function(r) { return r.settingValue !== 'Indisponible'; });
-        var sleep = {section: 'Lecture', title: 'Minuteur de veille', subtitle: '', image: '', uri: 'melodix:setting:sleep', settingValue: msSleepTxt()};
+        // The native row click only forwards "spotify:settings:*" ids to __sfToggleSpotifySetting, so Melodix's own rows use that prefix.
+        var sleep = {section: 'Lecture', title: 'Minuteur de veille', subtitle: '', image: '', uri: 'spotify:settings:melodix-sleep', settingValue: msSleepTxt()};
+        // The Appearance screen belongs to the Melodix modules: offer the row only when the build has its bridge method.
+        // The Melodix settings hub (1022503) gathers the Melodix screens; offered only when the build has its bridge method.
+        var hub = (window.AndBridge && typeof window.AndBridge.openSettingsHub === 'function') ?
+            [{section: 'Melodix', title: 'Réglages Melodix', subtitle: 'Apparence, interface et lecture, stockage et diagnostic', image: '', uri: 'spotify:settings:melodix-hub', settingValue: 'Ouvrir'}] : [];
+        var appearance = (window.AndBridge && typeof window.AndBridge.openAppearance === 'function') ?
+            [{section: 'Apparence', title: 'Apparence', subtitle: 'Thème, couleur d\u2019accent et intensité Glass', image: '', uri: 'spotify:settings:melodix-appearance', settingValue: 'Ouvrir'}] : [];
         var mine = (msSet.list && msSet.list.length ? msSet.list :
             [{title: msSet.failed ? 'Réglages Spotify indisponibles' : 'Chargement des réglages Spotify…', section: 'Réglages Spotify', value: '', locked: true}]).map(function(s, i) {
             return {section: s.section || 'Réglages Spotify', title: s.title, image: '', settingValue: s.value,
                 subtitle: s.locked ? (s.value ? 'À changer dans Spotify' : '') : '', uri: s.locked ? '' : 'spotify:settings:sp' + i};
         });
         var end = base.length - 1;
-        return base.slice(0, end).concat([sleep], mine, base.slice(end));
+        // One entry to Melodix settings: the hub replaces the separate Appearance row (no duplicate).
+        return base.slice(0, end).concat(hub.length ? hub : appearance, [sleep], mine, base.slice(end));
     }
     function msSend(list) {
         if (list) { msSet.list = list; try { window.localStorage.setItem('melodix_spotify_prefs_v1', JSON.stringify(list)); } catch (_) {} }
@@ -86,7 +94,16 @@
             return sent;
         };
         window.__sfToggleSpotifySetting = function(uri) {
-            if (String(uri || '').trim() === 'melodix:setting:sleep') {
+            var own = String(uri || '').trim();
+            if (own === 'spotify:settings:melodix-hub') {
+                try { window.AndBridge.openSettingsHub(); } catch (_) {}
+                return;
+            }
+            if (own === 'spotify:settings:melodix-appearance') {
+                try { window.AndBridge.openAppearance(); } catch (_) {}
+                return;
+            }
+            if (own === 'spotify:settings:melodix-sleep' || own === 'melodix:setting:sleep') {
                 var k = msSleep.steps.indexOf(Math.ceil(Math.max(0, msSleep.until - Date.now()) / 900000) * 15);
                 var mins = msSleep.steps[(k < 0 ? 0 : k + 1) % msSleep.steps.length];
                 window.clearTimeout(msSleep.timer); msSleep.until = mins ? Date.now() + mins * 60000 : 0;
