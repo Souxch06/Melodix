@@ -8,6 +8,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.CompoundButton;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
@@ -238,14 +239,23 @@ final class SettingsKit {
     }
 
     void switchRow(LinearLayout body, String title, String subtitle, final Pref<Boolean> pref) {
-        Switch sw = new Switch(context);
+        final Switch sw = new Switch(context);
         sw.setChecked(prefs.get(pref));
         sw.setContentDescription(title);
         styleSwitch(sw);
         sw.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
             @Override public void onCheckedChanged(CompoundButton b, boolean on) { save(pref, String.valueOf(on)); }
         });
-        addRow(body, row(-1, title, subtitle, sw, true));
+        // The whole row is the control (the switch itself is only 27 dp high): one tap anywhere on it, one event.
+        sw.setClickable(false);
+        LinearLayout r = row(-1, title, subtitle, sw, true);
+        r.setClickable(true);
+        r.setFocusable(true);
+        r.setBackground(ripple());
+        r.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { sw.toggle(); }
+        });
+        addRow(body, r);
     }
 
     /** A segmented choice: one of several named options, saved immediately. */
@@ -261,7 +271,7 @@ final class SettingsKit {
             final int index = i;
             TextView t = text(names[i], 14, style.subtext);
             t.setGravity(Gravity.CENTER);
-            t.setMinHeight(dp(40));
+            t.setMinHeight(dp(48));   // a touch target is at least 48 dp
             t.setClickable(true);
             t.setFocusable(true);
             t.setContentDescription(title + " : " + names[i]);
@@ -325,34 +335,41 @@ final class SettingsKit {
     /** Accent colour choice: swatches, the selected one ringed. Saved immediately. */
     void accentRow(LinearLayout body, final Pref<String> pref, final String[] hexes, final String[] names) {
         add(body, row(-1, "Couleur d'accent", names.length + " couleurs", null, true));
-        LinearLayout swatches = new LinearLayout(context);
-        swatches.setOrientation(LinearLayout.HORIZONTAL);
-        swatches.setGravity(Gravity.CENTER_VERTICAL);
+        // A grid of 4 columns: a single row of eight overflows a small screen. Each cell is a 48 dp touch target
+        // that holds a 32 dp swatch, so the swatch looks the same and is easier to hit.
+        final int columns = 4;
+        LinearLayout grid = new LinearLayout(context);
+        grid.setOrientation(LinearLayout.VERTICAL);
         String current = prefs.get(pref);
+        LinearLayout line = null;
         for (int i = 0; i < hexes.length; i++) {
             final int index = i;
-            View dot = new View(context);
-            GradientDrawable g = new GradientDrawable();
-            g.setShape(GradientDrawable.OVAL);
-            g.setColor(Color.parseColor(hexes[i]));
-            boolean selected = hexes[i].equalsIgnoreCase(current);
-            if (selected) g.setStroke(dp(2), style.text);
-            dot.setBackground(g);
-            dot.setContentDescription(names[i]);
-            dot.setClickable(true);
-            dot.setOnClickListener(new View.OnClickListener() {
+            if (i % columns == 0) {
+                line = new LinearLayout(context);
+                line.setOrientation(LinearLayout.HORIZONTAL);
+                grid.addView(line, new LinearLayout.LayoutParams(-1, -2));
+            }
+            FrameLayout cell = new FrameLayout(context);
+            cell.setContentDescription(names[i]);
+            cell.setClickable(true);
+            cell.setFocusable(true);
+            cell.setBackground(ripple());
+            cell.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
                     save(pref, hexes[index]);
                     host.reload();
                 }
             });
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(32), dp(32));
-            lp.rightMargin = dp(14);
-            swatches.addView(dot, lp);
+            View dot = new View(context);
+            GradientDrawable g = new GradientDrawable();
+            g.setShape(GradientDrawable.OVAL);
+            g.setColor(Color.parseColor(hexes[i]));
+            if (hexes[i].equalsIgnoreCase(current)) g.setStroke(dp(2), style.text);
+            dot.setBackground(g);
+            cell.addView(dot, new FrameLayout.LayoutParams(dp(32), dp(32), Gravity.CENTER));
+            line.addView(cell, new LinearLayout.LayoutParams(0, dp(48), 1f));
         }
-        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-1, -2);
-        sp.bottomMargin = dp(8);
-        add(body, swatches);
+        add(body, grid);
         addHairline(body);
     }
 

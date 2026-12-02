@@ -118,6 +118,7 @@ public final class AppearanceActivity extends Activity {
         row.setPadding(0, kit.dp(8), 0, kit.dp(8));
         final EditText field = new EditText(kit.context());
         field.setSingleLine(true);
+        field.setMinimumHeight(kit.dp(48));   // a touch target is at least 48 dp
         field.setHint("#RRGGBB");
         field.setText(kit.prefs().get(Appearance.ACCENT));
         field.setTextColor(kit.style().text);
