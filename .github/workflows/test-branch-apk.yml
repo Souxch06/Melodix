@@ -1,0 +1,105 @@
+name: Test APK from branch ccr-44de4595-07zcbk
+
+# Builds the main app from the working branch and keeps the APK as a downloadable artifact.
+# Never publishes a GitHub Release and never touches main.
+on:
+  push:
+    branches: [ccr-44de4595-07zcbk]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build main app APK (artifact only)
+    runs-on: ubuntu-latest
+    env:
+      APK_NAME: Melodix-branch.apk
+    steps:
+      - name: Check out the working branch
+        uses: actions/checkout@v4
+        with:
+          ref: ccr-44de4595-07zcbk
+
+      - name: Record source commit
+        run: |
+          set -euo pipefail
+          git rev-parse HEAD | tee "$RUNNER_TEMP/source-commit.txt"
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install build tools
+        run: sdkmanager --install "build-tools;35.0.0"
+
+      - name: Build and sign
+        shell: bash
+        env:
+          MELODIX_KEYSTORE_B64: ${{ secrets.MELODIX_KEYSTORE_B64 }}
+          MELODIX_KEYSTORE_PASSWORD: ${{ secrets.MELODIX_KEYSTORE_PASSWORD }}
+          MELODIX_KEY_PASSWORD: ${{ secrets.MELODIX_KEY_PASSWORD || secrets.MELODIX_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$MELODIX_KEYSTORE_B64" || -z "$MELODIX_KEYSTORE_PASSWORD" ]]; then
+            echo "::error::The signing secrets are not available to this workflow."
+            exit 1
+          fi
+          src="$GITHUB_WORKSPACE"
+          work="$RUNNER_TEMP/project"; fw="$RUNNER_TEMP/framework"
+          mkdir -p "$work" "$fw"
+          for item in AndroidManifest.xml META-INF apktool.yml assets kotlin lib original res smali unknown; do
+            [[ -e "$src/$item" ]] && cp -a "$src/$item" "$work/"
+          done
+          test -f "$work/AndroidManifest.xml" && test -d "$work/smali" && test -d "$work/res"
+          curl --fail --silent --show-error --location \
+            "https://github.com/iBotPeaches/Apktool/releases/download/v2.9.3/apktool_2.9.3.jar" \
+            --output "$RUNNER_TEMP/apktool.jar"
+          java -jar "$RUNNER_TEMP/apktool.jar" if --frame-path "$fw" android/apktool-framework/1.apk
+          java -jar "$RUNNER_TEMP/apktool.jar" b "$work" --frame-path "$fw" --output "$RUNNER_TEMP/unsigned.apk" --force-all
+          bt="$ANDROID_HOME/build-tools/35.0.0"
+          "$bt/zipalign" -f 4 "$RUNNER_TEMP/unsigned.apk" "$RUNNER_TEMP/aligned.apk"
+          printf '%s' "$MELODIX_KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/signing.jks"
+          "$bt/apksigner" sign --ks "$RUNNER_TEMP/signing.jks" --ks-key-alias MELODIX \
+            --ks-pass env:MELODIX_KEYSTORE_PASSWORD --key-pass env:MELODIX_KEY_PASSWORD \
+            --out "$RUNNER_TEMP/$APK_NAME" "$RUNNER_TEMP/aligned.apk"
+          "$bt/apksigner" verify --verbose --print-certs --min-sdk-version 24 "$RUNNER_TEMP/$APK_NAME" | tee "$RUNNER_TEMP/verify.txt"
+
+      - name: Verify package, versionCode and the AndBridge fix
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk="$RUNNER_TEMP/$APK_NAME"
+          bt="$ANDROID_HOME/build-tools/35.0.0"
+          "$bt/aapt2" dump badging "$apk" | grep -E "^package" | tee "$RUNNER_TEMP/badging.txt"
+          grep -q "name='com.melodix.music'" "$RUNNER_TEMP/badging.txt"
+          grep -q "versionCode='1110'" "$RUNNER_TEMP/badging.txt"
+          java -jar "$RUNNER_TEMP/apktool.jar" d -f -s "$apk" -o "$RUNNER_TEMP/decoded" >/dev/null
+          f="$RUNNER_TEMP/decoded/smali/com/melodix/music/AndBridge.smali"
+          test -f "$f"
+          read_line=$(grep -n 'const-string v0, "playing"' "$f" | head -1 | cut -d: -f1)
+          bridge_line=$(grep -n 'Lzi1;->b(Z)V' "$f" | head -1 | cut -d: -f1)
+          test -n "$read_line" && test -n "$bridge_line"
+          test "$read_line" -lt "$bridge_line"
+          sed -n "${read_line},$((read_line+4))p" "$f" | grep -q 'sput-boolean v0, Lcom/melodix/music/WebService;->s:Z'
+          echo "AndBridge fix present: playing read at line $read_line, republish at $bridge_line" | tee -a "$RUNNER_TEMP/badging.txt"
+          sha256sum "$apk" | tee "$RUNNER_TEMP/$APK_NAME.sha256"
+
+      - name: Upload artifact (no release)
+        uses: actions/upload-artifact@v4
+        with:
+          name: melodix-branch-apk
+          path: |
+            ${{ runner.temp }}/Melodix-branch.apk
+            ${{ runner.temp }}/Melodix-branch.apk.sha256
+            ${{ runner.temp }}/verify.txt
+            ${{ runner.temp }}/badging.txt
+            ${{ runner.temp }}/source-commit.txt
+          if-no-files-found: error
+          retention-days: 14
