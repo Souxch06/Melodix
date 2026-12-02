@@ -195,6 +195,29 @@
     goto :native_settings_row_tail
 
     :native_settings_pill_text
+    # A value that only says "open" is drawn as a ">" arrow, like the rows of a mobile app. If the settings module is
+    # absent or fails, the text pill below stays.
+    const-string v3, "Ouvrir"
+    invoke-virtual {v6, v3}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v3
+    if-eqz v3, :native_settings_pill_text_build
+    :try_start_chevron
+    sget v0, Lcom/melodix/music/MelColors;->textSecondary:I
+    invoke-static {p0, v0}, Lcom/melodix/settings/ui/SettingsIcons;->chevron(Landroid/content/Context;I)Landroid/view/View;
+    move-result-object v11
+    :try_end_chevron
+    .catch Ljava/lang/Throwable; {:try_start_chevron .. :try_end_chevron} :catch_chevron
+    new-instance v0, Landroid/widget/LinearLayout$LayoutParams;
+    const/4 v1, -0x2
+    invoke-direct {v0, v1, v1}, Landroid/widget/LinearLayout$LayoutParams;-><init>(II)V
+    invoke-static {p0}, Lcom/melodix/music/NativeUiMetrics;->settingsValueGap(Landroid/content/Context;)I
+    move-result v3
+    iput v3, v0, Landroid/view/ViewGroup$MarginLayoutParams;->leftMargin:I
+    invoke-virtual {v2, v11, v0}, Landroid/widget/LinearLayout;->addView(Landroid/view/View;Landroid/view/ViewGroup$LayoutParams;)V
+    goto :native_settings_row_tail
+    :catch_chevron
+
+    :native_settings_pill_text_build
     new-instance v11, Landroid/widget/TextView;
     invoke-direct {v11, p0}, Landroid/widget/TextView;-><init>(Landroid/content/Context;)V
     invoke-virtual {v11, v6}, Landroid/widget/TextView;->setText(Ljava/lang/CharSequence;)V

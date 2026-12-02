@@ -29,6 +29,11 @@ public final class SettingsIcons {
     private SettingsIcons() { }
 
     /** An icon for the title of a settings row. Never null: a title that matches nothing gets the information icon. */
+    /** The ">" arrow at the end of a row that opens something, as a view of fixed size (used by the main settings list). */
+    public static android.view.View chevron(Context context, int color) {
+        return new SettingsIcon(context, SettingsIcon.CHEVRON, color);
+    }
+
     public static Drawable forLabel(Context context, String label, int color) {
         float density = context.getResources().getDisplayMetrics().density;
         return new IconDrawable(kindFor(label), color, Math.round(20 * density));
