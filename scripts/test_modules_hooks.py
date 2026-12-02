@@ -93,6 +93,46 @@ class Hooks(unittest.TestCase):
         self.assertEqual(b2.count('.method public final openAppearance()V'), 1)
         self.assertEqual(m2, m)
 
+    def test_open_settings_page_is_a_javascript_interface_calling_the_module(self):
+        d = tree()
+        hooks.main(d)
+        b, _ = read(d)
+        method = b[b.index('.method public final openSettingsPage(Ljava/lang/String;)V'):]
+        method = method[:method.index('.end method')]
+        self.assertIn('Landroid/webkit/JavascriptInterface;', method)   # callable from the page
+        self.assertIn('NativeHooks;->openSettingsPage(Landroid/content/Context;Ljava/lang/String;)V', method)
+        self.assertIn('{v0, p1}', method)                               # the page name is passed through
+        self.assertEqual(b.count('.method public final openSettingsPage(Ljava/lang/String;)V'), 1)
+
+    def test_settings_pages_returns_the_native_list_to_the_page(self):
+        d = tree()
+        hooks.main(d)
+        b, _ = read(d)
+        method = b[b.index('.method public final settingsPages()Ljava/lang/String;'):]
+        method = method[:method.index('.end method')]
+        self.assertIn('Landroid/webkit/JavascriptInterface;', method)
+        self.assertIn('NativeHooks;->settingsPages()Ljava/lang/String;', method)
+        self.assertIn('return-object v0', method)
+        self.assertEqual(b.count('.method public final settingsPages()Ljava/lang/String;'), 1)
+
+    def test_tree_with_the_hub_but_without_the_category_entry_point_is_upgraded_once(self):
+        d = tree()
+        hooks.main(d)
+        b, m = read(d)
+        old = b[:b.index('\n.method public final openSettingsPage(Ljava/lang/String;)V')].rstrip() + '\n'
+        (d / 'smali/com/melodix/music/AndBridge.smali').write_text(old, encoding='utf-8')
+        hooks.main(d)
+        b2, m2 = read(d)
+        self.assertEqual(b2.count('.method public final openSettingsPage(Ljava/lang/String;)V'), 1)
+        self.assertEqual(b2.count('.method public final settingsPages()Ljava/lang/String;'), 1)
+        self.assertEqual(b2.count('NativeHooks;->init('), 1)                    # nothing else is duplicated
+        self.assertEqual(b2.count('.method public final openSettingsHub()V'), 1)
+        self.assertEqual(m2, m)
+        before = read(d)
+        with self.assertRaises(SystemExit):                                       # a second run is refused
+            hooks.main(d)
+        self.assertEqual(read(d), before)
+
     def test_missing_field_anchor_writes_nothing(self):
         d = tree(bridge=BRIDGE.replace('.field public final a:Landroid/content/Context;\n', ''))
         before = read(d)

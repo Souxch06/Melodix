@@ -133,17 +133,77 @@ public final class NativeHooks {
 
     /** Called from the Settings row "Réglages Melodix" (through AndBridge.openSettingsHub): opens the settings hub. */
     public static void openSettingsHub(final android.content.Context context) {
+        openPage(context, com.melodix.settings.ui.SettingsHubActivity.class);
+    }
+
+    /**
+     * Called from a category row of the Paramètres list (through AndBridge.openSettingsPage): opens that category.
+     * The name must be one of the known pages; anything else opens nothing, so the page is never chosen by arbitrary text.
+     */
+    public static void openSettingsPage(final android.content.Context context, final String page) {
+        Class<?> target = pageClass(page);
+        if (target != null) openPage(context, target);
+    }
+
+    /**
+     * The category rows of the main Paramètres list, as the shell reads them (a JSON array of rows). The page names are the
+     * ones pageClass accepts; a tap on a row calls openSettingsPage with the name. Never throws: an empty list leaves the
+     * shell with its single "Réglages Melodix" row.
+     */
+    public static String settingsPages() {
+        try {
+            org.json.JSONArray rows = new org.json.JSONArray();
+            pageRow(rows, "Personnaliser", "Apparence", "Thème, couleur d\u2019accent, surfaces, arrondis", "appearance");
+            pageRow(rows, "Personnaliser", "Interface", "Navigation, mini-lecteur, animations", "interface");
+            pageRow(rows, "Musique", "Lecture", "Progression, commandes, veille", "playback");
+            pageRow(rows, "Musique", "Biblioth\u00e8que", "Tri des listes et favoris", "library");
+            pageRow(rows, "Musique", "Notifications", "Commandes et pochettes", "notifications");
+            pageRow(rows, "Syst\u00e8me", "Stockage et diagnostic", "Cache, informations, \u00e9tat des composants", "storage");
+            pageRow(rows, "Syst\u00e8me", "Tous les r\u00e9glages Melodix", "Vue d\u2019ensemble, compte Spotify et r\u00e9glages avanc\u00e9s", "hub");
+            return rows.toString();
+        } catch (Throwable e) {
+            return "[]";
+        }
+    }
+
+    private static void pageRow(org.json.JSONArray rows, String section, String title, String subtitle, String page) throws org.json.JSONException {
+        org.json.JSONObject row = new org.json.JSONObject();
+        row.put("section", section);
+        row.put("title", title);
+        row.put("subtitle", subtitle);
+        row.put("image", "");
+        row.put("uri", "spotify:settings:melodix-page-" + page);
+        row.put("settingValue", "Ouvrir");
+        rows.put(row);
+    }
+
+    /** The settings page for a category name, or null for a name that is not one of them. */
+    static Class<?> pageClass(String page) {
+        if (page == null) return null;
+        if (page.equals("hub")) return com.melodix.settings.ui.SettingsHubActivity.class;
+        if (page.equals("appearance")) return com.melodix.settings.ui.AppearanceActivity.class;
+        if (page.equals("interface")) return com.melodix.settings.ui.BehaviourActivity.class;
+        if (page.equals("playback")) return com.melodix.settings.ui.PlaybackSettingsActivity.class;
+        if (page.equals("library")) return com.melodix.settings.ui.LibrarySettingsActivity.class;
+        if (page.equals("notifications")) return com.melodix.settings.ui.NotificationsSettingsActivity.class;
+        if (page.equals("storage")) return com.melodix.settings.ui.SystemInfoActivity.class;
+        if (page.equals("account")) return com.melodix.settings.ui.SpotifyAccountActivity.class;
+        return null;
+    }
+
+    /** Posted to the main thread because JavaScript interface calls arrive on a background thread. */
+    private static void openPage(final android.content.Context context, final Class<?> target) {
         if (context == null) return;
         new android.os.Handler(android.os.Looper.getMainLooper()).post(new Runnable() {
             @Override public void run() {
                 try {
                     // In the main screen the settings open as a panel over the content; the mini-player and navigation stay.
-                    if (context instanceof Activity && openSettingsPanel((Activity) context)) return;
-                    Intent i = new Intent().setClassName(context, "com.melodix.settings.ui.SettingsHubActivity");
+                    if (context instanceof Activity && openSettingsPanel((Activity) context, target)) return;
+                    Intent i = new Intent().setClassName(context, target.getName());
                     if (!(context instanceof Activity)) i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                     context.startActivity(i);
                 } catch (Throwable ignored) {
-                    // The row does nothing if the hub cannot open; Settings itself is unaffected.
+                    // The row does nothing if the page cannot open; Settings itself is unaffected.
                 }
             }
         });
@@ -155,6 +215,11 @@ public final class NativeHooks {
 
     /** Opens Melodix settings over the content area of the main screen. False when that area cannot be found. */
     static boolean openSettingsPanel(Activity activity) {
+        return openSettingsPanel(activity, com.melodix.settings.ui.SettingsHubActivity.class);
+    }
+
+    /** The same, starting on the given page. */
+    static boolean openSettingsPanel(Activity activity, Class<?> page) {
         int id = activity.getResources().getIdentifier("nativeContent", "id", activity.getPackageName());
         View content = id == 0 ? null : activity.findViewById(id);
         if (content == null || !(content.getParent() instanceof android.view.ViewGroup)) return false;
@@ -164,8 +229,7 @@ public final class NativeHooks {
             PANELS.put(activity, panel);
         }
         if (!panel.isOpen()) {
-            panel.open((android.view.ViewGroup) content.getParent(), content,
-                    com.melodix.settings.ui.SettingsHubActivity.class, null);
+            panel.open((android.view.ViewGroup) content.getParent(), content, page, null);
         }
         return true;
     }
