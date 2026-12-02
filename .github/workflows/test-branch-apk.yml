@@ -160,12 +160,33 @@ jobs:
 
           f="$RUNNER_TEMP/decoded/smali/com/melodix/music/AndBridge.smali"
           test -f "$f" || { echo "::error::AndBridge.smali was not decoded: $f"; ls "$RUNNER_TEMP/decoded" | head; exit 1; }
-          read_line=$(grep -n 'const-string v0, "playing"' "$f" | head -1 | cut -d: -f1)
-          bridge_line=$(grep -n 'Lzi1;->b(Z)V' "$f" | head -1 | cut -d: -f1)
-          test -n "$read_line" && test -n "$bridge_line"
-          test "$read_line" -lt "$bridge_line"
-          sed -n "${read_line},$((read_line+4))p" "$f" | grep -q 'sput-boolean v0, Lcom/melodix/music/WebService;->s:Z'
-          echo "AndBridge fix present: playing read at line $read_line, republish at $bridge_line" | tee -a "$RUNNER_TEMP/badging.txt"
+          # Order check inside recMediaStatus only, on instructions (decoded smali interleaves .line and blank lines).
+          python3 - "$f" <<'PY' | tee -a "$RUNNER_TEMP/badging.txt"
+          import re, sys
+          text = open(sys.argv[1], encoding="utf-8").read()
+          m = re.search(r"\.method public final recMediaStatus\(Ljava/lang/String;\)V.*?\.end method", text, re.S)
+          if not m:
+              raise SystemExit("recMediaStatus not found in the decoded AndBridge.smali")
+          ins = [l.strip() for l in m.group(0).splitlines() if l.strip() and not l.strip().startswith((".", "#"))]
+          try:
+              read = ins.index('const-string v0, "playing"')
+          except ValueError:
+              raise SystemExit("the playing read (const-string v0) is missing in recMediaStatus")
+          expected = [
+              'const-string v0, "playing"',
+              "invoke-virtual {p0, v0}, Lorg/json/JSONObject;->optBoolean(Ljava/lang/String;)Z",
+              "move-result v0",
+              "sput-boolean v0, Lcom/melodix/music/WebService;->s:Z",
+          ]
+          if ins[read:read + 4] != expected:
+              raise SystemExit("the playing flag sequence differs: " + repr(ins[read:read + 4]))
+          bridge = next((i for i, l in enumerate(ins) if l.endswith("Lzi1;->b(Z)V")), None)
+          if bridge is None:
+              raise SystemExit("the zi1.b republish call is missing in recMediaStatus")
+          if not read + 3 < bridge:
+              raise SystemExit("the playing flag is written after the republish")
+          print("AndBridge fix present in recMediaStatus: playing read and WebService.s written (instruction %d) before the republish (instruction %d)" % (read + 3, bridge))
+          PY
           sha256sum "$apk" | tee "$RUNNER_TEMP/$APK_NAME.sha256"
 
       - name: Upload artifact (no release)
