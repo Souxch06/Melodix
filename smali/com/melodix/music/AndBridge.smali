@@ -39,15 +39,34 @@
     .locals 3
 
     sget-object v0, Lcom/melodix/music/AppSingleton;->t:Ljava/lang/ref/WeakReference;
-    if-eqz v0, :native_dispatch_done
+    # Diagnostic (settings only): the Paramètres payload is dropped here when the activity reference is empty.
+    if-eqz v0, :diag_settings_ref_null
     invoke-virtual {v0}, Ljava/lang/ref/Reference;->get()Ljava/lang/Object;
     move-result-object v1
     check-cast v1, Lcom/melodix/music/MainActivity;
-    if-eqz v1, :native_dispatch_done
+    if-eqz v1, :diag_settings_ref_cleared
     invoke-virtual {v1, p1, p2}, Lcom/melodix/music/MainActivity;->postNativeUiData(Ljava/lang/String;Ljava/lang/String;)V
 
     :native_dispatch_done
     return-void
+
+    :diag_settings_ref_null
+    const-string v1, "settings"
+    invoke-virtual {v1, p1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v1
+    if-eqz v1, :native_dispatch_done
+    const-string v1, "settings-dispatch dropped ref=null"
+    invoke-static {v1}, Lcom/melodix/music/NativeCrashGuard;->diagLine(Ljava/lang/String;)V
+    goto :native_dispatch_done
+
+    :diag_settings_ref_cleared
+    const-string v1, "settings"
+    invoke-virtual {v1, p1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v1
+    if-eqz v1, :native_dispatch_done
+    const-string v1, "settings-dispatch dropped ref=cleared"
+    invoke-static {v1}, Lcom/melodix/music/NativeCrashGuard;->diagLine(Ljava/lang/String;)V
+    goto :native_dispatch_done
 .end method
 
 .method public final onNativeUiReady()V

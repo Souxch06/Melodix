@@ -9729,6 +9729,14 @@ iget v2, v1, Landroid/view/ViewGroup$LayoutParams;->width:I
     invoke-static {p0}, Lcom/melodix/music/NativeSessionGate;->blocked(Lcom/melodix/music/MainActivity;)Z
     move-result v0
     if-eqz v0, :session_data_allowed
+    # Diagnostic (settings only): the session gate refuses the Paramètres payload.
+    const-string v1, "settings"
+    invoke-virtual {v1, p1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v1
+    if-eqz v1, :blocked_return
+    const-string v1, "settings-blocked by NativeSessionGate"
+    invoke-static {v1}, Lcom/melodix/music/NativeCrashGuard;->diagLine(Ljava/lang/String;)V
+    :blocked_return
     return-void
     :session_data_allowed
 

@@ -62,6 +62,28 @@
     iget v1, p0, Lcom/melodix/music/NativeUiUpdateRunnable;->action:I
     goto :epoch_checked
     :discard_private_payload
+    # Diagnostic (settings only): the gate state at run time and the state seen at receipt.
+    iget-object v0, p0, Lcom/melodix/music/NativeUiUpdateRunnable;->screen:Ljava/lang/String;
+    const-string v1, "settings"
+    invoke-virtual {v1, v0}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v1
+    if-eqz v1, :discard_return
+    sget v1, Lcom/melodix/music/NativeSessionGate;->state:I
+    invoke-static {v1}, Ljava/lang/Integer;->toString(I)Ljava/lang/String;
+    move-result-object v1
+    const-string v0, "settings-discard state="
+    invoke-virtual {v0, v1}, Ljava/lang/String;->concat(Ljava/lang/String;)Ljava/lang/String;
+    move-result-object v0
+    iget v1, p0, Lcom/melodix/music/NativeUiUpdateRunnable;->sessionAtReceipt:I
+    invoke-static {v1}, Ljava/lang/Integer;->toString(I)Ljava/lang/String;
+    move-result-object v1
+    invoke-virtual {v0, v1}, Ljava/lang/String;->concat(Ljava/lang/String;)Ljava/lang/String;
+    move-result-object v0
+    const-string v1, " receipt="
+    invoke-virtual {v0, v1}, Ljava/lang/String;->concat(Ljava/lang/String;)Ljava/lang/String;
+    move-result-object v0
+    invoke-static {v0}, Lcom/melodix/music/NativeCrashGuard;->diagLine(Ljava/lang/String;)V
+    :discard_return
     return-void
     :epoch_checked
     const/4 v2, 0x4
