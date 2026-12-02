@@ -119,8 +119,13 @@ final class SettingsKit {
         return body;
     }
 
-    /** The card of the current section. Rows added after it are placed inside it, until the next section. */
+    /**
+     * The card of the current section. Rows added after it are placed inside it, until the next section. The card joins the
+     * page with its first row, so a section whose content goes to the page directly leaves no empty card behind, and its
+     * dividers are drawn between rows only: none under the last one.
+     */
     private LinearLayout group;
+    private LinearLayout groupBody;
 
     void section(LinearLayout body, String label) {
         TextView t = text(label.toUpperCase(Locale.FRENCH), 12, style.subtext);
@@ -131,7 +136,40 @@ final class SettingsKit {
         group.setOrientation(LinearLayout.VERTICAL);
         group.setPadding(dp(8), dp(4), dp(8), dp(8));
         group.setBackground(style.panelDrawable(dp(18)));
-        body.addView(group, new LinearLayout.LayoutParams(-1, -2));
+        group.setShowDividers(LinearLayout.SHOW_DIVIDER_MIDDLE);
+        group.setDividerDrawable(divider());
+        groupBody = body;
+    }
+
+    /** Where the next row goes: the card of the section (attached on its first row), or the page itself. */
+    private LinearLayout target(LinearLayout body) {
+        if (group != null && groupBody == body) {
+            if (group.getParent() == null) body.addView(group, new LinearLayout.LayoutParams(-1, -2));
+            return group;
+        }
+        return body;
+    }
+
+    /** The hairline between two rows of a card, inset from the card edges. */
+    private android.graphics.drawable.Drawable divider() {
+        android.graphics.drawable.GradientDrawable line = new android.graphics.drawable.GradientDrawable();
+        line.setColor(style.dark ? 0x14ffffff : 0x14000000);
+        line.setSize(1, dp(1));
+        return new android.graphics.drawable.InsetDrawable(line, dp(8), 0, dp(8), 0);
+    }
+
+    /** A line of small text under the last card of a page: it ends the card instead of sitting inside it. */
+    void caption(LinearLayout body, String message) {
+        group = null;
+        groupBody = null;
+        TextView t = text(message, 13, style.subtext);
+        t.setPadding(dp(4), dp(12), dp(4), dp(8));
+        body.addView(t, new LinearLayout.LayoutParams(-1, -2));
+    }
+
+    /** Puts a ready-made block into the card of the current section. */
+    void addToCard(LinearLayout body, View v) {
+        add(body, v);
     }
 
     void note(LinearLayout body, String message) {
@@ -175,10 +213,7 @@ final class SettingsKit {
      * WRAP_CONTENT width, which collapses a weighted text column to nothing: only the icon of a row would be visible.
      */
     private void add(LinearLayout body, View v) {
-        boolean inCard = group != null && group.getParent() == body;
-        LinearLayout target = inCard ? group : body;
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-        target.addView(v, lp);
+        target(body).addView(v, new LinearLayout.LayoutParams(-1, -2));
     }
 
     /** Switches take the accent when on, a neutral track when off; the thumb stays white in both states. */
@@ -191,8 +226,9 @@ final class SettingsKit {
 
     /** A hairline has a fixed 1 dp height: a plain View in a WRAP_CONTENT column would take all the space left. */
     private void addHairline(LinearLayout body) {
-        boolean inCard = group != null && group.getParent() == body;
-        (inCard ? group : body).addView(hairline(), new LinearLayout.LayoutParams(-1, dp(1)));
+        LinearLayout t = target(body);
+        if (t == group) return;   // a card draws its own dividers, between rows only
+        t.addView(hairline(), new LinearLayout.LayoutParams(-1, dp(1)));
     }
 
     private void addRow(LinearLayout body, View row) {
@@ -261,7 +297,6 @@ final class SettingsKit {
     /** A segmented choice: one of several named options, saved immediately. */
     void choiceRow(LinearLayout body, String title, String subtitle, final Pref<String> pref, final String[] ids, final String[] names) {
         LinearLayout r = row(-1, title, subtitle, null, true);
-        add(body, r);
         final TextView[] items = new TextView[ids.length];
         LinearLayout seg = new LinearLayout(context);
         seg.setOrientation(LinearLayout.HORIZONTAL);
@@ -287,7 +322,11 @@ final class SettingsKit {
         paintSegments(items, ids, prefs.get(pref));
         LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-1, -2);
         sp.bottomMargin = dp(8);
-        add(body, seg);
+        LinearLayout unit = new LinearLayout(context);   // the title and its control are one block: no divider between them
+        unit.setOrientation(LinearLayout.VERTICAL);
+        unit.addView(r, new LinearLayout.LayoutParams(-1, -2));
+        unit.addView(seg, sp);
+        add(body, unit);
         addHairline(body);
     }
 
@@ -314,7 +353,7 @@ final class SettingsKit {
     void sliderRow(LinearLayout body, String title, String subtitle, final Pref<Integer> pref) {
         final TextView value = text(prefs.get(pref) + " %", 14, style.subtext);
         value.setGravity(Gravity.END);
-        add(body, row(-1, title, subtitle, value, true));
+        LinearLayout head = row(-1, title, subtitle, value, true);
         SeekBar seek = new SeekBar(context);
         seek.setMax(pref.max - pref.min);
         seek.setProgress(prefs.get(pref) - pref.min);
@@ -328,13 +367,17 @@ final class SettingsKit {
             @Override public void onStartTrackingTouch(SeekBar s) { }
             @Override public void onStopTrackingTouch(SeekBar s) { if (reapply) host.reload(); }
         });
-        add(body, seek);
+        LinearLayout unit = new LinearLayout(context);   // the title and its slider are one block
+        unit.setOrientation(LinearLayout.VERTICAL);
+        unit.addView(head, new LinearLayout.LayoutParams(-1, -2));
+        unit.addView(seek, new LinearLayout.LayoutParams(-1, -2));
+        add(body, unit);
         addHairline(body);
     }
 
     /** Accent colour choice: swatches, the selected one ringed. Saved immediately. */
     void accentRow(LinearLayout body, final Pref<String> pref, final String[] hexes, final String[] names) {
-        add(body, row(-1, "Couleur d'accent", names.length + " couleurs", null, true));
+        LinearLayout head = row(-1, "Couleur d'accent", names.length + " couleurs", null, true);
         // A grid of 4 columns: a single row of eight overflows a small screen. Each cell is a 48 dp touch target
         // that holds a 32 dp swatch, so the swatch looks the same and is easier to hit.
         final int columns = 4;
@@ -369,7 +412,11 @@ final class SettingsKit {
             cell.addView(dot, new FrameLayout.LayoutParams(dp(32), dp(32), Gravity.CENTER));
             line.addView(cell, new LinearLayout.LayoutParams(0, dp(48), 1f));
         }
-        add(body, grid);
+        LinearLayout unit = new LinearLayout(context);   // the title and its swatches are one block
+        unit.setOrientation(LinearLayout.VERTICAL);
+        unit.addView(head, new LinearLayout.LayoutParams(-1, -2));
+        unit.addView(grid, new LinearLayout.LayoutParams(-1, -2));
+        add(body, unit);
         addHairline(body);
     }
 

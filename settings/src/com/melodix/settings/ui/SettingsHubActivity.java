@@ -30,6 +30,6 @@ public final class SettingsHubActivity extends Activity {
         kit.section(body, "Système");
         kit.navRow(body, SettingsIcon.STORAGE, "Stockage et diagnostic", "Cache, informations, état des composants", SystemInfoActivity.class);
 
-        kit.note(body, "Chaque réglage est enregistré dès que vous le modifiez.");
+        kit.caption(body, "Chaque réglage est enregistré dès que vous le modifiez.");
     }
 }

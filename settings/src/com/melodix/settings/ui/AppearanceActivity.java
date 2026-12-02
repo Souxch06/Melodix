@@ -113,21 +113,42 @@ public final class AppearanceActivity extends Activity {
 
     /** Any other colour, typed as #RRGGBB. Invalid input is refused with a message and nothing is saved. */
     private static void customAccent(LinearLayout body, final SettingsKit kit) {
-        LinearLayout row = new LinearLayout(kit.context());
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(0, kit.dp(8), 0, kit.dp(8));
+        GlassStyle style = kit.style();
+        LinearLayout box = new LinearLayout(kit.context());
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(kit.dp(4), kit.dp(8), kit.dp(4), kit.dp(12));
+        box.addView(kit.text("Couleur personnalisée", 16, style.text));
+        TextView hint = kit.text("Au format #RRGGBB", 13, style.subtext);
+        hint.setPadding(0, kit.dp(2), 0, kit.dp(8));
+        box.addView(hint);
+
+        LinearLayout line = new LinearLayout(kit.context());
+        line.setGravity(Gravity.CENTER_VERTICAL);
         final EditText field = new EditText(kit.context());
         field.setSingleLine(true);
         field.setMinimumHeight(kit.dp(48));   // a touch target is at least 48 dp
         field.setHint("#RRGGBB");
         field.setText(kit.prefs().get(Appearance.ACCENT));
-        field.setTextColor(kit.style().text);
-        field.setHintTextColor(kit.style().subtext);
+        field.setTextSize(15);
+        field.setTextColor(style.text);
+        field.setHintTextColor(style.subtext);
+        field.setBackground(style.panelDrawable(kit.dp(12)));   // a rounded field in the style of the cards, not the system underline
+        field.setPadding(kit.dp(14), 0, kit.dp(14), 0);
         field.setContentDescription("Couleur personnalisée au format hexadécimal");
-        row.addView(field, new LinearLayout.LayoutParams(0, -2, 1f));
+        line.addView(field, new LinearLayout.LayoutParams(0, kit.dp(48), 1f));
+
         Button apply = new Button(kit.context());
         apply.setAllCaps(false);
         apply.setText("Appliquer");
+        apply.setTextColor(style.text);
+        apply.setTextSize(14);
+        android.graphics.drawable.GradientDrawable fill = new android.graphics.drawable.GradientDrawable();
+        fill.setCornerRadius(kit.dp(12));
+        fill.setColor((0x33 << 24) | (style.accent & 0xffffff));
+        apply.setBackground(fill);
+        apply.setMinimumHeight(kit.dp(48));
+        apply.setMinHeight(kit.dp(48));
+        apply.setPadding(kit.dp(16), 0, kit.dp(16), 0);
         apply.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 if (kit.save(Appearance.ACCENT, field.getText().toString().trim())) {
@@ -137,10 +158,11 @@ public final class AppearanceActivity extends Activity {
                 }
             }
         });
-        LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(-2, -2);
+        LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(-2, kit.dp(48));
         ap.leftMargin = kit.dp(12);
-        row.addView(apply, ap);
-        body.addView(row, new LinearLayout.LayoutParams(-1, -2));
+        line.addView(apply, ap);
+        box.addView(line, new LinearLayout.LayoutParams(-1, -2));
+        kit.addToCard(body, box);
     }
 
 }

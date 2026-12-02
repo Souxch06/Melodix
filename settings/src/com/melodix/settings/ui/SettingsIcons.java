@@ -111,12 +111,16 @@ public final class SettingsIcons {
                 c.drawLine(10, 21, 14, 21, paint);
                 break;
             case STORAGE:
-                c.drawOval(4, 4, 20, 9, paint);
-                c.drawLine(4, 6.5f, 4, 17.5f, paint);
-                c.drawLine(20, 6.5f, 20, 17.5f, paint);
-                rect.set(4, 13, 20, 22);
+                // A database: a top ellipse, two sides, and two lower arcs that bow downward (start 0, sweep 180).
+                c.drawOval(4, 3, 20, 9, paint);
+                c.drawLine(4, 6, 4, 18, paint);
+                c.drawLine(20, 6, 20, 18, paint);
                 path.reset();
-                path.arcTo(rect, 180, 180);
+                rect.set(4, 9, 20, 15);
+                path.arcTo(rect, 0, 180);
+                rect.set(4, 15, 20, 21);
+                path.moveTo(20, 18);
+                path.arcTo(rect, 0, 180);
                 c.drawPath(path, paint);
                 break;
             case BACK:
