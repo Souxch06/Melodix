@@ -8,6 +8,9 @@ import android.os.Looper;
 import android.view.View;
 import android.widget.LinearLayout;
 
+import android.webkit.ValueCallback;
+
+import com.melodix.bridge.SpotifyPrefsMirror;
 import com.melodix.bridge.SpotifySettingsBridge;
 
 import java.util.HashSet;
@@ -56,14 +59,22 @@ final class SpotifyAccountPage {
         private final SpotifySettingsBridge.Page page;
         private final Set<String> busy = new HashSet<String>();
         private final Handler main = new Handler(Looper.getMainLooper());
+        /** The mirror of Spotify's own preferences page (null when this build does not carry the asset). */
+        private final String mirrorJs;
+        private LinearLayout mirrorBox;
+        private SpotifyPrefsMirror.Snapshot mirror;
+        private String notice;
+        private static final String OPEN_KEY = "open_preferences";
 
         Renderer(SettingsKit kit, LinearLayout list, SpotifySettingsBridge.Page page) {
             this.kit = kit;
             this.list = list;
             this.page = page;
+            this.mirrorJs = SpotifyPrefsMirror.load(kit.context());
         }
 
         void loading() {
+            mirrorBox = null;
             list.removeAllViews();
             kit.note(list, "Chargement des réglages Spotify…");
         }
@@ -79,6 +90,123 @@ final class SpotifyAccountPage {
                 }
                 render(row);
             }
+            // The settings that Spotify itself shows on its preferences page, read from that page.
+            mirrorBox = new LinearLayout(kit.context());
+            mirrorBox.setOrientation(LinearLayout.VERTICAL);
+            list.addView(mirrorBox, new LinearLayout.LayoutParams(-1, -2));
+            renderMirror();
+            readMirror();
+        }
+
+        /** Reads the controls of Spotify's preferences page when it is the page shown, then shows them. */
+        private void readMirror() {
+            if (mirrorJs == null || page == null) return;
+            page.run(SpotifyPrefsMirror.rowsScript(mirrorJs), new ValueCallback<String>() {
+                @Override public void onReceiveValue(String raw) {
+                    mirror = SpotifyPrefsMirror.parse(raw);
+                    renderMirror();
+                    notice = null;   // a message is shown once, with the list it concerns
+                }
+            });
+        }
+
+        private void renderMirror() {
+            if (mirrorBox == null || page == null) return;
+            mirrorBox.removeAllViews();
+            if (mirrorJs == null) {
+                kit.note(mirrorBox, "Les réglages détaillés de Spotify ne sont pas disponibles dans cette version.");
+                return;
+            }
+            if (notice != null) kit.note(mirrorBox, notice);
+            if (mirror == null) {
+                kit.note(mirrorBox, "Lecture des réglages Spotify…");
+                return;
+            }
+            kit.section(mirrorBox, "Réglages Spotify");
+            if (mirror.error != null) {
+                kit.note(mirrorBox, mirror.error);
+                kit.actionRow(mirrorBox, "Réessayer", "", refreshTap());
+            } else if (!mirror.onPage) {
+                kit.valueRow(mirrorBox, "Charger les réglages Spotify",
+                        "Ouvre la page de réglages de Spotify dans le lecteur, puis revenez ici pour les lire. "
+                                + "Rien n’est envoyé à Spotify hors de vos propres appuis.",
+                        "Charger", openTap());
+            } else if (mirror.rows.isEmpty()) {
+                kit.note(mirrorBox, "La page de réglages de Spotify est ouverte, mais aucun interrupteur ni liste n’a été trouvé "
+                        + "(chargement en cours, ou page non reconnue).");
+                kit.actionRow(mirrorBox, "Actualiser", "", refreshTap());
+            } else {
+                String section = null;
+                for (SpotifyPrefsMirror.Row row : mirror.rows) {
+                    if (!row.section.equals(section)) {
+                        section = row.section;
+                        if (!section.isEmpty()) kit.section(mirrorBox, section);
+                    }
+                    renderMirrorRow(row);
+                }
+                kit.actionRow(mirrorBox, "Actualiser les réglages Spotify", "", refreshTap());
+            }
+        }
+
+        private void renderMirrorRow(SpotifyPrefsMirror.Row row) {
+            if (row.locked) {
+                kit.lockedRow(mirrorBox, row.title, row.subtitle, row.value);
+            } else if (row.isSwitch()) {
+                kit.toggleRow(mirrorBox, row.title, row.subtitle, row.isOn(), mirrorTap(row.key));
+            } else {
+                kit.valueRow(mirrorBox, row.title, row.subtitle, row.value, mirrorTap(row.key));
+            }
+        }
+
+        private View.OnClickListener refreshTap() {
+            return new View.OnClickListener() {
+                @Override public void onClick(View v) { readMirror(); }
+            };
+        }
+
+        /** Opens Spotify's preferences page in the player. The page reloads, so the answer is a notice, not new rows. */
+        private View.OnClickListener openTap() {
+            return new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    if (mirrorJs == null || page == null || busy.contains(OPEN_KEY)) return;
+                    busy.add(OPEN_KEY);
+                    page.run(SpotifyPrefsMirror.openScript(), new ValueCallback<String>() {
+                        @Override public void onReceiveValue(String raw) {
+                            busy.remove(OPEN_KEY);
+                            String outcome = SpotifyPrefsMirror.outcome(raw);
+                            notice = "ok".equals(outcome)
+                                    ? "Page de réglages Spotify ouverte dans le lecteur. Revenez ici dans quelques secondes, puis actualisez."
+                                    : "Impossible d’ouvrir la page de réglages de Spotify (" + outcome + ").";
+                            renderMirror();
+                        }
+                    });
+                }
+            };
+        }
+
+        /** One tap operates one control of Spotify's page, then the list is read again to show its real state. */
+        private View.OnClickListener mirrorTap(final String key) {
+            return new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    if (mirrorJs == null || page == null || busy.contains(key)) return;
+                    busy.add(key);
+                    page.run(SpotifyPrefsMirror.applyScript(mirrorJs, key), new ValueCallback<String>() {
+                        @Override public void onReceiveValue(String raw) {
+                            busy.remove(key);
+                            String outcome = SpotifyPrefsMirror.outcome(raw);
+                            if (!"ok".equals(outcome)) {
+                                notice = "refused".equals(outcome)
+                                        ? "Ce réglage a changé sur la page de Spotify : la liste est actualisée."
+                                        : "Action impossible pour le moment (" + outcome + ").";
+                            }
+                            // Spotify's page applies the change asynchronously: read again shortly after.
+                            main.postDelayed(new Runnable() {
+                                @Override public void run() { readMirror(); }
+                            }, 400);
+                        }
+                    });
+                }
+            };
         }
 
         @Override public void onError(String message) {
