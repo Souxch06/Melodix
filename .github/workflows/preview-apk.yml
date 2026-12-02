@@ -711,13 +711,19 @@ jobs:
         if: ${{ inputs.target_debuggable != true }}
         env:
           APK_NAME: ${{ steps.release.outputs.apk_name }}
+          PACKAGE_OVERRIDE: ${{ inputs.package_id || '' }}
         run: |
           set -euo pipefail
           candidate="preview-output/$APK_NAME"
           tools="$ANDROID_HOME/build-tools/35.0.0"
           "$tools/apksigner" verify --print-certs "$candidate" > "$RUNNER_TEMP/update-candidate-cert.txt"
           "$tools/aapt" dump badging "$candidate" > "$RUNNER_TEMP/update-candidate-badging.txt"
-          python3 scripts/verify_preview_update.py "$RUNNER_TEMP/update-candidate-cert.txt" "$RUNNER_TEMP/update-candidate-badging.txt"
+          if [[ -n "${PACKAGE_OVERRIDE:-}" ]]; then
+            # Side-by-side build: not an update of the public Preview. It must still carry the public signer.
+            grep -qi "^Signer #1 certificate SHA-256 digest: e3ceb66f4f67ccbd53d92272f5c6422c3b10664aa57a28512bbafdb89657802f$" "$RUNNER_TEMP/update-candidate-cert.txt"
+          else
+            python3 scripts/verify_preview_update.py "$RUNNER_TEMP/update-candidate-cert.txt" "$RUNNER_TEMP/update-candidate-badging.txt"
+          fi
 
       # This reusable build only emits a short-lived artifact. Public releases
       # are handled after the separate emulator workflow validates the exact
