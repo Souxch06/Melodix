@@ -62,6 +62,8 @@
     iget v1, p0, Lcom/melodix/music/NativeUiUpdateRunnable;->action:I
     goto :epoch_checked
     :discard_private_payload
+    const-string v0, "ui-discard-private-payload"
+    invoke-static {v0}, Lcom/melodix/music/SettingsDiag;->log(Ljava/lang/String;)V
     return-void
     :epoch_checked
     const/4 v2, 0x4
@@ -115,6 +117,8 @@
     return-void
 
     :apply_data
+    const-string v2, "ui-apply-data"
+    invoke-static {v2}, Lcom/melodix/music/SettingsDiag;->log(Ljava/lang/String;)V
     iget-object v1, p0, Lcom/melodix/music/NativeUiUpdateRunnable;->screen:Ljava/lang/String;
     iget-object v2, p0, Lcom/melodix/music/NativeUiUpdateRunnable;->data:Ljava/lang/String;
     invoke-virtual {v0, v1, v2}, Lcom/melodix/music/MainActivity;->applyNativeUiData(Ljava/lang/String;Ljava/lang/String;)V

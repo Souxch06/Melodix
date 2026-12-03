@@ -9727,6 +9727,8 @@ iget v2, v1, Landroid/view/ViewGroup$LayoutParams;->width:I
     move-result v0
     if-eqz v0, :session_data_allowed
     return-void
+    const-string v1, "apply-blocked-by-session-gate"
+    invoke-static {v1}, Lcom/melodix/music/SettingsDiag;->log(Ljava/lang/String;)V
     :session_data_allowed
 
     # Diag natif : quel payload arrive avec quel ecran courant (gate drop).
@@ -9984,15 +9986,23 @@ iget v2, v1, Landroid/view/ViewGroup$LayoutParams;->width:I
     invoke-virtual {p1, v0}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
     move-result v1
     if-eqz v1, :check_search
+    const-string v0, "apply-settings-entered"
+    invoke-static {v0, p2}, Lcom/melodix/music/SettingsDiag;->logLen(Ljava/lang/String;Ljava/lang/String;)V
+    const-string v0, "apply-settings-first-id"
+    invoke-static {v0, p2}, Lcom/melodix/music/SettingsDiag;->logFirstId(Ljava/lang/String;Ljava/lang/String;)V
     iget-object v2, p0, Lcom/melodix/music/MainActivity;->nativeCurrentScreen:Ljava/lang/String;
     if-eqz v2, :apply_done
     const-string v3, "settings"
     invoke-virtual {v2, v3}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
     move-result v4
+    const-string v0, "apply-settings-screen-match"
+    invoke-static {v0, v4}, Lcom/melodix/music/SettingsDiag;->logInt(Ljava/lang/String;I)V
     if-eqz v4, :apply_done
     invoke-direct {p0, p2}, Lcom/melodix/music/MainActivity;->isCurrentNativeSettingsPayload(Ljava/lang/String;)Z
     move-result v5
     if-eqz v5, :apply_done
+    const-string v0, "apply-settings-accept"
+    invoke-static {v0, v5}, Lcom/melodix/music/SettingsDiag;->logInt(Ljava/lang/String;I)V
     const-string v2, "Paramètres"
     invoke-direct {p0, p2}, Lcom/melodix/music/MainActivity;->appendNativeAboutRows(Ljava/lang/String;)Ljava/lang/String;
     move-result-object v6
@@ -10291,7 +10301,10 @@ iget v2, v1, Landroid/view/ViewGroup$LayoutParams;->width:I
     move-result v0
     if-eqz v0, :session_data_allowed
     return-void
+    const-string v2, "render-blocked-by-session-gate"
+    invoke-static {v2}, Lcom/melodix/music/SettingsDiag;->log(Ljava/lang/String;)V
     :session_data_allowed
+    invoke-static {p1, p2}, Lcom/melodix/music/SettingsDiag;->logRender(Ljava/lang/String;Ljava/lang/String;)V
 
 
     # Diag natif : le rendu a-t-il ete atteint et avec quelle charge.
@@ -10548,6 +10561,8 @@ iget v2, v1, Landroid/view/ViewGroup$LayoutParams;->width:I
     goto :native_rows_loop
 
     :native_rows_empty
+    const-string v0, "render-empty"
+    invoke-static {v0}, Lcom/melodix/music/SettingsDiag;->log(Ljava/lang/String;)V
     new-instance v6, Landroid/widget/TextView;
     invoke-direct {v6, p0}, Landroid/widget/TextView;-><init>(Landroid/content/Context;)V
     iget-object v0, p0, Lcom/melodix/music/MainActivity;->nativeCurrentScreen:Ljava/lang/String;
@@ -10642,6 +10657,10 @@ iget v2, v1, Landroid/view/ViewGroup$LayoutParams;->width:I
     invoke-virtual {v2, v0, v1}, Landroid/widget/LinearLayout;->addView(Landroid/view/View;Landroid/view/ViewGroup$LayoutParams;)V
 
     :native_rows_try_done
+    invoke-virtual {v2}, Landroid/widget/LinearLayout;->getChildCount()I
+    move-result v0
+    const-string v1, "render-done-children"
+    invoke-static {v1, v0}, Lcom/melodix/music/SettingsDiag;->logInt(Ljava/lang/String;I)V
     :try_end_native_rows
     .catch Lorg/json/JSONException; {:try_start_native_rows .. :try_end_native_rows} :catch_native_rows
     return-void
@@ -11522,6 +11541,8 @@ iget v2, v1, Landroid/view/ViewGroup$LayoutParams;->width:I
     const/4 v0, 0x1
     :native_settings_generation_ready
     iput v0, p0, Lcom/melodix/music/MainActivity;->nativeSettingsGeneration:I
+    const-string v1, "settings-begin"
+    invoke-static {v1, v0}, Lcom/melodix/music/SettingsDiag;->logInt(Ljava/lang/String;I)V
     const/4 v1, 0x1
     iput-boolean v1, p0, Lcom/melodix/music/MainActivity;->nativeSettingsLoading:Z
     const/4 v1, 0x0
