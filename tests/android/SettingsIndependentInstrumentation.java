@@ -44,17 +44,31 @@ public final class SettingsIndependentInstrumentation extends Instrumentation {
             });
             phase = "title_settings";
             check("Paramètres".equals(text("nativeScreenTitle")), "title is not Paramètres");
-            phase = "loading_or_unavailable";
-            // The loading row is shown first; the bounded fallback follows after the native deadline.
-            SystemClock.sleep(300);
-            String first = firstStatusText();
-            check(first != null, "no Settings status row rendered (loading or fallback)");
-            outcome.putString("settings_first_status", first);
-            phase = "fallback_after_deadline";
-            SystemClock.sleep(2800);
-            String later = firstStatusText();
-            check(later != null, "no Settings row after the native deadline");
-            outcome.putString("settings_later_status", later);
+            // Production decides the path from the real session state (no simulated state here).
+            // Unproven session: onNativeSettingsClick opens the limited Melodix settings by design.
+            // Proven session (state 3): the Spotify settings load starts and shows loading, then fallback.
+            int sessionState = gateState();
+            outcome.putString("session_state", String.valueOf(sessionState));
+            if (sessionState != 3) {
+                phase = "limited_settings_by_design";
+                SystemClock.sleep(300);
+                check(findText(nativeRoot(), "Paramètres de Melodix") != null, "limited Melodix settings title missing");
+                check(findText(nativeRoot(), "Se connecter à Spotify") != null, "limited login action missing");
+                outcome.putString("settings_path", "limited");
+            } else {
+                phase = "loading_or_unavailable";
+                // The loading row is shown first; the bounded fallback follows after the native deadline.
+                SystemClock.sleep(300);
+                String first = firstStatusText();
+                check(first != null, "no Settings status row rendered (loading or fallback)");
+                outcome.putString("settings_first_status", first);
+                phase = "fallback_after_deadline";
+                SystemClock.sleep(2800);
+                String later = firstStatusText();
+                check(later != null, "no Settings row after the native deadline");
+                outcome.putString("settings_later_status", later);
+                outcome.putString("settings_path", "spotify");
+            }
             outcome.putString("overall", "passed");
         } catch (Throwable t) {
             outcome.putString("overall", "failed");
@@ -73,6 +87,17 @@ public final class SettingsIndependentInstrumentation extends Instrumentation {
         Activity a = current.get();
         View v = a.findViewById(a.getResources().getIdentifier(name, "id", PACKAGE));
         return v instanceof TextView ? String.valueOf(((TextView) v).getText()) : "";
+    }
+
+    /** Production session state, read only (NativeSessionGate.state); never written by this probe. */
+    private int gateState() throws Exception {
+        Class<?> gate = getTargetContext().getClassLoader().loadClass("com.melodix.music.NativeSessionGate");
+        return gate.getField("state").getInt(null);
+    }
+
+    private View nativeRoot() {
+        Activity a = current.get();
+        return a.findViewById(a.getResources().getIdentifier("nativeRoot", "id", PACKAGE));
     }
 
     /** First visible Settings status text (loading or fallback), or null. */
