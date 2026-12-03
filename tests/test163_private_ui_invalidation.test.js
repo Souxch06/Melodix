@@ -41,7 +41,10 @@ function executeDelivery({action,receiptState,receiptEpoch,receiptGeneration,sta
     if((m=l.match(/^if-ne (\w+), (\w+), (:\w+)/))) {if(r[m[1]]!==r[m[2]])pc=labels.get(m[3]);continue;}
     if((m=l.match(/^if-eqz (\w+), (:\w+)/))) {if(!r[m[1]])pc=labels.get(m[2]);continue;}
     if((m=l.match(/^goto (:\w+)/))) {pc=labels.get(m[1]);continue;}
-    if(l.startsWith('invoke-')) {const method=l.match(/->([^ (]+)\(/); assert.ok(method,l);calls.push(method[1]);continue;}
+    if(l.startsWith('invoke-')) {const method=l.match(/->([^ (]+)\(/); assert.ok(method,l);
+      // Diagnostics only: SettingsDiag logs fixed labels and counts; its arguments must never be the private payload.
+      if(l.includes('Lcom/melodix/music/SettingsDiag;')) {for(const reg of l.match(/\{([^}]*)\}/)[1].split(/,\s*/)) assert.notEqual(r[reg],object.data,l);continue;}
+      calls.push(method[1]);continue;}
     if(l==='return-void')return calls;
     assert.fail('unexpected delivery opcode '+l);
   }
