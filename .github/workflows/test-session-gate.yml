@@ -22,6 +22,11 @@ on:
         description: Full source SHA to build and test
         required: true
         type: string
+      ab_variant:
+        description: Diagnostic A/B label recorded in the summary (A, B, or empty)
+        required: false
+        type: string
+        default: ""
 permissions:
   contents: read
   actions: read
@@ -59,6 +64,21 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           ref: ${{ inputs.source_ref }}
+      - name: Check out diagnostic overlay from the dispatch ref (separate path)
+        uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          path: overlay
+          sparse-checkout: |
+            scripts/session_gate_emulator.sh
+            tests/android
+      - name: Apply diagnostic overlay to the production checkout
+        run: |
+          set -euo pipefail
+          [[ "$(git rev-parse HEAD)" == '${{ inputs.source_ref }}' ]]
+          cp overlay/scripts/session_gate_emulator.sh scripts/session_gate_emulator.sh
+          cp overlay/tests/android/SettingsIndependentInstrumentation.java tests/android/SettingsIndependentInstrumentation.java
+          [[ "$(git rev-parse HEAD)" == '${{ inputs.source_ref }}' ]]
       - uses: actions/setup-java@v6.1.0
         with:
           distribution: temurin
@@ -117,6 +137,51 @@ jobs:
           diff <(grep '^Signer #1 certificate SHA-256 digest:' "$RUNNER_TEMP/target-cert.txt") <(grep '^Signer #1 certificate SHA-256 digest:' "$RUNNER_TEMP/test-cert.txt")
           phase=kvm
           sudo chmod 666 /dev/kvm
+      - name: Compile and sign independent Settings probe instrumentation
+        env:
+          MELODIX_PREVIEW_KEYSTORE_B64: ${{ secrets.MELODIX_PREVIEW_KEYSTORE_B64 }}
+          MELODIX_PREVIEW_KEYSTORE_PASSWORD: ${{ secrets.MELODIX_PREVIEW_KEYSTORE_PASSWORD }}
+          MELODIX_PREVIEW_KEY_PASSWORD: ${{ secrets.MELODIX_PREVIEW_KEY_PASSWORD || secrets.MELODIX_PREVIEW_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          phase=setup
+          trap 'rc=$?; if (( rc != 0 )); then echo "::error title=Settings probe setup::phase=$phase exit=$rc"; fi; rm -f "$RUNNER_TEMP/settings-signing.jks"' EXIT
+          android_jar="$ANDROID_HOME/platforms/android-36/android.jar"
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          mkdir -p "$RUNNER_TEMP/settings-classes" "$RUNNER_TEMP/settings-dex" "$RUNNER_TEMP/settings-manifest"
+          phase=javac
+          javac --release 8 -classpath "$android_jar" -d "$RUNNER_TEMP/settings-classes" tests/android/SettingsIndependentInstrumentation.java 2> "$RUNNER_TEMP/settings-javac-errors.txt" || {
+            while IFS= read -r line; do echo "::error title=Settings probe compiler::$line"; done < "$RUNNER_TEMP/settings-javac-errors.txt"
+            exit 1
+          }
+          mapfile -t classes < <(find "$RUNNER_TEMP/settings-classes" -name '*.class')
+          phase=dex
+          "$tools/d8" --lib "$android_jar" --min-api 24 --output "$RUNNER_TEMP/settings-dex" "${classes[@]}"
+          phase=manifest
+          # Separate test package: installing it must not replace the session test APK.
+          sed -e 's/HomeRenderInstrumentation/SettingsIndependentInstrumentation/g' \
+              -e 's/package="com.melodix.music.preview.test"/package="com.melodix.music.preview.settingstest"/' \
+              tests/android/AndroidManifest.xml > "$RUNNER_TEMP/settings-manifest/AndroidManifest.xml"
+          grep -Fq 'android:name="com.melodix.test.SettingsIndependentInstrumentation"' "$RUNNER_TEMP/settings-manifest/AndroidManifest.xml"
+          grep -Fq 'android:targetPackage="com.melodix.music.preview"' "$RUNNER_TEMP/settings-manifest/AndroidManifest.xml"
+          grep -Fq 'package="com.melodix.music.preview.settingstest"' "$RUNNER_TEMP/settings-manifest/AndroidManifest.xml"
+          "$tools/aapt" package -f -M "$RUNNER_TEMP/settings-manifest/AndroidManifest.xml" -I "$android_jar" \
+            --min-sdk-version 24 --target-sdk-version 36 --version-code 1 --version-name settings-probe \
+            -F "$RUNNER_TEMP/settings-unsigned.apk"
+          (cd "$RUNNER_TEMP/settings-dex" && zip -q "$RUNNER_TEMP/settings-unsigned.apk" classes.dex)
+          phase=align
+          "$tools/zipalign" -f 4 "$RUNNER_TEMP/settings-unsigned.apk" "$RUNNER_TEMP/settings-aligned.apk"
+          printf '%s' "$MELODIX_PREVIEW_KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/settings-signing.jks"
+          phase=sign
+          "$tools/apksigner" sign --ks "$RUNNER_TEMP/settings-signing.jks" --ks-key-alias MELODIX_PREVIEW \
+            --ks-pass env:MELODIX_PREVIEW_KEYSTORE_PASSWORD --key-pass env:MELODIX_PREVIEW_KEY_PASSWORD \
+            --out "$RUNNER_TEMP/settings-test.apk" "$RUNNER_TEMP/settings-aligned.apk"
+          "$tools/apksigner" verify --verbose "$RUNNER_TEMP/settings-test.apk"
+          phase=certificate-match
+          target="$(find target-apk -name '*.apk' | head -n 1)"
+          "$tools/apksigner" verify --print-certs "$target" > "$RUNNER_TEMP/settings-target-cert.txt"
+          "$tools/apksigner" verify --print-certs "$RUNNER_TEMP/settings-test.apk" > "$RUNNER_TEMP/settings-test-cert.txt"
+          diff <(grep '^Signer #1 certificate SHA-256 digest:' "$RUNNER_TEMP/settings-target-cert.txt") <(grep '^Signer #1 certificate SHA-256 digest:' "$RUNNER_TEMP/settings-test-cert.txt")
       - name: Execute actual native state decisions on fresh emulator (not Spotify authentication)
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -127,6 +192,8 @@ jobs:
           disable-animations: true
           emulator-options: '-no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot'
           script: bash scripts/session_gate_emulator.sh '${{ matrix.variant }}' '${{ matrix.form }}'
+        env:
+          AB_VARIANT: ${{ inputs.ab_variant }}
       - name: Publish synthetic-only review thumbnails and bounded outcomes
         if: always()
         run: |
