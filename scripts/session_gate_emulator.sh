@@ -37,5 +37,6 @@ if [[ "$variant" == after && "$form" == phone ]]; then
   adb shell settings put system font_scale 1.0
   capture keyboard -e keyboard true
 fi
+adb logcat -d -v threadtime -s MDXDIAG:I > session-evidence/mdxdiag.txt || true
 adb logcat -d -v brief -s MDXPERF:I | grep -E 'sid=[0-9a-f]{8} t=[0-9]+ session-state from=[a-z-]+ state=[a-z-]+ reason=[a-z-]+$' > session-evidence/mdxperf.txt || true
 adb logcat -d -v brief -s AndroidRuntime:E | python3 -c 'import re,sys; t=sys.stdin.read(); names=sorted(set(re.findall(r"(?:[A-Za-z_$][\w$]*\.)*[A-Za-z_$][\w$]*(?:Exception|Error)",t))); [print("::error title=Session Android runtime::exception_class="+n) for n in names[:12]]'
