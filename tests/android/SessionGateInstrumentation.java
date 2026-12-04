@@ -341,7 +341,8 @@ public final class SessionGateInstrumentation extends Instrumentation {
                 renderer.getMethod("render",activity().getClass(),String.class).invoke(null,activity(),
                     "[{\"title\":\"SYNTHETIC TEST CARD\",\"section\":\"Vos playlists\",\"uri\":\"spotify:playlist:fixture123\"}]");
                 phase="valid_home_connected_heading"; noteStarted();
-                check(findText(nativeRoot(),"Bibliothèque · Connecté")!=null);
+                // NativeUiRowFactory.createSectionHeader renders title.toUpperCase(): match that exact text.
+                check(findText(nativeRoot(),"Bibliothèque · Connecté".toUpperCase())!=null);
                 phase="valid_token_assert_returned"; note(); });
             phase = "valid_token_and_library"; note();
 
@@ -350,7 +351,7 @@ public final class SessionGateInstrumentation extends Instrumentation {
                 check(findText(nativeRoot(),"Vérification de la bibliothèque…")!=null);
                 result(false, false, false, 401); state(4); check(!(Boolean) field("expiredEvidence"));
                 check(findText(nativeRoot(),"Spotify a refusé la requête de bibliothèque (HTTP 401). La cause n’est pas établie.")!=null);
-                check(findText(nativeRoot(),"Bibliothèque · Connecté")==null);
+                check(findText(nativeRoot(),"Bibliothèque · Connecté".toUpperCase())==null);
                 check(findText(nativeRoot(),"SYNTHETIC TEST CARD")==null);
             }); note();
 
