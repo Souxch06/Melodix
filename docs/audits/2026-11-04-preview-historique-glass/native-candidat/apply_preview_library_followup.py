@@ -7,7 +7,7 @@ HERE=Path(__file__).resolve().parent
 EXPECTED='ed18ae0b137951fc9b9f1d9fbc65a3f596fad94f38d6f31c8b22c7fa74462984'
 HELPER_SHA='8adf107107836285890dee1cb52250663221e9110e5384d398193d50029209ea'
 LIKED_SHA='5355232ea283e1081f5051533a73c803a749c0678360fad7d3c88f37fc67fc0a'
-SETTINGS_SHA='3acb99a853ae8ad39aa020102ad806e62e7e0905709d08963b7c48dfc445f86e'
+SETTINGS_SHA='d9852ec76d6428056e9785c083472e85f2174bbcc3455755314ae79e15e64fd7'
 PAGING_SHA='d73cfb5613e94b76977976f326bb6c3a536edc40150235262a1262606ace2344'
 PREWARM_SHA='1e2f4797bc20cada64335fd218118412c9b71925adfbc8da8305a3322789d003'
 PREFETCH_SHA='272a7608bd2e2b0c539a63bd778895aa87f1d2fdc7a3a86c2e13076e63c0fd6d'
@@ -352,6 +352,9 @@ def apply(root):
             '    invoke-virtual {v0, v1}, Lcom/melodix/music/PreviewPlayerController;->queueSkip(Z)Z\n    move-result v1\n'
             '    if-eqz v1, ' + label + '\n    return-void\n    ' + label + '\n') + body[end:]
         a = head + '.method public final ' + name + '(Landroid/view/View;)V\n' + body
+    # Opening Settings must call the wrapper that reads the real Spotify preferences.
+    a=one(a, 'const-string v1, "window.__sfRequestSpotifySettings && window.__sfRequestSpotifySettings();"',
+             'const-string v1, "window.__sfNativeSettingsRequest ? window.__sfNativeSettingsRequest() : (window.__sfRequestSpotifySettings && window.__sfRequestSpotifySettings());"')
     activity.write_text(a,encoding='utf8')
     rows=root/'smali/com/melodix/music/NativeUiRowFactory.smali'
     r=rows.read_text(encoding='utf8')

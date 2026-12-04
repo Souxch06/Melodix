@@ -1,7 +1,7 @@
 'use strict';
 const test=require('node:test');const assert=require('node:assert');const fs=require('fs');const path=require('path');
 // Minimal fake of Spotify's preferences page: headings and controls in document order.
-function setup(){
+function setup(opts={}){
  const order=[];let path_='/playlist/P1';const timers=[];const sent=[];const storage={};
  const node=(o)=>{o.compareDocumentPosition=(other)=>order.indexOf(other)>order.indexOf(o)?4:2;o.getAttribute=(k)=>o.attrs&&o.attrs[k]||null;order.push(o);return o;};
  node({tag:'H2',textContent:'Lecture'});
@@ -24,7 +24,9 @@ function setup(){
  const toggled=[];
  const base=[{title:'Mon compte',uri:'spotify:settings:account_info'},{title:'Se déconnecter',uri:'spotify:settings:logout'},{title:'Gapless',settingValue:'Indisponible',uri:''},{title:'Melodix • Client Spotify Natif',uri:'spotify:settings:about'}];
  const src=fs.readFileSync(path.join(__dirname,'preview-settings.js'),'utf8');
- w.__sfToggleSpotifySetting=(u)=>toggled.push(u);w.__sfNativeSettingsRequest=()=>w.__sfRequestSpotifySettings();
+ w.__sfToggleSpotifySetting=(u)=>toggled.push(u);
+ // realBase: the shipped Glass base (d0f206b0) defines no __sfNativeSettingsRequest of its own.
+ if(!opts.realBase)w.__sfNativeSettingsRequest=()=>w.__sfRequestSpotifySettings();
  new Function('window','document','sendNativeUiData','buildSpotifySettingsRows',src)(w,document,(k,rows)=>sent.push([k,rows]),()=>base.map(r=>Object.assign({},r)));
  const run=()=>{for(let i=0;i<200&&timers.length;i++)timers.shift()();};
  run();// installs the wrappers
@@ -62,4 +64,12 @@ test('settings: sleep timer cycles and pauses when it ends',()=>{
  x.w.clearTimeout=()=>{};x.w.__sfToggleSpotifySetting('melodix:setting:sleep');
  assert.equal(x.sent.at(-1)[1].find(r=>r.title==='Minuteur de veille').settingValue,'15 min');
  x.run();assert.equal(paused,1);
+});
+test('settings: with the real Glass base (no own settings request), opening Settings reads the real Spotify preferences',()=>{
+ const x=setup({realBase:true});
+ assert.doesNotThrow(()=>x.w.__sfNativeSettingsRequest(1),'opening Settings must not depend on a base function the Glass base lacks');
+ assert.ok(x.sent.length>=1&&x.sent[0][1].some(r=>/Chargement/.test(r.title)),'a loading row is sent at once');
+ x.run();const rows=x.sent.at(-1)[1];
+ assert.ok(rows.some(r=>r.title==='Fondu enchaîné')&&rows.some(r=>r.title==='Qualité du streaming'),'real Spotify settings are listed');
+ assert.equal(x.path(),'/playlist/P1','back where it was');
 });

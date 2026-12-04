@@ -74,8 +74,8 @@
         })();
     }
     window.setTimeout(function() {
-        var origToggle = window.__sfToggleSpotifySetting, origOpen = window.__sfNativeSettingsRequest;
-        window.__sfNativeSettingsRequest = function() { msSet.want = true; return origOpen.apply(this, arguments); };
+        var origToggle = window.__sfToggleSpotifySetting;
+        window.__sfNativeSettingsRequest = function() { msSet.want = true; return window.__sfRequestSpotifySettings(); };
         window.__sfRequestSpotifySettings = function() {
             var sent = msSend();
             // Only when the Settings screen opens: a refresh elsewhere must never move the page (playlist rows vanished).
