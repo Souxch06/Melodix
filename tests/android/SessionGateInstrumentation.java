@@ -330,6 +330,13 @@ public final class SessionGateInstrumentation extends Instrumentation {
                 result(true, true, false, 200); phase="valid_token_assert"; noteStarted();
                 state(3); check(field("overlay") == null);
                 phase="valid_home_synthetic_render"; noteStarted();
+                // begin() moved the gate to state 0, which invalidates the private UI and clears
+                // nativeCurrentScreen. In production the proven session then re-sends the web
+                // "home" route (__sfNativeSessionVerified -> activateNativeUiRoute) before Home
+                // cards are rendered; this offline fixture has no web page, so it restores only
+                // that route state. The renderer itself still requires state 3 and a real card.
+                java.lang.reflect.Field screen=activity().getClass().getDeclaredField("nativeCurrentScreen");
+                screen.setAccessible(true); screen.set(activity(),"home");
                 Class<?> renderer=getTargetContext().getClassLoader().loadClass("com.melodix.music.NativeHomeShelfRenderer");
                 renderer.getMethod("render",activity().getClass(),String.class).invoke(null,activity(),
                     "[{\"title\":\"SYNTHETIC TEST CARD\",\"section\":\"Vos playlists\",\"uri\":\"spotify:playlist:fixture123\"}]");
