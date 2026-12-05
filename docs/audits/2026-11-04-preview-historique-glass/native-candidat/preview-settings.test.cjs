@@ -9,8 +9,11 @@ function setup(opts={}){
  const norm=node({tagName:'BUTTON',attrs:{'role':'switch','aria-checked':'true','aria-label':'Normaliser le volume'},click(){this.attrs['aria-checked']=this.attrs['aria-checked']==='true'?'false':'true';}});
  node({tag:'H2',textContent:'Qualité audio'});
  const q=node({tagName:'SELECT',attrs:{'aria-label':'Qualité du streaming'},options:[{value:'a',textContent:'Automatique'},{value:'h',textContent:'Élevée'}],selectedIndex:0,events:0,dispatchEvent(){this.events++;}});
+ node({tag:'H2',textContent:'Langue'});
  const lang=node({tagName:'SELECT',attrs:{'aria-label':'Langue'},options:Array.from({length:30},(_,i)=>({value:'l'+i,textContent:'L'+i})),selectedIndex:0});
+ node({tag:'H2',textContent:'Contenu'});
  const locked=node({tagName:'INPUT',id:'ex',checked:true,disabled:true,attrs:{}});
+ node({tag:'H2',textContent:'Qualité audio'});
  const vol=['Fort','Normal'].map((l,i)=>node({tagName:'INPUT',type:'radio',name:'vl',checked:i===1,attrs:{'aria-label':l},clicks:0,click(){vol.forEach(r=>r.checked=false);this.checked=true;this.clicks++;},closest:()=>({getAttribute:k=>k==='aria-label'?'Niveau du volume':null,querySelector:()=>null})}));
  const labels={cf:{textContent:'Fondu enchaîné'},ex:{textContent:'Contenu explicite'}};
  const controls=[cross,norm,q,lang,locked,...vol];

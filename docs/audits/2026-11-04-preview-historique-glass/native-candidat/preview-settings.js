@@ -59,7 +59,11 @@
                 options = group.map(msOwnLab);
                 value = options[group.findIndex(function(r) { return r.checked; })] || '';
             } else value = (el.tagName === 'INPUT' ? el.checked : el.getAttribute('aria-checked') === 'true') ? 'ON' : 'OFF';
-            return {key: section + '|' + title, kind: kind, title: title, section: section, value: value, options: options, locked: !!el.disabled};
+            // A list labelled by a whole sentence (real page: "Choisissez une langue : les changements…"):
+            // its section heading names it better, the sentence becomes the description.
+            var note = '';
+            if (kind !== 'switch' && section && title.length > 40) { note = title; title = section; }
+            return {key: section + '|' + title, kind: kind, title: title, note: note, section: section, value: value, options: options, locked: !!el.disabled};
         }).filter(function(s) { return s.title; });
     }
     // Icons are drawables already in the APK (res/drawable), drawn by NativeImageLoader for "mdx-icon:<name>".
@@ -97,10 +101,10 @@
         ['Notifications', /notif/, 'sfnotif'],
         ['À propos', /melodix|propos|about|version|diagnostic/, 'developer']];
     function msCatOf(r) {
-        // The setting's own name first, then its Spotify section (a heading can cover unrelated settings).
-        var own = String(r.title + ' ' + r.uri).toLowerCase(), sec = String(r.section).toLowerCase(), k;
-        for (k = 0; k < msCats.length; k++) if (msCats[k][1].test(own)) return k;
+        // Spotify's section heading first (checked on the real preferences page), then the setting's own name.
+        var own = String(r.title + ' ' + r.uri).toLowerCase(), sec = String(r.section || '').toLowerCase(), k;
         for (k = 0; k < msCats.length; k++) if (msCats[k][1].test(sec)) return k;
+        for (k = 0; k < msCats.length; k++) if (msCats[k][1].test(own)) return k;
         return msCats.length;
     }
     function msCatName(k) { return k < msCats.length ? msCats[k][0] : 'Autres réglages'; }
@@ -135,7 +139,7 @@
         var mine = (msSet.list || []).map(function(s, i) {
             var list = s.kind === 'select' || s.kind === 'radio';
             return {section: s.section || 'Réglages Spotify', title: s.title, image: msIcon(s.section + ' ' + s.title), settingValue: s.value,
-                subtitle: s.locked ? (s.value ? 'Verrouillé par Spotify' : '') : list ? 'Toucher pour choisir' : '', uri: s.locked ? '' : 'spotify:settings:sp' + i};
+                subtitle: s.locked ? (s.value ? 'Verrouillé par Spotify' : '') : s.note || (list ? 'Toucher pour choisir' : ''), uri: s.locked ? '' : 'spotify:settings:sp' + i};
         });
         var end = base.length - 1;
         return base.slice(0, end).concat([sleep], mine, base.slice(end));
