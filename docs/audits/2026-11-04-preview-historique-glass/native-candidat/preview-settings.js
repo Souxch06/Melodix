@@ -224,6 +224,11 @@
         '#mdx-ws .vl{color:#8e8e93;max-width:45%;text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
         '#mdx-ws .cv{color:#5a5a5e;font-size:20px;line-height:1}#mdx-ws .ck{color:#1ed760;font-weight:700}' +
         '#mdx-ws .dg .lb{color:#ff453a}' +
+        '#mdx-ws .bt{position:absolute;left:96px;right:96px;text-align:center;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;opacity:0;transition:opacity .15s;pointer-events:none}#mdx-ws .bt.vis{opacity:1}' +
+        '#mdx-ws .cx{background:#636366;color:#1c1c1e;border:0;border-radius:50%;width:18px;height:18px;font-size:15px;line-height:18px;padding:0}#mdx-ws .lk{display:flex}' +
+        '@media (prefers-color-scheme: light){#mdx-ws,#mdx-ws .pg{background:#f2f2f7;color:#000}#mdx-ws .bar{background:rgba(242,242,247,.86)}#mdx-ws .gr,#mdx-ws .asc{background:#fff}' +
+        '#mdx-ws .sr{background:#e3e3e8}#mdx-ws .sr input{color:#000}#mdx-ws .tx{border-bottom-color:#c6c6c8}#mdx-ws .rw:active{background:#e5e5ea}#mdx-ws .sw{background:#e9e9ea}#mdx-ws .sw.on{background:#1ed760}' +
+        '#mdx-ws .bk,#mdx-ws .ck,#mdx-ws .asc{color:#1aa34a}#mdx-ws .tt{background:rgba(60,60,67,.92)}#mdx-ws .cx{background:#aeaeb2;color:#fff}}' +
         '#mdx-ws .ld{display:flex;align-items:center;gap:10px;margin-top:18px}#mdx-ws .spn{width:18px;height:18px;border:2px solid #48484a;border-top-color:#fff;border-radius:50%;animation:mwSp .8s linear infinite}@keyframes mwSp{to{transform:rotate(360deg)}}' +
         '#mdx-ws .tt{position:absolute;left:50%;bottom:36px;transform:translateX(-50%);z-index:6;background:rgba(44,44,46,.96);color:#fff;font-size:15px;padding:10px 18px;border-radius:20px;white-space:nowrap;animation:mwUp .2s ease-out}' +
         '#mdx-ws .as{position:absolute;inset:0;z-index:5;background:rgba(0,0,0,.5);display:flex;align-items:flex-end}#mdx-ws .asb{width:100%;padding:8px 8px 24px;animation:mwUp .22s ease-out}' +
@@ -248,7 +253,8 @@
         if (withIcon) row.appendChild(mwIcon(cat));
         if (r.subtitle && r.subtitle !== 'Toucher pour choisir' && r.subtitle.length <= 60) lb.appendChild(mwH('span', 'st', r.subtitle));
         tx.appendChild(lb);
-        if (sw) tx.appendChild(mwH('span', 'sw' + (r.settingValue === 'ON' ? ' on' : '')));
+        if (sw) { tx.appendChild(mwH('span', 'sw' + (r.settingValue === 'ON' ? ' on' : ''))); row.setAttribute('role', 'switch'); row.setAttribute('aria-checked', String(r.settingValue === 'ON')); }
+        if (r.subtitle === 'Verrouillé par Spotify') { var lk = mwH('span', 'lk'); lk.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16"><path fill="#8e8e93" d="M17 9V7A5 5 0 0 0 7 7v2H5v12h14V9zM9 7a3 3 0 0 1 6 0v2H9z"/></svg>'; tx.appendChild(lk); }
         else if (r.settingValue) tx.appendChild(mwH('span', 'vl', r.settingValue));
         if (list || r.uri === 'spotify:settings:melodix-sleep') tx.appendChild(mwH('span', 'cv', '›'));
         row.appendChild(tx);
@@ -257,7 +263,7 @@
             if (r.uri === 'spotify:settings:melodix-sleep') { mw.stack.push({sleep: true}); return mwDraw(); }
             // Actions that cannot be undone ask first, with an iOS action sheet.
             if (!sw && /d[ée]connect|vider le cache/i.test(r.title)) return mwConfirm(r.title, function() { window.__sfToggleSpotifySetting(r.uri); });
-            if (sw) { var k = row.querySelector('.sw'); k.classList.toggle('on'); try { if (window.navigator.vibrate) window.navigator.vibrate(8); } catch (_) {} }
+            if (sw) { var k = row.querySelector('.sw'); k.classList.toggle('on'); row.setAttribute('aria-checked', String(k.classList.contains('on'))); try { if (window.navigator.vibrate) window.navigator.vibrate(8); } catch (_) {} }
             window.__sfToggleSpotifySetting(r.uri);
         };
         return row;
@@ -292,7 +298,12 @@
         var top = mw.stack[mw.stack.length - 1], page = mwH('div', 'pg'), bar = mwH('div', 'bar'), back = mwH('button', 'bk'), all = msAll();
         back.innerHTML = '<svg width="13" height="21" viewBox="0 0 13 21"><path d="M11 2 3 10.5 11 19" stroke="#1ed760" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>';
         back.appendChild(mwH('span', '', !top ? 'Retour' : (top.pick || top.sleep) && mw.stack.length > 1 && mw.stack[mw.stack.length - 2].cat != null ? msCatName(mw.stack[mw.stack.length - 2].cat) : 'Paramètres'));
-        back.onclick = window.__mdxWebSettingsBack;
+        back.onclick = window.__mdxWebSettingsBack; back.setAttribute('aria-label', 'Retour');
+        // iOS: the large title collapses into the bar on scroll; a tap on the bar scrolls back to the top.
+        var small = mwH('span', 'bt', !top ? 'Paramètres' : top.sleep ? 'Minuteur de veille' : top.pick ? top.pick.title : msCatName(top.cat));
+        bar.appendChild(small);
+        page.addEventListener('scroll', function() { small.classList.toggle('vis', page.scrollTop > 50); }, {passive: true});
+        bar.addEventListener('click', function(e) { if (e.target === bar || e.target === small) page.scrollTo({top: 0, behavior: 'smooth'}); });
         bar.appendChild(back); page.appendChild(bar);
         if (!top) {
             page.appendChild(mwH('h1', '', 'Paramètres'));
@@ -337,7 +348,9 @@
                     })(k, inCat.length);
                 }
             };
-            inp.oninput = function() { mw.q = inp.value; fill(); };
+            var clr = mwH('button', 'cx', '×'); clr.setAttribute('aria-label', 'Effacer'); clr.style.visibility = mw.q ? 'visible' : 'hidden'; sr.appendChild(clr);
+            inp.oninput = function() { mw.q = inp.value; clr.style.visibility = mw.q ? 'visible' : 'hidden'; fill(); };
+            clr.onclick = function(e) { e.preventDefault(); inp.value = ''; inp.oninput(); };
             fill(); page.appendChild(body);
             page.appendChild(mwH('div', 'ft', 'Melodix • les réglages Spotify sont lus et modifiés sur Spotify lui-même.'));
         } else if (top.sleep) {
@@ -345,12 +358,12 @@
             var gs = mwH('div', 'gr'), cur = msSleep.until > Date.now() ? msSleepTxt() : 'OFF';
             if (cur !== 'OFF') { var left = mwH('div', 'hd', 'Pause dans ' + cur); page.insertBefore(left, null); }
             page.appendChild(gs);
-            msSleep.steps.forEach(function(m) {
+            [0, 5, 15, 30, 45, 60, 90, 120].forEach(function(m) {
                 var row = mwH('button', 'rw'), tx = mwH('span', 'tx');
-                tx.appendChild(mwH('span', 'lb', m ? m + ' minutes' : 'Désactivé'));
+                tx.appendChild(mwH('span', 'lb', m === 120 ? '2 heures' : m ? m + ' minutes' : 'Désactivé'));
                 if (m === (cur === 'OFF' ? 0 : msSleep.mins)) tx.appendChild(mwH('span', 'ck', '✓'));
                 row.appendChild(tx);
-                row.onclick = function() { msSleepSet(m); mw.stack.pop(); msSend(); };
+                row.onclick = function() { msSleepSet(m); mw.stack.pop(); msSend(); mwToast(m ? 'Pause dans ' + (m === 120 ? '2 h' : m + ' min') : 'Minuteur désactivé'); };
                 gs.appendChild(row);
             });
             page.appendChild(mwH('div', 'ft', 'La lecture se met en pause à la fin du délai.'));
@@ -383,7 +396,9 @@
         } else {
             var name = msCatName(top.cat);
             page.appendChild(mwH('h1', '', name));
-            mwGroups(page, all.filter(function(r) { return msCatOf(r) === top.cat; }), name);
+            var mine = all.filter(function(r) { return msCatOf(r) === top.cat; });
+            mwGroups(page, mine, name);
+            page.appendChild(mwH('div', 'ft', mine.length + (mine.length > 1 ? ' réglages' : ' réglage')));
         }
         // A redraw of the same page (fresh values) keeps its scroll and does not slide in again.
         var old = mw.el.querySelector('.pg'), same = old && old.__mwKey === mw.stack.length, y = same ? old.scrollTop : 0;

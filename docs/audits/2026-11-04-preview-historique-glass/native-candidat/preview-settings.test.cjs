@@ -178,3 +178,15 @@ test('web settings: a language change asks first (Spotify reloads)',()=>{
  assert.equal(x.lang.selectedIndex,before,'nothing changed before confirming');
  root.querySelector('.as .dg').click();x.run();assert.equal(x.lang.selectedIndex,5);
 });
+test('web settings: switches announce their state, search clears, sleep offers 5 min and 2 h',()=>{
+ const x=setup({dom:true});x.w.innerWidth=412;x.w.screen={width:412};x.w.AndBridge={onNativeUiRoute(){}};x.w.clearTimeout=()=>{};
+ x.w.__sfNativeSettingsRequest(1);x.run();
+ const root=x.doc.getElementById('mdx-ws'),rows=()=>[...root.querySelectorAll('.pg .rw')];
+ const inp=root.querySelector('.sr input');inp.value='zzz';inp.oninput();
+ assert.equal(root.querySelector('.cx').style.visibility,'visible');root.querySelector('.cx').click();assert.equal(inp.value,'');
+ rows().find(r=>/Lecture/.test(r.textContent)).click();
+ const f=rows().find(r=>/Fondu/.test(r.textContent));assert.equal(f.getAttribute('role'),'switch');assert.equal(f.getAttribute('aria-checked'),'false');
+ assert.ok(/\d+ réglages?$/.test([...root.querySelectorAll('.ft')].pop().textContent));
+ rows().find(r=>/Minuteur/.test(r.textContent)).click();
+ const labels=rows().map(r=>r.textContent.replace('✓',''));assert.ok(labels.includes('5 minutes')&&labels.includes('2 heures'));
+});
