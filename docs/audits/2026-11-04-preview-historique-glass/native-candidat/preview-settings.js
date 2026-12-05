@@ -124,7 +124,10 @@
         return out;
     }
     function msAll() {
-        var base = buildSpotifySettingsRows().filter(function(r) { return r.settingValue !== 'Indisponible'; }).map(function(r) {
+        // Base rows that only flip a value stored in Melodix (quality, normalisation, gapless, explicit) or show a guessed
+        // player state (shuffle, repeat) are left out: the real Spotify settings and the player cover them.
+        var fake = /^spotify:settings:(audio_quality|normalize_volume|gapless|explicit|shuffle|repeat)$/;
+        var base = buildSpotifySettingsRows().filter(function(r) { return r.settingValue !== 'Indisponible' && !fake.test(r.uri); }).map(function(r) {
             if (!r.image) r.image = msIcon(r.section + ' ' + r.title + ' ' + r.uri);
             return r;
         });

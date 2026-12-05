@@ -23,7 +23,7 @@ function setup(opts={}){
  Object.defineProperty(w.HTMLSelectElement.prototype,'value',{set(v){this.selectedIndex=this.options.findIndex(o=>o.value===v);},configurable:true});
  const document={querySelector:(s)=>s==='main'?main:s.startsWith('label')?labels[/"(.*)"/.exec(s)[1]]||null:null,getElementById:()=>null,body:main};
  const toggled=[];
- const base=[{title:'Mon compte',uri:'spotify:settings:account_info'},{title:'Se déconnecter',uri:'spotify:settings:logout'},{title:'Gapless',settingValue:'Indisponible',uri:''},{title:'Melodix • Client Spotify Natif',uri:'spotify:settings:about'}];
+ const base=[{title:'Mon compte',uri:'spotify:settings:account_info'},{title:'Normaliser le volume (local)',uri:'spotify:settings:normalize_volume',settingValue:'ON'},{title:'Shuffle (deviné)',uri:'spotify:settings:shuffle',settingValue:'OFF'},{title:'Se déconnecter',uri:'spotify:settings:logout'},{title:'Gapless',settingValue:'Indisponible',uri:''},{title:'Melodix • Client Spotify Natif',uri:'spotify:settings:about'}];
  const src=fs.readFileSync(path.join(__dirname,'preview-settings.js'),'utf8');
  w.__sfToggleSpotifySetting=(u)=>toggled.push(u);
  // realBase: the shipped Glass base (d0f206b0) defines no __sfNativeSettingsRequest of its own.
@@ -109,4 +109,9 @@ test('settings: language and radio options are chosen from a picker, back leaves
  x.w.__sfToggleSpotifySetting(cur().find(r=>r.title==='Fort').uri);x.run();
  assert.equal(x.vol[0].checked,true);assert.equal(x.vol[0].clicks,1);assert.equal(flat(x).find(r=>r.title==='Niveau du volume').settingValue,'Fort');
  assert.equal(x.path(),'/playlist/P1');
+});
+test('settings: base rows that only change a local value or guess the player state are not shown',()=>{
+ const x=setup();x.w.__sfNativeSettingsRequest(1);x.run();const rows=flat(x);
+ assert.ok(!rows.some(r=>/local|deviné/.test(r.title)),'no fake or guessed rows');
+ assert.ok(rows.some(r=>r.title==='Normaliser le volume'),'the real Spotify setting stays');
 });
