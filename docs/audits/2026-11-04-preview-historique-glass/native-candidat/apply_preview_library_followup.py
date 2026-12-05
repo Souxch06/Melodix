@@ -31,6 +31,87 @@ MELODIX_TRACE = r"""    window.__melodixOpenTrace = window.__melodixOpenTrace ||
     }
 """
 
+ICONS = {
+    'account': 'M12,12c2.21,0 4,-1.79 4,-4s-1.79,-4 -4,-4 -4,1.79 -4,4 1.79,4 4,4zM12,14c-2.67,0 -8,1.34 -8,4v2h16v-2c0,-2.66 -5.33,-4 -8,-4z',
+    'logout': 'M17,7l-1.41,1.41L18.17,11H8v2h10.17l-2.58,2.58L17,17l5,-5zM4,5h8V3H4c-1.1,0 -2,0.9 -2,2v14c0,1.1 0.9,2 2,2h8v-2H4V5z',
+    'language': 'M12,2C6.48,2 2,6.48 2,12s4.48,10 10,10 10,-4.48 10,-10S17.52,2 12,2zM11,19.93c-3.95,-0.49 -7,-3.85 -7,-7.93 0,-0.62 0.08,-1.21 0.21,-1.79L9,15v1c0,1.1 0.9,2 2,2v1.93zM17.9,17.39c-0.26,-0.81 -1,-1.39 -1.9,-1.39h-1v-3c0,-0.55 -0.45,-1 -1,-1L8,12v-2h2c0.55,0 1,-0.45 1,-1L11,7h2c1.1,0 2,-0.9 2,-2v-0.41c2.93,1.19 5,4.06 5,7.41 0,2.08 -0.8,3.97 -2.1,5.39z',
+    'library': 'M20,2H8C6.9,2 6,2.9 6,4v12c0,1.1 0.9,2 2,2h12c1.1,0 2,-0.9 2,-2V4c0,-1.1 -0.9,-2 -2,-2zM18,7h-3v5.5c0,1.38 -1.12,2.5 -2.5,2.5S10,13.88 10,12.5s1.12,-2.5 2.5,-2.5c0.57,0 1.08,0.19 1.5,0.51V5h4v2zM4,6H2v14c0,1.1 0.9,2 2,2h14v-2H4V6z',
+    'display': 'M12,4.5C7,4.5 2.73,7.61 1,12c1.73,4.39 6,7.5 11,7.5s9.27,-3.11 11,-7.5c-1.73,-4.39 -6,-7.5 -11,-7.5zM12,17c-2.76,0 -5,-2.24 -5,-5s2.24,-5 5,-5 5,2.24 5,5 -2.24,5 -5,5zM12,9c-1.66,0 -3,1.34 -3,3s1.34,3 3,3 3,-1.34 3,-3 -1.34,-3 -3,-3z',
+    'video': 'M18,4l2,4h-3l-2,-4h-2l2,4h-3l-2,-4H8l2,4H7L5,4H4c-1.1,0 -1.99,0.9 -1.99,2L2,18c0,1.1 0.9,2 2,2h16c1.1,0 2,-0.9 2,-2V4h-4z',
+    'lock': 'M18,8h-1V6c0,-2.76 -2.24,-5 -5,-5S7,3.24 7,6v2H6c-1.1,0 -2,0.9 -2,2v10c0,1.1 0.9,2 2,2h12c1.1,0 2,-0.9 2,-2V10c0,-1.1 -0.9,-2 -2,-2zM12,17c-1.1,0 -2,-0.9 -2,-2s0.9,-2 2,-2 2,0.9 2,2 -0.9,2 -2,2zM15.1,8H8.9V6c0,-1.71 1.39,-3.1 3.1,-3.1 1.71,0 3.1,1.39 3.1,3.1v2z',
+    'people': 'M16,11c1.66,0 2.99,-1.34 2.99,-3S17.66,5 16,5c-1.66,0 -3,1.34 -3,3s1.34,3 3,3zM8,11c1.66,0 2.99,-1.34 2.99,-3S9.66,5 8,5C6.34,5 5,6.34 5,8s1.34,3 3,3zM8,13c-2.33,0 -7,1.17 -7,3.5V19h14v-2.5c0,-2.33 -4.67,-3.5 -7,-3.5zM16,13c-0.29,0 -0.62,0.02 -0.97,0.05 1.16,0.84 1.97,1.97 1.97,3.45V19h6v-2.5c0,-2.33 -4.67,-3.5 -7,-3.5z',
+    'play': 'M12,2C6.48,2 2,6.48 2,12s4.48,10 10,10 10,-4.48 10,-10S17.52,2 12,2zM10,16.5v-9l6,4.5 -6,4.5z',
+    'audio': 'M10,20h4V4h-4v16zM4,20h4v-8H4v8zM16,9v11h4V9h-4z',
+    'sleep': 'M12,3c-4.97,0 -9,4.03 -9,9s4.03,9 9,9 9,-4.03 9,-9c0,-0.46 -0.04,-0.92 -0.1,-1.36 -0.98,1.37 -2.58,2.26 -4.4,2.26 -2.98,0 -5.4,-2.42 -5.4,-5.4 0,-1.81 0.89,-3.42 2.26,-4.4C12.92,3.04 12.46,3 12,3z',
+    'bell': 'M12,22c1.1,0 2,-0.9 2,-2h-4c0,1.1 0.89,2 2,2zM18,16v-5c0,-3.07 -1.64,-5.64 -4.5,-6.32V4c0,-0.83 -0.67,-1.5 -1.5,-1.5s-1.5,0.67 -1.5,1.5v0.68C7.63,5.36 6,7.92 6,11v5l-2,2v1h16v-1l-2,-2z',
+    'explicit': 'M19,3H5c-1.1,0 -2,0.9 -2,2v14c0,1.1 0.9,2 2,2h14c1.1,0 2,-0.9 2,-2V5c0,-1.1 -0.9,-2 -2,-2zM15,9h-4v2h4v2h-4v2h4v2H9V7h6v2z',
+    'info': 'M12,2C6.48,2 2,6.48 2,12s4.48,10 10,10 10,-4.48 10,-10S17.52,2 12,2zM13,17h-2v-6h2v6zM13,9h-2V7h2v2z',
+    'tune': 'M3,17v2h6v-2H3zM3,5v2h10V5H3zM13,21v-2h8v-2h-8v-2h-2v6h2zM7,9v2H3v2h4v2h2V9H7zM21,13v-2H11v2h10zM15,9h2V7h4V5h-4V3h-2v6z',
+    'check': 'M9,16.17L4.83,12l-1.42,1.41L9,19 21,7l-1.41,-1.41z',
+    'back': 'M20,11H7.83l5.59,-5.59L12,4l-8,8 8,8 1.41,-1.41L7.83,13H20v-2z',
+}
+
+def icon_xml(path):
+    # 44dp like the settings row icon box; the 24-unit glyph sits centred with a 10-unit margin.
+    return ('<?xml version="1.0" encoding="utf-8"?>\n'
+            '<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="44.0dip" android:height="44.0dip" '
+            'android:viewportWidth="44.0" android:viewportHeight="44.0">\n'
+            '    <group android:translateX="10.0" android:translateY="10.0">\n'
+            '        <path android:fillColor="#ffe8e6f0" android:pathData="%s" />\n'
+            '    </group>\n</vector>\n' % path)
+
+LOADER_ICON = """
+    # Settings icons: "mdx-icon:<name>" draws res/drawable/mdx_set_<name> (never a network request).
+    if-eqz p0, :mdx_icon_done
+    if-eqz p1, :mdx_icon_done
+    const-string v0, "mdx-icon:"
+    invoke-virtual {p1, v0}, Ljava/lang/String;->startsWith(Ljava/lang/String;)Z
+    move-result v1
+    if-eqz v1, :mdx_icon_done
+    const/16 v0, 0x9
+    invoke-virtual {p1, v0}, Ljava/lang/String;->substring(I)Ljava/lang/String;
+    move-result-object v0
+    const-string v1, "mdx_set_"
+    invoke-virtual {v1, v0}, Ljava/lang/String;->concat(Ljava/lang/String;)Ljava/lang/String;
+    move-result-object v0
+    invoke-static {p0, v0}, Lcom/melodix/music/NativeImageLoader;->drawableId(Landroid/widget/ImageView;Ljava/lang/String;)I
+    move-result v1
+    if-eqz v1, :mdx_icon_done
+    invoke-static {}, Lcom/squareup/picasso/Picasso;->get()Lcom/squareup/picasso/Picasso;
+    move-result-object v0
+    invoke-virtual {v0, p0}, Lcom/squareup/picasso/Picasso;->cancelRequest(Landroid/widget/ImageView;)V
+    invoke-virtual {p0, v1}, Landroid/widget/ImageView;->setImageResource(I)V
+    return-void
+    :mdx_icon_done
+"""
+
+SHELL_EVAL = """    const-string v5, "native_ui_shell.js"
+
+    invoke-static {v5}, Lm9;->d(Ljava/lang/String;)Ljava/lang/String;
+
+    move-result-object v5
+
+    invoke-virtual {v0, v5, v8}, Landroid/webkit/WebView;->evaluateJavascript(Ljava/lang/String;Landroid/webkit/ValueCallback;)V
+"""
+
+def settings_extras(root, settings_src):
+    # 1. The settings code as its own asset, evaluated by the WebView right after the shell.
+    asset = ('(function(){"use strict";if(window.__mdxSettingsStarted)return;var api=window.__sfSettingsApi;if(!api)return;'
+             'window.__mdxSettingsStarted=true;(function(sendNativeUiData,buildSpotifySettingsRows){\n'
+             + settings_src + '\n})(api.send,api.base);})();\n')
+    (root/'assets/melodix_settings.js').write_text(asset, encoding='utf8')
+    client = root/'smali/c91.smali'; c = client.read_text(encoding='utf8')
+    c = one(c, SHELL_EVAL, SHELL_EVAL + '\n' + SHELL_EVAL.replace('"native_ui_shell.js"', '"melodix_settings.js"'))
+    client.write_text(c, encoding='utf8')
+    # 2. Icons: vector drawables plus one branch at the top of NativeImageLoader.load.
+    for name, path in ICONS.items():
+        (root/('res/drawable/mdx_set_%s.xml' % name)).write_text(icon_xml(path), encoding='utf8')
+    loader = root/'smali/com/melodix/music/NativeImageLoader.smali'; l = loader.read_text(encoding='utf8')
+    head, n = re.subn(r'(\.method public static load\(Landroid/widget/ImageView;Ljava/lang/String;I\)V\n    \.locals ([2-9]|\d\d)\n)',
+                      lambda m: m.group(1) + LOADER_ICON, l)
+    if n != 1: raise ValueError('unexpected image loader; no icon hook')
+    loader.write_text(head, encoding='utf8')
+
 def apply(root):
     p=root/'assets/native_ui_shell.js';raw=p.read_bytes()
     if hashlib.sha256(raw).hexdigest()!=EXPECTED: raise ValueError('unexpected shell input; no changes made')
@@ -46,7 +127,9 @@ def apply(root):
     prefetch=prefetch+'\n'+paging_bytes.decode('utf8')
     settings_bytes=(HERE/'preview-settings.js').read_bytes()
     if hashlib.sha256(settings_bytes).hexdigest()!=SETTINGS_SHA: raise ValueError('unexpected settings helper; no changes made')
-    prefetch=prefetch+'\n'+settings_bytes.decode('utf8')
+    # The settings code lives in its own asset (melodix_settings.js, see settings_extras): the shell is at its
+    # single-evaluation ceiling. The shell only exposes the two functions the settings code needs.
+    prefetch=prefetch+'\nwindow.__sfSettingsApi = {send: sendNativeUiData, base: buildSpotifySettingsRows};'
     s=raw.decode('utf8'); helper=liked_bytes.decode('utf8')+'\n'+prefetch+'\n'+helper_bytes.decode('utf8')
     # The upstream recovery loop used to leave a definitively failed script
     # node in place forever. Retry only an explicit resource-load failure;
@@ -423,6 +506,7 @@ def apply(root):
         window.__sfUserRequestedPause = false;""")
     rows.write_text(r,encoding='utf8')
     p.write_text(s,encoding='utf8')
+    settings_extras(root, settings_bytes.decode('utf8'))
     # Separate player presentation, with pinned inputs and no playback changes.
     import importlib.util
     visual=HERE/'apply_preview_player_visual.py'

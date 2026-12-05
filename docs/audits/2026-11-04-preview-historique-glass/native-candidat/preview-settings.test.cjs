@@ -11,9 +11,10 @@ function setup(opts={}){
  const q=node({tagName:'SELECT',attrs:{'aria-label':'Qualité du streaming'},options:[{value:'a',textContent:'Automatique'},{value:'h',textContent:'Élevée'}],selectedIndex:0,events:0,dispatchEvent(){this.events++;}});
  const lang=node({tagName:'SELECT',attrs:{'aria-label':'Langue'},options:Array.from({length:30},(_,i)=>({value:'l'+i,textContent:'L'+i})),selectedIndex:0});
  const locked=node({tagName:'INPUT',id:'ex',checked:true,disabled:true,attrs:{}});
+ const vol=['Fort','Normal'].map((l,i)=>node({tagName:'INPUT',type:'radio',name:'vl',checked:i===1,attrs:{'aria-label':l},clicks:0,click(){vol.forEach(r=>r.checked=false);this.checked=true;this.clicks++;},closest:()=>({getAttribute:k=>k==='aria-label'?'Niveau du volume':null,querySelector:()=>null})}));
  const labels={cf:{textContent:'Fondu enchaîné'},ex:{textContent:'Contenu explicite'}};
- const controls=[cross,norm,q,lang,locked];
- const main={querySelectorAll:(s)=>s.startsWith('h1')?order.filter(o=>o.tag):path_==='/preferences'?controls:[]};
+ const controls=[cross,norm,q,lang,locked,...vol];
+ const main={querySelectorAll:(s)=>s.startsWith('h1')?order.filter(o=>o.tag):path_!=='/preferences'?[]:s==='input[type="radio"]'?vol:controls};
  const w={localStorage:{getItem:k=>storage[k]||null,setItem:(k,v)=>storage[k]=v},CSS:{escape:s=>s},
   location:{get pathname(){return path_;}},
   history:{state:null,pushState(_,__,p){path_=p;},back(){path_='/playlist/P1';}},
@@ -30,16 +31,18 @@ function setup(opts={}){
  new Function('window','document','sendNativeUiData','buildSpotifySettingsRows',src)(w,document,(k,rows)=>sent.push([k,rows]),()=>base.map(r=>Object.assign({},r)));
  const run=()=>{for(let i=0;i<200&&timers.length;i++)timers.shift()();};
  run();// installs the wrappers
- return {w,sent,run,cross,norm,q,lang,locked,toggled,storage,path:()=>path_};
+ return {w,sent,run,cross,norm,q,lang,locked,vol,toggled,storage,path:()=>path_};
 }
 test('settings: real Spotify preferences are read, listed by section, and the WebView goes back',()=>{
  const x=setup();x.w.__sfNativeSettingsRequest(1);
  assert.equal(x.sent[0][1].find(r=>/Chargement/.test(r.title)).uri,'','loading row first, not tappable');
  x.run();const rows=x.sent.at(-1)[1];
- assert.deepEqual(rows.map(r=>r.title),['Mon compte','Se déconnecter','Minuteur de veille','Fondu enchaîné','Normaliser le volume','Qualité du streaming','Langue','Contenu explicite','Melodix • Client Spotify Natif']);
+ assert.deepEqual(rows.map(r=>r.title),['Mon compte','Se déconnecter','Minuteur de veille','Fondu enchaîné','Normaliser le volume','Qualité du streaming','Langue','Contenu explicite','Niveau du volume','Melodix • Client Spotify Natif']);
  assert.equal(rows[3].section,'Lecture');assert.equal(rows[5].section,'Qualité audio');
  assert.equal(rows[3].settingValue,'OFF');assert.equal(rows[4].settingValue,'ON');assert.equal(rows[5].settingValue,'Automatique');
- assert.equal(rows[6].uri,'','language list is not changed from Melodix (would reload Spotify)');assert.equal(rows[7].uri,'','disabled setting is not tappable');
+ assert.ok(rows[6].uri.startsWith('spotify:settings:sp'),'language list is changeable from Melodix (user request)');assert.equal(rows[7].uri,'','a control Spotify disables is not tappable');
+ assert.equal(rows[8].settingValue,'Normal','radio group read as one setting with its checked option');
+ assert.ok(rows.every(r=>/^mdx-icon:/.test(r.image)),'every row has an icon');
  assert.ok(!rows.some(r=>r.settingValue==='Indisponible'),'old fake rows removed');
  assert.equal(x.path(),'/playlist/P1','back where it was');
 });
@@ -49,7 +52,9 @@ test('settings: a tap changes exactly that setting and nothing on its own',()=>{
  const uri=x.sent.at(-1)[1].find(r=>r.title==='Fondu enchaîné').uri;x.w.__sfToggleSpotifySetting(uri);x.run();
  assert.equal(x.cross.checked,true);assert.equal(x.norm.attrs['aria-checked'],'true','other switch untouched');
  assert.equal(x.sent.at(-1)[1].find(r=>r.title==='Fondu enchaîné').settingValue,'ON');
- x.w.__sfToggleSpotifySetting(x.sent.at(-1)[1].find(r=>r.title==='Qualité du streaming').uri);x.run();
+ x.w.__sfToggleSpotifySetting(x.sent.at(-1)[1].find(r=>r.title==='Qualité du streaming').uri);
+ const pick=x.sent.at(-1)[1];assert.equal(pick[0].uri,'spotify:settings:back','a list opens its picker');assert.equal(x.q.events,0,'opening the picker changes nothing');
+ x.w.__sfToggleSpotifySetting(pick.find(r=>r.title==='Élevée').uri);x.run();
  assert.equal(x.q.selectedIndex,1);assert.equal(x.q.events,1);
  x.w.__sfToggleSpotifySetting('spotify:settings:logout');assert.deepEqual(x.toggled,['spotify:settings:logout'],'Melodix rows keep their own action');
  x.w.__sfToggleSpotifySetting('spotify:settings:sp6');x.run();assert.equal(x.locked.checked,true,'locked setting never clicked');
@@ -79,4 +84,17 @@ test('settings: the sleep timer row uses an id the native tap handler forwards',
  assert.ok(row.uri.startsWith('spotify:settings:'),'native openNativeRow only forwards spotify:settings:* to __sfToggleSpotifySetting');
  x.w.clearTimeout=()=>{};x.w.__sfToggleSpotifySetting(row.uri);
  assert.equal(x.sent.at(-1)[1].find(r=>r.title==='Minuteur de veille').settingValue,'15 min');
+});
+test('settings: language and radio options are chosen from a picker, back leaves without change',()=>{
+ const x=setup();x.w.__sfNativeSettingsRequest(1);x.run();
+ x.w.__sfToggleSpotifySetting(x.sent.at(-1)[1].find(r=>r.title==='Langue').uri);
+ let pick=x.sent.at(-1)[1];assert.equal(pick.length,31);assert.equal(pick.find(r=>r.title==='L0').settingValue,'Actuel');
+ assert.equal(pick.find(r=>r.title==='L5').subtitle,'Spotify se rechargera');
+ x.w.__sfToggleSpotifySetting('spotify:settings:back');assert.ok(x.sent.at(-1)[1].some(r=>r.title==='Langue'),'back to the list');assert.equal(x.lang.selectedIndex,0);
+ x.w.__sfToggleSpotifySetting(x.sent.at(-1)[1].find(r=>r.title==='Langue').uri);
+ x.w.__sfToggleSpotifySetting(x.sent.at(-1)[1].find(r=>r.title==='L5').uri);x.run();assert.equal(x.lang.selectedIndex,5);
+ x.w.__sfToggleSpotifySetting(x.sent.at(-1)[1].find(r=>r.title==='Niveau du volume').uri);
+ x.w.__sfToggleSpotifySetting(x.sent.at(-1)[1].find(r=>r.title==='Fort').uri);x.run();
+ assert.equal(x.vol[0].checked,true);assert.equal(x.vol[0].clicks,1);assert.equal(x.sent.at(-1)[1].find(r=>r.title==='Niveau du volume').settingValue,'Fort');
+ assert.equal(x.path(),'/playlist/P1');
 });
