@@ -203,63 +203,81 @@
         'Autres réglages': ['#8e8e93', 'M19.4 13a7 7 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7 7 0 0 0-1.7-1L15 3h-4l-.4 2.9a7 7 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7 7 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1a7 7 0 0 0 1.7 1L11 21h4l.4-2.9a7 7 0 0 0 1.7-1l2.5 1 2-3.5zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z']
     };
     var mw = {el: null, stack: [], q: '', scroll: {}};
-    // Apple / iOS grouped settings: grey page, rounded cards, green switches, blue actions.
-    // Colours are CSS variables: iOS light palette by default, iOS dark palette when the phone is in dark mode.
-    var MW_CSS = '#mdx-ws{--bg:#f2f2f7;--card:#fff;--label:#000;--sec:#8a8a8e;--hd:#6d6d72;--ter:#c4c4c7;--sep:#c6c6c8;--fill:rgba(118,118,128,.12);' +
-        '--press:#d1d1d6;--accent:#007aff;--green:#34c759;--red:#ff3b30;--bar:rgba(242,242,247,.84);--barsc:rgba(249,249,249,.92);--barln:rgba(60,60,67,.29);' +
-        '--swoff:#e9e9eb;--sheet:rgba(249,249,249,.96);--warnbg:#fff4e0;--warnfg:#9a5b00;--spn:#d1d1d6;--av:#c7c7cc;--top:env(safe-area-inset-top,0px);--bot:env(safe-area-inset-bottom,0px);' +
-        'position:fixed;inset:0;z-index:2147483647;background:var(--bg);color:var(--label);color-scheme:light dark;' +
-        'font:17px/1.29 -apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,Roboto,"Segoe UI",sans-serif;letter-spacing:-.01em;' +
+    // Melodix Glass, like the app's own panels (values from its native drawables): dark shell with grey and blue glows,
+    // translucent glass cards with a hairline edge and a top shine, square glass buttons, a neutral palette (no colour accent).
+    var MW_CSS = '#mdx-ws{--label:#fafafa;--sec:rgba(255,255,255,.6);--hd:rgba(255,255,255,.55);--ter:rgba(255,255,255,.35);--sep:rgba(255,255,255,.08);' +
+        '--card:rgba(255,255,255,.07);--edge:rgba(255,255,255,.12);--shine:linear-gradient(180deg,rgba(255,255,255,.1),rgba(255,255,255,.02) 46%,rgba(255,255,255,0));' +
+        '--fill:rgba(255,255,255,.07);--press:rgba(255,255,255,.1);--accent:#fff;--on:#f5f5f7;--red:#ff6961;--swoff:rgba(255,255,255,.16);--sheet:rgba(22,22,24,.92);' +
+        '--warnbg:rgba(255,179,64,.14);--warnfg:#ffcf7a;--spn:rgba(255,255,255,.2);--av:rgba(255,255,255,.12);--top:env(safe-area-inset-top,0px);--bot:env(safe-area-inset-bottom,0px);' +
+        // native_shell_background: base #181818 > #0a0716 > #06050d, glows #cc898989 top left, #998c8c8c right, #883b5bdb bottom left.
+        '--shell:radial-gradient(380px circle at 76px 38px,rgba(137,137,137,.8),rgba(137,137,137,0)),radial-gradient(340px circle at calc(100% - 34px) 50%,rgba(140,140,140,.6),rgba(140,140,140,0)),' +
+        'radial-gradient(350px circle at 0 100%,rgba(59,91,219,.53),rgba(59,91,219,0)),linear-gradient(180deg,#181818,#0a0716 50%,#06050d);' +
+        'position:fixed;inset:0;z-index:2147483647;background:#06050d;color:var(--label);color-scheme:dark;' +
+        'font:16px/1.3 system-ui,Roboto,"Segoe UI",-apple-system,sans-serif;letter-spacing:0;' +
         'overflow:hidden;-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent;-webkit-text-size-adjust:100%;transform-origin:0 0}' +
         '#mdx-ws *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}#mdx-ws button{-webkit-appearance:none;appearance:none;cursor:pointer}' +
-        '#mdx-ws .pg{position:absolute;inset:0;overflow-y:auto;overscroll-behavior:contain;padding:0 0 calc(40px + var(--bot));background:var(--bg);animation:mwIn .3s cubic-bezier(.2,.8,.2,1)}' +
-        '@keyframes mwIn{from{transform:translateX(24%);opacity:.5}to{transform:none;opacity:1}}' +
-        '#mdx-ws .bar{position:sticky;top:0;z-index:2;display:flex;align-items:center;height:calc(44px + var(--top));padding:var(--top) 8px 0;' +
-        'background:var(--bar);-webkit-backdrop-filter:saturate(180%) blur(20px);backdrop-filter:saturate(180%) blur(20px);border-bottom:.5px solid transparent;transition:border-color .2s,background .2s}' +
-        '#mdx-ws .bar.sc{border-bottom-color:var(--barln);background:var(--barsc)}' +
-        '#mdx-ws .bk{position:relative;z-index:1;color:var(--accent);font:inherit;background:none;border:0;padding:8px 6px;display:flex;align-items:center;gap:5px;max-width:42%;white-space:nowrap}' +
-        '#mdx-ws .bk svg{flex:none}#mdx-ws .bk span{overflow:hidden;text-overflow:ellipsis}' +
-        '#mdx-ws h1{font-size:34px;font-weight:700;line-height:1.2;letter-spacing:.01em;margin:2px 16px 12px;overflow-wrap:break-word}' +
-        '#mdx-ws .sr{margin:0 16px 22px;display:flex;align-items:center;gap:6px;height:36px;padding:0 8px;background:var(--fill);border-radius:10px;color:var(--sec)}' +
-        '#mdx-ws .sr svg{flex:none}#mdx-ws .sr input{flex:1;min-width:0;padding:0;background:none;border:0;outline:0;color:var(--label);font:inherit}#mdx-ws .sr input::placeholder{color:var(--sec)}' +
-        '#mdx-ws .hd{margin:24px 32px 7px;font-size:13px;line-height:1.3;color:var(--hd);text-transform:uppercase;letter-spacing:0}' +
-        '#mdx-ws mark{background:none;color:var(--accent);font-weight:600}' +
-        '#mdx-ws .sg{display:flex;flex-wrap:wrap;gap:8px;margin:8px 16px}#mdx-ws .chip{background:var(--card);color:var(--accent);border:0;border-radius:18px;padding:7px 14px;font:inherit;font-size:15px;margin:10px 16px 0}#mdx-ws .sg .chip{margin:0}' +
-        '#mdx-ws div.off{margin:0 16px 14px;padding:11px 14px;border-radius:10px;background:var(--warnbg);color:var(--warnfg);font-size:15px}' +
-        '#mdx-ws .ft{margin:8px 32px 0;font-size:13px;line-height:1.35;color:var(--sec)}' +
-        '#mdx-ws .gr{margin:0 16px;background:var(--card);border-radius:10px;overflow:hidden}' +
-        '#mdx-ws .rw{display:flex;align-items:center;min-height:46px;padding:0 0 0 16px;gap:12px;position:relative;width:100%;background:var(--card);border:0;color:inherit;font:inherit;text-align:left;transition:background .2s}' +
+        '#mdx-ws .pg{position:absolute;inset:0;overflow-y:auto;overscroll-behavior:contain;padding:0 0 calc(40px + var(--bot));background:var(--shell);z-index:1;will-change:transform}' +
+        // Push / pop: the new page slides over the old one, which drifts a third of the way and dims.
+        '#mdx-ws .pg.in{animation:mwPush .46s cubic-bezier(.32,.72,0,1);box-shadow:-12px 0 36px rgba(0,0,0,.45)}#mdx-ws .pg.pin{animation:mwPopIn .46s cubic-bezier(.32,.72,0,1)}' +
+        '#mdx-ws .lvh{position:absolute;inset:0;pointer-events:none}#mdx-ws .pg.lv{pointer-events:none;animation:mwOutL .46s cubic-bezier(.32,.72,0,1) forwards}' +
+        '#mdx-ws .pg.lv.bw{box-shadow:-12px 0 36px rgba(0,0,0,.45);animation-name:mwOutR}' +
+        '@keyframes mwPush{from{transform:translateX(100%)}}@keyframes mwPopIn{from{transform:translateX(-30%);filter:brightness(.6)}}' +
+        '@keyframes mwOutL{to{transform:translateX(-30%);filter:brightness(.6)}}@keyframes mwOutR{to{transform:translateX(100%)}}' +
+        // First open: the Glass shell shows at once (nothing of the web page behind), then the title, search and cards rise in one after the other.
+        '#mdx-ws .pg.rise>:not(.bar){animation:mwRise .55s cubic-bezier(.2,.9,.25,1) both;animation-delay:calc(var(--i,0) * 35ms)}' +
+        '@keyframes mwRise{from{transform:translateY(18px);opacity:0}}' +
+        // Header like the shell's: a square glass back button, the title beside it once the large title has scrolled away.
+        '#mdx-ws .bar{position:sticky;top:0;z-index:2;display:flex;align-items:center;height:calc(64px + var(--top));padding:var(--top) 12px 0;' +
+        'background:transparent;border-bottom:1px solid transparent;transition:border-color .25s,background .25s}' +
+        '#mdx-ws .bar.sc{border-bottom-color:var(--sep);background:rgba(10,8,20,.55);-webkit-backdrop-filter:blur(24px) saturate(160%);backdrop-filter:blur(24px) saturate(160%)}' +
+        '#mdx-ws .bk{position:relative;z-index:1;flex:none;width:48px;height:48px;color:var(--label);background:var(--shine),rgba(255,255,255,.11);border:1px solid rgba(255,255,255,.165);border-radius:14px;' +
+        'display:flex;align-items:center;justify-content:center;padding:0;transition:transform .25s cubic-bezier(.3,1.5,.5,1),background .2s}#mdx-ws .bk:active{transform:scale(.92);background:rgba(255,255,255,.2)}' +
+        '#mdx-ws .bk svg{flex:none}#mdx-ws .bk span{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}' +
+        '#mdx-ws h1{font-size:30px;font-weight:700;line-height:1.2;letter-spacing:-.01em;margin:6px 16px 16px;overflow-wrap:break-word;color:var(--label)}' +
+        '#mdx-ws .sr{margin:0 16px 22px;display:flex;align-items:center;gap:8px;height:46px;padding:0 16px;background:var(--shine),rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.14);border-radius:999px;color:var(--sec);transition:box-shadow .2s,border-color .2s}' +
+        '#mdx-ws .sr:focus-within{border-color:#949494;box-shadow:0 0 0 1px #949494}' +
+        '#mdx-ws .sr svg{flex:none}#mdx-ws .sr svg path{fill:rgba(255,255,255,.6)}#mdx-ws .sr input{flex:1;min-width:0;padding:0;background:none;border:0;outline:0;color:var(--label);font:inherit;caret-color:#fff}#mdx-ws .sr input::placeholder{color:var(--sec)}' +
+        '#mdx-ws .hd{margin:26px 20px 9px;font-size:12px;line-height:1.3;color:var(--hd);text-transform:uppercase;letter-spacing:.14em;font-weight:600}' +
+        '#mdx-ws mark{background:rgba(255,255,255,.16);color:#fff;border-radius:4px;padding:0 1px;font-weight:600}' +
+        '#mdx-ws .sg{display:flex;flex-wrap:wrap;gap:8px;margin:8px 16px}#mdx-ws .chip{background:var(--shine),rgba(255,255,255,.1);color:var(--label);border:1px solid rgba(255,255,255,.12);border-radius:14px;padding:8px 14px;font:inherit;font-size:14px;margin:10px 16px 0}#mdx-ws .sg .chip{margin:0}' +
+        '#mdx-ws div.off{margin:0 16px 14px;padding:12px 16px;border-radius:18px;background:var(--warnbg);border:1px solid rgba(255,179,64,.25);color:var(--warnfg);font-size:14px}' +
+        '#mdx-ws .ft{margin:10px 20px 0;font-size:13px;line-height:1.4;color:rgba(255,255,255,.5)}' +
+        '#mdx-ws .gr{margin:0 16px;background:var(--shine),var(--card);border:1px solid var(--edge);border-radius:20px;overflow:hidden;box-shadow:0 10px 30px rgba(0,0,0,.18)}' +
+        '#mdx-ws .rw{display:flex;align-items:center;min-height:56px;padding:0 0 0 14px;gap:14px;position:relative;width:100%;background:transparent;border:0;color:inherit;font:inherit;text-align:left;transition:background .25s}' +
         '#mdx-ws .rw:active{background:var(--press);transition:none}#mdx-ws .rw.off{opacity:.45}' +
-        '@media (prefers-reduced-motion: reduce){#mdx-ws *{animation:none!important;transition:none!important}}' +
-        '#mdx-ws .ic{flex:none;width:29px;height:29px;border-radius:7px;display:flex;align-items:center;justify-content:center}#mdx-ws .ic svg{width:18px;height:18px;fill:#fff}' +
-        '#mdx-ws .tx{flex:1;min-width:0;align-self:stretch;padding:11px 16px 11px 0;display:flex;align-items:center;gap:8px;border-bottom:.5px solid var(--sep)}' +
-        '#mdx-ws .rw:last-child .tx{border-bottom:0}#mdx-ws .lb{flex:1;min-width:0;overflow-wrap:break-word}' +
-        '#mdx-ws .st{display:block;font-size:13px;line-height:1.3;color:var(--sec);margin-top:2px}' +
+        '@media (prefers-reduced-motion: reduce){#mdx-ws,#mdx-ws *{animation:none!important;transition:none!important}#mdx-ws .lvh{display:none}}' +
+        // Icons sit on a small glass tile; their category colour is only a tint, the glyph stays white.
+        '#mdx-ws .ic{flex:none;width:34px;height:34px;border-radius:11px;display:flex;align-items:center;justify-content:center;background:rgba(255,255,255,.1);' +
+        'background:linear-gradient(150deg,color-mix(in srgb,var(--tint,#fff) 42%,transparent),rgba(255,255,255,.06));border:1px solid rgba(255,255,255,.14);transition:transform .25s cubic-bezier(.3,1.5,.5,1)}' +
+        '#mdx-ws .rw:active .ic{transform:scale(.88);transition-duration:.08s}#mdx-ws .ic svg{width:18px;height:18px;fill:rgba(255,255,255,.95)}' +
+        '#mdx-ws .tx{flex:1;min-width:0;align-self:stretch;padding:12px 16px 12px 0;display:flex;align-items:center;gap:8px;border-bottom:1px solid var(--sep)}' +
+        '#mdx-ws .rw:last-child .tx{border-bottom:0}#mdx-ws .lb{flex:1;min-width:0;overflow-wrap:break-word;font-weight:500}' +
+        '#mdx-ws .st{display:block;font-size:13px;line-height:1.3;color:var(--sec);margin-top:3px;font-weight:400}' +
         '#mdx-ws .vl{flex:none;max-width:46%;color:var(--sec);text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
-        '#mdx-ws .cv{flex:none;position:relative;width:8px;height:14px;font-size:0;margin-left:2px}#mdx-ws .cv:after{content:"";position:absolute;left:-1px;top:3.5px;width:7px;height:7px;border:solid var(--ter);border-width:2px 2px 0 0;border-radius:1px;transform:rotate(45deg)}#mdx-ws .ck{flex:none;color:var(--accent);font-weight:600}' +
+        '#mdx-ws .cv{flex:none;position:relative;width:8px;height:14px;font-size:0;margin-left:2px}#mdx-ws .cv:after{content:"";position:absolute;left:-1px;top:3.5px;width:7px;height:7px;border:solid var(--ter);border-width:2px 2px 0 0;border-radius:1px;transform:rotate(45deg)}#mdx-ws .cv{transition:transform .25s}#mdx-ws .rw:active .cv{transform:translateX(3px)}' +
+        '#mdx-ws .ck{flex:none;color:var(--accent);font-weight:700;animation:mwCk .35s cubic-bezier(.3,1.7,.5,1) both}@keyframes mwCk{from{transform:scale(.3);opacity:0}}' +
         '#mdx-ws .dg .lb{color:var(--red)}' +
-        '#mdx-ws .bt{position:absolute;left:30%;right:30%;text-align:center;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;opacity:0;transition:opacity .15s;pointer-events:none}#mdx-ws .bt.vis{opacity:1}' +
-        '#mdx-ws .cx{flex:none;background:#8e8e93;color:#fff;border:0;border-radius:50%;width:17px;height:17px;font-size:14px;line-height:17px;padding:0}#mdx-ws .lk{display:flex}' +
-        '#mdx-ws .ld{display:flex;align-items:center;gap:10px;margin-top:18px}#mdx-ws .spn{width:18px;height:18px;border:2px solid var(--spn);border-top-color:#8e8e93;border-radius:50%;animation:mwSp .8s linear infinite}@keyframes mwSp{to{transform:rotate(360deg)}}' +
-        '#mdx-ws .tt{position:absolute;left:50%;bottom:calc(36px + var(--bot));transform:translateX(-50%);z-index:6;max-width:90%;background:rgba(30,30,30,.92);color:#fff;font-size:15px;padding:10px 18px;border-radius:20px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;animation:mwPop .2s ease-out}' +
-        '@keyframes mwPop{from{opacity:0;transform:translate(-50%,8px)}to{opacity:1;transform:translateX(-50%)}}' +
-        '#mdx-ws .as{position:absolute;inset:0;z-index:5;background:rgba(0,0,0,.4);display:flex;align-items:flex-end;animation:mwFade .2s}@keyframes mwFade{from{opacity:0}}' +
-        '#mdx-ws .asb{width:100%;padding:8px 8px calc(16px + var(--bot));animation:mwUp .25s cubic-bezier(.2,.8,.2,1)}@keyframes mwUp{from{transform:translateY(100%)}to{transform:none}}' +
-        '#mdx-ws .as .gr{margin:0 0 8px;border-radius:14px;background:var(--sheet)}#mdx-ws .as .rw{justify-content:center;min-height:57px;padding:0;background:transparent}' +
-        '#mdx-ws .as .rw:active{background:var(--press)}#mdx-ws .as .lb{flex:none;text-align:center;font-size:20px}' +
-        '#mdx-ws .asc{background:var(--card);border-radius:14px;color:var(--accent);font-weight:600}' +
-        '#mdx-ws .pf{min-height:78px}#mdx-ws .pf .lb{font-size:20px;font-weight:500}#mdx-ws .av{flex:none;width:58px;height:58px;border-radius:50%;overflow:hidden;background:var(--av);color:#fff;display:flex;align-items:center;justify-content:center;font-size:24px;font-weight:600}#mdx-ws .av img{width:100%;height:100%;object-fit:cover}' +
-        '#mdx-ws .sw{flex:none;width:51px;height:31px;border-radius:16px;background:var(--swoff);position:relative;transition:background .25s}' +
-        '#mdx-ws .sw:after{content:"";position:absolute;top:2px;left:2px;width:27px;height:27px;border-radius:50%;background:#fff;box-shadow:0 3px 8px rgba(0,0,0,.15),0 1px 1px rgba(0,0,0,.16);transition:transform .25s cubic-bezier(.3,.7,.4,1)}' +
-        '#mdx-ws .sw.on{background:var(--green)}#mdx-ws .sw.on:after{transform:translateX(20px)}' +
-        // iOS dark grouped palette when the phone is in dark mode: same layout, only the colours change.
-        '@media (prefers-color-scheme: dark){#mdx-ws{--bg:#000;--card:#1c1c1e;--label:#fff;--sec:#8d8d93;--hd:#8d8d93;--ter:#5a5a5f;--sep:#38383a;--fill:rgba(118,118,128,.24);' +
-        '--press:#3a3a3c;--accent:#0a84ff;--green:#30d158;--red:#ff453a;--bar:rgba(0,0,0,.8);--barsc:rgba(22,22,24,.9);--barln:rgba(84,84,88,.6);' +
-        '--swoff:#39393d;--sheet:rgba(44,44,46,.96);--warnbg:#3a2a0a;--warnfg:#ffb340;--spn:#3a3a3c;--av:#636366}}';
+        '#mdx-ws .bt{position:absolute;left:76px;right:16px;bottom:0;height:64px;line-height:64px;text-align:left;font-size:20px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;opacity:0;transform:translateY(6px);transition:opacity .2s,transform .25s;pointer-events:none}#mdx-ws .bt.vis{opacity:1;transform:none}' +
+        '#mdx-ws .cx{flex:none;background:rgba(255,255,255,.3);color:#111;border:0;border-radius:50%;width:18px;height:18px;font-size:14px;line-height:18px;padding:0}#mdx-ws .lk{display:flex}' +
+        '#mdx-ws .ld{display:flex;align-items:center;gap:10px;margin-top:18px}#mdx-ws .spn{width:18px;height:18px;border:2px solid var(--spn);border-top-color:#fff;border-radius:50%;animation:mwSp .8s linear infinite}@keyframes mwSp{to{transform:rotate(360deg)}}' +
+        // Toast and action sheet use the mini player's glass (#f2161618, 24 dp corners, hairline edge).
+        '#mdx-ws .tt{position:absolute;left:50%;bottom:calc(36px + var(--bot));transform:translateX(-50%);z-index:6;max-width:90%;background:rgba(22,22,24,.9);border:1px solid rgba(255,255,255,.14);-webkit-backdrop-filter:blur(24px) saturate(160%);backdrop-filter:blur(24px) saturate(160%);color:#fff;font-size:15px;padding:12px 20px;border-radius:24px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;box-shadow:0 12px 32px rgba(0,0,0,.4);animation:mwPop .45s cubic-bezier(.3,1.5,.5,1)}' +
+        '@keyframes mwPop{from{opacity:0;transform:translate(-50%,16px) scale(.85)}to{opacity:1;transform:translateX(-50%)}}' +
+        '#mdx-ws .as{position:absolute;inset:0;z-index:5;background:rgba(0,0,0,.5);display:flex;align-items:flex-end;justify-content:center;animation:mwFade .25s}@keyframes mwFade{from{opacity:0}}' +
+        '#mdx-ws .asb{width:100%;max-width:560px;padding:8px 10px calc(16px + var(--bot));animation:mwUp .42s cubic-bezier(.32,.72,0,1)}@keyframes mwUp{from{transform:translateY(100%)}to{transform:none}}' +
+        '#mdx-ws .as .gr{margin:0 0 10px;border-radius:24px;background:var(--shine),var(--sheet);-webkit-backdrop-filter:blur(24px) saturate(160%);backdrop-filter:blur(24px) saturate(160%)}#mdx-ws .as .rw{justify-content:center;min-height:58px;padding:0;background:transparent}' +
+        '#mdx-ws .as .rw:active{background:var(--press)}#mdx-ws .as .lb{flex:none;text-align:center;font-size:18px}' +
+        '#mdx-ws .asc{background:var(--shine),var(--sheet);border:1px solid var(--edge);border-radius:24px;color:var(--accent);font-weight:600}' +
+        '#mdx-ws .pf{min-height:84px}#mdx-ws .pf .lb{font-size:20px;font-weight:600}#mdx-ws .av{flex:none;width:58px;height:58px;border-radius:50%;overflow:hidden;background:var(--av);border:1px solid rgba(255,255,255,.18);color:#fff;display:flex;align-items:center;justify-content:center;font-size:24px;font-weight:600}#mdx-ws .av img{width:100%;height:100%;object-fit:cover}' +
+        // Switch in the shell's neutral palette: white track and dark knob when on, glass track when off.
+        '#mdx-ws .sw{flex:none;width:52px;height:32px;border-radius:16px;background:var(--swoff);box-shadow:inset 0 0 0 1px rgba(255,255,255,.12);position:relative;transition:background .25s,box-shadow .25s}' +
+        '#mdx-ws .sw:after{content:"";position:absolute;top:3px;left:3px;width:26px;height:26px;border-radius:13px;background:#fff;box-shadow:0 3px 8px rgba(0,0,0,.35);transition:transform .35s cubic-bezier(.3,1.35,.5,1),width .2s ease,background .25s}' +
+        '#mdx-ws .sw.on{background:var(--on);box-shadow:0 0 18px rgba(255,255,255,.22)}#mdx-ws .sw.on:after{transform:translateX(20px);background:#161618}' +
+        '#mdx-ws .rw:active .sw:after{width:32px}#mdx-ws .rw:active .sw.on:after{transform:translateX(14px)}';
     function mwH(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
     function mwIcon(cat) {
         var d = mwIco[cat] || mwIco['Autres réglages'], box = mwH('span', 'ic');
-        box.style.background = d[0];
+        box.style.setProperty('--tint', d[0]);
         box.innerHTML = '<svg viewBox="0 0 24 24"><path d="' + d[1] + '"/></svg>';
         return box;
     }
@@ -339,13 +357,14 @@
     function mwDraw() {
         if (!mw.el) return;
         var top = mw.stack[mw.stack.length - 1], page = mwH('div', 'pg'), bar = mwH('div', 'bar'), back = mwH('button', 'bk'), all = msAll();
-        back.innerHTML = '<svg width="13" height="21" viewBox="0 0 13 21"><path d="M11 2 3 10.5 11 19" stroke="currentColor" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+        back.innerHTML = '<svg width="24" height="24" viewBox="0 0 24 24"><path fill="currentColor" d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20z"/></svg>';
         back.appendChild(mwH('span', '', !top ? 'Melodix' : (top.mxPick) ? 'Melodix' : (top.pick || top.sleep) && mw.stack.length > 1 && mw.stack[mw.stack.length - 2].cat != null ? msCatName(mw.stack[mw.stack.length - 2].cat) : 'Paramètres'));
         back.onclick = window.__mdxWebSettingsBack; back.setAttribute('aria-label', 'Retour');
         // iOS: the large title collapses into the bar on scroll; a tap on the bar scrolls back to the top.
         var small = mwH('span', 'bt', !top ? 'Paramètres' : top.mx ? 'Melodix' : top.mxPick ? top.mxPick[1] : top.sleep ? 'Minuteur de veille' : top.pick ? top.pick.title : msCatName(top.cat));
         bar.appendChild(small);
-        page.addEventListener('scroll', function() { small.classList.toggle('vis', page.scrollTop > 50); bar.classList.toggle('sc', page.scrollTop > 4); }, {passive: true});
+        page.addEventListener('scroll', function() { small.classList.toggle('vis', page.scrollTop > 50); bar.classList.toggle('sc', page.scrollTop > 4);
+            var h = page.querySelector('h1'); if (h) h.style.opacity = String(Math.max(0, 1 - page.scrollTop / 48)); }, {passive: true});
         bar.addEventListener('click', function(e) { if (e.target === bar || e.target === small) page.scrollTo({top: 0, behavior: 'smooth'}); });
         bar.appendChild(back); page.appendChild(bar);
         if (window.navigator.onLine === false) page.appendChild(mwH('div', 'off', 'Hors connexion : les réglages Spotify ne peuvent pas être modifiés.'));
@@ -370,6 +389,8 @@
             var body = mwH('div');
             var fill = function() {
                 body.textContent = ''; var q = mw.q.trim().toLowerCase();
+                // Results are filled in place on each key: a short fade, unless the phone asks for reduced motion.
+                if (body.animate && !(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)) body.animate([{opacity: 0, transform: 'translateY(4px)'}, {opacity: 1, transform: 'none'}], {duration: 220, easing: 'ease-out'});
                 if (q) {
                     var hits = all.filter(function(r) { var st = mwSetting(r); return (r.title + ' ' + (r.section || '') + ' ' + msCatName(msCatOf(r)) + ' ' + (st && st.options ? st.options.join(' ') : '')).toLowerCase().indexOf(q) >= 0; });
                     var mxp = mwPrefs(), mxHits = !mxp ? [] : MW_CHOICES.map(function(c) { return [c[0], c[1]]; })
@@ -547,9 +568,28 @@
         var old = mw.el.querySelector('.pg'), d = mw.stack.length, same = old && old.__mwKey === d;
         if (old) mw.scroll[old.__mwKey] = old.scrollTop;
         var y = same ? old.scrollTop : old && old.__mwKey > d ? mw.scroll[d] || 0 : 0;
-        if (same) page.style.animation = 'none';
-        if (old) old.remove();
-        page.__mwKey = mw.stack.length; mw.el.appendChild(page); page.scrollTop = y;
+        page.__mwKey = d;
+        if (old && !same) { page.classList.add(old.__mwKey > d ? 'pin' : 'in'); mwLeave(old, old.__mwKey > d); }
+        else if (old) old.remove();
+        else { page.classList.add('rise'); [].forEach.call(page.children, function(c, i) { c.style.setProperty('--i', String(Math.min(i, 12))); }); }
+        mw.el.appendChild(page);
+        page.scrollTop = y;
+    }
+    // iOS push / pop: the page being left slides away under (push) or over (pop) the new one. It is moved into a
+    // shadow root for that moment, so it is only a picture: nothing in it can be found, tapped or read as the current page.
+    function mwLeave(old, back) {
+        [].forEach.call(mw.el.querySelectorAll('.lvh'), function(h) { h.remove(); });
+        var y = old.scrollTop, host = mwH('div', 'lvh');
+        if (!host.attachShadow) return old.remove();
+        var root = host.attachShadow({mode: 'open'}), frame = mwH('div'), css = mwH('style');
+        css.textContent = MW_CSS + '#mdx-ws{position:absolute;animation:none;background:none}';
+        frame.id = 'mdx-ws'; root.appendChild(css); root.appendChild(frame);
+        host.style.zIndex = back ? '2' : '0'; host.setAttribute('aria-hidden', 'true'); host.inert = true;
+        old.classList.add('lv'); if (back) old.classList.add('bw');
+        frame.appendChild(old); mw.el.appendChild(host); old.scrollTop = y;
+        var gone = function() { host.remove(); };
+        old.addEventListener('animationend', function(e) { if (e.target === old) gone(); });
+        window.setTimeout(gone, 700);
     }
     // The WebView may lay the page out wider than the screen. Size the settings to the visible area (visualViewport),
     // at the phone's own CSS width: scaled up only when that area is a zoomed-out desktop-width layout.

@@ -292,16 +292,20 @@ test('web settings: without the haptic bridge (older app) a switch still changes
  const f=()=>rows().find(r=>/Fondu/.test(r.textContent));f().click();x.run();
  assert.equal(x.cross.checked,true);assert.equal(f().getAttribute('aria-checked'),'true');assert.equal(vibrates,0);
 });
-test('web settings (iOS): light grouped palette, green switches, blue accent; iOS dark palette when the phone is dark',()=>{
+test('web settings (Glass): same theme as the app panels, glass cards, square glass back button, neutral switch',()=>{
  const x=setup({dom:true});x.w.innerWidth=412;x.w.screen={width:412};x.w.AndBridge={onNativeUiRoute(){}};
  x.w.__sfNativeSettingsRequest(1);x.run();
- const css=x.doc.getElementById('mdx-ws-css').textContent;
- assert.match(css,/--bg:#f2f2f7/);assert.match(css,/--green:#34c759/);assert.match(css,/--accent:#007aff/);
- assert.match(css,/\.sw\.on\{[^}]*var\(--green\)/,'an on switch is iOS green');
- const dark=/@media \(prefers-color-scheme: dark\)\{#mdx-ws\{([^}]*)\}\}/.exec(css);assert.ok(dark,'a dark palette follows the system theme');
- for(const t of ['--bg:#000','--card:#1c1c1e','--label:#fff','--accent:#0a84ff','--green:#30d158','--red:#ff453a'])assert.ok(dark[1].includes(t),t);
- assert.doesNotMatch(css.replace(dark[0],''),/#mdx-ws\{[^}]*--bg:#000/,'light stays the default');
- assert.doesNotMatch(css,/#1ed760|#1db954/i,'no Spotify green left');
+ const css=x.doc.getElementById('mdx-ws-css').textContent,root=x.doc.getElementById('mdx-ws');
+ // native_shell_background: #181818 > #0a0716 > #06050d with the blue #3b5bdb glow bottom left.
+ assert.match(css,/--shell:[^;]*rgba\(59,91,219,\.53\)[^;]*linear-gradient\(180deg,#181818,#0a0716 50%,#06050d\)/);
+ assert.match(css,/#mdx-ws \.pg\{[^}]*background:var\(--shell\)/,'every page carries the shell background');
+ assert.match(css,/--card:rgba\(255,255,255,\.07\)/);assert.match(css,/#mdx-ws \.gr\{[^}]*background:var\(--shine\),var\(--card\);border:1px solid var\(--edge\)/,'glass cards');
+ assert.match(css,/#mdx-ws \.bk\{[^}]*width:48px;height:48px[^}]*border-radius:14px/,'square glass back button, as in the shell header');
+ assert.match(css,/\.sw\.on\{background:var\(--on\)/);assert.match(css,/--on:#f5f5f7/);
+ assert.doesNotMatch(css,/prefers-color-scheme/,'one dark Glass look, like the rest of the app');
+ assert.doesNotMatch(css,/#f2f2f7|#007aff|#34c759|#1ed760|#1db954/i,'no iOS light palette, no Spotify green');
+ const ic=root.querySelector('.ic');assert.equal(ic.style.background,'','icon colour is only a tint');assert.ok(ic.style.getPropertyValue('--tint'));
+ assert.ok(root.querySelector('.bk span').textContent,'the back label stays for screen readers');
 });
 test('web settings (iOS): the sleep row shows its value and a chevron, never a switch, and opens its picker',()=>{
  const x=setup({dom:true});x.w.innerWidth=412;x.w.screen={width:412};x.w.AndBridge={onNativeUiRoute(){}};x.w.clearTimeout=()=>{};
@@ -346,4 +350,31 @@ test('web settings (iOS): the page fits the visible viewport, scaled only where 
  let b=mk({width:980},980,392);assert.match(b.st.transform,/^scale\(2\.5/);assert.equal(b.st.width,'392px');
  // Rotation / keyboard: the resize listener refits.
  Object.assign(a.w.visualViewport,{width:780,height:360});a.w.screen.width=780;a.rs()();assert.equal(a.st.width,'780px');assert.equal(a.st.height,'360px');
+});
+test('web settings (motion): push and pop slide like iOS; the page being left is only a picture, then goes',()=>{
+ const x=setup({dom:true});x.w.innerWidth=412;x.w.screen={width:412};x.w.AndBridge={onNativeUiRoute(){}};
+ x.w.__sfNativeSettingsRequest(1);
+ const root=x.doc.getElementById('mdx-ws'),pgs=()=>[...root.querySelectorAll('.pg')],hosts=()=>[...root.querySelectorAll('.lvh')];
+ assert.ok(pgs()[0].classList.contains('rise'),'first open: content rises in');
+ x.run();assert.ok(!pgs()[0].classList.contains('rise'),'fresh values do not replay it');
+ [...root.querySelectorAll('.pg .rw')].find(r=>/Lecture/.test(r.textContent)).click();
+ assert.equal(pgs().length,1,'one page to find and tap');assert.ok(pgs()[0].classList.contains('in'),'push slides in from the right');
+ assert.equal(hosts().length,1);const sh=hosts()[0].shadowRoot.querySelector('.pg');
+ assert.ok(sh.classList.contains('lv')&&!sh.classList.contains('bw'),'the old page drifts left under it');
+ assert.equal(hosts()[0].getAttribute('aria-hidden'),'true');assert.equal(hosts()[0].style.zIndex,'0');
+ x.run();assert.equal(hosts().length,0,'removed once its slide is over');
+ x.w.__mdxWebSettingsBack();
+ assert.ok(pgs()[0].classList.contains('pin'),'pop: the previous page comes back from the left');
+ assert.ok(hosts()[0].shadowRoot.querySelector('.pg.lv.bw'),'the left page slides away to the right, on top');assert.equal(hosts()[0].style.zIndex,'2');
+ x.run();assert.equal(hosts().length,0);
+ // Fresh values on the same page neither slide it nor leave a picture behind.
+ x.w.__sfRequestSpotifySettings();x.run();
+ assert.equal(hosts().length,0);assert.ok(!['in','pin','rise'].some(c=>pgs()[0].classList.contains(c)),'no slide on a refresh');
+});
+test('web settings (motion): reduced motion turns every animation off, the overlay included',()=>{
+ const x=setup({dom:true});x.w.innerWidth=412;x.w.screen={width:412};x.w.AndBridge={onNativeUiRoute(){}};
+ x.w.__sfNativeSettingsRequest(1);x.run();
+ const css=x.doc.getElementById('mdx-ws-css').textContent;
+ const rm=/@media \(prefers-reduced-motion: reduce\)\{([^@]*?\})\}/.exec(css);assert.ok(rm);
+ assert.match(rm[1],/#mdx-ws,#mdx-ws \*\{animation:none!important;transition:none!important\}/);assert.match(rm[1],/\.lvh\{display:none\}/);
 });
