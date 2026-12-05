@@ -227,7 +227,7 @@
         '#mdx-ws .bt{position:absolute;left:96px;right:96px;text-align:center;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;opacity:0;transition:opacity .15s;pointer-events:none}#mdx-ws .bt.vis{opacity:1}' +
         '#mdx-ws .cx{background:#636366;color:#1c1c1e;border:0;border-radius:50%;width:18px;height:18px;font-size:15px;line-height:18px;padding:0}#mdx-ws .lk{display:flex}' +
         '@media (prefers-color-scheme: light){#mdx-ws,#mdx-ws .pg{background:#f2f2f7;color:#000}#mdx-ws .bar{background:rgba(242,242,247,.86)}#mdx-ws .gr,#mdx-ws .asc{background:#fff}' +
-        '#mdx-ws .sr{background:#e3e3e8}#mdx-ws .sr input{color:#000}#mdx-ws .tx{border-bottom-color:#c6c6c8}#mdx-ws .rw:active{background:#e5e5ea}#mdx-ws .sw{background:#e9e9ea}#mdx-ws .sw.on{background:#1ed760}' +
+        '#mdx-ws .sr{background:#e3e3e8}#mdx-ws .sr input{color:#000}#mdx-ws .tx{border-bottom-color:#c6c6c8}#mdx-ws .rw:active{background:#e5e5ea}#mdx-ws .tx .sw{background:#e9e9ea}#mdx-ws .tx .sw.on{background:#1ed760}' +
         '#mdx-ws .bk,#mdx-ws .ck,#mdx-ws .asc{color:#1aa34a}#mdx-ws .tt{background:rgba(60,60,67,.92)}#mdx-ws .cx{background:#aeaeb2;color:#fff}}' +
         '#mdx-ws .ld{display:flex;align-items:center;gap:10px;margin-top:18px}#mdx-ws .spn{width:18px;height:18px;border:2px solid #48484a;border-top-color:#fff;border-radius:50%;animation:mwSp .8s linear infinite}@keyframes mwSp{to{transform:rotate(360deg)}}' +
         '#mdx-ws .tt{position:absolute;left:50%;bottom:36px;transform:translateX(-50%);z-index:6;background:rgba(44,44,46,.96);color:#fff;font-size:15px;padding:10px 18px;border-radius:20px;white-space:nowrap;animation:mwUp .2s ease-out}' +
@@ -254,8 +254,8 @@
         if (r.subtitle && r.subtitle !== 'Toucher pour choisir' && r.subtitle.length <= 60) lb.appendChild(mwH('span', 'st', r.subtitle));
         tx.appendChild(lb);
         if (sw) { tx.appendChild(mwH('span', 'sw' + (r.settingValue === 'ON' ? ' on' : ''))); row.setAttribute('role', 'switch'); row.setAttribute('aria-checked', String(r.settingValue === 'ON')); }
-        if (r.subtitle === 'Verrouillé par Spotify') { var lk = mwH('span', 'lk'); lk.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16"><path fill="#8e8e93" d="M17 9V7A5 5 0 0 0 7 7v2H5v12h14V9zM9 7a3 3 0 0 1 6 0v2H9z"/></svg>'; tx.appendChild(lk); }
         else if (r.settingValue) tx.appendChild(mwH('span', 'vl', r.settingValue));
+        if (r.subtitle === 'Verrouillé par Spotify') { var lk = mwH('span', 'lk'); lk.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16"><path fill="#8e8e93" d="M17 9V7A5 5 0 0 0 7 7v2H5v12h14V9zM9 7a3 3 0 0 1 6 0v2H9z"/></svg>'; tx.appendChild(lk); }
         if (list || r.uri === 'spotify:settings:melodix-sleep') tx.appendChild(mwH('span', 'cv', '›'));
         row.appendChild(tx);
         if (r.uri) row.onclick = function() {

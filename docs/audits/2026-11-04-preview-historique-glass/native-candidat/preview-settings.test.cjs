@@ -190,3 +190,10 @@ test('web settings: switches announce their state, search clears, sleep offers 5
  rows().find(r=>/Minuteur/.test(r.textContent)).click();
  const labels=rows().map(r=>r.textContent.replace('✓',''));assert.ok(labels.includes('5 minutes')&&labels.includes('2 heures'));
 });
+test('web settings: a switch row shows the switch only, no ON/OFF text',()=>{
+ const x=setup({dom:true});x.w.innerWidth=412;x.w.screen={width:412};x.w.AndBridge={onNativeUiRoute(){}};
+ x.w.__sfNativeSettingsRequest(1);x.run();
+ const root=x.doc.getElementById('mdx-ws'),rows=()=>[...root.querySelectorAll('.pg .rw')];
+ rows().find(r=>/Lecture/.test(r.textContent)).click();
+ const f=rows().find(r=>/Fondu/.test(r.textContent));assert.ok(f.querySelector('.sw'));assert.equal(f.querySelector('.vl'),null);
+});
