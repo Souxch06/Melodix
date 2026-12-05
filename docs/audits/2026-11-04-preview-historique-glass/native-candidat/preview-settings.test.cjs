@@ -36,7 +36,7 @@ function setup(opts={}){
  run();// installs the wrappers
  if(opts.dom){const {JSDOM}=require('jsdom');const jd=new JSDOM('<!doctype html><html><body></body></html>').window.document;
   // The settings screen is real DOM: draw it in jsdom, keep the fake Spotify page for reading controls.
-  document.createElement=(t)=>jd.createElement(t);document.getElementById=(i)=>jd.getElementById(i);document.documentElement=jd.documentElement;}
+  w.setInterval=()=>0;w.clearInterval=()=>{};document.createElement=(t)=>jd.createElement(t);document.getElementById=(i)=>jd.getElementById(i);document.documentElement=jd.documentElement;}
  return {doc:document,w,sent,run,cross,norm,q,lang,locked,vol,toggled,storage,path:()=>path_};
 }
 // The screen is a list of categories (like the official app); this opens each one and collects its rows.
@@ -168,4 +168,13 @@ test('web settings: a switch change reports what Spotify applied; search finds a
  assert.equal(x.cross.checked,true);assert.deepEqual(toasts,['Enregistré']);
  x.w.__mdxWebSettingsBack();const inp=root.querySelector('.sr input');inp.value='l5';inp.oninput();
  assert.ok(rows().some(r=>/^Langue/.test(r.textContent)),'Langue found by one of its options');
+});
+test('web settings: a language change asks first (Spotify reloads)',()=>{
+ const x=setup({dom:true});x.w.innerWidth=412;x.w.screen={width:412};x.w.AndBridge={onNativeUiRoute(){}};
+ x.w.__sfNativeSettingsRequest(1);x.run();
+ const root=x.doc.getElementById('mdx-ws'),rows=()=>[...root.querySelectorAll('.pg .rw')];
+ rows().find(r=>/Contenu/.test(r.textContent)).click();rows().find(r=>/^Langue/.test(r.textContent)).click();
+ const before=x.lang.selectedIndex;rows().find(r=>r.textContent==='L5').click();x.run();
+ assert.equal(x.lang.selectedIndex,before,'nothing changed before confirming');
+ root.querySelector('.as .dg').click();x.run();assert.equal(x.lang.selectedIndex,5);
 });

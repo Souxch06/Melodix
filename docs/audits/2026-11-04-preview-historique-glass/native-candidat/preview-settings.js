@@ -224,6 +224,7 @@
         '#mdx-ws .vl{color:#8e8e93;max-width:45%;text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
         '#mdx-ws .cv{color:#5a5a5e;font-size:20px;line-height:1}#mdx-ws .ck{color:#1ed760;font-weight:700}' +
         '#mdx-ws .dg .lb{color:#ff453a}' +
+        '#mdx-ws .ld{display:flex;align-items:center;gap:10px;margin-top:18px}#mdx-ws .spn{width:18px;height:18px;border:2px solid #48484a;border-top-color:#fff;border-radius:50%;animation:mwSp .8s linear infinite}@keyframes mwSp{to{transform:rotate(360deg)}}' +
         '#mdx-ws .tt{position:absolute;left:50%;bottom:36px;transform:translateX(-50%);z-index:6;background:rgba(44,44,46,.96);color:#fff;font-size:15px;padding:10px 18px;border-radius:20px;white-space:nowrap;animation:mwUp .2s ease-out}' +
         '#mdx-ws .as{position:absolute;inset:0;z-index:5;background:rgba(0,0,0,.5);display:flex;align-items:flex-end}#mdx-ws .asb{width:100%;padding:8px 8px 24px;animation:mwUp .22s ease-out}' +
         '@keyframes mwUp{from{transform:translateY(100%)}to{transform:none}}#mdx-ws .as .gr{margin:0 0 8px}#mdx-ws .as .rw{justify-content:center;min-height:56px;padding:0}#mdx-ws .as .lb{flex:none;text-align:center;font-size:19px}' +
@@ -320,7 +321,7 @@
                     var g = mwH('div', 'gr'); hits.forEach(function(r) { g.appendChild(mwRow(r, msCatName(msCatOf(r)), true)); }); if (hits.length) body.appendChild(g);
                     return;
                 }
-                if (!(msSet.list && msSet.list.length)) body.appendChild(mwH('div', 'ft', msSet.failed ? 'Réglages Spotify indisponibles pour le moment.' : 'Chargement des réglages Spotify…'));
+                if (!(msSet.list && msSet.list.length)) { var ld = mwH('div', 'ft ld', msSet.failed ? 'Réglages Spotify indisponibles pour le moment.' : 'Chargement des réglages Spotify…'); if (!msSet.failed) ld.insertBefore(mwH('span', 'spn'), ld.firstChild); body.appendChild(ld); }
                 var g2 = null;
                 for (var k = 0; k <= msCats.length; k++) {
                     var inCat = all.filter(function(r) { return msCatOf(r) === k; });
@@ -370,6 +371,7 @@
                 row.appendChild(tx);
                 row.onclick = function() {
                     if (o === s.value) return;
+                    if (msLang(s) && !row.__ok) return mwConfirm('Passer en ' + o + ' (Spotify se rechargera)', function() { row.__ok = true; row.onclick(); });
                     // Same path as the native picker: select the list, then its option.
                     msSet.pick = msSet.list.indexOf(s); mw.stack.pop(); mwDraw();
                     window.__sfToggleSpotifySetting('spotify:settings:op' + j);
@@ -397,8 +399,12 @@
         // The WebView lays the page out at desktop width: scale the screen back to the phone's width.
         var z = window.innerWidth / Math.max(1, window.screen.width);
         if (z > 1.15) { mw.el.style.transform = 'scale(' + z + ')'; mw.el.style.width = (100 / z) + '%'; mw.el.style.height = (100 / z) + '%'; }
-        // iOS gesture: a swipe from the left edge goes back one level.
-        var sx = -1, sy = 0;
+        // iOS gesture: a swipe from the left edge goes back one level; pulling the main page down re-reads Spotify.
+        var sx = -1, sy = 0, top0 = false;
+        mw.el.addEventListener('touchstart', function() { var pg = mw.el.querySelector('.pg'); top0 = !mw.stack.length && pg && pg.scrollTop <= 0; }, {passive: true});
+        mw.el.addEventListener('touchend', function(e) {
+            if (top0 && sx < 0 && e.changedTouches[0].clientY - sy > 90 && !msSet.busy) { msSet.want = true; window.__sfRequestSpotifySettings(); mwToast('Actualisation des réglages…'); }
+        }, {passive: true});
         mw.el.addEventListener('touchstart', function(e) { var t = e.touches[0]; sx = t.clientX < 28 ? t.clientX : -1; sy = t.clientY; }, {passive: true});
         mw.el.addEventListener('touchend', function(e) {
             var t = e.changedTouches[0];
@@ -407,6 +413,12 @@
         }, {passive: true});
         document.documentElement.appendChild(mw.el);
         mwDraw();
+        window.clearInterval(mw.tick);
+        mw.tick = window.setInterval(function() {
+            if (!mw.el) return window.clearInterval(mw.tick);
+            var top = mw.stack[mw.stack.length - 1];
+            if (msSleep.until && top && (top.sleep || top.cat === 1)) mwDraw();
+        }, 30000);
         window.AndBridge.onNativeUiRoute('web-settings');
         return true;
     }
