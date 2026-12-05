@@ -180,7 +180,7 @@ def web_settings(root):
                     lambda m: m.group(1) + WEB_BACK if int(m.group(2)) >= 2 else m.group(0), a, count=1)
     a, n3 = re.subn(r'(\.method public final showNativeUi\(\)V\n\s*\.locals (\d+)\n)',
                     lambda m: m.group(1) + WEB_SHOW, a, count=1)
-    if (n0, n1, n2, n3) != (1, 1, 1, 1) or a.count(':mdx_web_route_done') != 1 or a.count(':mdx_web_back_no') != 1:
+    if (n0, n1, n2, n3) != (1, 1, 1, 1) or a.count(':mdx_web_route_done') != 2 or a.count(':mdx_web_back_no') != 2:
         raise ValueError('unexpected MainActivity; no web settings')
     activity.write_text(a, encoding='utf8')
 
