@@ -82,6 +82,10 @@
         var left = msSleep.until - Date.now();
         return left > 0 ? Math.ceil(left / 60000) + ' min' : 'OFF';
     }
+    function msSleepSet(mins) {
+        window.clearTimeout(msSleep.timer); msSleep.until = mins ? Date.now() + mins * 60000 : 0;
+        if (mins) msSleep.timer = window.setTimeout(function() { msSleep.until = 0; try { if (typeof window.actPlayPause === 'function') window.actPlayPause(false); } catch (_) {} }, mins * 60000);
+    }
     function msLang(s) { return /langue|language/i.test(s.section + ' ' + s.title) || (s.options && s.options.length > 30); }
     // Picker page for one list setting: a back row, then every option (the current one checked).
     function msPickRows(s) {
@@ -238,6 +242,7 @@
         row.appendChild(tx);
         if (r.uri) row.onclick = function() {
             if (list) { mw.stack.push({pick: s}); return mwDraw(); }
+            if (r.uri === 'spotify:settings:melodix-sleep') { mw.stack.push({sleep: true}); return mwDraw(); }
             if (sw) { var k = row.querySelector('.sw'); k.classList.toggle('on'); }
             window.__sfToggleSpotifySetting(r.uri);
         };
@@ -257,7 +262,7 @@
         if (!mw.el) return;
         var top = mw.stack[mw.stack.length - 1], page = mwH('div', 'pg'), bar = mwH('div', 'bar'), back = mwH('button', 'bk'), all = msAll();
         back.innerHTML = '<svg width="13" height="21" viewBox="0 0 13 21"><path d="M11 2 3 10.5 11 19" stroke="#1ed760" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-        back.appendChild(mwH('span', '', !top ? 'Retour' : top.pick && mw.stack.length > 1 && mw.stack[mw.stack.length - 2].cat != null ? msCatName(mw.stack[mw.stack.length - 2].cat) : 'Paramètres'));
+        back.appendChild(mwH('span', '', !top ? 'Retour' : (top.pick || top.sleep) && mw.stack.length > 1 && mw.stack[mw.stack.length - 2].cat != null ? msCatName(mw.stack[mw.stack.length - 2].cat) : 'Paramètres'));
         back.onclick = window.__mdxWebSettingsBack;
         bar.appendChild(back); page.appendChild(bar);
         if (!top) {
@@ -292,6 +297,20 @@
             };
             inp.oninput = function() { mw.q = inp.value; fill(); };
             fill(); page.appendChild(body);
+        } else if (top.sleep) {
+            page.appendChild(mwH('h1', '', 'Minuteur de veille'));
+            var gs = mwH('div', 'gr'), cur = msSleep.until > Date.now() ? msSleepTxt() : 'OFF';
+            if (cur !== 'OFF') { var left = mwH('div', 'hd', 'Pause dans ' + cur); page.insertBefore(left, null); }
+            page.appendChild(gs);
+            msSleep.steps.forEach(function(m) {
+                var row = mwH('button', 'rw'), tx = mwH('span', 'tx');
+                tx.appendChild(mwH('span', 'lb', m ? m + ' minutes' : 'Désactivé'));
+                if ((m === 0 && cur === 'OFF')) tx.appendChild(mwH('span', 'ck', '✓'));
+                row.appendChild(tx);
+                row.onclick = function() { msSleepSet(m); mw.stack.pop(); msSend(); };
+                gs.appendChild(row);
+            });
+            page.appendChild(mwH('div', 'ft', 'La lecture se met en pause à la fin du délai.'));
         } else if (top.pick) {
             var s = top.pick;
             page.appendChild(mwH('h1', '', s.title));
@@ -356,9 +375,7 @@
             var id = String(uri || '').trim(), m;
             if (id === 'spotify:settings:melodix-sleep') {
                 var k = msSleep.steps.indexOf(Math.ceil(Math.max(0, msSleep.until - Date.now()) / 900000) * 15);
-                var mins = msSleep.steps[(k < 0 ? 0 : k + 1) % msSleep.steps.length];
-                window.clearTimeout(msSleep.timer); msSleep.until = mins ? Date.now() + mins * 60000 : 0;
-                if (mins) msSleep.timer = window.setTimeout(function() { msSleep.until = 0; try { if (typeof window.actPlayPause === 'function') window.actPlayPause(false); } catch (_) {} }, mins * 60000);
+                msSleepSet(msSleep.steps[(k < 0 ? 0 : k + 1) % msSleep.steps.length]);
                 return msSend();
             }
             if (id === 'spotify:settings:back') { if (msSet.pick >= 0) msSet.pick = -1; else msSet.cat = -1; return msSend(); }

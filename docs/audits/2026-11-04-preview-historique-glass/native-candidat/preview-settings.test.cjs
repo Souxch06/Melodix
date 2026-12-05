@@ -34,7 +34,10 @@ function setup(opts={}){
  new Function('window','document','sendNativeUiData','buildSpotifySettingsRows',src)(w,document,(k,rows)=>sent.push([k,rows]),()=>base.map(r=>Object.assign({},r)));
  const run=()=>{for(let i=0;i<200&&timers.length;i++)timers.shift()();};
  run();// installs the wrappers
- return {w,sent,run,cross,norm,q,lang,locked,vol,toggled,storage,path:()=>path_};
+ if(opts.dom){const {JSDOM}=require('jsdom');const jd=new JSDOM('<!doctype html><html><body></body></html>').window.document;
+  // The settings screen is real DOM: draw it in jsdom, keep the fake Spotify page for reading controls.
+  document.createElement=(t)=>jd.createElement(t);document.getElementById=(i)=>jd.getElementById(i);document.documentElement=jd.documentElement;}
+ return {doc:document,w,sent,run,cross,norm,q,lang,locked,vol,toggled,storage,path:()=>path_};
 }
 // The screen is a list of categories (like the official app); this opens each one and collects its rows.
 function flat(x){
@@ -123,4 +126,17 @@ test('settings: storage actions get their own category, summaries stay short',()
  const top=x.sent.at(-1)[1];
  assert.ok(top.every(r=>r.subtitle.split(' • ').every(t=>t.length<=28)),'short summaries');
  const before=top.map(r=>r.title);assert.ok(!before.includes('Stockage'),'no empty category');
+});
+test('web settings: opens over the page, switches and sleep picker act, Back closes it',()=>{
+ const x=setup({dom:true});x.w.innerWidth=412;x.w.screen={width:412};const routes=[];x.w.AndBridge={onNativeUiRoute:(r)=>routes.push(r)};x.w.clearTimeout=()=>{};
+ x.w.__sfNativeSettingsRequest(1);x.run();
+ const root=()=>x.doc.getElementById('mdx-ws');
+ assert.ok(root(),'page shown');assert.deepEqual(routes,['web-settings']);
+ const rows=()=>[...root().querySelectorAll('.rw')];
+ rows().find(r=>/Lecture/.test(r.textContent)).click();
+ rows().find(r=>/Minuteur/.test(r.textContent)).click();
+ rows().find(r=>/^30 minutes/.test(r.textContent)).click();
+ assert.ok(rows().find(r=>/Minuteur/.test(r.textContent)).textContent.includes('30 min'),'timer set');
+ x.w.__mdxWebSettingsBack();assert.ok(root(),'first Back goes up a level');x.w.__mdxWebSettingsBack();
+ assert.equal(root(),null);assert.deepEqual(routes,['web-settings','web-close']);
 });
