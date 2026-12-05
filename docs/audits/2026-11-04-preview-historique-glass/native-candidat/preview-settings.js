@@ -289,7 +289,8 @@
             ['BTAP', 'Jouer quand le Bluetooth se connecte'], ['BTAS', 'Pause quand le Bluetooth se déconnecte']]],
         ['Écran', [['KeepScreenOn', 'Garder l’écran allumé', 'Au prochain lancement'], ['ForcePortrait', 'Forcer le mode portrait', 'Au prochain lancement'],
             ['HideStatusBar', 'Masquer la barre d’état', 'Au prochain lancement']]],
-        ['Système', [['TakeControl', 'Prendre le contrôle du lecteur'], ['SwipeStop', 'Arrêter Melodix en le balayant des apps récentes']]]];
+        // TakeControl is not offered: spotify_bridge.js keeps it inert on purpose (it used to restart playback).
+        ['Système', [['SwipeStop', 'Arrêter Melodix en le balayant des apps récentes']]]];
     var MW_CHOICES = [
         ['APlayMode', 'Lecture automatique au démarrage', [['disabled', 'Désactivée'], ['onetime', 'Une fois au démarrage'], ['permanent', 'Permanente']]],
         ['AutoShut', 'Arrêt auto après inactivité', [['0', 'Désactivé'], ['5', '5 min'], ['10', '10 min'], ['15', '15 min'], ['20', '20 min'], ['30', '30 min'],

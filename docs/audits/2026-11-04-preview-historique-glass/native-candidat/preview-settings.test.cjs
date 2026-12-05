@@ -263,5 +263,8 @@ test('web settings: search finds Melodix settings, the Melodix row sums up what 
  assert.ok(/pause au débranchement.*arrêt auto 30 min/.test(rows().find(r=>/^Melodix/.test(r.textContent)).textContent));
  const inp=root.querySelector('.sr input');inp.value='casque';inp.oninput();
  assert.ok(rows().some(r=>/casque est débranché/.test(r.textContent)));
- rows().find(r=>/casque est débranché/.test(r.textContent)).click();assert.ok(rows().some(r=>/contrôle du lecteur/.test(r.textContent)));
+ rows().find(r=>/casque est débranché/.test(r.textContent)).click();assert.ok(rows().some(r=>/casque est branché/.test(r.textContent)),'Melodix page opened');
+ assert.ok(!rows().some(r=>/contrôle du lecteur/.test(r.textContent)),'inert TakeControl not offered');
+ x.w.__mdxWebSettingsBack();const inp2=root.querySelector('.sr input');inp2.value='contrôle du lecteur';inp2.oninput();
+ assert.ok(!rows().some(r=>/contrôle du lecteur/.test(r.textContent)),'search does not offer TakeControl');
 });

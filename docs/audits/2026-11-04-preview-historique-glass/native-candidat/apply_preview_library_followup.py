@@ -7,7 +7,7 @@ HERE=Path(__file__).resolve().parent
 EXPECTED='ed18ae0b137951fc9b9f1d9fbc65a3f596fad94f38d6f31c8b22c7fa74462984'
 HELPER_SHA='8adf107107836285890dee1cb52250663221e9110e5384d398193d50029209ea'
 LIKED_SHA='5355232ea283e1081f5051533a73c803a749c0678360fad7d3c88f37fc67fc0a'
-SETTINGS_SHA='a06ab7eefe25f8f5bef86e4cde86a5928f2a1a3b3c5fa25da505412980993b63'
+SETTINGS_SHA='9aefd62dcd512f9b6e3362b4000c43627dce608fa2671c1ecac0d4957a18b22f'
 PAGING_SHA='d73cfb5613e94b76977976f326bb6c3a536edc40150235262a1262606ace2344'
 PREWARM_SHA='1e2f4797bc20cada64335fd218118412c9b71925adfbc8da8305a3322789d003'
 PREFETCH_SHA='272a7608bd2e2b0c539a63bd778895aa87f1d2fdc7a3a86c2e13076e63c0fd6d'
@@ -200,7 +200,7 @@ def web_settings(root):
 # User request (after 1022511): Melodix's own switches in the Apple-style page. Only these keys (each loaded at
 # start into its AppSingleton field, see AppSingleton's preference load) can be read or written by the page.
 MDX_PREFS = [('KeepScreenOn', 'J'), ('HPAP', 'L'), ('HPAS', 'M'), ('BTAP', 'N'), ('BTAS', 'O'),
-             ('SwipeStop', 'H'), ('ForcePortrait', 'I'), ('HideStatusBar', 'T'), ('TakeControl', 'C')]
+             ('SwipeStop', 'H'), ('ForcePortrait', 'I'), ('HideStatusBar', 'T')]
 
 # Choice settings: only these exact values are accepted (AutoShut is parsed as a number by the app).
 MDX_CHOICES = [('APlayMode', 'y', 'str', ['disabled', 'onetime', 'permanent']),
