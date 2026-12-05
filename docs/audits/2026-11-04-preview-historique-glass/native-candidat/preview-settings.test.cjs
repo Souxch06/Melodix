@@ -140,3 +140,21 @@ test('web settings: opens over the page, switches and sleep picker act, Back clo
  x.w.__mdxWebSettingsBack();assert.ok(root(),'first Back goes up a level');x.w.__mdxWebSettingsBack();
  assert.equal(root(),null);assert.deepEqual(routes,['web-settings','web-close']);
 });
+test('web settings: sleep picker checks the running duration',()=>{
+ const x=setup({dom:true});x.w.innerWidth=412;x.w.screen={width:412};x.w.AndBridge={onNativeUiRoute(){}};x.w.clearTimeout=()=>{};
+ x.w.__sfNativeSettingsRequest(1);x.run();
+ const rows=()=>[...x.doc.getElementById('mdx-ws').querySelectorAll('.rw')];
+ rows().find(r=>/Lecture/.test(r.textContent)).click();rows().find(r=>/Minuteur/.test(r.textContent)).click();
+ rows().find(r=>/^45 minutes/.test(r.textContent)).click();rows().find(r=>/Minuteur/.test(r.textContent)).click();
+ assert.deepEqual(rows().filter(r=>r.querySelector('.ck')).map(r=>r.textContent.replace('✓','')),['45 minutes']);
+});
+test('web settings: logout asks first, Annuler does nothing',()=>{
+ const x=setup({dom:true});x.w.innerWidth=412;x.w.screen={width:412};x.w.AndBridge={onNativeUiRoute(){}};
+ x.w.__sfNativeSettingsRequest(1);x.run();
+ const root=x.doc.getElementById('mdx-ws'),rows=()=>[...root.querySelectorAll('.pg .rw')];
+ rows().find(r=>/Compte/.test(r.textContent)).click();
+ const out=rows().find(r=>/connecter/.test(r.textContent));
+ const n=x.toggled.length;out.click();assert.equal(x.toggled.length,n,'not logged out yet');
+ root.querySelector('.asc').click();assert.equal(x.toggled.length,n);assert.equal(root.querySelector('.as'),null);
+ out.click();root.querySelector('.as .dg').click();assert.equal(x.toggled.length,n+1);
+});

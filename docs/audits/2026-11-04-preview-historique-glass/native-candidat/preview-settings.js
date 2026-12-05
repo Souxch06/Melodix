@@ -83,6 +83,7 @@
         return left > 0 ? Math.ceil(left / 60000) + ' min' : 'OFF';
     }
     function msSleepSet(mins) {
+        msSleep.mins = mins;
         window.clearTimeout(msSleep.timer); msSleep.until = mins ? Date.now() + mins * 60000 : 0;
         if (mins) msSleep.timer = window.setTimeout(function() { msSleep.until = 0; try { if (typeof window.actPlayPause === 'function') window.actPlayPause(false); } catch (_) {} }, mins * 60000);
     }
@@ -218,6 +219,10 @@
         '#mdx-ws .vl{color:#8e8e93;max-width:45%;text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
         '#mdx-ws .cv{color:#5a5a5e;font-size:20px;line-height:1}#mdx-ws .ck{color:#1ed760;font-weight:700}' +
         '#mdx-ws .dg .lb{color:#ff453a}' +
+        '#mdx-ws .as{position:absolute;inset:0;z-index:5;background:rgba(0,0,0,.5);display:flex;align-items:flex-end}#mdx-ws .asb{width:100%;padding:8px 8px 24px;animation:mwUp .22s ease-out}' +
+        '@keyframes mwUp{from{transform:translateY(100%)}to{transform:none}}#mdx-ws .as .gr{margin:0 0 8px}#mdx-ws .as .rw{justify-content:center;min-height:56px;padding:0}#mdx-ws .as .lb{flex:none;text-align:center;font-size:19px}' +
+        '#mdx-ws .asc{background:#1c1c1e;border-radius:12px;color:#1ed760;font-weight:600}' +
+        '#mdx-ws .pf{min-height:76px}#mdx-ws .pf .lb{font-size:20px}#mdx-ws .av{flex:none;width:58px;height:58px;border-radius:50%;overflow:hidden;background:#3a3a3c;display:flex;align-items:center;justify-content:center;font-size:24px;font-weight:600}#mdx-ws .av img{width:100%;height:100%;object-fit:cover}' +
         '#mdx-ws .sw{flex:none;width:51px;height:31px;border-radius:16px;background:#39393d;position:relative;transition:background .2s}' +
         '#mdx-ws .sw:after{content:"";position:absolute;top:2px;left:2px;width:27px;height:27px;border-radius:50%;background:#fff;box-shadow:0 2px 4px rgba(0,0,0,.3);transition:transform .2s}' +
         '#mdx-ws .sw.on{background:#1ed760}#mdx-ws .sw.on:after{transform:translateX(20px)}';
@@ -243,10 +248,21 @@
         if (r.uri) row.onclick = function() {
             if (list) { mw.stack.push({pick: s}); return mwDraw(); }
             if (r.uri === 'spotify:settings:melodix-sleep') { mw.stack.push({sleep: true}); return mwDraw(); }
+            // Actions that cannot be undone ask first, with an iOS action sheet.
+            if (!sw && /d[ée]connect|vider le cache/i.test(r.title)) return mwConfirm(r.title, function() { window.__sfToggleSpotifySetting(r.uri); });
             if (sw) { var k = row.querySelector('.sw'); k.classList.toggle('on'); }
             window.__sfToggleSpotifySetting(r.uri);
         };
         return row;
+    }
+    function mwConfirm(title, ok) {
+        var bg = mwH('div', 'as'), box = mwH('div', 'asb'), g = mwH('div', 'gr'), go = mwH('button', 'rw dg'), no = mwH('button', 'rw asc');
+        go.appendChild(mwH('span', 'lb', title)); no.appendChild(mwH('span', 'lb', 'Annuler'));
+        g.appendChild(go); box.appendChild(g); box.appendChild(no); bg.appendChild(box);
+        var close = function() { bg.remove(); };
+        bg.onclick = function(e) { if (e.target === bg) close(); };
+        no.onclick = close; go.onclick = function() { close(); ok(); };
+        mw.el.appendChild(bg);
     }
     function mwGroups(page, rows, header) {
         var by = {};
@@ -269,6 +285,19 @@
             page.appendChild(mwH('h1', '', 'Paramètres'));
             var sr = mwH('label', 'sr'), inp = mwH('input');
             sr.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24"><path fill="#8e8e93" d="M10 3a7 7 0 1 0 4.2 12.6l5.1 5.1 1.4-1.4-5.1-5.1A7 7 0 0 0 10 3zm0 2a5 5 0 1 1 0 10 5 5 0 0 1 0-10z"/></svg>';
+            var who = document.querySelector('[data-testid="user-widget-link"]');
+            if (who) {
+                var fig = who.querySelector('[data-testid="user-widget-name"], figure[title]'), img = who.querySelector('img');
+                var nm = String(who.getAttribute('aria-label') || fig && (fig.getAttribute('title') || fig.textContent) || '').trim();
+                if (nm) {
+                    var card = mwH('div', 'gr'), cr = mwH('button', 'rw pf'), ct = mwH('span', 'tx'), av = mwH('span', 'av');
+                    if (img && img.src) { var im = mwH('img'); im.src = img.src; im.alt = ''; av.appendChild(im); } else av.textContent = nm.charAt(0).toUpperCase();
+                    cr.appendChild(av); var cl = mwH('span', 'lb', nm); cl.appendChild(mwH('span', 'st', 'Compte Spotify, abonnement et déconnexion'));
+                    ct.appendChild(cl); ct.appendChild(mwH('span', 'cv', '›')); cr.appendChild(ct);
+                    cr.onclick = function() { mw.stack.push({cat: 0}); mwDraw(); };
+                    card.appendChild(cr); card.style.marginBottom = '4px'; page.appendChild(card);
+                }
+            }
             inp.placeholder = 'Rechercher'; inp.value = mw.q; sr.appendChild(inp); page.appendChild(sr);
             var body = mwH('div');
             var fill = function() {
@@ -297,6 +326,7 @@
             };
             inp.oninput = function() { mw.q = inp.value; fill(); };
             fill(); page.appendChild(body);
+            page.appendChild(mwH('div', 'ft', 'Melodix • les réglages Spotify sont lus et modifiés sur Spotify lui-même.'));
         } else if (top.sleep) {
             page.appendChild(mwH('h1', '', 'Minuteur de veille'));
             var gs = mwH('div', 'gr'), cur = msSleep.until > Date.now() ? msSleepTxt() : 'OFF';
@@ -305,7 +335,7 @@
             msSleep.steps.forEach(function(m) {
                 var row = mwH('button', 'rw'), tx = mwH('span', 'tx');
                 tx.appendChild(mwH('span', 'lb', m ? m + ' minutes' : 'Désactivé'));
-                if ((m === 0 && cur === 'OFF')) tx.appendChild(mwH('span', 'ck', '✓'));
+                if (m === (cur === 'OFF' ? 0 : msSleep.mins)) tx.appendChild(mwH('span', 'ck', '✓'));
                 row.appendChild(tx);
                 row.onclick = function() { msSleepSet(m); mw.stack.pop(); msSend(); };
                 gs.appendChild(row);
@@ -348,6 +378,14 @@
         // The WebView lays the page out at desktop width: scale the screen back to the phone's width.
         var z = window.innerWidth / Math.max(1, window.screen.width);
         if (z > 1.15) { mw.el.style.transform = 'scale(' + z + ')'; mw.el.style.width = (100 / z) + '%'; mw.el.style.height = (100 / z) + '%'; }
+        // iOS gesture: a swipe from the left edge goes back one level.
+        var sx = -1, sy = 0;
+        mw.el.addEventListener('touchstart', function(e) { var t = e.touches[0]; sx = t.clientX < 28 ? t.clientX : -1; sy = t.clientY; }, {passive: true});
+        mw.el.addEventListener('touchend', function(e) {
+            var t = e.changedTouches[0];
+            if (sx >= 0 && t.clientX - sx > 80 && Math.abs(t.clientY - sy) < 60) window.__mdxWebSettingsBack();
+            sx = -1;
+        }, {passive: true});
         document.documentElement.appendChild(mw.el);
         mwDraw();
         window.AndBridge.onNativeUiRoute('web-settings');
