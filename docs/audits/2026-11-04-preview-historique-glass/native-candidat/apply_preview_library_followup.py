@@ -85,14 +85,6 @@ LOADER_ICON = """
     :mdx_icon_done
 """
 
-SHELL_EVAL = """    const-string v5, "native_ui_shell.js"
-
-    invoke-static {v5}, Lm9;->d(Ljava/lang/String;)Ljava/lang/String;
-
-    move-result-object v5
-
-    invoke-virtual {v0, v5, v8}, Landroid/webkit/WebView;->evaluateJavascript(Ljava/lang/String;Landroid/webkit/ValueCallback;)V
-"""
 
 def settings_extras(root, settings_src):
     # 1. The settings code as its own asset, evaluated by the WebView right after the shell.
@@ -101,7 +93,18 @@ def settings_extras(root, settings_src):
              + settings_src + '\n})(api.send,api.base);})();\n')
     (root/'assets/melodix_settings.js').write_text(asset, encoding='utf8')
     client = root/'smali/c91.smali'; c = client.read_text(encoding='utf8')
-    c = one(c, SHELL_EVAL, SHELL_EVAL + '\n' + SHELL_EVAL.replace('"native_ui_shell.js"', '"melodix_settings.js"'))
+    # The shell's load block (string, asset read, evaluate), whatever blank or .line lines it carries.
+    blocks = re.findall(r'    const-string (v\d+), "native_ui_shell\.js"\n(?:\s*\.line \d+\n|\s*\n)*'
+                        r'    invoke-static \{\1\}, Lm9;->d\(Ljava/lang/String;\)Ljava/lang/String;\n(?:\s*\.line \d+\n|\s*\n)*'
+                        r'    move-result-object \1\n(?:\s*\.line \d+\n|\s*\n)*'
+                        r'    invoke-virtual \{(v\d+), \1, (v\d+)\}, Landroid/webkit/WebView;->evaluateJavascript\(Ljava/lang/String;Landroid/webkit/ValueCallback;\)V\n', c)
+    if len(blocks) != 1: raise ValueError('unexpected shell load block in c91: %d' % len(blocks))
+    reg, view, cb = blocks[0]
+    m = re.search(r'    const-string %s, "native_ui_shell\.js"\n[\s\S]*?evaluateJavascript\(Ljava/lang/String;Landroid/webkit/ValueCallback;\)V\n' % reg, c)
+    add = ('\n    const-string %s, "melodix_settings.js"\n    invoke-static {%s}, Lm9;->d(Ljava/lang/String;)Ljava/lang/String;\n'
+           '    move-result-object %s\n    invoke-virtual {%s, %s, %s}, Landroid/webkit/WebView;->evaluateJavascript(Ljava/lang/String;Landroid/webkit/ValueCallback;)V\n'
+           % (reg, reg, reg, view, reg, cb))
+    c = c[:m.end()] + add + c[m.end():]
     client.write_text(c, encoding='utf8')
     # 2. Icons: vector drawables plus one branch at the top of NativeImageLoader.load.
     for name, path in ICONS.items():
