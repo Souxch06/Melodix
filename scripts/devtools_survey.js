@@ -10,7 +10,10 @@ const SURVEY = `(() => {
     (typeof e.className === 'string' && e.className.trim() ? '.' + e.className.trim().split(/\\s+/).slice(0, 3).join('.') : '');
   const path = e => { const p = []; for (let n = e; n && n.nodeType === 1 && p.length < 5; n = n.parentElement) p.unshift(sel(n)); return p.join(' > '); };
   const box = e => { const r = e.getBoundingClientRect(); return [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)]; };
-  const out = {url: location.host + location.pathname, dpr: devicePixelRatio, vw: innerWidth, vh: innerHeight, painted: [], controls: []};
+  const out = {url: location.host + location.pathname, dpr: devicePixelRatio, vw: innerWidth, vh: innerHeight,
+    loginScope: !!document.getElementById('sf-login-fixed-style'),
+    loginGlass: [...document.styleSheets].some(sh => { try { return [...sh.cssRules].some(r => (r.selectorText || '').startsWith('html:has(#sf-login-fixed-style)')); } catch (e) { return false; } }),
+    painted: [], controls: []};
   for (const e of document.querySelectorAll('body *')) {
     const r = e.getBoundingClientRect(); if (r.width < 8 || r.height < 8 || r.bottom < 0 || r.top > innerHeight) continue;
     const s = getComputedStyle(e); if (s.visibility === 'hidden' || s.display === 'none' || +s.opacity === 0) continue;

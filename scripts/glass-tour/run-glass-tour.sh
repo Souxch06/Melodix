@@ -25,6 +25,8 @@ KP=$MELODIX_PREVIEW_KEYSTORE_PASSWORD KEYP=$key_pass "$tools/apksigner" sign --k
 adb shell svc wifi disable || true; adb shell svc data disable || true; sleep 3
 adb shell dumpsys connectivity | tr -d '\r' | grep -m1 -E 'Active default network' > "$out/tour-network.txt" || true
 adb shell pm clear com.melodix.music.preview > /dev/null
+# pm clear also revokes what "install -g" granted: grant it again, as a user who allowed the prompts would have.
+for p in BLUETOOTH_CONNECT POST_NOTIFICATIONS; do adb shell pm grant com.melodix.music.preview android.permission.$p 2> /dev/null || true; done
 adb install -r "$work/tour.apk" > /dev/null
 adb shell am instrument -w -r com.melodix.glasstour/.GlassTour | tr -d '\r' > "$out/tour-result.txt" || true
 grep -E 'GLASS_TOUR_(DONE|FAIL)' "$out/tour-result.txt" || tail -20 "$out/tour-result.txt"

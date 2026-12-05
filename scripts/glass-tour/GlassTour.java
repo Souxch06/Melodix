@@ -72,11 +72,15 @@ public final class GlassTour extends Instrumentation {
             Intent intent = new Intent().setClassName("com.melodix.music.preview", "com.melodix.music.MainActivity");
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); activity = startActivitySync(intent); waitForIdleSync();
             final Class<?>[] s1 = {String.class}, s2 = {String.class, String.class};
-            screen("home", new Step() { public void run() throws Exception {
-                call("showNativeUi", new Class<?>[0]); expected(null); call("setNativeScreen", s1, "home");
+            // As the web shell does on every Home visit: screen first, then its rows.
+            final Step home = new Step() { public void run() throws Exception {
+                expected(null); call("setNativeScreen", s1, "home");
                 call("applyNativeUiData", s2, "home-greeting", "Bonsoir, Alex");
                 call("applyNativeUiData", s2, "home", rows("Vos playlists", "Playlist", 6).replace("]", "") + "," +
                     rows("Sélections Spotify", "Mix", 6).substring(1));
+            }};
+            screen("home", new Step() { public void run() throws Exception {
+                call("showNativeUi", new Class<?>[0]); home.run();
             }});
             screen("library", new Step() { public void run() throws Exception {
                 expected(null); call("setNativeScreen", s1, "library");
@@ -99,7 +103,7 @@ public final class GlassTour extends Instrumentation {
             final String player = "{\"track\":\"Titre exemple\",\"artist\":\"Artiste exemple\",\"previewPlaybackState\":\"paused\",\"playing\":false," +
                 "\"previewPositionMs\":62000,\"previewDurationMs\":215000,\"previewProgressValid\":true,\"previewProgressSource\":\"range\",\"previewObservedAtMs\":";
             screen("mini-player", new Step() { public void run() throws Exception {
-                expected(null); call("setNativeScreen", s1, "home");
+                home.run();
                 call("updateNativePlayer", s1, player + System.currentTimeMillis() + "}");
             }});
             screen("player", new Step() { public void run() throws Exception {
