@@ -192,7 +192,8 @@
     // in the WebView; Melodix hides its native layer for it ("web-settings" route) and Back comes here.
     var mwIco = {
         'Compte': ['#0a84ff', 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zm0 2c-3 0-8 1.5-8 4.5V20h16v-1.5c0-3-5-4.5-8-4.5z'],
-        'Lecture': ['#30d158', 'M8 5v14l11-7z'],
+        'Lecture': ['#34c759', 'M8 5v14l11-7z'],
+        'Melodix': ['#ff2d55', 'M12 3v10.55A4 4 0 1 0 14 17V7h4V3z'],
         'Qualité des médias': ['#ff9f0a', 'M12 3a9 9 0 0 0-9 9v7a2 2 0 0 0 2 2h2v-8H5v-1a7 7 0 0 1 14 0v1h-2v8h2a2 2 0 0 0 2-2v-7a9 9 0 0 0-9-9z'],
         'Stockage': ['#8e8e93', 'M4 6h16v4H4zm0 6h16v6H4zm2-4h2v0zm0 7h2v1H6z'],
         'Contenu et affichage': ['#5e5ce6', 'M4 5h16v11H4zm6 13h4v2h-4z'],
@@ -202,46 +203,59 @@
         'Autres réglages': ['#8e8e93', 'M19.4 13a7 7 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7 7 0 0 0-1.7-1L15 3h-4l-.4 2.9a7 7 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7 7 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1a7 7 0 0 0 1.7 1L11 21h4l.4-2.9a7 7 0 0 0 1.7-1l2.5 1 2-3.5zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z']
     };
     var mw = {el: null, stack: [], q: '', scroll: {}};
-    var MW_CSS = '#mdx-ws{position:fixed;inset:0;z-index:2147483647;background:#000;color:#fff;font:17px/1.3 -apple-system,system-ui,"Segoe UI",Roboto,sans-serif;' +
-        'overflow:hidden;-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent;transform-origin:0 0}' +
-        '#mdx-ws *{box-sizing:border-box}#mdx-ws .pg{position:absolute;inset:0;overflow-y:auto;padding:0 0 40px;background:#000;animation:mwIn .28s ease-out}' +
-        '@keyframes mwIn{from{transform:translateX(30%);opacity:.4}to{transform:none;opacity:1}}' +
-        '#mdx-ws .bar{position:sticky;top:0;z-index:2;display:flex;align-items:center;height:48px;padding:0 8px;background:rgba(0,0,0,.86);backdrop-filter:blur(20px)}' +
-        '#mdx-ws .bk{color:#1ed760;font-size:17px;background:none;border:0;padding:8px;display:flex;align-items:center;gap:2px}' +
-                '#mdx-ws h1{font-size:34px;font-weight:700;margin:4px 20px 10px}' +
-        '#mdx-ws .sr{margin:0 16px 18px;display:flex;align-items:center;gap:6px;background:#1c1c1e;border-radius:10px;padding:8px 10px;color:#8e8e93}' +
-        '#mdx-ws .sr input{flex:1;background:none;border:0;outline:0;color:#fff;font:inherit}' +
-        '#mdx-ws .hd{margin:22px 32px 7px;font-size:13px;color:#8e8e93;text-transform:uppercase;letter-spacing:.02em}' +
-        '#mdx-ws .gr+.hd,#mdx-ws .ft+.hd{position:sticky;top:48px;z-index:1}#mdx-ws mark{background:none;color:#1ed760;font-weight:600}' +
-        '#mdx-ws .sg{display:flex;flex-wrap:wrap;gap:8px;margin:6px 16px}#mdx-ws .chip{background:#1c1c1e;color:#1ed760;border:0;border-radius:16px;padding:7px 14px;font:inherit;font-size:15px;margin:10px 16px 0}#mdx-ws .sg .chip{margin:0}' +
-        '#mdx-ws .off{margin:0 16px 12px;padding:10px 14px;border-radius:12px;background:#3a2a00;color:#ffd60a;font-size:14px}' +
-        '#mdx-ws .ft{margin:7px 32px 0;font-size:13px;color:#8e8e93}' +
-        '#mdx-ws .gr{margin:0 16px;background:#1c1c1e;border-radius:12px;overflow:hidden}' +
-        '#mdx-ws .rw{display:flex;align-items:center;min-height:48px;padding:0 0 0 16px;gap:14px;position:relative;width:100%;background:none;border:0;color:inherit;font:inherit;text-align:left}' +
-        '#mdx-ws .rw:active{background:#2c2c2e}#mdx-ws .rw.off{opacity:.45}#mdx-ws .gr{transition:transform .12s}#mdx-ws .gr:active{transform:scale(.985)}' +
+    // Apple / iOS grouped settings: grey page, rounded cards, green switches, blue actions.
+    // Colours are CSS variables: iOS light palette by default, iOS dark palette when the phone is in dark mode.
+    var MW_CSS = '#mdx-ws{--bg:#f2f2f7;--card:#fff;--label:#000;--sec:#8a8a8e;--hd:#6d6d72;--ter:#c4c4c7;--sep:#c6c6c8;--fill:rgba(118,118,128,.12);' +
+        '--press:#d1d1d6;--accent:#007aff;--green:#34c759;--red:#ff3b30;--bar:rgba(242,242,247,.84);--barsc:rgba(249,249,249,.92);--barln:rgba(60,60,67,.29);' +
+        '--swoff:#e9e9eb;--sheet:rgba(249,249,249,.96);--warnbg:#fff4e0;--warnfg:#9a5b00;--spn:#d1d1d6;--av:#c7c7cc;--top:env(safe-area-inset-top,0px);--bot:env(safe-area-inset-bottom,0px);' +
+        'position:fixed;inset:0;z-index:2147483647;background:var(--bg);color:var(--label);color-scheme:light dark;' +
+        'font:17px/1.29 -apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,Roboto,"Segoe UI",sans-serif;letter-spacing:-.01em;' +
+        'overflow:hidden;-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent;-webkit-text-size-adjust:100%;transform-origin:0 0}' +
+        '#mdx-ws *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}#mdx-ws button{-webkit-appearance:none;appearance:none;cursor:pointer}' +
+        '#mdx-ws .pg{position:absolute;inset:0;overflow-y:auto;overscroll-behavior:contain;padding:0 0 calc(40px + var(--bot));background:var(--bg);animation:mwIn .3s cubic-bezier(.2,.8,.2,1)}' +
+        '@keyframes mwIn{from{transform:translateX(24%);opacity:.5}to{transform:none;opacity:1}}' +
+        '#mdx-ws .bar{position:sticky;top:0;z-index:2;display:flex;align-items:center;height:calc(44px + var(--top));padding:var(--top) 8px 0;' +
+        'background:var(--bar);-webkit-backdrop-filter:saturate(180%) blur(20px);backdrop-filter:saturate(180%) blur(20px);border-bottom:.5px solid transparent;transition:border-color .2s,background .2s}' +
+        '#mdx-ws .bar.sc{border-bottom-color:var(--barln);background:var(--barsc)}' +
+        '#mdx-ws .bk{position:relative;z-index:1;color:var(--accent);font:inherit;background:none;border:0;padding:8px 6px;display:flex;align-items:center;gap:5px;max-width:42%;white-space:nowrap}' +
+        '#mdx-ws .bk svg{flex:none}#mdx-ws .bk span{overflow:hidden;text-overflow:ellipsis}' +
+        '#mdx-ws h1{font-size:34px;font-weight:700;line-height:1.2;letter-spacing:.01em;margin:2px 16px 12px;overflow-wrap:break-word}' +
+        '#mdx-ws .sr{margin:0 16px 22px;display:flex;align-items:center;gap:6px;height:36px;padding:0 8px;background:var(--fill);border-radius:10px;color:var(--sec)}' +
+        '#mdx-ws .sr svg{flex:none}#mdx-ws .sr input{flex:1;min-width:0;padding:0;background:none;border:0;outline:0;color:var(--label);font:inherit}#mdx-ws .sr input::placeholder{color:var(--sec)}' +
+        '#mdx-ws .hd{margin:24px 32px 7px;font-size:13px;line-height:1.3;color:var(--hd);text-transform:uppercase;letter-spacing:0}' +
+        '#mdx-ws mark{background:none;color:var(--accent);font-weight:600}' +
+        '#mdx-ws .sg{display:flex;flex-wrap:wrap;gap:8px;margin:8px 16px}#mdx-ws .chip{background:var(--card);color:var(--accent);border:0;border-radius:18px;padding:7px 14px;font:inherit;font-size:15px;margin:10px 16px 0}#mdx-ws .sg .chip{margin:0}' +
+        '#mdx-ws div.off{margin:0 16px 14px;padding:11px 14px;border-radius:10px;background:var(--warnbg);color:var(--warnfg);font-size:15px}' +
+        '#mdx-ws .ft{margin:8px 32px 0;font-size:13px;line-height:1.35;color:var(--sec)}' +
+        '#mdx-ws .gr{margin:0 16px;background:var(--card);border-radius:10px;overflow:hidden}' +
+        '#mdx-ws .rw{display:flex;align-items:center;min-height:46px;padding:0 0 0 16px;gap:12px;position:relative;width:100%;background:var(--card);border:0;color:inherit;font:inherit;text-align:left;transition:background .2s}' +
+        '#mdx-ws .rw:active{background:var(--press);transition:none}#mdx-ws .rw.off{opacity:.45}' +
         '@media (prefers-reduced-motion: reduce){#mdx-ws *{animation:none!important;transition:none!important}}' +
-        '#mdx-ws .ic{flex:none;width:30px;height:30px;border-radius:7px;display:flex;align-items:center;justify-content:center}' +
-        '#mdx-ws .ic svg{width:19px;height:19px;fill:#fff}' +
-        '#mdx-ws .tx{flex:1;min-width:0;padding:11px 16px 11px 0;display:flex;align-items:center;gap:10px;border-bottom:.5px solid #38383a}' +
-        '#mdx-ws .rw:last-child .tx{border-bottom:0}#mdx-ws .lb{flex:1;min-width:0}' +
-        '#mdx-ws .st{display:block;font-size:13px;color:#8e8e93;margin-top:2px}' +
-        '#mdx-ws .vl{color:#8e8e93;max-width:45%;text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
-        '#mdx-ws .cv{color:#5a5a5e;font-size:20px;line-height:1}#mdx-ws .ck{color:#1ed760;font-weight:700}' +
-        '#mdx-ws .dg .lb{color:#ff453a}' +
-        '#mdx-ws .bt{position:absolute;left:96px;right:96px;text-align:center;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;opacity:0;transition:opacity .15s;pointer-events:none}#mdx-ws .bt.vis{opacity:1}' +
-        '#mdx-ws .cx{background:#636366;color:#1c1c1e;border:0;border-radius:50%;width:18px;height:18px;font-size:15px;line-height:18px;padding:0}#mdx-ws .lk{display:flex}' +
-        '@media (prefers-color-scheme: light){#mdx-ws,#mdx-ws .pg{background:#f2f2f7;color:#000}#mdx-ws .bar{background:rgba(242,242,247,.86)}#mdx-ws .gr,#mdx-ws .asc{background:#fff}' +
-        '#mdx-ws .sr{background:#e3e3e8}#mdx-ws .sr input{color:#000}#mdx-ws .tx{border-bottom-color:#c6c6c8}#mdx-ws .rw:active{background:#e5e5ea}#mdx-ws .tx .sw{background:#e9e9ea}#mdx-ws .tx .sw.on{background:#1ed760}' +
-        '#mdx-ws .bk,#mdx-ws .ck,#mdx-ws .asc{color:#1aa34a}#mdx-ws .tt{background:rgba(60,60,67,.92)}#mdx-ws .cx{background:#aeaeb2;color:#fff}}' +
-        '#mdx-ws .ld{display:flex;align-items:center;gap:10px;margin-top:18px}#mdx-ws .spn{width:18px;height:18px;border:2px solid #48484a;border-top-color:#fff;border-radius:50%;animation:mwSp .8s linear infinite}@keyframes mwSp{to{transform:rotate(360deg)}}' +
-        '#mdx-ws .tt{position:absolute;left:50%;bottom:36px;transform:translateX(-50%);z-index:6;background:rgba(44,44,46,.96);color:#fff;font-size:15px;padding:10px 18px;border-radius:20px;white-space:nowrap;animation:mwUp .2s ease-out}' +
-        '#mdx-ws .as{position:absolute;inset:0;z-index:5;background:rgba(0,0,0,.5);display:flex;align-items:flex-end}#mdx-ws .asb{width:100%;padding:8px 8px 24px;animation:mwUp .22s ease-out}' +
-        '@keyframes mwUp{from{transform:translateY(100%)}to{transform:none}}#mdx-ws .as .gr{margin:0 0 8px}#mdx-ws .as .rw{justify-content:center;min-height:56px;padding:0}#mdx-ws .as .lb{flex:none;text-align:center;font-size:19px}' +
-        '#mdx-ws .asc{background:#1c1c1e;border-radius:12px;color:#1ed760;font-weight:600}' +
-        '#mdx-ws .pf{min-height:76px}#mdx-ws .pf .lb{font-size:20px}#mdx-ws .av{flex:none;width:58px;height:58px;border-radius:50%;overflow:hidden;background:#3a3a3c;display:flex;align-items:center;justify-content:center;font-size:24px;font-weight:600}#mdx-ws .av img{width:100%;height:100%;object-fit:cover}' +
-        '#mdx-ws .sw{flex:none;width:51px;height:31px;border-radius:16px;background:#39393d;position:relative;transition:background .2s}' +
-        '#mdx-ws .sw:after{content:"";position:absolute;top:2px;left:2px;width:27px;height:27px;border-radius:50%;background:#fff;box-shadow:0 2px 4px rgba(0,0,0,.3);transition:transform .2s}' +
-        '#mdx-ws .sw.on{background:#1ed760}#mdx-ws .sw.on:after{transform:translateX(20px)}';
+        '#mdx-ws .ic{flex:none;width:29px;height:29px;border-radius:7px;display:flex;align-items:center;justify-content:center}#mdx-ws .ic svg{width:18px;height:18px;fill:#fff}' +
+        '#mdx-ws .tx{flex:1;min-width:0;align-self:stretch;padding:11px 16px 11px 0;display:flex;align-items:center;gap:8px;border-bottom:.5px solid var(--sep)}' +
+        '#mdx-ws .rw:last-child .tx{border-bottom:0}#mdx-ws .lb{flex:1;min-width:0;overflow-wrap:break-word}' +
+        '#mdx-ws .st{display:block;font-size:13px;line-height:1.3;color:var(--sec);margin-top:2px}' +
+        '#mdx-ws .vl{flex:none;max-width:46%;color:var(--sec);text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
+        '#mdx-ws .cv{flex:none;position:relative;width:8px;height:14px;font-size:0;margin-left:2px}#mdx-ws .cv:after{content:"";position:absolute;left:-1px;top:3.5px;width:7px;height:7px;border:solid var(--ter);border-width:2px 2px 0 0;border-radius:1px;transform:rotate(45deg)}#mdx-ws .ck{flex:none;color:var(--accent);font-weight:600}' +
+        '#mdx-ws .dg .lb{color:var(--red)}' +
+        '#mdx-ws .bt{position:absolute;left:30%;right:30%;text-align:center;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;opacity:0;transition:opacity .15s;pointer-events:none}#mdx-ws .bt.vis{opacity:1}' +
+        '#mdx-ws .cx{flex:none;background:#8e8e93;color:#fff;border:0;border-radius:50%;width:17px;height:17px;font-size:14px;line-height:17px;padding:0}#mdx-ws .lk{display:flex}' +
+        '#mdx-ws .ld{display:flex;align-items:center;gap:10px;margin-top:18px}#mdx-ws .spn{width:18px;height:18px;border:2px solid var(--spn);border-top-color:#8e8e93;border-radius:50%;animation:mwSp .8s linear infinite}@keyframes mwSp{to{transform:rotate(360deg)}}' +
+        '#mdx-ws .tt{position:absolute;left:50%;bottom:calc(36px + var(--bot));transform:translateX(-50%);z-index:6;max-width:90%;background:rgba(30,30,30,.92);color:#fff;font-size:15px;padding:10px 18px;border-radius:20px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;animation:mwPop .2s ease-out}' +
+        '@keyframes mwPop{from{opacity:0;transform:translate(-50%,8px)}to{opacity:1;transform:translateX(-50%)}}' +
+        '#mdx-ws .as{position:absolute;inset:0;z-index:5;background:rgba(0,0,0,.4);display:flex;align-items:flex-end;animation:mwFade .2s}@keyframes mwFade{from{opacity:0}}' +
+        '#mdx-ws .asb{width:100%;padding:8px 8px calc(16px + var(--bot));animation:mwUp .25s cubic-bezier(.2,.8,.2,1)}@keyframes mwUp{from{transform:translateY(100%)}to{transform:none}}' +
+        '#mdx-ws .as .gr{margin:0 0 8px;border-radius:14px;background:var(--sheet)}#mdx-ws .as .rw{justify-content:center;min-height:57px;padding:0;background:transparent}' +
+        '#mdx-ws .as .rw:active{background:var(--press)}#mdx-ws .as .lb{flex:none;text-align:center;font-size:20px}' +
+        '#mdx-ws .asc{background:var(--card);border-radius:14px;color:var(--accent);font-weight:600}' +
+        '#mdx-ws .pf{min-height:78px}#mdx-ws .pf .lb{font-size:20px;font-weight:500}#mdx-ws .av{flex:none;width:58px;height:58px;border-radius:50%;overflow:hidden;background:var(--av);color:#fff;display:flex;align-items:center;justify-content:center;font-size:24px;font-weight:600}#mdx-ws .av img{width:100%;height:100%;object-fit:cover}' +
+        '#mdx-ws .sw{flex:none;width:51px;height:31px;border-radius:16px;background:var(--swoff);position:relative;transition:background .25s}' +
+        '#mdx-ws .sw:after{content:"";position:absolute;top:2px;left:2px;width:27px;height:27px;border-radius:50%;background:#fff;box-shadow:0 3px 8px rgba(0,0,0,.15),0 1px 1px rgba(0,0,0,.16);transition:transform .25s cubic-bezier(.3,.7,.4,1)}' +
+        '#mdx-ws .sw.on{background:var(--green)}#mdx-ws .sw.on:after{transform:translateX(20px)}' +
+        // iOS dark grouped palette when the phone is in dark mode: same layout, only the colours change.
+        '@media (prefers-color-scheme: dark){#mdx-ws{--bg:#000;--card:#1c1c1e;--label:#fff;--sec:#8d8d93;--hd:#8d8d93;--ter:#5a5a5f;--sep:#38383a;--fill:rgba(118,118,128,.24);' +
+        '--press:#3a3a3c;--accent:#0a84ff;--green:#30d158;--red:#ff453a;--bar:rgba(0,0,0,.8);--barsc:rgba(22,22,24,.9);--barln:rgba(84,84,88,.6);' +
+        '--swoff:#39393d;--sheet:rgba(44,44,46,.96);--warnbg:#3a2a0a;--warnfg:#ffb340;--spn:#3a3a3c;--av:#636366}}';
     function mwH(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
     function mwIcon(cat) {
         var d = mwIco[cat] || mwIco['Autres réglages'], box = mwH('span', 'ic');
@@ -257,20 +271,21 @@
         el.appendChild(document.createTextNode(text.slice(0, i))); el.appendChild(mwH('mark', '', text.slice(i, i + n))); el.appendChild(document.createTextNode(text.slice(i + n)));
     }
     function mwRow(r, cat, withIcon) {
-        var s = mwSetting(r), sw = r.settingValue === 'ON' || r.settingValue === 'OFF', list = s && (s.kind === 'select' || s.kind === 'radio');
+        var sleep = r.uri === 'spotify:settings:melodix-sleep', s = mwSetting(r), list = s && (s.kind === 'select' || s.kind === 'radio');
+        var sw = !sleep && (r.settingValue === 'ON' || r.settingValue === 'OFF');
         var row = mwH('button', 'rw' + (r.uri ? '' : ' off') + (/d[ée]connect/i.test(r.title) ? ' dg' : '')), tx = mwH('span', 'tx'), lb = mwH('span', 'lb');
         mwMark(lb, r.title, withIcon ? mw.q : '');
         if (withIcon) row.appendChild(mwIcon(cat));
         if (r.subtitle && r.subtitle !== 'Toucher pour choisir' && r.subtitle.length <= 60) lb.appendChild(mwH('span', 'st', r.subtitle));
         tx.appendChild(lb);
         if (sw) { tx.appendChild(mwH('span', 'sw' + (r.settingValue === 'ON' ? ' on' : ''))); row.setAttribute('role', 'switch'); row.setAttribute('aria-checked', String(r.settingValue === 'ON')); }
-        else if (r.settingValue) tx.appendChild(mwH('span', 'vl', r.settingValue));
+        else if (r.settingValue) tx.appendChild(mwH('span', 'vl', sleep && r.settingValue === 'OFF' ? 'Désactivé' : r.settingValue));
         if (r.subtitle === 'Verrouillé par Spotify') { var lk = mwH('span', 'lk'); lk.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16"><path fill="#8e8e93" d="M17 9V7A5 5 0 0 0 7 7v2H5v12h14V9zM9 7a3 3 0 0 1 6 0v2H9z"/></svg>'; tx.appendChild(lk); }
-        if (list || r.uri === 'spotify:settings:melodix-sleep') tx.appendChild(mwH('span', 'cv', '›'));
+        if (list || sleep) tx.appendChild(mwH('span', 'cv', '›'));
         row.appendChild(tx);
         if (r.uri) row.onclick = function() {
             if (list) { mw.stack.push({pick: s}); return mwDraw(); }
-            if (r.uri === 'spotify:settings:melodix-sleep') { mw.stack.push({sleep: true}); return mwDraw(); }
+            if (sleep) { mw.stack.push({sleep: true}); return mwDraw(); }
             // Actions that cannot be undone ask first, with an iOS action sheet.
             if (!sw && /d[ée]connect|vider le cache/i.test(r.title)) return mwConfirm(r.title, function() { window.__sfToggleSpotifySetting(r.uri); });
             if (sw) { var k = row.querySelector('.sw'); k.classList.toggle('on'); row.setAttribute('aria-checked', String(k.classList.contains('on'))); mwHaptic(); }
@@ -324,13 +339,13 @@
     function mwDraw() {
         if (!mw.el) return;
         var top = mw.stack[mw.stack.length - 1], page = mwH('div', 'pg'), bar = mwH('div', 'bar'), back = mwH('button', 'bk'), all = msAll();
-        back.innerHTML = '<svg width="13" height="21" viewBox="0 0 13 21"><path d="M11 2 3 10.5 11 19" stroke="#1ed760" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+        back.innerHTML = '<svg width="13" height="21" viewBox="0 0 13 21"><path d="M11 2 3 10.5 11 19" stroke="currentColor" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>';
         back.appendChild(mwH('span', '', !top ? 'Melodix' : (top.mxPick) ? 'Melodix' : (top.pick || top.sleep) && mw.stack.length > 1 && mw.stack[mw.stack.length - 2].cat != null ? msCatName(mw.stack[mw.stack.length - 2].cat) : 'Paramètres'));
         back.onclick = window.__mdxWebSettingsBack; back.setAttribute('aria-label', 'Retour');
         // iOS: the large title collapses into the bar on scroll; a tap on the bar scrolls back to the top.
         var small = mwH('span', 'bt', !top ? 'Paramètres' : top.mx ? 'Melodix' : top.mxPick ? top.mxPick[1] : top.sleep ? 'Minuteur de veille' : top.pick ? top.pick.title : msCatName(top.cat));
         bar.appendChild(small);
-        page.addEventListener('scroll', function() { small.classList.toggle('vis', page.scrollTop > 50); }, {passive: true});
+        page.addEventListener('scroll', function() { small.classList.toggle('vis', page.scrollTop > 50); bar.classList.toggle('sc', page.scrollTop > 4); }, {passive: true});
         bar.addEventListener('click', function(e) { if (e.target === bar || e.target === small) page.scrollTo({top: 0, behavior: 'smooth'}); });
         bar.appendChild(back); page.appendChild(bar);
         if (window.navigator.onLine === false) page.appendChild(mwH('div', 'off', 'Hors connexion : les réglages Spotify ne peuvent pas être modifiés.'));
@@ -366,7 +381,7 @@
                         var gm = mwH('div', 'gr');
                         mxHits.forEach(function(it) {
                             var row = mwH('button', 'rw'), tx = mwH('span', 'tx'), lb = mwH('span', 'lb');
-                            row.appendChild(mwIcon('Lecture')); mwMark(lb, it[1], mw.q); lb.appendChild(mwH('span', 'st', 'Melodix'));
+                            row.appendChild(mwIcon('Melodix')); mwMark(lb, it[1], mw.q); lb.appendChild(mwH('span', 'st', 'Melodix'));
                             tx.appendChild(lb); tx.appendChild(mwH('span', 'cv', '›')); row.appendChild(tx);
                             row.onclick = function() { mw.stack.push({mx: true}); mwDraw(); };
                             gm.appendChild(row);
@@ -405,7 +420,7 @@
             // Melodix's own switches (AndBridge.mdxGetPrefs / mdxSetPref, a fixed list of keys on the native side).
             if (mwPrefs()) {
                 var px = mwH('div', 'gr'), pr = mwH('button', 'rw'), pt = mwH('span', 'tx'), pl = mwH('span', 'lb', 'Melodix');
-                px.style.marginTop = '22px'; pr.appendChild(mwIcon('Lecture'));
+                px.style.marginTop = '22px'; pr.appendChild(mwIcon('Melodix'));
                 var on = mwPrefs(), act = [];
                 if (on.HPAS || on.BTAS) act.push('pause au débranchement');
                 if (on.HPAP || on.BTAP) act.push('lecture au branchement');
@@ -536,14 +551,23 @@
         if (old) old.remove();
         page.__mwKey = mw.stack.length; mw.el.appendChild(page); page.scrollTop = y;
     }
+    // The WebView may lay the page out wider than the screen. Size the settings to the visible area (visualViewport),
+    // at the phone's own CSS width: scaled up only when that area is a zoomed-out desktop-width layout.
+    function mwFit() {
+        var vv = window.visualViewport, vw = vv ? vv.width : window.innerWidth, vh = vv ? vv.height : window.innerHeight, st = mw.el.style;
+        var z = vw / Math.max(1, window.screen.width);
+        if (!(z > 1.15)) z = 1;
+        st.transform = z > 1 ? 'scale(' + z + ')' : '';
+        st.width = vw ? vw / z + 'px' : ''; st.height = vh ? vh / z + 'px' : '';
+        st.left = vv ? vv.offsetLeft + 'px' : ''; st.top = vv ? vv.offsetTop + 'px' : '';
+    }
     function mwOpen() {
         if (!window.AndBridge || typeof window.AndBridge.onNativeUiRoute !== 'function') return false;
         if (!document.getElementById('mdx-ws-css')) { var st = mwH('style'); st.id = 'mdx-ws-css'; st.textContent = MW_CSS; document.documentElement.appendChild(st); }
         if (mw.el) mw.el.remove();
         mw.el = mwH('div'); mw.el.id = 'mdx-ws'; mw.stack = []; mw.q = ''; mw.scroll = {};
-        // The WebView lays the page out at desktop width: scale the screen back to the phone's width.
-        var z = window.innerWidth / Math.max(1, window.screen.width);
-        if (z > 1.15) { mw.el.style.transform = 'scale(' + z + ')'; mw.el.style.width = (100 / z) + '%'; mw.el.style.height = (100 / z) + '%'; }
+        mwFit();
+        if (!mw.fit) { mw.fit = true; var vv = window.visualViewport; (vv || window).addEventListener('resize', function() { if (mw.el) mwFit(); }); }
         // iOS gesture: a swipe from the left edge goes back one level; pulling the main page down re-reads Spotify.
         var sx = -1, sy = 0, top0 = false;
         mw.el.addEventListener('touchstart', function() { var pg = mw.el.querySelector('.pg'); top0 = !mw.stack.length && pg && pg.scrollTop <= 0; }, {passive: true});

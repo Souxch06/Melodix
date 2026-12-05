@@ -292,3 +292,58 @@ test('web settings: without the haptic bridge (older app) a switch still changes
  const f=()=>rows().find(r=>/Fondu/.test(r.textContent));f().click();x.run();
  assert.equal(x.cross.checked,true);assert.equal(f().getAttribute('aria-checked'),'true');assert.equal(vibrates,0);
 });
+test('web settings (iOS): light grouped palette, green switches, blue accent; iOS dark palette when the phone is dark',()=>{
+ const x=setup({dom:true});x.w.innerWidth=412;x.w.screen={width:412};x.w.AndBridge={onNativeUiRoute(){}};
+ x.w.__sfNativeSettingsRequest(1);x.run();
+ const css=x.doc.getElementById('mdx-ws-css').textContent;
+ assert.match(css,/--bg:#f2f2f7/);assert.match(css,/--green:#34c759/);assert.match(css,/--accent:#007aff/);
+ assert.match(css,/\.sw\.on\{[^}]*var\(--green\)/,'an on switch is iOS green');
+ const dark=/@media \(prefers-color-scheme: dark\)\{#mdx-ws\{([^}]*)\}\}/.exec(css);assert.ok(dark,'a dark palette follows the system theme');
+ for(const t of ['--bg:#000','--card:#1c1c1e','--label:#fff','--accent:#0a84ff','--green:#30d158','--red:#ff453a'])assert.ok(dark[1].includes(t),t);
+ assert.doesNotMatch(css.replace(dark[0],''),/#mdx-ws\{[^}]*--bg:#000/,'light stays the default');
+ assert.doesNotMatch(css,/#1ed760|#1db954/i,'no Spotify green left');
+});
+test('web settings (iOS): the sleep row shows its value and a chevron, never a switch, and opens its picker',()=>{
+ const x=setup({dom:true});x.w.innerWidth=412;x.w.screen={width:412};x.w.AndBridge={onNativeUiRoute(){}};x.w.clearTimeout=()=>{};
+ x.w.__sfNativeSettingsRequest(1);x.run();
+ const root=x.doc.getElementById('mdx-ws'),rows=()=>[...root.querySelectorAll('.rw')];
+ rows().find(r=>/Lecture/.test(r.textContent)).click();
+ const sl=()=>rows().find(r=>/Minuteur/.test(r.textContent));
+ assert.equal(sl().querySelector('.sw'),null,'no switch');assert.notEqual(sl().getAttribute('role'),'switch');
+ assert.equal(sl().querySelector('.vl').textContent,'Désactivé');assert.ok(sl().querySelector('.cv'),'chevron');
+ sl().click();assert.equal(root.querySelector('.bt').textContent,'Minuteur de veille');
+ assert.equal(root.querySelector('.bk span').textContent,'Lecture','back names the category it returns to');
+});
+test('web settings (iOS): navigation titles and back labels follow the stack',()=>{
+ const x=setup({dom:true});x.w.innerWidth=412;x.w.screen={width:412};
+ x.w.AndBridge={onNativeUiRoute(){},mdxGetPrefs:()=>JSON.stringify({KeepScreenOn:false,HPAP:false,HPAS:true,BTAP:false,BTAS:false,SwipeStop:true,ForcePortrait:false,HideStatusBar:false}),mdxSetPref(){}};
+ x.w.__sfNativeSettingsRequest(1);x.run();
+ const root=x.doc.getElementById('mdx-ws'),q=s=>root.querySelector(s),rows=()=>[...root.querySelectorAll('.pg .rw')];
+ assert.equal(q('h1').textContent,'Paramètres');assert.equal(q('.bk span').textContent,'Melodix');
+ rows().find(r=>/Lecture/.test(r.textContent)).click();
+ assert.equal(q('.bt').textContent,'Lecture');assert.equal(q('.bk span').textContent,'Paramètres');
+ x.w.__mdxWebSettingsBack();assert.equal(q('h1').textContent,'Paramètres');
+ rows().find(r=>/^Melodix/.test(r.textContent)).click();
+ assert.equal(q('.bt').textContent,'Melodix');assert.equal(q('.bk span').textContent,'Paramètres');
+ x.w.__mdxWebSettingsBack();assert.equal(q('h1').textContent,'Paramètres');
+});
+test('web settings (iOS): Melodix rows carry their own icon, not the Lecture one',()=>{
+ const x=setup({dom:true});x.w.innerWidth=412;x.w.screen={width:412};
+ x.w.AndBridge={onNativeUiRoute(){},mdxGetPrefs:()=>JSON.stringify({KeepScreenOn:false,HPAP:false,HPAS:true,BTAP:false,BTAS:false,SwipeStop:true,ForcePortrait:false,HideStatusBar:false}),mdxSetPref(){}};
+ x.w.__sfNativeSettingsRequest(1);x.run();
+ const rows=[...x.doc.getElementById('mdx-ws').querySelectorAll('.pg .rw')],ic=r=>r.querySelector('.ic').innerHTML;
+ const mx=rows.find(r=>/^Melodix/.test(r.textContent)),lec=rows.find(r=>/^Lecture/.test(r.textContent));
+ assert.notEqual(ic(mx),ic(lec));
+ const src=fs.readFileSync(path.join(__dirname,'preview-settings.js'),'utf8');assert.doesNotMatch(src.split('\n').filter(l=>!/^\s*\/\//.test(l)).join('\n'),/TakeControl/,'TakeControl stays out (only the comment explaining why)');
+});
+test('web settings (iOS): the page fits the visible viewport, scaled only where the WebView lays out wider than the screen',()=>{
+ const mk=(vv,inner,screenW)=>{const x=setup({dom:true});let rs=null;x.w.innerWidth=inner;x.w.innerHeight=780;x.w.screen={width:screenW};
+  x.w.visualViewport=Object.assign({height:780,offsetLeft:0,offsetTop:0,addEventListener:(e,f)=>{if(e==='resize')rs=f;}},vv);
+  x.w.AndBridge={onNativeUiRoute(){}};x.w.__sfNativeSettingsRequest(1);x.run();return {st:x.doc.getElementById('mdx-ws').style,w:x.w,rs:()=>rs};};
+ // Mobile page whose layout overflows (innerWidth 812) but shows 360 px: no zoom, 360 px wide.
+ let a=mk({width:360},812,360);assert.equal(a.st.transform,'');assert.equal(a.st.width,'360px');
+ // Desktop-width layout (980) on a 392 px screen: scaled up so the text keeps its phone size.
+ let b=mk({width:980},980,392);assert.match(b.st.transform,/^scale\(2\.5/);assert.equal(b.st.width,'392px');
+ // Rotation / keyboard: the resize listener refits.
+ Object.assign(a.w.visualViewport,{width:780,height:360});a.w.screen.width=780;a.rs()();assert.equal(a.st.width,'780px');assert.equal(a.st.height,'360px');
+});
