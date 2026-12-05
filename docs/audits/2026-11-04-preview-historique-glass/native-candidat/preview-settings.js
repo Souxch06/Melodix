@@ -96,6 +96,7 @@
     var msCats = [['Compte', /compte|account|d[ée]connect|logout/, 'ic_account_manage'],
         ['Lecture', /lecture|fondu|automix|encha[îi]n|minuteur|veille|playback|mono|normalis/, 'autoplay'],
         ['Qualité des médias', /qualit|audio|streaming|t[ée]l[ée]charg|[ée]galiseur|volume/, 'headphones'],
+        ['Stockage', /stockage|cache|synchroni|hors connexion|t[ée]l[ée]charg/, 'cleardata'],
         ['Contenu et affichage', /langue|language|biblioth|affichage|panneau|vid[ée]o|canvas|explicit|contenu/, 'design_ic_visibility'],
         ['Confidentialité et réseaux sociaux', /profil|abonn|social|membres|confidenti|priv[ée]|analyse|activit|donn[ée]es/, 'design_ic_visibility_off'],
         ['Notifications', /notif/, 'sfnotif'],
@@ -123,7 +124,7 @@
             var inCat = all.filter(function(r) { return msCatOf(r) === k; });
             if (!inCat.length) continue;
             out.push({section: 'Paramètres', title: msCatName(k), image: 'mdx-icon:' + (k < msCats.length ? msCats[k][2] : 'native_nav_settings'),
-                subtitle: inCat.slice(0, 3).map(function(r) { return r.title; }).join(' • '), settingValue: '›', uri: 'spotify:settings:cat' + k});
+                subtitle: inCat.slice(0, 3).map(function(r) { return r.title.length > 28 ? r.title.slice(0, 27).trim() + '…' : r.title; }).join(' • '), settingValue: '›', uri: 'spotify:settings:cat' + k});
         }
         return out;
     }

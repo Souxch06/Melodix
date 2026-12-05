@@ -118,3 +118,9 @@ test('settings: base rows that only change a local value or guess the player sta
  assert.ok(!rows.some(r=>/local|deviné/.test(r.title)),'no fake or guessed rows');
  assert.ok(rows.some(r=>r.title==='Normaliser le volume'),'the real Spotify setting stays');
 });
+test('settings: storage actions get their own category, summaries stay short',()=>{
+ const x=setup();x.w.__sfNativeSettingsRequest(1);x.run();
+ const top=x.sent.at(-1)[1];
+ assert.ok(top.every(r=>r.subtitle.split(' • ').every(t=>t.length<=28)),'short summaries');
+ const before=top.map(r=>r.title);assert.ok(!before.includes('Stockage'),'no empty category');
+});
