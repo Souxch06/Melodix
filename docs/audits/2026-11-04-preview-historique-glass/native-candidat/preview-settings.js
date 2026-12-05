@@ -289,7 +289,7 @@
             ['BTAP', 'Jouer quand le Bluetooth se connecte'], ['BTAS', 'Pause quand le Bluetooth se déconnecte']]],
         ['Écran', [['KeepScreenOn', 'Garder l’écran allumé', 'Au prochain lancement'], ['ForcePortrait', 'Forcer le mode portrait', 'Au prochain lancement'],
             ['HideStatusBar', 'Masquer la barre d’état', 'Au prochain lancement']]],
-        ['Système', [['SwipeStop', 'Arrêter Melodix en le balayant des apps récentes']]]];
+        ['Système', [['TakeControl', 'Prendre le contrôle du lecteur'], ['SwipeStop', 'Arrêter Melodix en le balayant des apps récentes']]]];
     var MW_CHOICES = [
         ['APlayMode', 'Lecture automatique au démarrage', [['disabled', 'Désactivée'], ['onetime', 'Une fois au démarrage'], ['permanent', 'Permanente']]],
         ['AutoShut', 'Arrêt auto après inactivité', [['0', 'Désactivé'], ['5', '5 min'], ['10', '10 min'], ['15', '15 min'], ['20', '20 min'], ['30', '30 min'],
@@ -353,8 +353,23 @@
                 body.textContent = ''; var q = mw.q.trim().toLowerCase();
                 if (q) {
                     var hits = all.filter(function(r) { var st = mwSetting(r); return (r.title + ' ' + (r.section || '') + ' ' + msCatName(msCatOf(r)) + ' ' + (st && st.options ? st.options.join(' ') : '')).toLowerCase().indexOf(q) >= 0; });
-                    body.appendChild(mwH('div', 'hd', hits.length ? hits.length + (hits.length > 1 ? ' résultats' : ' résultat') : 'Aucun résultat'));
-                    if (!hits.length) {
+                    var mxp = mwPrefs(), mxHits = !mxp ? [] : MW_CHOICES.map(function(c) { return [c[0], c[1]]; })
+                        .concat([].concat.apply([], MW_PREFS.map(function(sec) { return sec[1]; })))
+                        .filter(function(it) { return it[0] in mxp && (it[1] + ' melodix ' + it[0]).toLowerCase().indexOf(q) >= 0; });
+                    var total = hits.length + mxHits.length;
+                    body.appendChild(mwH('div', 'hd', total ? total + (total > 1 ? ' résultats' : ' résultat') : 'Aucun résultat'));
+                    if (mxHits.length) {
+                        var gm = mwH('div', 'gr');
+                        mxHits.forEach(function(it) {
+                            var row = mwH('button', 'rw'), tx = mwH('span', 'tx'), lb = mwH('span', 'lb');
+                            row.appendChild(mwIcon('Lecture')); mwMark(lb, it[1], mw.q); lb.appendChild(mwH('span', 'st', 'Melodix'));
+                            tx.appendChild(lb); tx.appendChild(mwH('span', 'cv', '›')); row.appendChild(tx);
+                            row.onclick = function() { mw.stack.push({mx: true}); mwDraw(); };
+                            gm.appendChild(row);
+                        });
+                        body.appendChild(gm); if (hits.length) gm.style.marginBottom = '12px';
+                    }
+                    if (!total) {
                         var sug = mwH('div', 'sg');
                         ['langue', 'canvas', 'minuteur', 'cache', 'compte'].forEach(function(w) { var c = mwH('button', 'chip', w); c.onclick = function() { inp.value = w; inp.oninput(); }; sug.appendChild(c); });
                         body.appendChild(sug);
@@ -387,7 +402,12 @@
             if (mwPrefs()) {
                 var px = mwH('div', 'gr'), pr = mwH('button', 'rw'), pt = mwH('span', 'tx'), pl = mwH('span', 'lb', 'Melodix');
                 px.style.marginTop = '22px'; pr.appendChild(mwIcon('Lecture'));
-                pl.appendChild(mwH('span', 'st', 'Casque, Bluetooth, écran allumé…'));
+                var on = mwPrefs(), act = [];
+                if (on.HPAS || on.BTAS) act.push('pause au débranchement');
+                if (on.HPAP || on.BTAP) act.push('lecture au branchement');
+                if (on.KeepScreenOn) act.push('écran allumé');
+                if (on.AutoShut > 0) act.push('arrêt auto ' + on.AutoShut + ' min');
+                pl.appendChild(mwH('span', 'st', act.length ? 'Activé : ' + act.join(', ') : 'Casque, Bluetooth, écran allumé…'));
                 pt.appendChild(pl); pt.appendChild(mwH('span', 'cv', '›')); pr.appendChild(pt); px.appendChild(pr);
                 pr.onclick = function() { mw.stack.push({mx: true}); mwDraw(); };
                 page.appendChild(px);
@@ -425,6 +445,7 @@
                     tx.appendChild(lb); tx.appendChild(k); row.appendChild(tx);
                     row.setAttribute('role', 'switch'); row.setAttribute('aria-checked', String(on));
                     row.onclick = function() {
+                        try { if (window.navigator.vibrate) window.navigator.vibrate(8); } catch (_) {}
                         try { window.AndBridge.mdxSetPref(it[0], !on); } catch (_) {}
                         // Read back from the app: the switch shows what Melodix really holds.
                         var now = mwPrefs() || {};
@@ -435,6 +456,9 @@
                 });
                 page.appendChild(gp);
             });
+            var ga = mwH('div', 'gr'), ar = mwH('button', 'rw'), at = mwH('span', 'tx');
+            ga.style.marginTop = '22px'; at.appendChild(mwH('span', 'lb', 'Tous les réglages avancés')); at.appendChild(mwH('span', 'cv', '›'));
+            ar.appendChild(at); ar.onclick = function() { try { window.AndBridge.onNativeUiRoute('melodix-prefs'); } catch (_) {} }; ga.appendChild(ar); page.appendChild(ga);
             page.appendChild(mwH('div', 'ft', 'Les réglages marqués « au prochain lancement » s’appliquent après un redémarrage de Melodix.'));
         } else if (top.mxPick) {
             var c = top.mxPick, now = (mwPrefs() || {})[c[0]], gq = mwH('div', 'gr');

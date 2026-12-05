@@ -254,3 +254,14 @@ test('web settings: Melodix choices (autoplay mode, auto stop) go through the br
  rows().find(r=>/automatique au démarrage/.test(r.textContent)).click();rows().find(r=>r.textContent==='Permanente').click();
  assert.equal(prefs.APlayMode,'permanent');
 });
+test('web settings: search finds Melodix settings, the Melodix row sums up what is on',()=>{
+ const x=setup({dom:true});x.w.innerWidth=412;x.w.screen={width:412};
+ const prefs={HPAS:true,BTAS:false,HPAP:false,BTAP:false,KeepScreenOn:false,TakeControl:true,APlayMode:'disabled',AutoShut:30};
+ x.w.AndBridge={onNativeUiRoute(){},mdxGetPrefs:()=>JSON.stringify(prefs),mdxSetPref(){},mdxSetChoice(){}};
+ x.w.__sfNativeSettingsRequest(1);x.run();
+ const root=x.doc.getElementById('mdx-ws'),rows=()=>[...root.querySelectorAll('.pg .rw')];
+ assert.ok(/pause au débranchement.*arrêt auto 30 min/.test(rows().find(r=>/^Melodix/.test(r.textContent)).textContent));
+ const inp=root.querySelector('.sr input');inp.value='casque';inp.oninput();
+ assert.ok(rows().some(r=>/casque est débranché/.test(r.textContent)));
+ rows().find(r=>/casque est débranché/.test(r.textContent)).click();assert.ok(rows().some(r=>/contrôle du lecteur/.test(r.textContent)));
+});
