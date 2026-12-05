@@ -147,6 +147,7 @@
     }
     function msSend(list) {
         if (list) { msSet.list = list; try { window.localStorage.setItem('melodix_spotify_prefs_v2', JSON.stringify(list)); } catch (_) {} }
+        if (mw.el) try { mwDraw(); } catch (_) {}
         return sendNativeUiData('settings', msRows());
     }
     // Opens Spotify's preferences page in the hidden WebView, runs work, then goes back where it was.
@@ -176,9 +177,172 @@
             window.setTimeout(function() { msSend(msRead()); done(); }, 700);
         });
     }
+    // User request (after 1022498): a real settings screen in the style of Apple's (grouped rounded lists,
+    // switches, coloured icons). The native list cannot draw that, so the page draws it over Spotify's own page
+    // in the WebView; Melodix hides its native layer for it ("web-settings" route) and Back comes here.
+    var mwIco = {
+        'Compte': ['#0a84ff', 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zm0 2c-3 0-8 1.5-8 4.5V20h16v-1.5c0-3-5-4.5-8-4.5z'],
+        'Lecture': ['#30d158', 'M8 5v14l11-7z'],
+        'Qualité des médias': ['#ff9f0a', 'M12 3a9 9 0 0 0-9 9v7a2 2 0 0 0 2 2h2v-8H5v-1a7 7 0 0 1 14 0v1h-2v8h2a2 2 0 0 0 2-2v-7a9 9 0 0 0-9-9z'],
+        'Stockage': ['#8e8e93', 'M4 6h16v4H4zm0 6h16v6H4zm2-4h2v0zm0 7h2v1H6z'],
+        'Contenu et affichage': ['#5e5ce6', 'M4 5h16v11H4zm6 13h4v2h-4z'],
+        'Confidentialité et réseaux sociaux': ['#0a84ff', 'M12 2 4 5v6c0 5 3.4 9.7 8 11 4.6-1.3 8-6 8-11V5z'],
+        'Notifications': ['#ff453a', 'M12 22a2 2 0 0 0 2-2h-4a2 2 0 0 0 2 2zm6-6V11a6 6 0 0 0-5-5.9V4h-2v1.1A6 6 0 0 0 6 11v5l-2 2v1h16v-1z'],
+        'À propos': ['#64d2ff', 'M11 7h2v2h-2zm0 4h2v6h-2zm1-9a10 10 0 1 0 0 20 10 10 0 0 0 0-20z'],
+        'Autres réglages': ['#8e8e93', 'M19.4 13a7 7 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7 7 0 0 0-1.7-1L15 3h-4l-.4 2.9a7 7 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7 7 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1a7 7 0 0 0 1.7 1L11 21h4l.4-2.9a7 7 0 0 0 1.7-1l2.5 1 2-3.5zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z']
+    };
+    var mw = {el: null, stack: [], q: ''};
+    var MW_CSS = '#mdx-ws{position:fixed;inset:0;z-index:2147483647;background:#000;color:#fff;font:17px/1.3 -apple-system,system-ui,"Segoe UI",Roboto,sans-serif;' +
+        'overflow:hidden;-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent;transform-origin:0 0}' +
+        '#mdx-ws *{box-sizing:border-box}#mdx-ws .pg{position:absolute;inset:0;overflow-y:auto;padding:0 0 40px;background:#000;animation:mwIn .28s ease-out}' +
+        '@keyframes mwIn{from{transform:translateX(30%);opacity:.4}to{transform:none;opacity:1}}' +
+        '#mdx-ws .bar{position:sticky;top:0;z-index:2;display:flex;align-items:center;height:48px;padding:0 8px;background:rgba(0,0,0,.86);backdrop-filter:blur(20px)}' +
+        '#mdx-ws .bk{color:#1ed760;font-size:17px;background:none;border:0;padding:8px;display:flex;align-items:center;gap:2px}' +
+        '#mdx-ws .bt{position:absolute;left:0;right:0;text-align:center;font-weight:600;pointer-events:none}' +
+        '#mdx-ws h1{font-size:34px;font-weight:700;margin:4px 20px 10px}' +
+        '#mdx-ws .sr{margin:0 16px 18px;display:flex;align-items:center;gap:6px;background:#1c1c1e;border-radius:10px;padding:8px 10px;color:#8e8e93}' +
+        '#mdx-ws .sr input{flex:1;background:none;border:0;outline:0;color:#fff;font:inherit}' +
+        '#mdx-ws .hd{margin:22px 32px 7px;font-size:13px;color:#8e8e93;text-transform:uppercase;letter-spacing:.02em}' +
+        '#mdx-ws .ft{margin:7px 32px 0;font-size:13px;color:#8e8e93}' +
+        '#mdx-ws .gr{margin:0 16px;background:#1c1c1e;border-radius:12px;overflow:hidden}' +
+        '#mdx-ws .rw{display:flex;align-items:center;min-height:48px;padding:0 0 0 16px;gap:14px;position:relative;width:100%;background:none;border:0;color:inherit;font:inherit;text-align:left}' +
+        '#mdx-ws .rw:active{background:#2c2c2e}#mdx-ws .rw.off{opacity:.45}' +
+        '#mdx-ws .ic{flex:none;width:30px;height:30px;border-radius:7px;display:flex;align-items:center;justify-content:center}' +
+        '#mdx-ws .ic svg{width:19px;height:19px;fill:#fff}' +
+        '#mdx-ws .tx{flex:1;min-width:0;padding:11px 16px 11px 0;display:flex;align-items:center;gap:10px;border-bottom:.5px solid #38383a}' +
+        '#mdx-ws .rw:last-child .tx{border-bottom:0}#mdx-ws .lb{flex:1;min-width:0}' +
+        '#mdx-ws .st{display:block;font-size:13px;color:#8e8e93;margin-top:2px}' +
+        '#mdx-ws .vl{color:#8e8e93;max-width:45%;text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
+        '#mdx-ws .cv{color:#5a5a5e;font-size:20px;line-height:1}#mdx-ws .ck{color:#1ed760;font-weight:700}' +
+        '#mdx-ws .dg .lb{color:#ff453a}' +
+        '#mdx-ws .sw{flex:none;width:51px;height:31px;border-radius:16px;background:#39393d;position:relative;transition:background .2s}' +
+        '#mdx-ws .sw:after{content:"";position:absolute;top:2px;left:2px;width:27px;height:27px;border-radius:50%;background:#fff;box-shadow:0 2px 4px rgba(0,0,0,.3);transition:transform .2s}' +
+        '#mdx-ws .sw.on{background:#1ed760}#mdx-ws .sw.on:after{transform:translateX(20px)}';
+    function mwH(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+    function mwIcon(cat) {
+        var d = mwIco[cat] || mwIco['Autres réglages'], box = mwH('span', 'ic');
+        box.style.background = d[0];
+        box.innerHTML = '<svg viewBox="0 0 24 24"><path d="' + d[1] + '"/></svg>';
+        return box;
+    }
+    function mwSetting(r) { var m = /^spotify:settings:sp(\d+)$/.exec(r.uri || ''); return m && msSet.list ? msSet.list[Number(m[1])] : null; }
+    // One row: a switch, a list (opens a picker page), or an action. Everything goes through the same handlers as the native rows.
+    function mwRow(r, cat, withIcon) {
+        var s = mwSetting(r), sw = r.settingValue === 'ON' || r.settingValue === 'OFF', list = s && (s.kind === 'select' || s.kind === 'radio');
+        var row = mwH('button', 'rw' + (r.uri ? '' : ' off') + (/d[ée]connect/i.test(r.title) ? ' dg' : '')), tx = mwH('span', 'tx'), lb = mwH('span', 'lb', r.title);
+        if (withIcon) row.appendChild(mwIcon(cat));
+        if (r.subtitle && r.subtitle !== 'Toucher pour choisir') lb.appendChild(mwH('span', 'st', r.subtitle));
+        tx.appendChild(lb);
+        if (sw) tx.appendChild(mwH('span', 'sw' + (r.settingValue === 'ON' ? ' on' : '')));
+        else if (r.settingValue) tx.appendChild(mwH('span', 'vl', r.settingValue));
+        if (list || r.uri === 'spotify:settings:melodix-sleep') tx.appendChild(mwH('span', 'cv', '›'));
+        row.appendChild(tx);
+        if (r.uri) row.onclick = function() {
+            if (list) { mw.stack.push({pick: s}); return mwDraw(); }
+            if (sw) { var k = row.querySelector('.sw'); k.classList.toggle('on'); }
+            window.__sfToggleSpotifySetting(r.uri);
+        };
+        return row;
+    }
+    function mwGroups(page, rows, header) {
+        var by = {};
+        rows.forEach(function(r) { var k = r.section || ''; (by[k] = by[k] || []).push(r); });
+        Object.keys(by).forEach(function(k) {
+            if (header !== false && k) page.appendChild(mwH('div', 'hd', k));
+            var g = mwH('div', 'gr'); by[k].forEach(function(r) { g.appendChild(mwRow(r, header, false)); }); page.appendChild(g);
+        });
+    }
+    function mwDraw() {
+        if (!mw.el) return;
+        var top = mw.stack[mw.stack.length - 1], page = mwH('div', 'pg'), bar = mwH('div', 'bar'), back = mwH('button', 'bk'), all = msAll();
+        back.innerHTML = '<svg width="13" height="21" viewBox="0 0 13 21"><path d="M11 2 3 10.5 11 19" stroke="#1ed760" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+        back.appendChild(mwH('span', '', !top ? 'Retour' : top.pick && mw.stack.length > 1 && mw.stack[mw.stack.length - 2].cat != null ? msCatName(mw.stack[mw.stack.length - 2].cat) : 'Paramètres'));
+        back.onclick = window.__mdxWebSettingsBack;
+        bar.appendChild(back); page.appendChild(bar);
+        if (!top) {
+            bar.appendChild(mwH('span', 'bt', ''));
+            page.appendChild(mwH('h1', '', 'Paramètres'));
+            var sr = mwH('label', 'sr'), inp = mwH('input');
+            sr.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24"><path fill="#8e8e93" d="M10 3a7 7 0 1 0 4.2 12.6l5.1 5.1 1.4-1.4-5.1-5.1A7 7 0 0 0 10 3zm0 2a5 5 0 1 1 0 10 5 5 0 0 1 0-10z"/></svg>';
+            inp.placeholder = 'Rechercher'; inp.value = mw.q; sr.appendChild(inp); page.appendChild(sr);
+            var body = mwH('div');
+            var fill = function() {
+                body.textContent = ''; var q = mw.q.trim().toLowerCase();
+                if (q) {
+                    var hits = all.filter(function(r) { return (r.title + ' ' + (r.section || '')).toLowerCase().indexOf(q) >= 0; });
+                    if (!hits.length) body.appendChild(mwH('div', 'ft', 'Aucun résultat'));
+                    var g = mwH('div', 'gr'); hits.forEach(function(r) { g.appendChild(mwRow(r, msCatName(msCatOf(r)), true)); }); if (hits.length) body.appendChild(g);
+                    return;
+                }
+                if (!(msSet.list && msSet.list.length)) body.appendChild(mwH('div', 'ft', msSet.failed ? 'Réglages Spotify indisponibles pour le moment.' : 'Chargement des réglages Spotify…'));
+                var g2 = null;
+                for (var k = 0; k <= msCats.length; k++) {
+                    var inCat = all.filter(function(r) { return msCatOf(r) === k; });
+                    if (!inCat.length) continue;
+                    // Apple groups a few categories per card.
+                    if (!g2 || k === 2 || k === 5 || k === msCats.length - 1) { g2 = mwH('div', 'gr'); g2.style.marginTop = '22px'; body.appendChild(g2); }
+                    (function(k, n) {
+                        var row = mwH('button', 'rw'), tx = mwH('span', 'tx');
+                        row.appendChild(mwIcon(msCatName(k))); tx.appendChild(mwH('span', 'lb', msCatName(k)));
+                        tx.appendChild(mwH('span', 'vl', String(n))); tx.appendChild(mwH('span', 'cv', '›')); row.appendChild(tx);
+                        row.onclick = function() { mw.stack.push({cat: k}); mwDraw(); };
+                        g2.appendChild(row);
+                    })(k, inCat.length);
+                }
+            };
+            inp.oninput = function() { mw.q = inp.value; fill(); };
+            fill(); page.appendChild(body);
+        } else if (top.pick) {
+            var s = top.pick; bar.appendChild(mwH('span', 'bt', s.title));
+            page.appendChild(mwH('div', 'hd', s.title));
+            var g = mwH('div', 'gr');
+            (s.options || []).forEach(function(o, j) {
+                var row = mwH('button', 'rw'), tx = mwH('span', 'tx'); tx.appendChild(mwH('span', 'lb', o));
+                if (o === s.value) tx.appendChild(mwH('span', 'ck', '✓'));
+                row.appendChild(tx);
+                row.onclick = function() {
+                    if (o === s.value) return;
+                    // Same path as the native picker: select the list, then its option.
+                    msSet.pick = msSet.list.indexOf(s); mw.stack.pop(); s.value = o; mwDraw();
+                    window.__sfToggleSpotifySetting('spotify:settings:op' + j);
+                };
+                g.appendChild(row);
+            });
+            page.appendChild(g);
+            if (msLang(s)) page.appendChild(mwH('div', 'ft', 'Spotify se rechargera après le changement de langue.'));
+        } else {
+            var name = msCatName(top.cat); bar.appendChild(mwH('span', 'bt', name));
+            page.appendChild(mwH('h1', '', name));
+            mwGroups(page, all.filter(function(r) { return msCatOf(r) === top.cat; }), name);
+        }
+        // A redraw of the same page (fresh values) keeps its scroll and does not slide in again.
+        var old = mw.el.querySelector('.pg'), same = old && old.__mwKey === mw.stack.length, y = same ? old.scrollTop : 0;
+        if (same) page.style.animation = 'none';
+        if (old) old.remove();
+        page.__mwKey = mw.stack.length; mw.el.appendChild(page); page.scrollTop = y;
+    }
+    function mwOpen() {
+        if (!window.AndBridge || typeof window.AndBridge.onNativeUiRoute !== 'function') return false;
+        if (!document.getElementById('mdx-ws-css')) { var st = mwH('style'); st.id = 'mdx-ws-css'; st.textContent = MW_CSS; document.documentElement.appendChild(st); }
+        if (mw.el) mw.el.remove();
+        mw.el = mwH('div'); mw.el.id = 'mdx-ws'; mw.stack = []; mw.q = '';
+        // The WebView lays the page out at desktop width: scale the screen back to the phone's width.
+        var z = window.innerWidth / Math.max(1, window.screen.width);
+        if (z > 1.15) { mw.el.style.transform = 'scale(' + z + ')'; mw.el.style.width = (100 / z) + '%'; mw.el.style.height = (100 / z) + '%'; }
+        document.documentElement.appendChild(mw.el);
+        mwDraw();
+        window.AndBridge.onNativeUiRoute('web-settings');
+        return true;
+    }
+    window.__mdxWebSettingsBack = function() {
+        if (mw.el && mw.stack.length) { mw.stack.pop(); return mwDraw(); }
+        if (mw.el) { mw.el.remove(); mw.el = null; }
+        msSet.pick = -1; msSet.cat = -1;
+        try { window.AndBridge.onNativeUiRoute('web-close'); } catch (_) {}
+    };
     window.setTimeout(function() {
         var origToggle = window.__sfToggleSpotifySetting;
-        window.__sfNativeSettingsRequest = function() { msSet.want = true; msSet.pick = -1; msSet.cat = -1; return window.__sfRequestSpotifySettings(); };
+        window.__sfNativeSettingsRequest = function() { msSet.want = true; msSet.pick = -1; msSet.cat = -1; var r = window.__sfRequestSpotifySettings(); mwOpen(); return r; };
         window.__sfRequestSpotifySettings = function() {
             var sent = msSend();
             // Only when the Settings screen opens: a refresh elsewhere must never move the page (playlist rows vanished).

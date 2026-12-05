@@ -7,7 +7,7 @@ HERE=Path(__file__).resolve().parent
 EXPECTED='ed18ae0b137951fc9b9f1d9fbc65a3f596fad94f38d6f31c8b22c7fa74462984'
 HELPER_SHA='8adf107107836285890dee1cb52250663221e9110e5384d398193d50029209ea'
 LIKED_SHA='5355232ea283e1081f5051533a73c803a749c0678360fad7d3c88f37fc67fc0a'
-SETTINGS_SHA='1a4c1f1377b2a06b92d273dddd836d68c51e800bfd49afaf16ed1c56562c307b'
+SETTINGS_SHA='e1c8ee2b68ad0fdb72ed5a09c7fa96e1e42ff12ac8959151d073ce821b3288cd'
 PAGING_SHA='d73cfb5613e94b76977976f326bb6c3a536edc40150235262a1262606ace2344'
 PREWARM_SHA='1e2f4797bc20cada64335fd218118412c9b71925adfbc8da8305a3322789d003'
 PREFETCH_SHA='272a7608bd2e2b0c539a63bd778895aa87f1d2fdc7a3a86c2e13076e63c0fd6d'
@@ -114,6 +114,74 @@ def settings_back(root):
            r'\s*move-result (v\d+)\n\s*if-eqz \2, (:\w+)\n\s*return-void\n\s*\3\n)')
     a, n = re.subn(pat, lambda m: m.group(1) + SETTINGS_BACK, a, count=1)
     if n != 1: raise ValueError('unexpected onNativeBackClick; no settings back')
+    activity.write_text(a, encoding='utf8')
+
+
+# User request (after 1022498): Apple-style settings drawn by the page (melodix_settings.js) over Spotify's page.
+# "web-settings" hides the native layer so the WebView under it shows; "web-close" brings it back and leaves
+# Settings like Back does; while the page is shown, Back goes to the page (window.__mdxWebSettingsBack).
+WEB_FIELD = '.field public static mdxWebSettings:Z\n\n'
+WEB_ROUTE = """
+    const-string v0, "web-settings"
+    invoke-virtual {v0, p1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v0
+    if-eqz v0, :mdx_web_not_open
+    const/4 v0, 0x1
+    sput-boolean v0, Lcom/melodix/music/MainActivity;->mdxWebSettings:Z
+    const v0, 0x7f09022f
+    invoke-virtual {p0, v0}, Landroid/app/Activity;->findViewById(I)Landroid/view/View;
+    move-result-object v0
+    if-eqz v0, :mdx_web_shown
+    const/16 v1, 0x8
+    invoke-virtual {v0, v1}, Landroid/view/View;->setVisibility(I)V
+    :mdx_web_shown
+    return-void
+    :mdx_web_not_open
+    const-string v0, "web-close"
+    invoke-virtual {v0, p1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v0
+    if-eqz v0, :mdx_web_route_done
+    const/4 v0, 0x0
+    sput-boolean v0, Lcom/melodix/music/MainActivity;->mdxWebSettings:Z
+    const v0, 0x7f09022f
+    invoke-virtual {p0, v0}, Landroid/app/Activity;->findViewById(I)Landroid/view/View;
+    move-result-object v0
+    if-eqz v0, :mdx_web_closed
+    const/4 v1, 0x0
+    invoke-virtual {v0, v1}, Landroid/view/View;->setVisibility(I)V
+    :mdx_web_closed
+    const/4 v0, 0x0
+    invoke-virtual {p0, v0}, Lcom/melodix/music/MainActivity;->onNativeBackClick(Landroid/view/View;)V
+    return-void
+    :mdx_web_route_done
+"""
+WEB_BACK = """
+    sget-boolean v0, Lcom/melodix/music/MainActivity;->mdxWebSettings:Z
+    if-eqz v0, :mdx_web_back_no
+    const-string v0, "window.__mdxWebSettingsBack"
+    const-string v1, "back"
+    invoke-virtual {p0, v0, v1}, Lcom/melodix/music/MainActivity;->runNativeFunction(Ljava/lang/String;Ljava/lang/String;)V
+    const/4 v0, 0x1
+    return v0
+    :mdx_web_back_no
+"""
+# A page reload (language change) brings the native layer back through showNativeUi: the page is gone then.
+WEB_SHOW = """
+    const/4 v0, 0x0
+    sput-boolean v0, Lcom/melodix/music/MainActivity;->mdxWebSettings:Z
+"""
+
+def web_settings(root):
+    activity = root/'smali/com/melodix/music/MainActivity.smali'; a = activity.read_text(encoding='utf8')
+    a, n0 = re.subn(r'(^\.super [^\n]*\n)', lambda m: m.group(1) + '\n' + WEB_FIELD, a, count=1, flags=re.M)
+    a, n1 = re.subn(r'(\.method public final setNativeScreen\(Ljava/lang/String;\)V\n\s*\.locals (\d+)\n)',
+                    lambda m: m.group(1) + WEB_ROUTE if int(m.group(2)) >= 2 else m.group(0), a, count=1)
+    a, n2 = re.subn(r'(\.method public final tryLot1NativeBack\(\)Z\n\s*\.locals (\d+)\n)',
+                    lambda m: m.group(1) + WEB_BACK if int(m.group(2)) >= 2 else m.group(0), a, count=1)
+    a, n3 = re.subn(r'(\.method public final showNativeUi\(\)V\n\s*\.locals (\d+)\n)',
+                    lambda m: m.group(1) + WEB_SHOW, a, count=1)
+    if (n0, n1, n2, n3) != (1, 1, 1, 1) or a.count(':mdx_web_route_done') != 1 or a.count(':mdx_web_back_no') != 1:
+        raise ValueError('unexpected MainActivity; no web settings')
     activity.write_text(a, encoding='utf8')
 
 def apply(root):
@@ -517,6 +585,7 @@ def apply(root):
     spec=importlib.util.spec_from_file_location('preview_player_visual',visual)
     module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module);module.apply(root)
     settings_back(root)
+    web_settings(root)
 if __name__=='__main__':
     if len(sys.argv)!=2: raise SystemExit('usage: apply_preview_library_followup.py PROJECT')
     apply(Path(sys.argv[1]))
