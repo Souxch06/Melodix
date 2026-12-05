@@ -7,7 +7,7 @@ HERE=Path(__file__).resolve().parent
 EXPECTED='ed18ae0b137951fc9b9f1d9fbc65a3f596fad94f38d6f31c8b22c7fa74462984'
 HELPER_SHA='8adf107107836285890dee1cb52250663221e9110e5384d398193d50029209ea'
 LIKED_SHA='5355232ea283e1081f5051533a73c803a749c0678360fad7d3c88f37fc67fc0a'
-SETTINGS_SHA='4a4148b3be52fc19c8a3607a1fc1815809abbb96ba816d79c2f13ac5c0d80b63'
+SETTINGS_SHA='10e7dc6febb577490d5dcbfcbe36332b89f4e6ca7c783adc86a687d0ead02d30'
 PAGING_SHA='d73cfb5613e94b76977976f326bb6c3a536edc40150235262a1262606ace2344'
 PREWARM_SHA='1e2f4797bc20cada64335fd218118412c9b71925adfbc8da8305a3322789d003'
 PREFETCH_SHA='272a7608bd2e2b0c539a63bd778895aa87f1d2fdc7a3a86c2e13076e63c0fd6d'
@@ -195,6 +195,48 @@ def web_settings(root):
     if (n0, n1, n2, n3) != (1, 1, 1, 1) or a.count(':mdx_web_route_done') != 2 or a.count(':mdx_web_back_no') != 2:
         raise ValueError('unexpected MainActivity; no web settings')
     activity.write_text(a, encoding='utf8')
+
+
+# User request (after 1022511): Melodix's own switches in the Apple-style page. Only these keys (each loaded at
+# start into its AppSingleton field, see AppSingleton's preference load) can be read or written by the page.
+MDX_PREFS = [('KeepScreenOn', 'J'), ('HPAP', 'L'), ('HPAS', 'M'), ('BTAP', 'N'), ('BTAS', 'O'),
+             ('SwipeStop', 'H'), ('ForcePortrait', 'I'), ('HideStatusBar', 'T')]
+
+def mdx_pref_methods():
+    get = ['.method public final mdxGetPrefs()Ljava/lang/String;', '    .locals 2',
+           '    .annotation runtime Landroid/webkit/JavascriptInterface;', '    .end annotation',
+           '    new-instance v0, Ljava/lang/StringBuilder;', '    const-string v1, "{"',
+           '    invoke-direct {v0, v1}, Ljava/lang/StringBuilder;-><init>(Ljava/lang/String;)V']
+    put = ['.method public final mdxSetPref(Ljava/lang/String;Z)V', '    .locals 2',
+           '    .annotation runtime Landroid/webkit/JavascriptInterface;', '    .end annotation']
+    for i, (key, field) in enumerate(MDX_PREFS):
+        get += ['    const-string v1, "%s\\"%s\\":"' % (',' if i else '', key),
+                '    invoke-virtual {v0, v1}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;',
+                '    sget-boolean v1, Lcom/melodix/music/AppSingleton;->%s:Z' % field,
+                '    invoke-virtual {v0, v1}, Ljava/lang/StringBuilder;->append(Z)Ljava/lang/StringBuilder;']
+        put += ['    const-string v0, "%s"' % key,
+                '    invoke-virtual {v0, p1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z', '    move-result v0',
+                '    if-eqz v0, :mdx_pref_next_%d' % i,
+                '    sput-boolean p2, Lcom/melodix/music/AppSingleton;->%s:Z' % field,
+                '    invoke-static {}, Lm9;->f()Landroid/content/SharedPreferences$Editor;', '    move-result-object v0',
+                '    const-string v1, "%s"' % key,
+                '    invoke-interface {v0, v1, p2}, Landroid/content/SharedPreferences$Editor;->putBoolean(Ljava/lang/String;Z)Landroid/content/SharedPreferences$Editor;',
+                '    move-result-object v0', '    invoke-interface {v0}, Landroid/content/SharedPreferences$Editor;->apply()V',
+                '    return-void', '    :mdx_pref_next_%d' % i]
+    get += ['    const-string v1, "}"', '    invoke-virtual {v0, v1}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;',
+            '    invoke-virtual {v0}, Ljava/lang/StringBuilder;->toString()Ljava/lang/String;', '    move-result-object v0',
+            '    return-object v0', '.end method']
+    put += ['    return-void', '.end method']
+    return '\n' + '\n'.join(get) + '\n\n' + '\n'.join(put) + '\n'
+
+def mdx_prefs(root):
+    bridge = root/'smali/com/melodix/music/AndBridge.smali'; b = bridge.read_text(encoding='utf8')
+    single = (root/'smali/com/melodix/music/AppSingleton.smali').read_text(encoding='utf8')
+    for key, field in MDX_PREFS:
+        if ('.field public static %s:Z' % field) not in single or ('const-string v3, "%s"' % key) not in single:
+            raise ValueError('unexpected AppSingleton; no Melodix prefs bridge')
+    if 'mdxGetPrefs' in b or 'setCanvasDisabled(Z)V' not in b: raise ValueError('unexpected AndBridge; no Melodix prefs bridge')
+    bridge.write_text(b.rstrip('\n') + '\n' + mdx_pref_methods(), encoding='utf8')
 
 def apply(root):
     p=root/'assets/native_ui_shell.js';raw=p.read_bytes()
@@ -598,6 +640,7 @@ def apply(root):
     module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module);module.apply(root)
     settings_back(root)
     web_settings(root)
+    mdx_prefs(root)
 if __name__=='__main__':
     if len(sys.argv)!=2: raise SystemExit('usage: apply_preview_library_followup.py PROJECT')
     apply(Path(sys.argv[1]))

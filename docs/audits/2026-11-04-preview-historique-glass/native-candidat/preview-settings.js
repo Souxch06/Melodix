@@ -284,6 +284,15 @@
         var t = mwH('div', 'tt', text); mw.el.appendChild(t);
         window.setTimeout(function() { t.remove(); }, 2200);
     }
+    var MW_PREFS = [
+        ['Casque et Bluetooth', [['HPAP', 'Jouer quand le casque est branché'], ['HPAS', 'Pause quand le casque est débranché'],
+            ['BTAP', 'Jouer quand le Bluetooth se connecte'], ['BTAS', 'Pause quand le Bluetooth se déconnecte']]],
+        ['Écran', [['KeepScreenOn', 'Garder l’écran allumé', 'Au prochain lancement'], ['ForcePortrait', 'Forcer le mode portrait', 'Au prochain lancement'],
+            ['HideStatusBar', 'Masquer la barre d’état', 'Au prochain lancement']]],
+        ['Système', [['SwipeStop', 'Arrêter Melodix en le balayant des apps récentes']]]];
+    function mwPrefs() {
+        try { return window.AndBridge && typeof window.AndBridge.mdxGetPrefs === 'function' ? JSON.parse(window.AndBridge.mdxGetPrefs()) : null; } catch (_) { return null; }
+    }
     function mwConfirm(title, ok) {
         var bg = mwH('div', 'as'), box = mwH('div', 'asb'), g = mwH('div', 'gr'), go = mwH('button', 'rw dg'), no = mwH('button', 'rw asc');
         go.appendChild(mwH('span', 'lb', title)); no.appendChild(mwH('span', 'lb', 'Annuler'));
@@ -369,6 +378,15 @@
             inp.onkeydown = function(e) { if (e.key === 'Enter') inp.blur(); };
             clr.onclick = function(e) { e.preventDefault(); inp.value = ''; inp.oninput(); };
             fill(); page.appendChild(body);
+            // Melodix's own switches (AndBridge.mdxGetPrefs / mdxSetPref, a fixed list of keys on the native side).
+            if (mwPrefs()) {
+                var px = mwH('div', 'gr'), pr = mwH('button', 'rw'), pt = mwH('span', 'tx'), pl = mwH('span', 'lb', 'Melodix');
+                px.style.marginTop = '22px'; pr.appendChild(mwIcon('Lecture'));
+                pl.appendChild(mwH('span', 'st', 'Casque, Bluetooth, écran allumé…'));
+                pt.appendChild(pl); pt.appendChild(mwH('span', 'cv', '›')); pr.appendChild(pt); px.appendChild(pr);
+                pr.onclick = function() { mw.stack.push({mx: true}); mwDraw(); };
+                page.appendChild(px);
+            }
             // Melodix's own native settings (read by the app itself), opened in their native screen.
             var mx = mwH('div', 'gr'), mr = mwH('button', 'rw'), mt = mwH('span', 'tx'), ml = mwH('span', 'lb', 'Réglages avancés de Melodix');
             mx.style.marginTop = '22px'; mr.appendChild(mwIcon('Autres réglages'));
@@ -377,6 +395,30 @@
             mr.onclick = function() { try { window.AndBridge.onNativeUiRoute('melodix-prefs'); } catch (_) {} };
             page.appendChild(mx);
             page.appendChild(mwH('div', 'ft', 'Melodix • les réglages Spotify sont lus et modifiés sur Spotify lui-même.'));
+        } else if (top.mx) {
+            page.appendChild(mwH('h1', '', 'Melodix'));
+            var cur = mwPrefs() || {};
+            MW_PREFS.forEach(function(sec) {
+                page.appendChild(mwH('div', 'hd', sec[0]));
+                var gp = mwH('div', 'gr');
+                sec[1].forEach(function(it) {
+                    if (!(it[0] in cur)) return;
+                    var on = !!cur[it[0]], row = mwH('button', 'rw'), tx = mwH('span', 'tx'), lb = mwH('span', 'lb', it[1]), k = mwH('span', 'sw' + (on ? ' on' : ''));
+                    if (it[2]) lb.appendChild(mwH('span', 'st', it[2]));
+                    tx.appendChild(lb); tx.appendChild(k); row.appendChild(tx);
+                    row.setAttribute('role', 'switch'); row.setAttribute('aria-checked', String(on));
+                    row.onclick = function() {
+                        try { window.AndBridge.mdxSetPref(it[0], !on); } catch (_) {}
+                        // Read back from the app: the switch shows what Melodix really holds.
+                        var now = mwPrefs() || {};
+                        mwToast(now[it[0]] === !on ? 'Enregistré' : 'Melodix n’a pas appliqué le changement');
+                        mwDraw();
+                    };
+                    gp.appendChild(row);
+                });
+                page.appendChild(gp);
+            });
+            page.appendChild(mwH('div', 'ft', 'Les réglages marqués « au prochain lancement » s’appliquent après un redémarrage de Melodix.'));
         } else if (top.sleep) {
             page.appendChild(mwH('h1', '', 'Minuteur de veille'));
             var gs = mwH('div', 'gr'), cur = msSleep.until > Date.now() ? msSleepTxt() : 'OFF';

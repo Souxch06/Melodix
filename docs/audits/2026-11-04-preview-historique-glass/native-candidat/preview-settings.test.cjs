@@ -226,3 +226,19 @@ test('web settings: advanced row opens Melodix native settings',()=>{
  [...x.doc.getElementById('mdx-ws').querySelectorAll('.rw')].find(r=>/avancés/.test(r.textContent)).click();
  assert.deepEqual(routes,['web-settings','melodix-prefs']);
 });
+test('web settings: Melodix switches read and write through the bridge',()=>{
+ const x=setup({dom:true});x.w.innerWidth=412;x.w.screen={width:412};
+ const prefs={KeepScreenOn:false,HPAP:false,HPAS:true,BTAP:false,BTAS:false,SwipeStop:true,ForcePortrait:false,HideStatusBar:false};
+ x.w.AndBridge={onNativeUiRoute(){},mdxGetPrefs:()=>JSON.stringify(prefs),mdxSetPref:(k,v)=>{prefs[k]=v;}};
+ x.w.__sfNativeSettingsRequest(1);x.run();
+ const root=x.doc.getElementById('mdx-ws'),rows=()=>[...root.querySelectorAll('.pg .rw')];
+ rows().find(r=>/^Melodix/.test(r.textContent)).click();
+ const hpas=()=>rows().find(r=>/débranché/.test(r.textContent));
+ assert.equal(hpas().getAttribute('aria-checked'),'true');
+ hpas().click();assert.equal(prefs.HPAS,false);assert.equal(hpas().getAttribute('aria-checked'),'false');
+});
+test('web settings: no Melodix row without the bridge',()=>{
+ const x=setup({dom:true});x.w.innerWidth=412;x.w.screen={width:412};x.w.AndBridge={onNativeUiRoute(){}};
+ x.w.__sfNativeSettingsRequest(1);x.run();
+ assert.ok(![...x.doc.getElementById('mdx-ws').querySelectorAll('.rw')].some(r=>/^Melodix/.test(r.textContent)));
+});
