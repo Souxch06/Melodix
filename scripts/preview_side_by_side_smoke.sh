@@ -48,6 +48,21 @@ for t in 3 10 25 45; do
   adb exec-out screencap -p > "$out/preview-cold-${t}s.png"
   probe "cold-${t}s"
 done
+devtools() { # $@ = devtools_survey.js arguments, run against the Preview's WebView
+  local pid; pid=$(adb shell pidof "$pkg" | tr -d '\r'); [ -n "$pid" ] || { echo "no process"; return; }
+  adb forward tcp:9222 localabstract:webview_devtools_remote_"$pid" >/dev/null 2>&1 || true
+  node scripts/devtools_survey.js "$@" 2>&1 || true
+  adb forward --remove tcp:9222 >/dev/null 2>&1 || true
+}
+# Login screens as the WebView really receives them (structure only, no input typed, nothing submitted).
+devtools survey > "$out/survey-login.json"
+xy=$(devtools rect 'a.fuckd'); echo "classic link at: $xy" >> "$out/result.txt"
+if [ "${xy:-none}" != none ] && [ "$xy" != "no process" ]; then
+  adb shell input tap $xy; sleep 12
+  adb exec-out screencap -p > "$out/preview-classic-login.png"
+  devtools survey > "$out/survey-classic.json"
+  adb shell input keyevent 4; sleep 4
+fi
 adb shell am force-stop $pkg; sleep 2
 adb shell am start -W -n "$pkg/com.melodix.music.MainActivity" > "$out/am-start-relaunch.txt"; sleep 20
 adb exec-out screencap -p > "$out/preview-relaunch-20s.png"; probe relaunch-20s
