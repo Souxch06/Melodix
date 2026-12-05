@@ -268,3 +268,27 @@ test('web settings: search finds Melodix settings, the Melodix row sums up what 
  x.w.__mdxWebSettingsBack();const inp2=root.querySelector('.sr input');inp2.value='contrôle du lecteur';inp2.oninput();
  assert.ok(!rows().some(r=>/contrôle du lecteur/.test(r.textContent)),'search does not offer TakeControl');
 });
+test('web settings: a switch tap asks the app for a haptic tick (navigator.vibrate lacks the VIBRATE permission)',()=>{
+ const x=setup({dom:true});x.w.innerWidth=412;x.w.screen={width:412};let ticks=0,vibrates=0;
+ x.w.navigator={onLine:true,vibrate:()=>{vibrates++;return true;}};
+ const prefs={HPAS:true};
+ x.w.AndBridge={onNativeUiRoute(){},mdxHaptic:()=>{ticks++;},mdxGetPrefs:()=>JSON.stringify(prefs),mdxSetPref:(k,v)=>{prefs[k]=v;}};
+ x.w.__sfNativeSettingsRequest(1);x.run();
+ const root=x.doc.getElementById('mdx-ws'),rows=()=>[...root.querySelectorAll('.pg .rw')];
+ rows().find(r=>/Lecture/.test(r.textContent)).click();
+ rows().find(r=>/Fondu/.test(r.textContent)).click();x.run();
+ assert.equal(ticks,1,'Spotify switch');assert.equal(x.cross.checked,true);
+ x.w.__mdxWebSettingsBack();rows().find(r=>/^Melodix/.test(r.textContent)).click();
+ rows().find(r=>/débranché/.test(r.textContent)).click();
+ assert.equal(ticks,2,'Melodix switch');assert.equal(prefs.HPAS,false);assert.equal(vibrates,0);
+});
+test('web settings: without the haptic bridge (older app) a switch still changes, silently',()=>{
+ const x=setup({dom:true});x.w.innerWidth=412;x.w.screen={width:412};let vibrates=0;
+ x.w.navigator={onLine:true,vibrate:()=>{vibrates++;return true;}};
+ x.w.AndBridge={onNativeUiRoute(){}};
+ x.w.__sfNativeSettingsRequest(1);x.run();
+ const root=x.doc.getElementById('mdx-ws'),rows=()=>[...root.querySelectorAll('.pg .rw')];
+ rows().find(r=>/Lecture/.test(r.textContent)).click();
+ const f=()=>rows().find(r=>/Fondu/.test(r.textContent));f().click();x.run();
+ assert.equal(x.cross.checked,true);assert.equal(f().getAttribute('aria-checked'),'true');assert.equal(vibrates,0);
+});

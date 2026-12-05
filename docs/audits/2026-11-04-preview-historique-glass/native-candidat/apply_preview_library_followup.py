@@ -7,7 +7,7 @@ HERE=Path(__file__).resolve().parent
 EXPECTED='ed18ae0b137951fc9b9f1d9fbc65a3f596fad94f38d6f31c8b22c7fa74462984'
 HELPER_SHA='8adf107107836285890dee1cb52250663221e9110e5384d398193d50029209ea'
 LIKED_SHA='5355232ea283e1081f5051533a73c803a749c0678360fad7d3c88f37fc67fc0a'
-SETTINGS_SHA='9aefd62dcd512f9b6e3362b4000c43627dce608fa2671c1ecac0d4957a18b22f'
+SETTINGS_SHA='22eb7af9276e01916096427735f39a8824654a804620294c958b58b5c1208a28'
 PAGING_SHA='d73cfb5613e94b76977976f326bb6c3a536edc40150235262a1262606ace2344'
 PREWARM_SHA='1e2f4797bc20cada64335fd218118412c9b71925adfbc8da8305a3322789d003'
 PREFETCH_SHA='272a7608bd2e2b0c539a63bd778895aa87f1d2fdc7a3a86c2e13076e63c0fd6d'
@@ -206,8 +206,28 @@ MDX_PREFS = [('KeepScreenOn', 'J'), ('HPAP', 'L'), ('HPAS', 'M'), ('BTAP', 'N'),
 MDX_CHOICES = [('APlayMode', 'y', 'str', ['disabled', 'onetime', 'permanent']),
                ('AutoShut', 'P', 'int', ['0', '5', '10', '15', '20', '30', '45', '60', '90', '120', '180'])]
 
+# AutoShut takes effect now: the armed auto stop (AppSingleton.q, x3(4) on AppSingleton.o, as m9.m arms it) is
+# removed, then re-armed only while the service runs and nothing plays, for m9.m's own duration: AutoShut, else
+# AppSingleton.k (5 min, set by x3(5) when AutoSleep ends with AutoShut off; 0 again once playback resumes).
+# Not m9.m itself (what SettingsActivity calls): while playing it restarts the AutoSleep timer (AppSingleton.r).
+MDX_AUTOSHUT_REARM = [
+    '    sget-object v0, Lcom/melodix/music/AppSingleton;->q:Lx3;', '    if-eqz v0, :mdx_shut_cleared',
+    '    sget-object v1, Lcom/melodix/music/AppSingleton;->o:Landroid/os/Handler;',
+    '    invoke-virtual {v1, v0}, Landroid/os/Handler;->removeCallbacks(Ljava/lang/Runnable;)V',
+    '    const/4 v0, 0x0', '    sput-object v0, Lcom/melodix/music/AppSingleton;->q:Lx3;', '    :mdx_shut_cleared',
+    '    sget v0, Lcom/melodix/music/AppSingleton;->P:I', '    if-gtz v0, :mdx_shut_duration',
+    '    sget v0, Lcom/melodix/music/AppSingleton;->k:I', '    :mdx_shut_duration', '    if-lez v0, :mdx_shut_done',
+    '    sget-boolean v1, Lcom/melodix/music/WebService;->r:Z', '    if-eqz v1, :mdx_shut_done',
+    '    sget-boolean v1, Lcom/melodix/music/WebService;->s:Z', '    if-nez v1, :mdx_shut_done',
+    '    new-instance v1, Lx3;', '    const/4 v2, 0x4', '    invoke-direct {v1, v2}, Lx3;-><init>(I)V',
+    '    sput-object v1, Lcom/melodix/music/AppSingleton;->q:Lx3;',
+    '    const v2, 0xea60', '    mul-int/2addr v0, v2', '    int-to-long v2, v0',
+    '    sget-object v0, Lcom/melodix/music/AppSingleton;->o:Landroid/os/Handler;',
+    '    invoke-virtual {v0, v1, v2, v3}, Landroid/os/Handler;->postDelayed(Ljava/lang/Runnable;J)Z',
+    '    :mdx_shut_done']
+
 def mdx_choice_method():
-    m = ['.method public final mdxSetChoice(Ljava/lang/String;Ljava/lang/String;)V', '    .locals 2',
+    m = ['.method public final mdxSetChoice(Ljava/lang/String;Ljava/lang/String;)V', '    .locals 4',
          '    .annotation runtime Landroid/webkit/JavascriptInterface;', '    .end annotation']
     for i, (key, field, kind, values) in enumerate(MDX_CHOICES):
         m += ['    const-string v0, "%s"' % key, '    invoke-virtual {v0, p1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z',
@@ -222,9 +242,57 @@ def mdx_choice_method():
         m += ['    invoke-static {}, Lm9;->f()Landroid/content/SharedPreferences$Editor;', '    move-result-object v0',
               '    const-string v1, "%s"' % key,
               '    invoke-interface {v0, v1, p2}, Landroid/content/SharedPreferences$Editor;->putString(Ljava/lang/String;Ljava/lang/String;)Landroid/content/SharedPreferences$Editor;',
-              '    move-result-object v0', '    invoke-interface {v0}, Landroid/content/SharedPreferences$Editor;->apply()V',
-              '    return-void', '    :mdx_choice_next_%d' % i]
+              '    move-result-object v0', '    invoke-interface {v0}, Landroid/content/SharedPreferences$Editor;->apply()V']
+        if key == 'AutoShut': m += MDX_AUTOSHUT_REARM
+        m += ['    return-void', '    :mdx_choice_next_%d' % i]
     return '\n'.join(m + ['    return-void', '.end method']) + '\n'
+
+# Haptic tick for the web settings page: navigator.vibrate needs the VIBRATE permission the app lacks.
+# The page asks the app; the decor view plays the same KEYBOARD_TAP the native player uses, on the UI thread.
+MDX_HAPTIC_METHOD = '''.method public final mdxHaptic()V
+    .locals 2
+    .annotation runtime Landroid/webkit/JavascriptInterface;
+    .end annotation
+    sget-object v0, Lcom/melodix/music/AppSingleton;->t:Ljava/lang/ref/WeakReference;
+    if-eqz v0, :mdx_haptic_none
+    invoke-virtual {v0}, Ljava/lang/ref/Reference;->get()Ljava/lang/Object;
+    move-result-object v0
+    check-cast v0, Lcom/melodix/music/MainActivity;
+    if-eqz v0, :mdx_haptic_none
+    new-instance v1, Lcom/melodix/music/MdxHaptic;
+    invoke-direct {v1, v0}, Lcom/melodix/music/MdxHaptic;-><init>(Landroid/app/Activity;)V
+    invoke-virtual {v0, v1}, Landroid/app/Activity;->runOnUiThread(Ljava/lang/Runnable;)V
+    :mdx_haptic_none
+    return-void
+.end method
+'''
+MDX_HAPTIC_CLASS = '''.class public final Lcom/melodix/music/MdxHaptic;
+.super Ljava/lang/Object;
+.implements Ljava/lang/Runnable;
+
+.field private final a:Landroid/app/Activity;
+
+.method public constructor <init>(Landroid/app/Activity;)V
+    .locals 0
+    invoke-direct {p0}, Ljava/lang/Object;-><init>()V
+    iput-object p1, p0, Lcom/melodix/music/MdxHaptic;->a:Landroid/app/Activity;
+    return-void
+.end method
+
+.method public final run()V
+    .locals 2
+    iget-object v0, p0, Lcom/melodix/music/MdxHaptic;->a:Landroid/app/Activity;
+    invoke-virtual {v0}, Landroid/app/Activity;->getWindow()Landroid/view/Window;
+    move-result-object v0
+    if-eqz v0, :mdx_haptic_no_window
+    invoke-virtual {v0}, Landroid/view/Window;->getDecorView()Landroid/view/View;
+    move-result-object v0
+    const/4 v1, 0x3
+    invoke-virtual {v0, v1}, Landroid/view/View;->performHapticFeedback(I)Z
+    :mdx_haptic_no_window
+    return-void
+.end method
+'''
 
 def mdx_pref_methods():
     get = ['.method public final mdxGetPrefs()Ljava/lang/String;', '    .locals 2',
@@ -269,8 +337,22 @@ def mdx_prefs(root):
             raise ValueError('unexpected AppSingleton; no Melodix prefs bridge')
     if '.field public static y:Ljava/lang/String;' not in single or '.field public static P:I' not in single or 'sput v0, Lcom/melodix/music/AppSingleton;->P:I' not in single:
         raise ValueError('unexpected AppSingleton; no Melodix choices bridge')
-    if 'mdxGetPrefs' in b or 'setCanvasDisabled(Z)V' not in b: raise ValueError('unexpected AndBridge; no Melodix prefs bridge')
-    bridge.write_text(b.rstrip('\n') + '\n' + mdx_pref_methods(), encoding='utf8')
+    if '.field public static t:Ljava/lang/ref/WeakReference;' not in single or 'sput-object v1, Lcom/melodix/music/AppSingleton;->t:Ljava/lang/ref/WeakReference;' not in (root/'smali/com/melodix/music/MainActivity.smali').read_text(encoding='utf8'):
+        raise ValueError('unexpected MainActivity; no haptic bridge')
+    # The re-arm repeats m9.m's own auto stop arming: refuse any app where that arming is not there as expected.
+    m9 = (root/'smali/m9.smali').read_text(encoding='utf8')
+    service = (root/'smali/com/melodix/music/WebService.smali').read_text(encoding='utf8')
+    ops = '\n'.join(l.strip() for l in m9.splitlines() if l.strip() and not l.strip().startswith('.line'))
+    arm = ('new-instance v0, Lx3;\nconst/4 v2, 0x4\ninvoke-direct {v0, v2}, Lx3;-><init>(I)V\n'
+           'sput-object v0, Lcom/melodix/music/AppSingleton;->q:Lx3;')
+    if (ops.count(arm) != 1 or '.field public static q:Lx3;' not in single or '.field public static k:I' not in single
+            or '.field public static final o:Landroid/os/Handler;' not in single
+            or '.field public static r:Z' not in service or '.field public static s:Z' not in service):
+        raise ValueError('unexpected m9/AppSingleton/WebService; no auto stop re-arm')
+    haptic = root/'smali/com/melodix/music/MdxHaptic.smali'
+    if 'mdxGetPrefs' in b or 'mdxHaptic' in b or haptic.exists() or 'setCanvasDisabled(Z)V' not in b: raise ValueError('unexpected AndBridge; no Melodix prefs bridge')
+    haptic.write_text(MDX_HAPTIC_CLASS, encoding='utf8')
+    bridge.write_text(b.rstrip('\n') + '\n' + mdx_pref_methods() + '\n' + MDX_HAPTIC_METHOD, encoding='utf8')
 
 def apply(root):
     p=root/'assets/native_ui_shell.js';raw=p.read_bytes()

@@ -992,6 +992,8 @@ jobs:
             python3 "$audit/native-candidat/apply_preview_2131_followup.py" "$work"
             node --check "$work/assets/native_ui_shell.js"
             phase="apply playback-safe collection retry"
+            NODE_PATH="$RUNNER_TEMP/test-deps/node_modules" node --test "$audit/native-candidat/preview-settings.test.cjs"
+            MELODIX_PREVIEW_ROOT="$work" python3 "$audit/native-candidat/test_mdx_settings_bridge.py"
             python3 "$audit/native-candidat/apply_preview_library_followup.py" "$work"
             MELODIX_PREVIEW_ROOT="$work" python3 "$audit/native-candidat/test_preview_row_cover.py"
             node --check "$work/assets/native_ui_shell.js"

@@ -273,7 +273,7 @@
             if (r.uri === 'spotify:settings:melodix-sleep') { mw.stack.push({sleep: true}); return mwDraw(); }
             // Actions that cannot be undone ask first, with an iOS action sheet.
             if (!sw && /d[ée]connect|vider le cache/i.test(r.title)) return mwConfirm(r.title, function() { window.__sfToggleSpotifySetting(r.uri); });
-            if (sw) { var k = row.querySelector('.sw'); k.classList.toggle('on'); row.setAttribute('aria-checked', String(k.classList.contains('on'))); try { if (window.navigator.vibrate) window.navigator.vibrate(8); } catch (_) {} }
+            if (sw) { var k = row.querySelector('.sw'); k.classList.toggle('on'); row.setAttribute('aria-checked', String(k.classList.contains('on'))); mwHaptic(); }
             window.__sfToggleSpotifySetting(r.uri);
         };
         return row;
@@ -296,6 +296,9 @@
         ['AutoShut', 'Arrêt auto après inactivité', [['0', 'Désactivé'], ['5', '5 min'], ['10', '10 min'], ['15', '15 min'], ['20', '20 min'], ['30', '30 min'],
             ['45', '45 min'], ['60', '1 heure'], ['90', '1 h 30'], ['120', '2 heures'], ['180', '3 heures']]]];
     function mwChoiceLabel(c, v) { var hit = c[2].filter(function(o) { return o[0] === String(v); })[0]; return hit ? hit[1] : String(v); }
+    // A light tap through the app (View.performHapticFeedback): navigator.vibrate needs the VIBRATE
+    // permission, which Melodix does not declare. Follows the system touch-feedback setting.
+    function mwHaptic() { try { if (window.AndBridge && typeof window.AndBridge.mdxHaptic === 'function') window.AndBridge.mdxHaptic(); } catch (_) {} }
     function mwPrefs() {
         try { return window.AndBridge && typeof window.AndBridge.mdxGetPrefs === 'function' ? JSON.parse(window.AndBridge.mdxGetPrefs()) : null; } catch (_) { return null; }
     }
@@ -446,7 +449,7 @@
                     tx.appendChild(lb); tx.appendChild(k); row.appendChild(tx);
                     row.setAttribute('role', 'switch'); row.setAttribute('aria-checked', String(on));
                     row.onclick = function() {
-                        try { if (window.navigator.vibrate) window.navigator.vibrate(8); } catch (_) {}
+                        mwHaptic();
                         try { window.AndBridge.mdxSetPref(it[0], !on); } catch (_) {}
                         // Read back from the app: the switch shows what Melodix really holds.
                         var now = mwPrefs() || {};
