@@ -2,7 +2,7 @@
     // page in the hidden WebView. A setting changes only when the user taps its row, never by itself.
     // User request (1022488): everything must be changeable from Melodix. Lists (language included) open a
     // picker; only a control that Spotify itself disables stays locked. Rows carry an "mdx-icon:" icon.
-    var msSet = {list: null, busy: false, queue: [], pick: -1};
+    var msSet = {list: null, busy: false, queue: [], pick: -1, cat: -1};
     try { var cached = JSON.parse(window.localStorage.getItem('melodix_spotify_prefs_v2') || 'null'); if (Array.isArray(cached)) msSet.list = cached; } catch (_) {}
     function msTxt(node) { return String(node && node.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 90); }
     // One entry per setting: a radio group is represented by its first radio.
@@ -81,23 +81,55 @@
     function msLang(s) { return /langue|language/i.test(s.section + ' ' + s.title) || (s.options && s.options.length > 30); }
     // Picker page for one list setting: a back row, then every option (the current one checked).
     function msPickRows(s) {
-        var rows = [{section: s.title, title: 'Retour aux paramètres', subtitle: '', image: 'mdx-icon:arrow_back', uri: 'spotify:settings:back'}];
+        var rows = [{section: s.title, title: 'Retour', subtitle: '', image: 'mdx-icon:arrow_back', uri: 'spotify:settings:back'}];
         return rows.concat((s.options || []).map(function(o, j) {
             return {section: s.title, title: o, image: o === s.value ? 'mdx-icon:mtrl_ic_check_mark' : '', uri: o === s.value ? '' : 'spotify:settings:op' + j,
                 subtitle: o !== s.value && msLang(s) ? 'Spotify se rechargera' : '', settingValue: o === s.value ? 'Actuel' : ''};
         }));
     }
     // Keep Melodix's own rows (about row opens the diagnostic), add the sleep timer and Spotify's real settings.
+    // Layout of the official Spotify app: a list of categories, each opening its own page.
+    var msCats = [['Compte', /compte|account|d[ée]connect|logout/, 'ic_account_manage'],
+        ['Lecture', /lecture|fondu|automix|encha[îi]n|minuteur|veille|playback|mono|normalis/, 'autoplay'],
+        ['Qualité des médias', /qualit|audio|streaming|t[ée]l[ée]charg|[ée]galiseur|volume/, 'headphones'],
+        ['Contenu et affichage', /langue|language|biblioth|affichage|panneau|vid[ée]o|canvas|explicit|contenu/, 'design_ic_visibility'],
+        ['Confidentialité et réseaux sociaux', /profil|abonn|social|membres|confidenti|priv[ée]|analyse|activit|donn[ée]es/, 'design_ic_visibility_off'],
+        ['Notifications', /notif/, 'sfnotif'],
+        ['À propos', /melodix|propos|about|version|diagnostic/, 'developer']];
+    function msCatOf(r) {
+        // The setting's own name first, then its Spotify section (a heading can cover unrelated settings).
+        var own = String(r.title + ' ' + r.uri).toLowerCase(), sec = String(r.section).toLowerCase(), k;
+        for (k = 0; k < msCats.length; k++) if (msCats[k][1].test(own)) return k;
+        for (k = 0; k < msCats.length; k++) if (msCats[k][1].test(sec)) return k;
+        return msCats.length;
+    }
+    function msCatName(k) { return k < msCats.length ? msCats[k][0] : 'Autres réglages'; }
     function msRows() {
         var picked = msSet.list && msSet.list[msSet.pick];
         if (picked) return msPickRows(picked);
+        var all = msAll(), loading = !(msSet.list && msSet.list.length);
+        if (msSet.cat >= 0) {
+            var name = msCatName(msSet.cat);
+            return [{section: name, title: 'Retour aux paramètres', subtitle: '', image: 'mdx-icon:arrow_back', uri: 'spotify:settings:back'}]
+                .concat(all.filter(function(r) { return msCatOf(r) === msSet.cat; }));
+        }
+        var out = [];
+        if (loading) out.push({section: 'Paramètres', title: msSet.failed ? 'Réglages Spotify indisponibles' : 'Chargement des réglages Spotify…', subtitle: '', image: 'mdx-icon:native_nav_settings', uri: ''});
+        for (var k = 0; k <= msCats.length; k++) {
+            var inCat = all.filter(function(r) { return msCatOf(r) === k; });
+            if (!inCat.length) continue;
+            out.push({section: 'Paramètres', title: msCatName(k), image: 'mdx-icon:' + (k < msCats.length ? msCats[k][2] : 'native_nav_settings'),
+                subtitle: inCat.slice(0, 3).map(function(r) { return r.title; }).join(' • '), settingValue: '›', uri: 'spotify:settings:cat' + k});
+        }
+        return out;
+    }
+    function msAll() {
         var base = buildSpotifySettingsRows().filter(function(r) { return r.settingValue !== 'Indisponible'; }).map(function(r) {
             if (!r.image) r.image = msIcon(r.section + ' ' + r.title + ' ' + r.uri);
             return r;
         });
         var sleep = {section: 'Lecture', title: 'Minuteur de veille', subtitle: '', image: msIcon('minuteur'), uri: 'spotify:settings:melodix-sleep', settingValue: msSleepTxt()};
-        var mine = (msSet.list && msSet.list.length ? msSet.list :
-            [{title: msSet.failed ? 'Réglages Spotify indisponibles' : 'Chargement des réglages Spotify…', section: 'Réglages Spotify', value: '', locked: true}]).map(function(s, i) {
+        var mine = (msSet.list || []).map(function(s, i) {
             var list = s.kind === 'select' || s.kind === 'radio';
             return {section: s.section || 'Réglages Spotify', title: s.title, image: msIcon(s.section + ' ' + s.title), settingValue: s.value,
                 subtitle: s.locked ? (s.value ? 'Verrouillé par Spotify' : '') : list ? 'Toucher pour choisir' : '', uri: s.locked ? '' : 'spotify:settings:sp' + i};
@@ -138,7 +170,7 @@
     }
     window.setTimeout(function() {
         var origToggle = window.__sfToggleSpotifySetting;
-        window.__sfNativeSettingsRequest = function() { msSet.want = true; msSet.pick = -1; return window.__sfRequestSpotifySettings(); };
+        window.__sfNativeSettingsRequest = function() { msSet.want = true; msSet.pick = -1; msSet.cat = -1; return window.__sfRequestSpotifySettings(); };
         window.__sfRequestSpotifySettings = function() {
             var sent = msSend();
             // Only when the Settings screen opens: a refresh elsewhere must never move the page (playlist rows vanished).
@@ -157,7 +189,8 @@
                 if (mins) msSleep.timer = window.setTimeout(function() { msSleep.until = 0; try { if (typeof window.actPlayPause === 'function') window.actPlayPause(false); } catch (_) {} }, mins * 60000);
                 return msSend();
             }
-            if (id === 'spotify:settings:back') { msSet.pick = -1; return msSend(); }
+            if (id === 'spotify:settings:back') { if (msSet.pick >= 0) msSet.pick = -1; else msSet.cat = -1; return msSend(); }
+            if ((m = /^spotify:settings:cat(\d+)$/.exec(id))) { msSet.cat = Number(m[1]); return msSend(); }
             if ((m = /^spotify:settings:op(\d+)$/.exec(id))) {
                 var s = msSet.list && msSet.list[msSet.pick], label = s && s.options && s.options[Number(m[1])];
                 msSet.pick = -1; msSend();
