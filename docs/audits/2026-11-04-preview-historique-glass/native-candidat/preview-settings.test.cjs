@@ -158,3 +158,14 @@ test('web settings: logout asks first, Annuler does nothing',()=>{
  root.querySelector('.asc').click();assert.equal(x.toggled.length,n);assert.equal(root.querySelector('.as'),null);
  out.click();root.querySelector('.as .dg').click();assert.equal(x.toggled.length,n+1);
 });
+test('web settings: a switch change reports what Spotify applied; search finds a list by its choice',()=>{
+ const x=setup({dom:true});x.w.innerWidth=412;x.w.screen={width:412};x.w.AndBridge={onNativeUiRoute(){}};
+ x.w.__sfNativeSettingsRequest(1);x.run();
+ const root=x.doc.getElementById('mdx-ws'),rows=()=>[...root.querySelectorAll('.pg .rw')];
+ rows().find(r=>/Lecture/.test(r.textContent)).click();
+ const toasts=[],add=root.appendChild.bind(root);root.appendChild=(n)=>{if(n.className==='tt')toasts.push(n.textContent);return add(n);};
+ rows().find(r=>/Fondu/.test(r.textContent)).click();x.run();
+ assert.equal(x.cross.checked,true);assert.deepEqual(toasts,['Enregistré']);
+ x.w.__mdxWebSettingsBack();const inp=root.querySelector('.sr input');inp.value='l5';inp.oninput();
+ assert.ok(rows().some(r=>/^Langue/.test(r.textContent)),'Langue found by one of its options');
+});

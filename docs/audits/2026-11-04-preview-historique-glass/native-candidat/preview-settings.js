@@ -179,7 +179,12 @@
             var controls = msCtl().filter(function(c) { return msLab(c); }), now = msRead(controls), i = -1;
             now.forEach(function(s, k) { if (i < 0 && s.key === want.key && s.kind === want.kind && !s.locked) i = k; });
             if (i >= 0) change(controls[i]);
-            window.setTimeout(function() { msSend(msRead()); done(); }, 700);
+            window.setTimeout(function() {
+                var after = msRead(), now2 = after.filter(function(x) { return x.key === want.key && x.kind === want.kind; })[0];
+                msSend(after);
+                if (typeof mwToast === 'function') mwToast(i < 0 || !now2 ? 'Réglage introuvable sur Spotify' : now2.value !== want.value ? 'Enregistré' : 'Spotify n’a pas appliqué le changement');
+                done();
+            }, 700);
         });
     }
     // User request (after 1022498): a real settings screen in the style of Apple's (grouped rounded lists,
@@ -219,6 +224,7 @@
         '#mdx-ws .vl{color:#8e8e93;max-width:45%;text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
         '#mdx-ws .cv{color:#5a5a5e;font-size:20px;line-height:1}#mdx-ws .ck{color:#1ed760;font-weight:700}' +
         '#mdx-ws .dg .lb{color:#ff453a}' +
+        '#mdx-ws .tt{position:absolute;left:50%;bottom:36px;transform:translateX(-50%);z-index:6;background:rgba(44,44,46,.96);color:#fff;font-size:15px;padding:10px 18px;border-radius:20px;white-space:nowrap;animation:mwUp .2s ease-out}' +
         '#mdx-ws .as{position:absolute;inset:0;z-index:5;background:rgba(0,0,0,.5);display:flex;align-items:flex-end}#mdx-ws .asb{width:100%;padding:8px 8px 24px;animation:mwUp .22s ease-out}' +
         '@keyframes mwUp{from{transform:translateY(100%)}to{transform:none}}#mdx-ws .as .gr{margin:0 0 8px}#mdx-ws .as .rw{justify-content:center;min-height:56px;padding:0}#mdx-ws .as .lb{flex:none;text-align:center;font-size:19px}' +
         '#mdx-ws .asc{background:#1c1c1e;border-radius:12px;color:#1ed760;font-weight:600}' +
@@ -250,10 +256,16 @@
             if (r.uri === 'spotify:settings:melodix-sleep') { mw.stack.push({sleep: true}); return mwDraw(); }
             // Actions that cannot be undone ask first, with an iOS action sheet.
             if (!sw && /d[ée]connect|vider le cache/i.test(r.title)) return mwConfirm(r.title, function() { window.__sfToggleSpotifySetting(r.uri); });
-            if (sw) { var k = row.querySelector('.sw'); k.classList.toggle('on'); }
+            if (sw) { var k = row.querySelector('.sw'); k.classList.toggle('on'); try { if (window.navigator.vibrate) window.navigator.vibrate(8); } catch (_) {} }
             window.__sfToggleSpotifySetting(r.uri);
         };
         return row;
+    }
+    function mwToast(text) {
+        if (!mw.el) return;
+        var old = mw.el.querySelector('.tt'); if (old) old.remove();
+        var t = mwH('div', 'tt', text); mw.el.appendChild(t);
+        window.setTimeout(function() { t.remove(); }, 2200);
     }
     function mwConfirm(title, ok) {
         var bg = mwH('div', 'as'), box = mwH('div', 'asb'), g = mwH('div', 'gr'), go = mwH('button', 'rw dg'), no = mwH('button', 'rw asc');
@@ -303,7 +315,7 @@
             var fill = function() {
                 body.textContent = ''; var q = mw.q.trim().toLowerCase();
                 if (q) {
-                    var hits = all.filter(function(r) { return (r.title + ' ' + (r.section || '')).toLowerCase().indexOf(q) >= 0; });
+                    var hits = all.filter(function(r) { var st = mwSetting(r); return (r.title + ' ' + (r.section || '') + ' ' + msCatName(msCatOf(r)) + ' ' + (st && st.options ? st.options.join(' ') : '')).toLowerCase().indexOf(q) >= 0; });
                     if (!hits.length) body.appendChild(mwH('div', 'ft', 'Aucun résultat'));
                     var g = mwH('div', 'gr'); hits.forEach(function(r) { g.appendChild(mwRow(r, msCatName(msCatOf(r)), true)); }); if (hits.length) body.appendChild(g);
                     return;
@@ -345,6 +357,13 @@
             var s = top.pick;
             page.appendChild(mwH('h1', '', s.title));
             var g = mwH('div', 'gr');
+            if ((s.options || []).length > 12) {
+                var fs = mwH('label', 'sr'), fi = mwH('input'); fi.placeholder = 'Rechercher'; fs.appendChild(fi); page.appendChild(fs);
+                fi.oninput = function() {
+                    var q = fi.value.trim().toLowerCase();
+                    Array.prototype.forEach.call(g.children, function(r) { r.style.display = !q || r.textContent.toLowerCase().indexOf(q) >= 0 ? '' : 'none'; });
+                };
+            }
             (s.options || []).forEach(function(o, j) {
                 var row = mwH('button', 'rw'), tx = mwH('span', 'tx'); tx.appendChild(mwH('span', 'lb', o));
                 if (o === s.value) tx.appendChild(mwH('span', 'ck', '✓'));
@@ -352,7 +371,7 @@
                 row.onclick = function() {
                     if (o === s.value) return;
                     // Same path as the native picker: select the list, then its option.
-                    msSet.pick = msSet.list.indexOf(s); mw.stack.pop(); s.value = o; mwDraw();
+                    msSet.pick = msSet.list.indexOf(s); mw.stack.pop(); mwDraw();
                     window.__sfToggleSpotifySetting('spotify:settings:op' + j);
                 };
                 g.appendChild(row);
