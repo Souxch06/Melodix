@@ -86,6 +86,36 @@ def settings_extras(root, settings_src):
     if n != 1: raise ValueError('unexpected image loader; no icon hook')
     loader.write_text(head, encoding='utf8')
 
+SETTINGS_BACK = """
+    # Back on a Settings sub-page (category or list picker, whose first row is spotify:settings:back)
+    # goes up one level inside Settings, like the official app, instead of leaving the screen.
+    iget-object v0, p0, Lcom/melodix/music/MainActivity;->nativeCurrentScreen:Ljava/lang/String;
+    const-string v1, "settings"
+    invoke-virtual {v1, v0}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v1
+    if-eqz v1, :mdx_settings_back_done
+    iget-object v0, p0, Lcom/melodix/music/MainActivity;->nativeCurrentJson:Ljava/lang/String;
+    if-eqz v0, :mdx_settings_back_done
+    const-string v1, "spotify:settings:back"
+    invoke-virtual {v0, v1}, Ljava/lang/String;->contains(Ljava/lang/CharSequence;)Z
+    move-result v0
+    if-eqz v0, :mdx_settings_back_done
+    const-string v0, "window.__sfToggleSpotifySetting"
+    invoke-virtual {p0, v0, v1}, Lcom/melodix/music/MainActivity;->runNativeFunction(Ljava/lang/String;Ljava/lang/String;)V
+    return-void
+    :mdx_settings_back_done
+"""
+
+def settings_back(root):
+    activity = root/'smali/com/melodix/music/MainActivity.smali'; a = activity.read_text(encoding='utf8')
+    # Right after the player's own Back interception (an open player still closes first).
+    pat = (r'(\.method public final onNativeBackClick\(Landroid/view/View;\)V\n[\s\S]*?'
+           r'invoke-static \{p0\}, Lcom/melodix/music/PreviewPlayerChrome;->interceptBack\(Landroid/app/Activity;\)Z\n'
+           r'\s*move-result (v\d+)\n\s*if-eqz \2, (:\w+)\n\s*return-void\n\s*\3\n)')
+    a, n = re.subn(pat, lambda m: m.group(1) + SETTINGS_BACK, a, count=1)
+    if n != 1: raise ValueError('unexpected onNativeBackClick; no settings back')
+    activity.write_text(a, encoding='utf8')
+
 def apply(root):
     p=root/'assets/native_ui_shell.js';raw=p.read_bytes()
     if hashlib.sha256(raw).hexdigest()!=EXPECTED: raise ValueError('unexpected shell input; no changes made')
@@ -486,6 +516,7 @@ def apply(root):
     visual=HERE/'apply_preview_player_visual.py'
     spec=importlib.util.spec_from_file_location('preview_player_visual',visual)
     module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module);module.apply(root)
+    settings_back(root)
 if __name__=='__main__':
     if len(sys.argv)!=2: raise SystemExit('usage: apply_preview_library_followup.py PROJECT')
     apply(Path(sys.argv[1]))
