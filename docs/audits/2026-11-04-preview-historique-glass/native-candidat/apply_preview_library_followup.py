@@ -7,7 +7,7 @@ HERE=Path(__file__).resolve().parent
 EXPECTED='ed18ae0b137951fc9b9f1d9fbc65a3f596fad94f38d6f31c8b22c7fa74462984'
 HELPER_SHA='8adf107107836285890dee1cb52250663221e9110e5384d398193d50029209ea'
 LIKED_SHA='5355232ea283e1081f5051533a73c803a749c0678360fad7d3c88f37fc67fc0a'
-SETTINGS_SHA='10f3be47d2da9e12669c8e277d06d2a6dfeec96acff7b4fafc7c3b4ae515df06'
+SETTINGS_SHA='4a4148b3be52fc19c8a3607a1fc1815809abbb96ba816d79c2f13ac5c0d80b63'
 PAGING_SHA='d73cfb5613e94b76977976f326bb6c3a536edc40150235262a1262606ace2344'
 PREWARM_SHA='1e2f4797bc20cada64335fd218118412c9b71925adfbc8da8305a3322789d003'
 PREFETCH_SHA='272a7608bd2e2b0c539a63bd778895aa87f1d2fdc7a3a86c2e13076e63c0fd6d'
@@ -122,6 +122,18 @@ def settings_back(root):
 # Settings like Back does; while the page is shown, Back goes to the page (window.__mdxWebSettingsBack).
 WEB_FIELD = '.field public static mdxWebSettings:Z\n\n'
 WEB_ROUTE = """
+    # Melodix's own settings screen (SettingsActivity: screen on, headset/Bluetooth, auto-stop, AMOLED...) was only
+    # reachable through a hardware menu key; the web settings open it with the "melodix-prefs" route.
+    const-string v0, "melodix-prefs"
+    invoke-virtual {v0, p1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v0
+    if-eqz v0, :mdx_prefs_done
+    new-instance v0, Landroid/content/Intent;
+    const-class v1, Lcom/melodix/music/SettingsActivity;
+    invoke-direct {v0, p0, v1}, Landroid/content/Intent;-><init>(Landroid/content/Context;Ljava/lang/Class;)V
+    invoke-virtual {p0, v0}, Landroid/app/Activity;->startActivity(Landroid/content/Intent;)V
+    return-void
+    :mdx_prefs_done
     const-string v0, "web-settings"
     invoke-virtual {v0, p1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
     move-result v0

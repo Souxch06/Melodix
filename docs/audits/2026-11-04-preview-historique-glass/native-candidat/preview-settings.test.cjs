@@ -220,3 +220,9 @@ test('web settings: offline banner',()=>{
  x.w.__sfNativeSettingsRequest(1);x.run();
  assert.ok(/Hors connexion/.test(x.doc.getElementById('mdx-ws').querySelector('.off').textContent));
 });
+test('web settings: advanced row opens Melodix native settings',()=>{
+ const x=setup({dom:true});x.w.innerWidth=412;x.w.screen={width:412};const routes=[];x.w.AndBridge={onNativeUiRoute:(r)=>routes.push(r)};
+ x.w.__sfNativeSettingsRequest(1);x.run();
+ [...x.doc.getElementById('mdx-ws').querySelectorAll('.rw')].find(r=>/avancés/.test(r.textContent)).click();
+ assert.deepEqual(routes,['web-settings','melodix-prefs']);
+});

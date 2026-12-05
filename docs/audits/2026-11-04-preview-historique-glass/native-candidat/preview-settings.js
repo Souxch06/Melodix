@@ -369,6 +369,13 @@
             inp.onkeydown = function(e) { if (e.key === 'Enter') inp.blur(); };
             clr.onclick = function(e) { e.preventDefault(); inp.value = ''; inp.oninput(); };
             fill(); page.appendChild(body);
+            // Melodix's own native settings (read by the app itself), opened in their native screen.
+            var mx = mwH('div', 'gr'), mr = mwH('button', 'rw'), mt = mwH('span', 'tx'), ml = mwH('span', 'lb', 'Réglages avancés de Melodix');
+            mx.style.marginTop = '22px'; mr.appendChild(mwIcon('Autres réglages'));
+            ml.appendChild(mwH('span', 'st', 'Écran allumé, casque et Bluetooth, arrêt auto, AMOLED…'));
+            mt.appendChild(ml); mt.appendChild(mwH('span', 'cv', '›')); mr.appendChild(mt); mx.appendChild(mr);
+            mr.onclick = function() { try { window.AndBridge.onNativeUiRoute('melodix-prefs'); } catch (_) {} };
+            page.appendChild(mx);
             page.appendChild(mwH('div', 'ft', 'Melodix • les réglages Spotify sont lus et modifiés sur Spotify lui-même.'));
         } else if (top.sleep) {
             page.appendChild(mwH('h1', '', 'Minuteur de veille'));
