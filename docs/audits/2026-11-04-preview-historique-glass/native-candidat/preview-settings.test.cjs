@@ -197,3 +197,13 @@ test('web settings: a switch row shows the switch only, no ON/OFF text',()=>{
  rows().find(r=>/Lecture/.test(r.textContent)).click();
  const f=rows().find(r=>/Fondu/.test(r.textContent));assert.ok(f.querySelector('.sw'));assert.equal(f.querySelector('.vl'),null);
 });
+test('web settings: search counts results and names their category; going back keeps the scroll',()=>{
+ const x=setup({dom:true});x.w.innerWidth=412;x.w.screen={width:412};x.w.AndBridge={onNativeUiRoute(){}};
+ x.w.__sfNativeSettingsRequest(1);x.run();
+ const root=x.doc.getElementById('mdx-ws'),pg=()=>root.querySelector('.pg'),rows=()=>[...pg().querySelectorAll('.rw')];
+ const inp=pg().querySelector('.sr input');inp.value='fondu';inp.oninput();
+ assert.equal(pg().querySelector('.hd').textContent,'1 résultat');assert.ok(/Lecture/.test(rows()[0].querySelector('.st').textContent));
+ inp.value='';inp.oninput();pg().scrollTop=120;const kept=pg().scrollTop;
+ rows().find(r=>/Lecture/.test(r.textContent)).click();x.w.__mdxWebSettingsBack();
+ assert.equal(pg().scrollTop,kept);
+});
