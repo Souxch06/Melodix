@@ -63,6 +63,8 @@ def execute(src,name,state,args=None):
             elif 'Activity;->moveTaskToBack' in target:state['backgrounded']=True;result=True
             elif 'View;->isShown' in target:result=values[0]['shown']
             elif 'String;->equals' in target:result=values[0]==values[1]
+            elif 'String;->contains' in target:result=values[1] in values[0]
+            elif '->runNativeFunction' in target:state.setdefault('js',[]).append(tuple(values[1:]))
             elif 'PreviewPlayerChrome;->interceptBack' in target:result=bool(state.get('animationIntercept',False))
             elif '->lot1PushBack' in target:execute(src,'lot1PushBack',state)
             elif '->lot1PopBack' in target:execute(src,'lot1PopBack',state)
@@ -130,6 +132,14 @@ class Tests(unittest.TestCase):
         execute(self.activity,'onNativeBackClick',s)
         self.assertEqual(s['nativeCurrentScreen'],'library');self.assertEqual(s['nativeExpectedId'],'playlists')
         self.assertEqual(s['renders'][-1],('Library','library data'))
+
+    def test_settings_sub_page_back_goes_up_inside_settings(self):
+        if 'mdx_settings_back_done' not in method(self.activity,'onNativeBackClick'):self.skipTest('settings back not applied')
+        s={'shown':True,'renders':[],'nativeCurrentScreen':'settings','nativeCurrentTitle':'Paramètres',
+           'nativeCurrentJson':'[{"title":"Retour aux paramètres","uri":"spotify:settings:back"}]','nativeBackStack':[]}
+        self.assertEqual(execute(self.activity,'tryLot1NativeBack',s),1)
+        self.assertEqual(s['js'],[('window.__sfToggleSpotifySetting','spotify:settings:back')])
+        self.assertEqual(s['nativeCurrentScreen'],'settings');self.assertEqual(s['renders'],[])
 
     def test_synthetic_playlist_return_to_home_and_library_without_player_mutation(self):
         for origin in ('home','library'):
