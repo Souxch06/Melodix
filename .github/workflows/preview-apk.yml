@@ -834,6 +834,7 @@ jobs:
           PLAYER_PATCH: ${{ (inputs.release_tag == 'v1.2.2-test.9018-preview' || (inputs.release_tag == 'v1.2.2-test.9020-preview' || (inputs.release_tag == 'v1.2.2-test.9021-preview' || (inputs.release_tag == 'v1.2.2-test.9022-preview' || (inputs.release_tag == 'v1.2.2-test.9023-preview' || (inputs.release_tag == 'v1.2.2-test.9024-preview' || (inputs.release_tag == 'v1.2.2-test.9026-preview' || inputs.release_tag == 'v1.2.2-test.9027-preview' || inputs.release_tag == 'v1.2.2-test.9029-preview'))))))) || inputs.release_tag == 'v1.2.2-test.9019-preview' }}
           PLAYLIST_TAP_PATCH: ${{ inputs.release_tag == 'v1.2.2-test.9019-preview' }}
           LOT_B_PROBE: ${{ inputs.release_tag == 'v1.2.2-test.9027-preview' }}
+          LOGIN_GLASS: ${{ inputs.release_tag == 'v1.2.2-test.9029-preview' }}
         run: |
           set -euo pipefail
           phase="initialisation"
@@ -1025,6 +1026,11 @@ jobs:
           python3 "$audit/native-candidat/apply_honest_login_ua.py" "$work"
           phase="Library Back returns to Home (only Home leaves the app)"
           python3 "$audit/native-candidat/apply_library_back_home.py" "$work"
+          if [[ "$LOGIN_GLASS" == "true" ]]; then
+            phase="Melodix Glass on Spotify's hosted login pages (display only, no protected asset changed)"
+            python3 "$audit/native-candidat/test_preview_web_glass.py"
+            python3 "$audit/native-candidat/apply_preview_web_glass.py" "$work"
+          fi
           phase="build unsigned APK"
           java -jar "$RUNNER_TEMP/apktool.jar" b "$work" -p "$RUNNER_TEMP/framework" -o "$RUNNER_TEMP/unsigned.apk" --force-all
           # Check the actual compiled dex (decoded back to Smali), not just source.

@@ -1,0 +1,94 @@
+
+/* ===== Melodix Glass on Spotify's hosted login pages (appended last by apply_preview_web_glass.py) =====
+   Same look as the app's own panels (native_shell_background, button_dark, search pill, settings overlay):
+   dark shell with grey and night-blue glows, translucent glass controls, neutral palette, no violet.
+   Scope: only pages where Melodix's classic_login.js runs (it adds #sf-login-fixed-style), so the web
+   player's own pages keep their styles. Display only: no selector here hides, moves or disables a control,
+   and Spotify's form, its validation messages and its error colours are left as they are. */
+html:has(#sf-login-fixed-style) {
+    --mdx-l-label: #fafafa;
+    --mdx-l-sec: rgba(255, 255, 255, .62);
+    --mdx-l-glass: rgba(255, 255, 255, .07);
+    --mdx-l-glass-press: rgba(255, 255, 255, .14);
+    --mdx-l-edge: rgba(255, 255, 255, .16);
+    --mdx-l-shine: linear-gradient(180deg, rgba(255, 255, 255, .1), rgba(255, 255, 255, .02) 46%, rgba(255, 255, 255, 0));
+    background: #06050d !important;
+    color-scheme: dark;
+}
+html:has(#sf-login-fixed-style) body {
+    background:
+        radial-gradient(380px circle at 76px 38px, rgba(137, 137, 137, .55), rgba(137, 137, 137, 0)),
+        radial-gradient(340px circle at calc(100% - 34px) 45%, rgba(140, 140, 140, .35), rgba(140, 140, 140, 0)),
+        radial-gradient(420px circle at 0 100%, rgba(59, 91, 219, .5), rgba(59, 91, 219, 0)),
+        linear-gradient(180deg, #181818, #0a0716 50%, #06050d) !important;
+    background-attachment: fixed !important;
+    color: var(--mdx-l-label) !important;
+}
+/* Spotify's page sections paint their own dark or tinted panels over the body: let the shell show through. */
+html:has(#sf-login-fixed-style) #root,
+html:has(#sf-login-fixed-style) #root > div,
+html:has(#sf-login-fixed-style) main,
+html:has(#sf-login-fixed-style) section {
+    background: transparent !important;
+}
+/* Text fields: the glass fill and the rounder corners of the app's search pill. Spotify draws the field's
+   edge (grey, red on a validation error) with its own box-shadow: that is left untouched. */
+html:has(#sf-login-fixed-style) input[data-encore-id="formInput"],
+html:has(#sf-login-fixed-style) input[type="email"],
+html:has(#sf-login-fixed-style) input[type="password"],
+html:has(#sf-login-fixed-style) input[type="text"] {
+    background: var(--mdx-l-glass) !important;
+    border-radius: 14px !important;
+    color: var(--mdx-l-label) !important;
+    caret-color: #fff !important;
+}
+/* Primary action (Continue / Log in): the shell's neutral "on" colour, a light pill with dark text,
+   instead of the old violet gradient around Spotify's green label. */
+html:has(#sf-login-fixed-style) button[data-encore-id="buttonPrimary"],
+html:has(#sf-login-fixed-style) button[data-testid="login-button"] {
+    background: none !important;
+    box-shadow: 0 10px 28px rgba(0, 0, 0, .35) !important;
+    border-radius: 999px !important;
+    transition: transform .2s cubic-bezier(.3, 1.5, .5, 1) !important;
+}
+html:has(#sf-login-fixed-style) button[data-encore-id="buttonPrimary"]:active,
+html:has(#sf-login-fixed-style) button[data-testid="login-button"]:active {
+    transform: scale(.97) !important;
+}
+html:has(#sf-login-fixed-style) button[data-encore-id="buttonPrimary"] > span[class*="button-primary__inner"],
+html:has(#sf-login-fixed-style) button[data-testid="login-button"] > span[class*="button-primary__inner"] {
+    background: #f5f5f7 !important;
+    color: #0a0716 !important;
+}
+/* Melodix's classic email + password link (inline colours from classic_login.js): a glass button like
+   the app's dark square buttons, in the pill shape of Spotify's other choices. */
+html:has(#sf-login-fixed-style) a.fuckd {
+    background: var(--mdx-l-shine), rgba(255, 255, 255, .11) !important;
+    border: 1px solid rgba(255, 255, 255, .2) !important;
+    border-radius: 999px !important;
+    color: var(--mdx-l-label) !important;
+    min-height: 48px !important;
+    line-height: 26px !important;
+    -webkit-backdrop-filter: blur(18px) saturate(160%);
+    backdrop-filter: blur(18px) saturate(160%);
+}
+html:has(#sf-login-fixed-style) a.fuckd:active {
+    background: var(--mdx-l-glass-press) !important;
+}
+/* Google / Facebook / Apple: translucent glass pills with a hairline edge. */
+html:has(#sf-login-fixed-style) button[data-encore-id="buttonSecondary"],
+html:has(#sf-login-fixed-style) a[data-encore-id="buttonSecondary"] {
+    background: rgba(255, 255, 255, .04) !important;
+    box-shadow: inset 0 0 0 1px var(--mdx-l-edge) !important;
+    border-color: transparent !important;
+}
+html:has(#sf-login-fixed-style) button[data-encore-id="buttonSecondary"]:active,
+html:has(#sf-login-fixed-style) a[data-encore-id="buttonSecondary"]:active {
+    background: var(--mdx-l-glass-press) !important;
+}
+html:has(#sf-login-fixed-style) a[data-encore-id="textLink"] {
+    color: var(--mdx-l-sec) !important;
+}
+@media (prefers-reduced-motion: reduce) {
+    html:has(#sf-login-fixed-style) * { transition: none !important; }
+}
