@@ -198,8 +198,7 @@
         '@keyframes mwIn{from{transform:translateX(30%);opacity:.4}to{transform:none;opacity:1}}' +
         '#mdx-ws .bar{position:sticky;top:0;z-index:2;display:flex;align-items:center;height:48px;padding:0 8px;background:rgba(0,0,0,.86);backdrop-filter:blur(20px)}' +
         '#mdx-ws .bk{color:#1ed760;font-size:17px;background:none;border:0;padding:8px;display:flex;align-items:center;gap:2px}' +
-        '#mdx-ws .bt{position:absolute;left:0;right:0;text-align:center;font-weight:600;pointer-events:none}' +
-        '#mdx-ws h1{font-size:34px;font-weight:700;margin:4px 20px 10px}' +
+                '#mdx-ws h1{font-size:34px;font-weight:700;margin:4px 20px 10px}' +
         '#mdx-ws .sr{margin:0 16px 18px;display:flex;align-items:center;gap:6px;background:#1c1c1e;border-radius:10px;padding:8px 10px;color:#8e8e93}' +
         '#mdx-ws .sr input{flex:1;background:none;border:0;outline:0;color:#fff;font:inherit}' +
         '#mdx-ws .hd{margin:22px 32px 7px;font-size:13px;color:#8e8e93;text-transform:uppercase;letter-spacing:.02em}' +
@@ -231,7 +230,7 @@
         var s = mwSetting(r), sw = r.settingValue === 'ON' || r.settingValue === 'OFF', list = s && (s.kind === 'select' || s.kind === 'radio');
         var row = mwH('button', 'rw' + (r.uri ? '' : ' off') + (/d[ée]connect/i.test(r.title) ? ' dg' : '')), tx = mwH('span', 'tx'), lb = mwH('span', 'lb', r.title);
         if (withIcon) row.appendChild(mwIcon(cat));
-        if (r.subtitle && r.subtitle !== 'Toucher pour choisir') lb.appendChild(mwH('span', 'st', r.subtitle));
+        if (r.subtitle && r.subtitle !== 'Toucher pour choisir' && r.subtitle.length <= 60) lb.appendChild(mwH('span', 'st', r.subtitle));
         tx.appendChild(lb);
         if (sw) tx.appendChild(mwH('span', 'sw' + (r.settingValue === 'ON' ? ' on' : '')));
         else if (r.settingValue) tx.appendChild(mwH('span', 'vl', r.settingValue));
@@ -250,6 +249,8 @@
         Object.keys(by).forEach(function(k) {
             if (header !== false && k) page.appendChild(mwH('div', 'hd', k));
             var g = mwH('div', 'gr'); by[k].forEach(function(r) { g.appendChild(mwRow(r, header, false)); }); page.appendChild(g);
+            // Long descriptions sit under their group, as in Apple's settings.
+            by[k].forEach(function(r) { if (r.subtitle && r.subtitle.length > 60) page.appendChild(mwH('div', 'ft', r.subtitle)); });
         });
     }
     function mwDraw() {
@@ -260,7 +261,6 @@
         back.onclick = window.__mdxWebSettingsBack;
         bar.appendChild(back); page.appendChild(bar);
         if (!top) {
-            bar.appendChild(mwH('span', 'bt', ''));
             page.appendChild(mwH('h1', '', 'Paramètres'));
             var sr = mwH('label', 'sr'), inp = mwH('input');
             sr.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24"><path fill="#8e8e93" d="M10 3a7 7 0 1 0 4.2 12.6l5.1 5.1 1.4-1.4-5.1-5.1A7 7 0 0 0 10 3zm0 2a5 5 0 1 1 0 10 5 5 0 0 1 0-10z"/></svg>';
@@ -293,8 +293,8 @@
             inp.oninput = function() { mw.q = inp.value; fill(); };
             fill(); page.appendChild(body);
         } else if (top.pick) {
-            var s = top.pick; bar.appendChild(mwH('span', 'bt', s.title));
-            page.appendChild(mwH('div', 'hd', s.title));
+            var s = top.pick;
+            page.appendChild(mwH('h1', '', s.title));
             var g = mwH('div', 'gr');
             (s.options || []).forEach(function(o, j) {
                 var row = mwH('button', 'rw'), tx = mwH('span', 'tx'); tx.appendChild(mwH('span', 'lb', o));
@@ -311,7 +311,7 @@
             page.appendChild(g);
             if (msLang(s)) page.appendChild(mwH('div', 'ft', 'Spotify se rechargera après le changement de langue.'));
         } else {
-            var name = msCatName(top.cat); bar.appendChild(mwH('span', 'bt', name));
+            var name = msCatName(top.cat);
             page.appendChild(mwH('h1', '', name));
             mwGroups(page, all.filter(function(r) { return msCatOf(r) === top.cat; }), name);
         }
