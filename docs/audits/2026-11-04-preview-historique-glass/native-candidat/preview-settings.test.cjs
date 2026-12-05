@@ -36,7 +36,7 @@ function setup(opts={}){
  run();// installs the wrappers
  if(opts.dom){const {JSDOM}=require('jsdom');const jd=new JSDOM('<!doctype html><html><body></body></html>').window.document;
   // The settings screen is real DOM: draw it in jsdom, keep the fake Spotify page for reading controls.
-  w.setInterval=()=>0;w.clearInterval=()=>{};document.createElement=(t)=>jd.createElement(t);document.getElementById=(i)=>jd.getElementById(i);document.documentElement=jd.documentElement;}
+  w.setInterval=()=>0;w.clearInterval=()=>{};w.navigator=w.navigator||{onLine:true};w.addEventListener=w.addEventListener||(()=>{});document.createElement=(t)=>jd.createElement(t);document.createTextNode=(t)=>jd.createTextNode(t);document.getElementById=(i)=>jd.getElementById(i);document.documentElement=jd.documentElement;}
  return {doc:document,w,sent,run,cross,norm,q,lang,locked,vol,toggled,storage,path:()=>path_};
 }
 // The screen is a list of categories (like the official app); this opens each one and collects its rows.
@@ -206,4 +206,17 @@ test('web settings: search counts results and names their category; going back k
  inp.value='';inp.oninput();pg().scrollTop=120;const kept=pg().scrollTop;
  rows().find(r=>/Lecture/.test(r.textContent)).click();x.w.__mdxWebSettingsBack();
  assert.equal(pg().scrollTop,kept);
+});
+test('web settings: search highlights the match and suggests words when empty',()=>{
+ const x=setup({dom:true});x.w.innerWidth=412;x.w.screen={width:412};x.w.AndBridge={onNativeUiRoute(){}};
+ x.w.__sfNativeSettingsRequest(1);x.run();
+ const pg=()=>x.doc.getElementById('mdx-ws').querySelector('.pg'),inp=pg().querySelector('.sr input');
+ inp.value='fondu';inp.oninput();assert.equal(pg().querySelector('mark').textContent,'Fondu');
+ inp.value='zzz';inp.oninput();const chips=[...pg().querySelectorAll('.sg .chip')];assert.ok(chips.length>=3);
+ chips.find(c=>c.textContent==='langue').click();assert.equal(inp.value,'langue');assert.ok(pg().querySelector('mark'));
+});
+test('web settings: offline banner',()=>{
+ const x=setup({dom:true});x.w.innerWidth=412;x.w.screen={width:412};x.w.AndBridge={onNativeUiRoute(){}};x.w.navigator.onLine=false;
+ x.w.__sfNativeSettingsRequest(1);x.run();
+ assert.ok(/Hors connexion/.test(x.doc.getElementById('mdx-ws').querySelector('.off').textContent));
 });
