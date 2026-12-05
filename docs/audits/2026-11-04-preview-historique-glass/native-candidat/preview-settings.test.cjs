@@ -242,3 +242,15 @@ test('web settings: no Melodix row without the bridge',()=>{
  x.w.__sfNativeSettingsRequest(1);x.run();
  assert.ok(![...x.doc.getElementById('mdx-ws').querySelectorAll('.rw')].some(r=>/^Melodix/.test(r.textContent)));
 });
+test('web settings: Melodix choices (autoplay mode, auto stop) go through the bridge',()=>{
+ const x=setup({dom:true});x.w.innerWidth=412;x.w.screen={width:412};
+ const prefs={HPAS:true,APlayMode:'disabled',AutoShut:0};
+ x.w.AndBridge={onNativeUiRoute(){},mdxGetPrefs:()=>JSON.stringify(prefs),mdxSetPref(){},mdxSetChoice:(k,v)=>{prefs[k]=k==='AutoShut'?Number(v):v;}};
+ x.w.__sfNativeSettingsRequest(1);x.run();
+ const root=x.doc.getElementById('mdx-ws'),rows=()=>[...root.querySelectorAll('.pg .rw')];
+ rows().find(r=>/^Melodix/.test(r.textContent)).click();
+ rows().find(r=>/Arrêt auto/.test(r.textContent)).click();rows().find(r=>r.textContent==='30 min').click();
+ assert.equal(prefs.AutoShut,30);assert.ok(rows().find(r=>/Arrêt auto/.test(r.textContent)).textContent.includes('30 min'));
+ rows().find(r=>/automatique au démarrage/.test(r.textContent)).click();rows().find(r=>r.textContent==='Permanente').click();
+ assert.equal(prefs.APlayMode,'permanent');
+});

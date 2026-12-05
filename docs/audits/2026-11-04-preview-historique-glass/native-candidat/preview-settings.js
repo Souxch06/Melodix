@@ -290,6 +290,11 @@
         ['Écran', [['KeepScreenOn', 'Garder l’écran allumé', 'Au prochain lancement'], ['ForcePortrait', 'Forcer le mode portrait', 'Au prochain lancement'],
             ['HideStatusBar', 'Masquer la barre d’état', 'Au prochain lancement']]],
         ['Système', [['SwipeStop', 'Arrêter Melodix en le balayant des apps récentes']]]];
+    var MW_CHOICES = [
+        ['APlayMode', 'Lecture automatique au démarrage', [['disabled', 'Désactivée'], ['onetime', 'Une fois au démarrage'], ['permanent', 'Permanente']]],
+        ['AutoShut', 'Arrêt auto après inactivité', [['0', 'Désactivé'], ['5', '5 min'], ['10', '10 min'], ['15', '15 min'], ['20', '20 min'], ['30', '30 min'],
+            ['45', '45 min'], ['60', '1 heure'], ['90', '1 h 30'], ['120', '2 heures'], ['180', '3 heures']]]];
+    function mwChoiceLabel(c, v) { var hit = c[2].filter(function(o) { return o[0] === String(v); })[0]; return hit ? hit[1] : String(v); }
     function mwPrefs() {
         try { return window.AndBridge && typeof window.AndBridge.mdxGetPrefs === 'function' ? JSON.parse(window.AndBridge.mdxGetPrefs()) : null; } catch (_) { return null; }
     }
@@ -316,10 +321,10 @@
         if (!mw.el) return;
         var top = mw.stack[mw.stack.length - 1], page = mwH('div', 'pg'), bar = mwH('div', 'bar'), back = mwH('button', 'bk'), all = msAll();
         back.innerHTML = '<svg width="13" height="21" viewBox="0 0 13 21"><path d="M11 2 3 10.5 11 19" stroke="#1ed760" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-        back.appendChild(mwH('span', '', !top ? 'Melodix' : (top.pick || top.sleep) && mw.stack.length > 1 && mw.stack[mw.stack.length - 2].cat != null ? msCatName(mw.stack[mw.stack.length - 2].cat) : 'Paramètres'));
+        back.appendChild(mwH('span', '', !top ? 'Melodix' : (top.mxPick) ? 'Melodix' : (top.pick || top.sleep) && mw.stack.length > 1 && mw.stack[mw.stack.length - 2].cat != null ? msCatName(mw.stack[mw.stack.length - 2].cat) : 'Paramètres'));
         back.onclick = window.__mdxWebSettingsBack; back.setAttribute('aria-label', 'Retour');
         // iOS: the large title collapses into the bar on scroll; a tap on the bar scrolls back to the top.
-        var small = mwH('span', 'bt', !top ? 'Paramètres' : top.sleep ? 'Minuteur de veille' : top.pick ? top.pick.title : msCatName(top.cat));
+        var small = mwH('span', 'bt', !top ? 'Paramètres' : top.mx ? 'Melodix' : top.mxPick ? top.mxPick[1] : top.sleep ? 'Minuteur de veille' : top.pick ? top.pick.title : msCatName(top.cat));
         bar.appendChild(small);
         page.addEventListener('scroll', function() { small.classList.toggle('vis', page.scrollTop > 50); }, {passive: true});
         bar.addEventListener('click', function(e) { if (e.target === bar || e.target === small) page.scrollTo({top: 0, behavior: 'smooth'}); });
@@ -398,6 +403,18 @@
         } else if (top.mx) {
             page.appendChild(mwH('h1', '', 'Melodix'));
             var cur = mwPrefs() || {};
+            if (typeof window.AndBridge.mdxSetChoice === 'function') {
+                page.appendChild(mwH('div', 'hd', 'Lecture'));
+                var gc = mwH('div', 'gr');
+                MW_CHOICES.forEach(function(c) {
+                    if (!(c[0] in cur)) return;
+                    var row = mwH('button', 'rw'), tx = mwH('span', 'tx');
+                    tx.appendChild(mwH('span', 'lb', c[1])); tx.appendChild(mwH('span', 'vl', mwChoiceLabel(c, cur[c[0]]))); tx.appendChild(mwH('span', 'cv', '›'));
+                    row.appendChild(tx); row.onclick = function() { mw.stack.push({mxPick: c}); mwDraw(); };
+                    gc.appendChild(row);
+                });
+                page.appendChild(gc);
+            }
             MW_PREFS.forEach(function(sec) {
                 page.appendChild(mwH('div', 'hd', sec[0]));
                 var gp = mwH('div', 'gr');
@@ -419,6 +436,22 @@
                 page.appendChild(gp);
             });
             page.appendChild(mwH('div', 'ft', 'Les réglages marqués « au prochain lancement » s’appliquent après un redémarrage de Melodix.'));
+        } else if (top.mxPick) {
+            var c = top.mxPick, now = (mwPrefs() || {})[c[0]], gq = mwH('div', 'gr');
+            page.appendChild(mwH('h1', '', c[1]));
+            c[2].forEach(function(o) {
+                var row = mwH('button', 'rw'), tx = mwH('span', 'tx'); tx.appendChild(mwH('span', 'lb', o[1]));
+                if (String(now) === o[0]) tx.appendChild(mwH('span', 'ck', '✓'));
+                row.appendChild(tx);
+                row.onclick = function() {
+                    try { window.AndBridge.mdxSetChoice(c[0], o[0]); } catch (_) {}
+                    var after = (mwPrefs() || {})[c[0]];
+                    mwToast(String(after) === o[0] ? 'Enregistré' : 'Melodix n’a pas appliqué le changement');
+                    mw.stack.pop(); mwDraw();
+                };
+                gq.appendChild(row);
+            });
+            page.appendChild(gq);
         } else if (top.sleep) {
             page.appendChild(mwH('h1', '', 'Minuteur de veille'));
             var gs = mwH('div', 'gr'), cur = msSleep.until > Date.now() ? msSleepTxt() : 'OFF';
