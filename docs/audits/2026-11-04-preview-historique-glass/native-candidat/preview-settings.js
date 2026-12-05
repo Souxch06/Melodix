@@ -43,7 +43,7 @@
     // Keep Melodix's own rows (about row opens the diagnostic), add the sleep timer and Spotify's real settings.
     function msRows() {
         var base = buildSpotifySettingsRows().filter(function(r) { return r.settingValue !== 'Indisponible'; });
-        var sleep = {section: 'Lecture', title: 'Minuteur de veille', subtitle: '', image: '', uri: 'melodix:setting:sleep', settingValue: msSleepTxt()};
+        var sleep = {section: 'Lecture', title: 'Minuteur de veille', subtitle: '', image: '', uri: 'spotify:settings:melodix-sleep', settingValue: msSleepTxt()};
         var mine = (msSet.list && msSet.list.length ? msSet.list :
             [{title: msSet.failed ? 'Réglages Spotify indisponibles' : 'Chargement des réglages Spotify…', section: 'Réglages Spotify', value: '', locked: true}]).map(function(s, i) {
             return {section: s.section || 'Réglages Spotify', title: s.title, image: '', settingValue: s.value,
@@ -86,7 +86,7 @@
             return sent;
         };
         window.__sfToggleSpotifySetting = function(uri) {
-            if (String(uri || '').trim() === 'melodix:setting:sleep') {
+            if (String(uri || '').trim() === 'spotify:settings:melodix-sleep') {
                 var k = msSleep.steps.indexOf(Math.ceil(Math.max(0, msSleep.until - Date.now()) / 900000) * 15);
                 var mins = msSleep.steps[(k < 0 ? 0 : k + 1) % msSleep.steps.length];
                 window.clearTimeout(msSleep.timer); msSleep.until = mins ? Date.now() + mins * 60000 : 0;

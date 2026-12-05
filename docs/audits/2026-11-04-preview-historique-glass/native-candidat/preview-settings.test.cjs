@@ -61,7 +61,7 @@ test('settings: a refresh elsewhere never moves the hidden page',()=>{
 });
 test('settings: sleep timer cycles and pauses when it ends',()=>{
  const x=setup();let paused=0;x.w.actPlayPause=(p)=>{if(p===false)paused++;};
- x.w.clearTimeout=()=>{};x.w.__sfToggleSpotifySetting('melodix:setting:sleep');
+ x.w.clearTimeout=()=>{};x.w.__sfToggleSpotifySetting('spotify:settings:melodix-sleep');
  assert.equal(x.sent.at(-1)[1].find(r=>r.title==='Minuteur de veille').settingValue,'15 min');
  x.run();assert.equal(paused,1);
 });
@@ -72,4 +72,11 @@ test('settings: with the real Glass base (no own settings request), opening Sett
  x.run();const rows=x.sent.at(-1)[1];
  assert.ok(rows.some(r=>r.title==='Fondu enchaîné')&&rows.some(r=>r.title==='Qualité du streaming'),'real Spotify settings are listed');
  assert.equal(x.path(),'/playlist/P1','back where it was');
+});
+test('settings: the sleep timer row uses an id the native tap handler forwards',()=>{
+ const x=setup();x.w.__sfRequestSpotifySettings();
+ const row=x.sent.at(-1)[1].find(r=>r.title==='Minuteur de veille');
+ assert.ok(row.uri.startsWith('spotify:settings:'),'native openNativeRow only forwards spotify:settings:* to __sfToggleSpotifySetting');
+ x.w.clearTimeout=()=>{};x.w.__sfToggleSpotifySetting(row.uri);
+ assert.equal(x.sent.at(-1)[1].find(r=>r.title==='Minuteur de veille').settingValue,'15 min');
 });
