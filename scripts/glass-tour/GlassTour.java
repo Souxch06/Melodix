@@ -103,7 +103,9 @@ public final class GlassTour extends Instrumentation {
             final String player = "{\"track\":\"Titre exemple\",\"artist\":\"Artiste exemple\",\"previewPlaybackState\":\"paused\",\"playing\":false," +
                 "\"previewPositionMs\":62000,\"previewDurationMs\":215000,\"previewProgressValid\":true,\"previewProgressSource\":\"range\",\"previewObservedAtMs\":";
             screen("mini-player", new Step() { public void run() throws Exception {
-                home.run();
+                // The real Home tab: back from Settings, Home rows redrawn from the native cache.
+                call("onNativeHomeClick", new Class<?>[]{View.class}, activity.getWindow().getDecorView());
+                if (find(activity.getWindow().getDecorView(), "Mix 1") == null) throw new AssertionError("Home rows not back after Settings");
                 call("updateNativePlayer", s1, player + System.currentTimeMillis() + "}");
             }});
             screen("player", new Step() { public void run() throws Exception {
