@@ -62,16 +62,16 @@
             return {key: section + '|' + title, kind: kind, title: title, section: section, value: value, options: options, locked: !!el.disabled};
         }).filter(function(s) { return s.title; });
     }
-    // Icon names map to res/drawable/mdx_set_<name>.xml (added by apply_preview_library_followup.py).
-    var msIcons = [[/d[ée]connect|logout/, 'logout'], [/compte|account/, 'account'], [/langue|language/, 'language'],
-        [/minuteur|veille|sleep/, 'sleep'], [/explicit/, 'explicit'], [/notif/, 'bell'], [/vid[ée]o|canvas/, 'video'],
-        [/qualit|audio|normalis|volume|[ée]galiseur|mono|son\b/, 'audio'], [/biblioth|library/, 'library'],
-        [/affichage|panneau|apparence|th[èe]me|display/, 'display'], [/profil|abonn|social|membres|ami/, 'people'],
-        [/confidenti|priv[ée]|analyse|activit|donn[ée]es/, 'lock'], [/lecture|fondu|automix|encha[îi]n|playback/, 'play'],
-        [/melodix|propos|about|version/, 'info']];
+    // Icons are drawables already in the APK (res/drawable), drawn by NativeImageLoader for "mdx-icon:<name>".
+    var msIcons = [[/d[ée]connect|logout/, 'ic_account_switch'], [/compte|account/, 'ic_account_manage'], [/langue|language/, 'language'],
+        [/minuteur|veille|sleep/, 'autosleep'], [/explicit/, 'mtrl_ic_error'], [/notif/, 'sfnotif'], [/vid[ée]o|canvas/, 'canvas'],
+        [/qualit|audio|normalis|volume|[ée]galiseur|mono|son\b/, 'headphones'], [/biblioth|library/, 'native_nav_library'],
+        [/affichage|panneau|apparence|th[èe]me|display/, 'design_ic_visibility'], [/profil|abonn|social|membres|ami/, 'ic_account_active'],
+        [/confidenti|priv[ée]|analyse|activit|donn[ée]es/, 'design_ic_visibility_off'], [/lecture|fondu|automix|encha[îi]n|playback/, 'autoplay'],
+        [/melodix|propos|about|version/, 'developer']];
     function msIcon(text) {
         var t = String(text || '').toLowerCase(), hit = msIcons.filter(function(p) { return p[0].test(t); })[0];
-        return 'mdx-icon:' + (hit ? hit[1] : 'tune');
+        return 'mdx-icon:' + (hit ? hit[1] : 'native_nav_settings');
     }
     var msSleep = {until: 0, timer: 0, steps: [0, 15, 30, 45, 60, 90]};
     function msSleepTxt() {
@@ -81,9 +81,9 @@
     function msLang(s) { return /langue|language/i.test(s.section + ' ' + s.title) || (s.options && s.options.length > 30); }
     // Picker page for one list setting: a back row, then every option (the current one checked).
     function msPickRows(s) {
-        var rows = [{section: s.title, title: 'Retour aux paramètres', subtitle: '', image: 'mdx-icon:back', uri: 'spotify:settings:back'}];
+        var rows = [{section: s.title, title: 'Retour aux paramètres', subtitle: '', image: 'mdx-icon:arrow_back', uri: 'spotify:settings:back'}];
         return rows.concat((s.options || []).map(function(o, j) {
-            return {section: s.title, title: o, image: o === s.value ? 'mdx-icon:check' : '', uri: o === s.value ? '' : 'spotify:settings:op' + j,
+            return {section: s.title, title: o, image: o === s.value ? 'mdx-icon:mtrl_ic_check_mark' : '', uri: o === s.value ? '' : 'spotify:settings:op' + j,
                 subtitle: o !== s.value && msLang(s) ? 'Spotify se rechargera' : '', settingValue: o === s.value ? 'Actuel' : ''};
         }));
     }
