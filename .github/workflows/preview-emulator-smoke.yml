@@ -1,10 +1,11 @@
 name: Preview emulator smoke (side by side, update, cold start)
-# Real Android check of Preview APKs built by preview-apk.yml. No Spotify account, no secret.
+# Real Android check of Preview APKs built by preview-apk.yml. No Spotify account. The Preview signing secrets
+# only sign a temporary test instrumentation (GlassTour), deleted after use; only screenshots and logs are uploaded.
 # Started by a push changing scripts/smoke-target.env (the two Preview build runs to compare).
 on:
   push:
     branches: ['claude/melodix-glass-deep-*']
-    paths: [scripts/smoke-target.env, scripts/preview_side_by_side_smoke.sh, .github/workflows/preview-emulator-smoke.yml]
+    paths: [scripts/smoke-target.env, scripts/preview_side_by_side_smoke.sh, scripts/devtools_survey.js, scripts/glass-tour/**, .github/workflows/preview-emulator-smoke.yml]
 permissions:
   contents: read
   actions: read
@@ -39,6 +40,11 @@ jobs:
           echo "$NORMAL_APK_SHA256  $NORMAL_APK" | sha256sum -c -
       - run: sudo chmod 666 /dev/kvm
       - uses: reactivecircus/android-emulator-runner@v2
+        env:
+          # Only to sign the temporary test instrumentation (it must share the Preview's signer); never uploaded.
+          MELODIX_PREVIEW_KEYSTORE_B64: ${{ secrets.MELODIX_PREVIEW_KEYSTORE_B64 }}
+          MELODIX_PREVIEW_KEYSTORE_PASSWORD: ${{ secrets.MELODIX_PREVIEW_KEYSTORE_PASSWORD }}
+          MELODIX_PREVIEW_KEY_PASSWORD: ${{ secrets.MELODIX_PREVIEW_KEY_PASSWORD }}
         with:
           api-level: ${{ matrix.api }}
           target: google_apis

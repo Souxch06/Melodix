@@ -56,9 +56,13 @@ devtools() { # $@ = devtools_survey.js arguments, run against the Preview's WebV
 }
 # Login screens as the WebView really receives them (structure only, no input typed, nothing submitted).
 devtools survey > "$out/survey-login.json"
-xy=$(devtools rect 'a.fuckd'); echo "classic link at: $xy" >> "$out/result.txt"
-if [ "${xy:-none}" != none ] && [ "$xy" != "no process" ]; then
-  adb shell input tap $xy; sleep 12
+adb exec-out uiautomator dump /dev/tty > "$out/ui-login.xml" 2>/dev/null || true
+# DevTools gives page coordinates; the WebView itself starts lower on screen (its bounds from the UI dump).
+wv=$(grep -oE 'class="android.webkit.WebView"[^>]*bounds="\[[0-9]+,[0-9]+\]' "$out/ui-login.xml" | head -1 | grep -oE '\[[0-9]+,[0-9]+\]$' | tr -d '[]')
+wx=${wv%%,*}; wy=${wv##*,}; echo "webview origin: ${wv:-unknown}" >> "$out/result.txt"
+xy=$(devtools rect 'a.fuckd'); echo "classic link (page px): $xy" >> "$out/result.txt"
+if [ -n "$wv" ] && [ "${xy:-none}" != none ] && [ "$xy" != "no process" ]; then
+  adb shell input tap $(( ${xy% *} + wx )) $(( ${xy#* } + wy )); sleep 12
   adb exec-out screencap -p > "$out/preview-classic-login.png"
   devtools survey > "$out/survey-classic.json"
   adb shell input keyevent 4; sleep 4
@@ -77,3 +81,13 @@ if grep -qE "Process: $pkg(,|$| )" "$out/crash.txt" || grep -qE "ANR in $pkg" "$
   fail "Preview crash or ANR (see crash.txt)"
 fi
 ok "no crash or ANR of $pkg"
+# Native screens with synthetic rows (test-only instrumentation, network off). Informative: not a verdict.
+if [ -n "${MELODIX_PREVIEW_KEYSTORE_B64:-}" ]; then
+  mkdir -p "$out/tour"
+  if bash scripts/glass-tour/run-glass-tour.sh "$out/tour" > "$out/tour-log.txt" 2>&1; then
+    echo "INFO: glass tour done: $(grep -o 'GLASS_TOUR_DONE.*' "$out/tour/tour-result.txt" | head -c 600)" >> "$out/result.txt"
+  else
+    echo "INFO: glass tour did not complete (see tour-log.txt)" >> "$out/result.txt"
+  fi
+  adb logcat -d -b crash > "$out/tour/crash-after-tour.txt" || true
+fi
