@@ -24,6 +24,10 @@ html:has(#sf-login-fixed-style) body {
     background-attachment: fixed !important;
     color: var(--mdx-l-label) !important;
 }
+/* The web player's violet and magenta glows (body::before, section 10.13) would tint the shell above. */
+html:has(#sf-login-fixed-style) body::before {
+    background: none !important;
+}
 /* Spotify's page sections paint their own dark or tinted panels over the body: let the shell show through. */
 html:has(#sf-login-fixed-style) #root,
 html:has(#sf-login-fixed-style) #root > div,

@@ -11,7 +11,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 CSS_IN = '5f3bdb4851f03dd9d0ef599992f0e55a2c713bedafbade1a55d3aa7c7686c0ea'  # css_hacks_glass_complet.css
-WEB_GLASS = '4909b096db793eb892e3f5d099bd1a9a21f1cfa747de3c79774991c6b3be9d47'
+WEB_GLASS = 'c91f906836d564ec9bf86c0df2a8de0032addd9e4319ebc0596182b714de0c16'
 MARKER = 'Melodix Glass on Spotify\'s hosted login pages'
 
 
