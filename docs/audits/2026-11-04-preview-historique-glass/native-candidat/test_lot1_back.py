@@ -47,6 +47,7 @@ def execute(src,name,state,args=None):
             field=a[2].split('->')[1].split(':')[0]
             if op=='iget-object':regs[a[0]]=val(a[1]).get(field)
             else:val(a[1])[field]=val(a[0])
+        elif op=='sget-boolean':regs[a[0]]=state.get(a[1].split('->')[1].split(':')[0],False)
         elif op=='goto':pc=labels[rest.strip()]
         elif op in ('if-eqz','if-nez'):
             if (not val(a[0])) if op=='if-eqz' else bool(val(a[0])):pc=labels[a[1]]
@@ -139,6 +140,14 @@ class Tests(unittest.TestCase):
            'nativeCurrentJson':'[{"title":"Retour aux paramètres","uri":"spotify:settings:back"}]','nativeBackStack':[]}
         self.assertEqual(execute(self.activity,'tryLot1NativeBack',s),1)
         self.assertEqual(s['js'],[('window.__sfToggleSpotifySetting','spotify:settings:back')])
+        self.assertEqual(s['nativeCurrentScreen'],'settings');self.assertEqual(s['renders'],[])
+
+    def test_web_settings_page_takes_back(self):
+        if 'mdx_web_back_no' not in method(self.activity,'tryLot1NativeBack'):self.skipTest('web settings not applied')
+        # The native layer is hidden while the page draws Settings: Back goes to the page, nothing native moves.
+        s={'shown':False,'renders':[],'nativeCurrentScreen':'settings','mdxWebSettings':True}
+        self.assertEqual(execute(self.activity,'tryLot1NativeBack',s),1)
+        self.assertEqual(s['js'],[('window.__mdxWebSettingsBack','back')])
         self.assertEqual(s['nativeCurrentScreen'],'settings');self.assertEqual(s['renders'],[])
 
     def test_synthetic_playlist_return_to_home_and_library_without_player_mutation(self):
