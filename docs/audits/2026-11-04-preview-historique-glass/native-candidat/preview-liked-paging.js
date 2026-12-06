@@ -44,7 +44,7 @@
         if (!/^[a-f0-9]{64}$/i.test(String(hash || ''))) hash = '087278b20b743578a6262c2b0b4bcd20d879c503cc359a2285baf083ef944240';
         var controller = typeof window.AbortController === 'function' ? new window.AbortController() : null;
         previewLikedController = controller;
-        var rows = [], tracks = [], offset = 0, total = null, previous = '', skipped = false;
+        var rows = [], tracks = [], offset = 0, total = null, previous = '', skipped = false, refused = false;
         var limit = 50, maxPages = 125, uri = 'spotify:collection:tracks';
         function publish(message, subtitle) {
             if (!live()) return;
@@ -72,8 +72,8 @@
         }
         function incomplete() {
             if (!live()) return;
-            if (!rows.length) { failed('failed'); return; }
-            publish('Titres partiellement chargés', 'La suite est indisponible. Réessaie plus tard.');
+            if (!rows.length) { failed('failed', refused); return; }
+            publish('Titres partiellement chargés', refused ? 'Spotify a refusé la suite (HTTP 401/403 : session expirée ?).' : 'La suite est indisponible. Réessaie plus tard.');
         }
         try {
             for (var page=0; page<maxPages; page++) {
@@ -83,22 +83,31 @@
                 var options = {method:'POST', mode:'cors', credentials:'include', headers:headers,
                     body:JSON.stringify({variables:{offset:offset,limit:limit},operationName:'fetchLibraryTracks',extensions:{persistedQuery:{version:1,sha256Hash:hash}}})};
                 if (controller) options.signal=controller.signal;
-                var pageTimer;
-                var result;
-                try {
-                    result = await Promise.race([
-                        (async function() {
-                            var response = await window.fetch('https://api-partner.spotify.com/pathfinder/v2/query',options);
-                            return response && response.ok ? {data:await response.json()} : {error:true};
-                        })(),
-                        new Promise(function(_, reject) { pageTimer=window.setTimeout(function() {
-                            if (controller) { try { controller.abort(); } catch (_) {} }
-                            reject(new Error('timeout'));
-                        }, 8000); })
-                    ]);
-                } finally { if (pageTimer) window.clearTimeout(pageTimer); }
-                if (!live()) return;
-                if (!result || result.error) { incomplete(); return; }
+                var result, attempt = 0;
+                for (;;) {
+                    var pageTimer;
+                    try {
+                        result = await Promise.race([
+                            (async function() {
+                                var response = await window.fetch('https://api-partner.spotify.com/pathfinder/v2/query',options);
+                                return response && response.ok ? {data:await response.json()} : {error:true, status:response ? response.status : 0};
+                            })(),
+                            new Promise(function(_, reject) { pageTimer=window.setTimeout(function() {
+                                if (controller) { try { controller.abort(); } catch (_) {} }
+                                reject(new Error('timeout'));
+                            }, 8000); })
+                        ]);
+                    } catch (_) { result = {error:true, status:0}; } // network failure or 8 s timeout
+                    finally { if (pageTimer) window.clearTimeout(pageTimer); }
+                    if (!live()) return;
+                    // Rate limit, server error or lost network is often momentary: two more tries, then disclosed.
+                    if (!result.error || attempt >= 2 || !(result.status === 0 || result.status === 429 || result.status >= 500)) break;
+                    attempt++;
+                    await new Promise(function(r) { window.setTimeout(r, 800 * attempt); });
+                    if (!live()) return;
+                    if (controller) { controller = new window.AbortController(); previewLikedController = controller; options.signal = controller.signal; }
+                }
+                if (result.error) { refused = result.status === 401 || result.status === 403; incomplete(); return; }
                 var data = result.data;
                 var list = data && data.data && (data.data.me && data.data.me.library && data.data.me.library.tracks || data.data.me && data.data.me.libraryV3 || data.data.libraryTracks || data.data);
                 if ((data.errors && (!Array.isArray(data.errors) || data.errors.length)) || !list || !Array.isArray(list.items) || list.items.length > limit) { incomplete(); return; }

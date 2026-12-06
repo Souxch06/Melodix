@@ -70,7 +70,7 @@
         pendingCollectionUri = uri;
         previewCollectionValue = String(value);
         function current() { return window.__sfNativeCollectionRequest === requestId && !window.__sfNativeCollectionHasData; }
-        function failed(stage) {
+        function failed(stage, refused) {
             if (!current() || failedOnce) return;
             failedOnce = true;
             if (uri === 'spotify:collection:tracks' && window.__sfNativeCollectionDomReady) {
@@ -102,7 +102,7 @@
                 return;
             }
             sendNativeUiData('detail', [
-                {title:'Titres indisponibles', subtitle:uri === 'spotify:collection:tracks' ? 'Titres likés indisponibles. La lecture continue.' : 'La lecture continue.', settingValue:'Info', uri:''},
+                {title:'Titres indisponibles', subtitle:refused ? 'Spotify a refusé l’accès (HTTP 401/403 : session expirée ?). La lecture continue.' : uri === 'spotify:collection:tracks' ? 'Titres likés indisponibles. La lecture continue.' : 'La lecture continue.', settingValue:'Info', uri:''},
                 {title:'Réessayer', subtitle:'Une nouvelle tentative', uri:'melodix:retry-collection'}
             ]);
         }
