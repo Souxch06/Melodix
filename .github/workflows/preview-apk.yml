@@ -1118,6 +1118,7 @@ jobs:
                 "$audit/native-candidat/preview-liked-paging.test.cjs" \
                 "$audit/native-candidat/preview-playlist-prefetch.test.cjs" \
                 "$audit/native-candidat/preview-playlist-paging.test.cjs" \
+                "$audit/native-candidat/preview-library-paging.test.cjs" \
                 "$audit/native-candidat/preview-bridge-recovery.test.cjs" \
                 "$audit/native-candidat/preview-shell-payload.test.cjs"
           fi

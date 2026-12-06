@@ -10,6 +10,7 @@ LIKED_SHA='53d90e16a08c334d4b690f7972042c9d2ba728ce4a64023451f0bae95da70bd0'
 SETTINGS_SHA='49153d14e4ea154ea26419ceee65453dac5fda0d9fbeda42d332edda05ccf71b'
 PAGING_SHA='9029fa4720fe70a7d2e1a0bc71a0a4fc8e87783d1e85013a90219080129069c8'
 PREWARM_SHA='1e2f4797bc20cada64335fd218118412c9b71925adfbc8da8305a3322789d003'
+LIBRARY_SHA='d693444b84b73dcd77b00d37dce50e0fcb44ad88c09aa64f2ea7063a054052dc'
 PREFETCH_SHA='272a7608bd2e2b0c539a63bd778895aa87f1d2fdc7a3a86c2e13076e63c0fd6d'
 
 def one(text, old, new):
@@ -59,11 +60,15 @@ LOADER_ICON = """
 """
 
 
-def settings_extras(root, settings_src):
+def settings_extras(root, settings_src, library_src):
     # 1. The settings code as its own asset, evaluated by the WebView right after the shell.
     asset = ('(function(){"use strict";if(window.__mdxSettingsStarted)return;var api=window.__sfSettingsApi;if(!api)return;'
              'window.__mdxSettingsStarted=true;(function(sendNativeUiData,buildSpotifySettingsRows){\n'
              + settings_src + '\n})(api.send,api.base);})();\n')
+    # Saved albums and followed artists (preview-library-paging.js): its own block, after the settings.
+    asset += ('(function(){"use strict";if(window.__mdxLibraryStarted)return;var api=window.__sfSettingsApi;if(!api||!api.open)return;'
+              'window.__mdxLibraryStarted=true;(function(sendNativeUiData,safeSpotifyImage,openLibraryCategory,libraryCategory){\n'
+              + library_src + '\n})(api.send,api.img,api.open,api.cat);})();\n')
     (root/'assets/melodix_settings.js').write_text(asset, encoding='utf8')
     client = root/'smali/c91.smali'; c = client.read_text(encoding='utf8')
     # The shell's load block (string, asset read, evaluate), whatever blank or .line lines it carries.
@@ -370,9 +375,33 @@ def apply(root):
     settings_bytes=(HERE/'preview-settings.js').read_bytes()
     if hashlib.sha256(settings_bytes).hexdigest()!=SETTINGS_SHA: raise ValueError('unexpected settings helper; no changes made')
     # The settings code lives in its own asset (melodix_settings.js, see settings_extras): the shell is at its
-    # single-evaluation ceiling. The shell only exposes the two functions the settings code needs.
-    prefetch=prefetch+'\nwindow.__sfSettingsApi = {send: sendNativeUiData, base: buildSpotifySettingsRows};'
+    # single-evaluation ceiling. The shell only exposes what the settings code and the albums/artists reader
+    # (preview-library-paging.js, same asset) need.
+    prefetch=prefetch+'\nwindow.__sfSettingsApi = {send: sendNativeUiData, base: buildSpotifySettingsRows, img: safeSpotifyImage, open: openLibraryCategory, cat: function() { return requestedLibraryCategory; }};'
+    library_bytes=(HERE/'preview-library-paging.js').read_bytes()
+    if hashlib.sha256(library_bytes).hexdigest()!=LIBRARY_SHA: raise ValueError('unexpected library helper; no changes made')
     s=raw.decode('utf8'); helper=liked_bytes.decode('utf8')+'\n'+prefetch+'\n'+helper_bytes.decode('utf8')
+    # Saved albums and followed artists: one category at a time with Spotify's libraryV3 filter. The reader itself
+    # (preview-library-paging.js) is evaluated from melodix_settings.js; the shell only hands the category over.
+    s=one(s, "    function openLibraryCategory(category) {\n", """    var previewLibraryFallback = {};
+    // While the reader owns a category, the bridge's capped list and the page scrape must not overwrite its rows.
+    function previewLibraryOwns(key) {
+        return (key === 'albums' || key === 'artists') && !previewLibraryFallback[key] && typeof window.__sfLoadLibrary === 'function';
+    }
+    function openLibraryCategory(category) {
+""")
+    s=one(s, "        shown = showAvailableLibraryCategory(key);\n", """        shown = showAvailableLibraryCategory(key);
+        if (previewLibraryOwns(key)) {
+            if (!shown) sendNativeUiData('media:' + key, [{title:'Chargement de la bibliothèque', subtitle:'Spotify envoie la liste…', settingValue:'Info', uri:''}]);
+            window.__sfLoadLibrary(key).then(function(done) {
+                // Filter not accepted: the bridge's whole-library read, as before this reader existed.
+                if (!done) { previewLibraryFallback[key] = true; if (requestEpoch === libraryRequestEpoch) openLibraryCategory(key); }
+            });
+            return true;
+        }
+""")
+    s=one(s, "        if (window.__sfNativeMediaHasLibraryData) return;", "        if (window.__sfNativeMediaHasLibraryData || previewLibraryOwns(category)) return;")
+    s=one(s, "                if (requestedLibraryCategory) {\n", "                if (requestedLibraryCategory && !previewLibraryOwns(requestedLibraryCategory)) {\n")
     # The upstream recovery loop used to leave a definitively failed script
     # node in place forever. Retry only an explicit resource-load failure;
     # never replace a pending node or re-execute a bridge that has entered.
@@ -748,7 +777,7 @@ def apply(root):
         window.__sfUserRequestedPause = false;""")
     rows.write_text(r,encoding='utf8')
     p.write_text(s,encoding='utf8')
-    settings_extras(root, settings_bytes.decode('utf8'))
+    settings_extras(root, settings_bytes.decode('utf8'), library_bytes.decode('utf8'))
     # Separate player presentation, with pinned inputs and no playback changes.
     import importlib.util
     visual=HERE/'apply_preview_player_visual.py'
