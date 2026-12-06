@@ -202,6 +202,65 @@ def web_settings(root):
     activity.write_text(a, encoding='utf8')
 
 
+# User report (1022525): opening Settings showed the old native list first, then the Glass page over it.
+# openNativeSettings switched the native layer to "settings" and drew it, and only then asked the page for its
+# panel. Now the Settings button only asks the page; the native switch to "settings" (same guard, return fields
+# and back stack) runs when the page says its panel is drawn ("web-settings"), in the same main-thread task that
+# hides the native layer, so no frame of the old list is drawn. When the Glass page is not there after the request
+# (no page function yet, or it did not open), the old native Settings is asked for ("settings-classic") and drawn
+# as before; try/finally, not catch, so a page error still surfaces.
+SETTINGS_ASK = ('    const-string v0, "(function(){var ok=false;try{if(window.__sfNativeSettingsRequest){'
+                "window.__sfNativeSettingsRequest();ok=!!document.getElementById(\\'mdx-ws\\');}}"
+                "finally{if(!ok&&window.AndBridge)window.AndBridge.onNativeUiRoute(\\'settings-classic\\');}})();\"\n"
+                '    invoke-virtual {p0, v0}, Lcom/melodix/music/MainActivity;->runNativeJavascript(Ljava/lang/String;)V\n')
+SETTINGS_CLASSIC = """
+    const-string v0, "settings-classic"
+    invoke-virtual {v0, p1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v0
+    if-eqz v0, :mdx_classic_route_done
+    iget-object v0, p0, Lcom/melodix/music/MainActivity;->nativeCurrentScreen:Ljava/lang/String;
+    const-string v1, "settings"
+    invoke-virtual {v1, v0}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v2
+    invoke-virtual {p0}, Lcom/melodix/music/MainActivity;->openNativeSettings()V
+    if-nez v2, :mdx_classic_shown
+    const-string v1, "Param\\u00e8tres"
+    const-string v2, "[]"
+    invoke-virtual {p0, v1, v2}, Lcom/melodix/music/MainActivity;->renderNativeRows(Ljava/lang/String;Ljava/lang/String;)V
+    const-string v1, "window.__sfRequestSpotifySettings && window.__sfRequestSpotifySettings();"
+    invoke-virtual {p0, v1}, Lcom/melodix/music/MainActivity;->runNativeJavascript(Ljava/lang/String;)V
+    :mdx_classic_shown
+    return-void
+    :mdx_classic_route_done
+"""
+
+def settings_open_once(root):
+    activity = root/'smali/com/melodix/music/MainActivity.smali'; a = activity.read_text(encoding='utf8')
+    # 1. openNativeSettings keeps its guard, return fields, back stack push and switch to "settings"; the old
+    #    list draw and the page request move out (to "settings-classic" and to the Settings button).
+    a, n1 = re.subn(r'(\.method public final openNativeSettings\(\)V\n[\s\S]*?'
+                    r'invoke-virtual \{p0, v0\}, Lcom/melodix/music/MainActivity;->setNativeScreen\(Ljava/lang/String;\)V\n)'
+                    r'\s*const-string v1, "Param(?:\\u00e8|è)tres"\n\s*const-string v2, "\[\]"\n'
+                    r'\s*invoke-virtual \{p0, v1, v2\}, Lcom/melodix/music/MainActivity;->renderNativeRows\(Ljava/lang/String;Ljava/lang/String;\)V\n'
+                    r'\s*const-string v1, "window\.__sfNativeSettingsRequest \? [^"\n]*"\n'
+                    r'\s*invoke-virtual \{p0, v1\}, Lcom/melodix/music/MainActivity;->runNativeJavascript\(Ljava/lang/String;\)V\n'
+                    r'(\s*(?::native_settings_done\n\s*)?return-void\n\.end method)', lambda m: m.group(1) + m.group(2), a, count=1)
+    # 2. The Settings button asks the page only.
+    a, n2 = re.subn(r'(\.method public final onNativeSettingsClick\(Landroid/view/View;\)V\n)\s*\.locals 0\n'
+                    r'\s*invoke-virtual \{p0\}, Lcom/melodix/music/MainActivity;->openNativeSettings\(\)V\n',
+                    lambda m: m.group(1) + '    .locals 1\n\n' + SETTINGS_ASK, a, count=1)
+    # 3. "web-settings": switch to "settings" first, then hide the native layer (one main-thread task).
+    old = ('    const/4 v0, 0x1\n    sput-boolean v0, Lcom/melodix/music/MainActivity;->mdxWebSettings:Z\n'
+           '    const v0, 0x7f09022f\n')
+    n3 = a.count(old)
+    a = a.replace(old, '    invoke-virtual {p0}, Lcom/melodix/music/MainActivity;->openNativeSettings()V\n' + old)
+    # 4. "settings-classic": the old native Settings, drawn and filled as before.
+    a, n4 = re.subn(r'(^    :mdx_web_route_done\n)', lambda m: m.group(1) + SETTINGS_CLASSIC, a, count=1, flags=re.M)
+    if (n1, n2, n3, n4) != (1, 1, 1, 1) or a.count(':mdx_classic_route_done') != 2:
+        raise ValueError('unexpected MainActivity; no single Settings opening')
+    activity.write_text(a, encoding='utf8')
+
+
 # User request (after 1022511): Melodix's own switches in the Apple-style page. Only these keys (each loaded at
 # start into its AppSingleton field, see AppSingleton's preference load) can be read or written by the page.
 MDX_PREFS = [('KeepScreenOn', 'J'), ('HPAP', 'L'), ('HPAS', 'M'), ('BTAP', 'N'), ('BTAS', 'O'),
@@ -785,6 +844,7 @@ def apply(root):
     module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module);module.apply(root)
     settings_back(root)
     web_settings(root)
+    settings_open_once(root)
     mdx_prefs(root)
 if __name__=='__main__':
     if len(sys.argv)!=2: raise SystemExit('usage: apply_preview_library_followup.py PROJECT')
