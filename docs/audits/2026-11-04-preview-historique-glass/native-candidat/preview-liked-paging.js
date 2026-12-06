@@ -31,13 +31,19 @@
         if (previewLikedController) { try { previewLikedController.abort(); } catch (_) {} }
         previewLikedController = null;
     }
-    async function previewLoadLiked(rawValue, requestId, active, failed) {
+    async function previewLoadLiked(rawValue, requestId, active, failed, renewed) {
         var token = window.spotAuthToken;
         if (!token && typeof window.ensureAuthToken === 'function') {
             try { await window.ensureAuthToken(); } catch (_) {}
             token = window.spotAuthToken;
         }
         function live() { return active() && !!token && window.spotAuthToken === token; }
+        // A token kept from an earlier launch may have expired: Spotify's page issues a fresh one with its next
+        // request. While nothing is shown yet, start over once with the new token (same page session).
+        function renew() {
+            return active() && !rows.length && !renewed && window.spotAuthToken !== token && /^Bearer \S+$/.test(String(window.spotAuthToken || '')) ?
+                previewLoadLiked(rawValue, requestId, active, failed, true) : null;
+        }
         if (!live() || !/^Bearer \S+$/.test(String(token || ''))) { if (active()) failed('failed'); return; }
         var hash = window.spHashes && window.spHashes.fetchLibraryTracks;
         if (!hash) { try { hash = window.localStorage.getItem('sp_hash_fetchLibraryTracks'); } catch (_) {} }
@@ -99,7 +105,7 @@
                         ]);
                     } catch (_) { result = {error:true, status:0}; } // network failure or 8 s timeout
                     finally { if (pageTimer) window.clearTimeout(pageTimer); }
-                    if (!live()) return;
+                    if (!live()) return renew();
                     // Rate limit, server error or lost network is often momentary: two more tries, then disclosed.
                     if (!result.error || attempt >= 2 || !(result.status === 0 || result.status === 429 || result.status >= 500)) break;
                     attempt++;
@@ -107,7 +113,13 @@
                     if (!live()) return;
                     if (controller) { controller = new window.AbortController(); previewLikedController = controller; options.signal = controller.signal; }
                 }
-                if (result.error) { refused = result.status === 401 || result.status === 403; incomplete(); return; }
+                if (result.error) {
+                    if (result.status === 401 && !rows.length && !renewed) {
+                        for (var w = 0; w < 10 && window.spotAuthToken === token; w++) await new Promise(function(r) { window.setTimeout(r, 400); });
+                        if (window.spotAuthToken !== token) return renew();
+                    }
+                    refused = result.status === 401 || result.status === 403; incomplete(); return;
+                }
                 var data = result.data;
                 var list = data && data.data && (data.data.me && data.data.me.library && data.data.me.library.tracks || data.data.me && data.data.me.libraryV3 || data.data.libraryTracks || data.data);
                 if ((data.errors && (!Array.isArray(data.errors) || data.errors.length)) || !list || !Array.isArray(list.items) || list.items.length > limit) { incomplete(); return; }
