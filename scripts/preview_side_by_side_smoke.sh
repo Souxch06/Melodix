@@ -4,7 +4,8 @@
 #  2. the new Preview installs as an update over the previous one (same signer, higher versionCode), data kept;
 #  3. cold start and relaunch: no crash, screenshots, WebView page state read through DevTools.
 # Usage: preview_side_by_side_smoke.sh <normal.apk> <previous-preview.apk> <new-preview.apk>
-# Fails (exit 1) on an install/update refusal, a missing package, a wrong versionCode or a crash of the Preview.
+# Fails (exit 1) on an install/update refusal, a missing package, a wrong versionCode, a crash or ANR of the Preview,
+# and on any Preview process end that the script did not request (ActivityManager or system kill, with or without crash).
 set -u
 normal=$1 previous=$2 new=$3
 pkg=com.melodix.music.preview
@@ -12,6 +13,50 @@ out=smoke-evidence; mkdir -p "$out"
 fail() { echo "FAIL: $*" | tee -a "$out/result.txt"; exit 1; }
 ok() { echo "OK: $*" | tee -a "$out/result.txt"; }
 vc() { adb shell dumpsys package "$1" | grep -m1 -oE 'versionCode=[0-9]+' | cut -d= -f2; }
+# --- liveness:begin ---
+# alive PKG LABEL: the process and its MainActivity must both be present; prints the pid.
+alive() {
+  local pid; pid=$(adb shell pidof "$1" | tr -d '\r')
+  [ -n "$pid" ] || { echo "no $1 process at $2"; return 1; }
+  adb shell dumpsys activity activities | grep -qF "$1/com.melodix.music.MainActivity" \
+    || { echo "no $1 activity at $2 (pid $pid)"; return 1; }
+  echo "$2 pid=$pid"
+}
+# classify PKG LOGCAT: each Preview pid must end only after a stop the script requested (EXPECTED_STOP marker
+# right before it). Prints every unexpected end; exits 1 if there is one, or if no Preview process started at all.
+classify() {
+  awk -v pkg="$1" '
+    function bad(msg) { print msg; nbad++ }
+    index($0, "melodix-smoke: EXPECTED_STOP " pkg) { armed = 1; next }
+    index($0, "Start proc ") && index($0, ":" pkg "/") {
+      match($0, /Start proc [0-9]+:/); p = substr($0, RSTART + 11, RLENGTH - 12); started[p] = 1; starts++; next
+    }
+    index($0, "Killing ") && index($0, ":" pkg "/") {
+      match($0, /Killing [0-9]+:/); p = substr($0, RSTART + 8, RLENGTH - 9)
+      if (armed && index($0, "stop " pkg " due to")) { expected[p] = 1; armed = 0 }
+      else bad("ActivityManager killed Preview pid " p " without an expected stop: " $0)
+      next
+    }
+    /exited due to signal/ && match($0, /Process [0-9]+ exited/) {
+      split(substr($0, RSTART, RLENGTH), a, " "); p = a[2]
+      if (p in started && !(p in expected)) bad("Preview pid " p " ended without an expected stop: " $0)
+      next
+    }
+    index($0, "Process " pkg " (pid ") && index($0, "has died") {
+      match($0, /\(pid [0-9]+\)/); p = substr($0, RSTART + 5, RLENGTH - 6)
+      if (!(p in expected)) bad("Preview died without an expected stop: " $0)
+      next
+    }
+    index($0, "ANR in " pkg) || index($0, "Process: " pkg) { bad("crash or ANR: " $0) }
+    END { if (!starts) bad("no " pkg " process started in the log"); exit (nbad > 0) }' "$2"
+}
+# check_alive LABEL: stop at the first checkpoint where the Preview is gone, and say why from the log.
+check_alive() {
+  local msg; msg=$(alive "$pkg" "$1") && { echo "$msg" >> "$out/liveness.txt"; return; }
+  adb logcat -d > "$out/logcat-all.txt"
+  fail "$msg; log: $(classify "$pkg" "$out/logcat-all.txt" | head -3 | tr '\n' ' ')"
+}
+# --- liveness:end ---
 sha256sum "$normal" "$previous" "$new" > "$out/apks.sha256"
 
 adb install -r -g "$normal" > "$out/install-normal.txt" 2>&1 || fail "normal app install: $(cat "$out/install-normal.txt")"
@@ -32,8 +77,8 @@ if [ "$marker" = kept ]; then ok "app data kept across the update"; else echo "I
 adb shell dumpsys package $pkg | grep -E 'versionCode|versionName|firstInstallTime|lastUpdateTime' > "$out/preview-package.txt"
 
 probe() { # WebView page state through DevTools (read-only), or a note that DevTools is unavailable.
+  check_alive "$1"
   local pid; pid=$(adb shell pidof "$pkg" | tr -d '\r')
-  [ -n "$pid" ] || { echo "no process" > "$out/dom-$1.json"; return; }
   adb forward tcp:9222 localabstract:webview_devtools_remote_"$pid" >/dev/null 2>&1 || true
   curl -s --max-time 5 http://127.0.0.1:9222/json > "$out/devtools-$1.json" || echo "devtools unavailable" > "$out/devtools-$1.json"
   node scripts/devtools_eval.js > "$out/dom-$1.json" 2>&1 || true
@@ -67,6 +112,7 @@ if [ -n "$wv" ] && [ "${xy:-none}" != none ] && [ "$xy" != "no process" ]; then
   devtools survey > "$out/survey-classic.json"
   adb shell input keyevent 4; sleep 4
 fi
+adb shell log -t melodix-smoke "EXPECTED_STOP $pkg"
 adb shell am force-stop $pkg; sleep 2
 adb shell am start -W -n "$pkg/com.melodix.music.MainActivity" > "$out/am-start-relaunch.txt"; sleep 20
 adb exec-out screencap -p > "$out/preview-relaunch-20s.png"; probe relaunch-20s
@@ -81,6 +127,8 @@ if grep -qE "Process: $pkg(,|$| )" "$out/crash.txt" || grep -qE "ANR in $pkg" "$
   fail "Preview crash or ANR (see crash.txt)"
 fi
 ok "no crash or ANR of $pkg"
+unexpected=$(classify "$pkg" "$out/logcat-all.txt") || fail "Preview process ended without a requested stop: $unexpected"
+ok "no unexpected end of $pkg (every stop was requested by the script)"
 # Native screens with synthetic rows (test-only instrumentation, network off). Informative: not a verdict.
 if [ -n "${MELODIX_PREVIEW_KEYSTORE_B64:-}" ]; then
   mkdir -p "$out/tour"

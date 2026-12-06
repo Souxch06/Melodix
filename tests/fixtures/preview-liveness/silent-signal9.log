@@ -1,0 +1,2 @@
+12-06 20:30:57.385   518   548 I ActivityManager: Start proc 7001:com.melodix.music.preview/u0a1 for next-top-activity {com.melodix.music.preview/com.melodix.music.MainActivity}
+12-06 20:31:20.000   334   334 I Zygote  : Process 7001 exited due to signal 9 (Killed)

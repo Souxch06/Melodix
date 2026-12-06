@@ -6,7 +6,7 @@ name: Melodix SD129 M0 (base SpotiDuck 1.2.9)
 on:
   push:
     branches: [claude/melodix-sd129-m0]
-    paths: [melodix-sd129/**, .github/workflows/melodix-sd129-m0.yml]
+    paths: [melodix-sd129/**, .github/workflows/melodix-sd129-m0.yml, scripts/preview_side_by_side_smoke.sh, tests/preview_liveness.test.sh, tests/fixtures/preview-liveness/**]
 permissions:
   contents: read
   actions: read
@@ -59,6 +59,8 @@ jobs:
         run: |
           set -euo pipefail
           python3 melodix-sd129/test_m0.py "$RUNNER_TEMP/pristine" "$GITHUB_WORKSPACE" | tee "$RUNNER_TEMP/evidence/test_m0.txt"
+      - name: Smoke liveness tests (no emulator)
+        run: bash tests/preview_liveness.test.sh | tee "$RUNNER_TEMP/evidence/liveness-tests.txt"
       - name: Reference build of the unmodified 1.2.9 engine
         run: |
           set -euo pipefail

@@ -1,0 +1,2 @@
+12-06 20:30:57.385   518   548 I ActivityManager: Start proc 7004:com.melodix.music.preview/u0a1 for next-top-activity {com.melodix.music.preview/com.melodix.music.MainActivity}
+12-06 20:30:59.000   518   546 I ActivityTaskManager: Displayed com.melodix.music.preview/com.melodix.music.MainActivity for user 0: +1s

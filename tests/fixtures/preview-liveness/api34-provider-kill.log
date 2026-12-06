@@ -1,0 +1,9 @@
+12-06 20:30:57.385   518   548 I ActivityManager: Start proc 3560:com.melodix.music.preview/u0a193 for next-top-activity {com.melodix.music.preview/com.melodix.music.MainActivity}
+12-06 20:31:47.845   518  2155 I ActivityManager: Process com.google.android.gms.persistent (pid 1410) has died: fg  BTOP
+12-06 20:31:47.875   518  2155 I ActivityManager: Killing 3560:com.melodix.music.preview/u0a193 (adj 0): depends on provider com.google.android.gms/.fonts.provider.FontsProvider in dying proc com.google.android.gms.persistent (adj -10000)
+12-06 20:31:47.981   334   334 I Zygote  : Process 3560 exited due to signal 9 (Killed)
+12-06 20:31:49.269   518   548 I ActivityManager: Start proc 5491:com.melodix.music.preview/u0a193 for service {com.melodix.music.preview/com.melodix.music.WebService}
+12-06 20:31:56.443   518   595 I ActivityManager: Force stopping com.melodix.music.preview appid=10193 user=0: from pid 5877
+12-06 20:31:56.448   518   595 I ActivityManager: Killing 5491:com.melodix.music.preview/u0a193 (adj 200): stop com.melodix.music.preview due to from pid 5877
+12-06 20:31:56.516   334   334 I Zygote  : Process 5491 exited due to signal 9 (Killed)
+12-06 20:31:58.588   518   548 I ActivityManager: Start proc 5964:com.melodix.music.preview/u0a193 for next-top-activity {com.melodix.music.preview/com.melodix.music.MainActivity}
