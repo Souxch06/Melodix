@@ -234,6 +234,23 @@ public final class PreviewPlayerController implements Choreographer.FrameCallbac
         catch (Throwable ignored) { }
     }
     private boolean cacheLoading, restored, liveObserved, lastCachedHadArtwork;
+    // User report (2026-11-26): after a relaunch the track came back ~12 s before where it was closed. Spotify's
+    // page resumes from the point its server last stored; the saved record holds where the app really stopped.
+    private long resumeTarget; // 0: nothing to resume
+    // Armed when the first live reading is accepted: the restored point (not moving) if it is the same track.
+    private void armResume(String title, String artist) {
+        if (restored) resumeTarget = title.equals(identityTitle) && artist.startsWith(identityArtist) ? Math.round(positionUnderlying(now())) : 0;
+    }
+    // Once per launch, first live reading of the restored track only, paused only (never moves a playing track).
+    // Same arguments as saveLastTrack, which it follows.
+    private void resumeWhereLeft(JSONObject o, String title, String artist, String state, long pos, long dur) {
+        long target = resumeTarget, gap = target - pos;
+        resumeTarget = 0;
+        if (target <= 0 || !state.equals("paused") || target > dur || gap < 2000 || gap > 60000 ||
+            !valid || !tupleIdentity || dragging || seekPending) return;
+        // The same path as a released drag of the bar: Spotify's own seek, confirmed or rolled back after 5 s.
+        seekTarget = target; dragging = true; onStopTrackingTouch(null);
+    }
     private long cacheStart = -1, cacheReadMs = -1, lastCacheWrite = -1;
     private String lastCachedIdentity = "", lastCachedState = "";
     private String cacheOutcome = "non chargé";
@@ -331,6 +348,7 @@ public final class PreviewPlayerController implements Choreographer.FrameCallbac
                 (!state.equals("playing") && !state.equals("paused"))) return false;
             // User report (1022328): at launch Spotify's page first shows a stale title, then the real one.
             // A title other than the restored one must hold 1.5 s before it replaces it.
+            armResume(title, artist);
             if (restored && !(title.equals(identityTitle) && artist.startsWith(identityArtist))) {
                 String key = title + "\n" + artist;
                 if (!key.equals(pendingLiveKey)) { pendingLiveKey = key; pendingLiveAt = now(); return false; }
@@ -1198,8 +1216,9 @@ public final class PreviewPlayerController implements Choreographer.FrameCallbac
                 if (pending && real == pendingTarget) { pending = false; serial++; }
                 if (!pending) shownPlaying = real;
             }
-            if (snapshotValid && identified && !interrupted && !state.equals("unknown"))
-                saveLastTrack(o, title, artist, state, pos, dur);
+            if (snapshotValid && identified && !interrupted && !state.equals("unknown")) {
+                saveLastTrack(o, title, artist, state, pos, dur); resumeWhereLeft(o, title, artist, state, pos, dur);
+            }
             renderProgress(); renderButtons(); syncGlow(); scheduleFrame();
             recordReturn("après mesure");
             if (tapAt >= 0 && commandAt >= 0 && stateAt < 0 &&

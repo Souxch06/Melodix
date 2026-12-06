@@ -347,6 +347,8 @@
 
 .field private restored:Z
 
+.field private resumeTarget:J
+
 .field private resyncing:Z
 
 .field private returnAt:J
@@ -8868,6 +8870,122 @@
 
 
 # virtual methods
+.method private armResume(Ljava/lang/String;Ljava/lang/String;)V
+    .locals 4
+
+    iget-boolean v0, p0, Lcom/melodix/music/PreviewPlayerController;->restored:Z
+
+    if-eqz v0, :done
+
+    const-wide/16 v2, 0x0
+
+    iget-object v0, p0, Lcom/melodix/music/PreviewPlayerController;->identityTitle:Ljava/lang/String;
+
+    invoke-virtual {p1, v0}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+
+    move-result v0
+
+    if-eqz v0, :set
+
+    iget-object v0, p0, Lcom/melodix/music/PreviewPlayerController;->identityArtist:Ljava/lang/String;
+
+    invoke-virtual {p2, v0}, Ljava/lang/String;->startsWith(Ljava/lang/String;)Z
+
+    move-result v0
+
+    if-eqz v0, :set
+
+    invoke-direct {p0}, Lcom/melodix/music/PreviewPlayerController;->now()J
+
+    move-result-wide v0
+
+    invoke-direct {p0, v0, v1}, Lcom/melodix/music/PreviewPlayerController;->positionUnderlying(J)D
+
+    move-result-wide v0
+
+    invoke-static {v0, v1}, Ljava/lang/Math;->round(D)J
+
+    move-result-wide v2
+
+    :set
+    iput-wide v2, p0, Lcom/melodix/music/PreviewPlayerController;->resumeTarget:J
+
+    :done
+    return-void
+.end method
+
+.method private resumeWhereLeft(Lorg/json/JSONObject;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;JJ)V
+    .locals 6
+
+    iget-wide v0, p0, Lcom/melodix/music/PreviewPlayerController;->resumeTarget:J
+
+    sub-long v2, v0, p5
+
+    const-wide/16 v4, 0x0
+
+    iput-wide v4, p0, Lcom/melodix/music/PreviewPlayerController;->resumeTarget:J
+
+    cmp-long v4, v0, v4
+
+    if-lez v4, :check
+
+    return-void
+
+    :check
+    const-string v4, "paused"
+
+    invoke-virtual {p4, v4}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+
+    move-result v4
+
+    if-eqz v4, :done
+
+    cmp-long v4, v0, p7
+
+    if-gtz v4, :done
+
+    const-wide/16 v4, 0x7d0
+
+    cmp-long v4, v2, v4
+
+    if-ltz v4, :done
+
+    const-wide/32 v4, 0xea60
+
+    cmp-long v4, v2, v4
+
+    if-gtz v4, :done
+
+    iget-boolean v4, p0, Lcom/melodix/music/PreviewPlayerController;->valid:Z
+
+    if-eqz v4, :done
+
+    iget-boolean v4, p0, Lcom/melodix/music/PreviewPlayerController;->tupleIdentity:Z
+
+    if-eqz v4, :done
+
+    iget-boolean v4, p0, Lcom/melodix/music/PreviewPlayerController;->dragging:Z
+
+    if-nez v4, :done
+
+    iget-boolean v4, p0, Lcom/melodix/music/PreviewPlayerController;->seekPending:Z
+
+    if-nez v4, :done
+
+    iput-wide v0, p0, Lcom/melodix/music/PreviewPlayerController;->seekTarget:J
+
+    const/4 v4, 0x1
+
+    iput-boolean v4, p0, Lcom/melodix/music/PreviewPlayerController;->dragging:Z
+
+    const/4 v4, 0x0
+
+    invoke-virtual {p0, v4}, Lcom/melodix/music/PreviewPlayerController;->onStopTrackingTouch(Landroid/widget/SeekBar;)V
+
+    :done
+    return-void
+.end method
+
 .method public acceptPlayerPayload(Ljava/lang/String;)Z
     .locals 18
 
@@ -9022,6 +9140,8 @@
 
     .line 334
     :cond_2
+    invoke-direct {v1, v5, v0}, Lcom/melodix/music/PreviewPlayerController;->armResume(Ljava/lang/String;Ljava/lang/String;)V
+
     iget-boolean v2, v1, Lcom/melodix/music/PreviewPlayerController;->restored:Z
 
     if-eqz v2, :cond_5
@@ -16060,6 +16180,8 @@
 
     :try_start_e
     invoke-direct/range {v1 .. v9}, Lcom/melodix/music/PreviewPlayerController;->saveLastTrack(Lorg/json/JSONObject;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;JJ)V
+
+    invoke-direct/range {v1 .. v9}, Lcom/melodix/music/PreviewPlayerController;->resumeWhereLeft(Lorg/json/JSONObject;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;JJ)V
 
     goto :goto_3e
 

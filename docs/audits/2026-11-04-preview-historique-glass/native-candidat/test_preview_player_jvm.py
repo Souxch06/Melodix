@@ -294,6 +294,21 @@ public class ControllerTest {
    eq(rootView.getVisibility(),View.GONE);eq(splash.getVisibility(),View.VISIBLE);
    report=(String)reportMethod.invoke(login);yes(report.contains("interface non visible"));
   }
+  { // Relaunch (user report 2026-11-26): Spotify's page comes back ~12 s behind where the app was closed.
+   // Once, paused, same track, 2-60 s behind: the saved point is sent back to Spotify; otherwise nothing is sent.
+   long[][] cases={{42000,30000,1},{30000,42000,0},{31000,30000,0},{95000,30000,0}};// saved, Spotify, seeks expected
+   for(int k=0;k<cases.length+1;k++){
+    saved.setBoolean(null,false);Activity h=new Activity();TextView title=new TextView();h.views.put(0x7f090236,title);h.views.put(0x7f090237,new TextView());
+    h.views.put(0x7f09024d,new ProgressBar());h.views.put(0x7f09023d,new SeekBar());h.views.put(0x7f09024a,new TextView());h.views.put(0x7f09024b,new TextView());
+    boolean playing=k==cases.length;long[] rc=playing?new long[]{42000,30000,0}:cases[k];
+    PreviewLastTrackStore.Record r=new PreviewLastTrackStore.Record();r.title="Local";r.artist="Artist";r.position=rc[0];r.duration=120000;r.state="paused";r.observed=System.currentTimeMillis();PreviewLastTrackStore.stored=r;
+    android.webkit.WebView w=new android.webkit.WebView();PreviewPlayerController rp=new PreviewPlayerController(h);rp.attachSeek(w);rp.layoutReady();rp.activityResumed();PreviewLastTrackStore.deliver();
+    String live=sample("Local","Artist",rc[1],120000,playing?"playing":"paused","");
+    yes(rp.acceptPlayerPayload(live));rp.snapshot(live);
+    boolean sent=w.js!=null&&w.js.contains("__sfPreviewSeek(");eq(sent?1:0,(int)rc[2]);
+    if(sent){yes(w.js.contains("__sfPreviewSeek("+rc[0]+","));w.js=null;rp.snapshot(sample("Local","Artist",rc[1],120000,"paused",""));yes(w.js==null||!w.js.contains("__sfPreviewSeek("));}// once per launch
+   }
+  }
   {android.content.Context cx=new android.content.Context();
    yes(PreviewPlayerController.cachedRows(cx,"spotify:playlist:Ab1","SK").equals("SK"));
    yes(PreviewPlayerController.playlistKey("https://open.spotify.com/playlist/Ab1?si=x").equals("spotify:playlist:Ab1"));yes(PreviewPlayerController.playlistKey("spotify:collection:tracks").equals("spotify:collection:tracks"));yes(PreviewPlayerController.playlistKey("spotify:album:X").isEmpty());
