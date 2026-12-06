@@ -61,3 +61,14 @@ test('liked tracks get a heart in other playlists, remembered from "Titres liké
  assert.deepEqual(media[0].map(r=>r.artists[0]),['♥ X • 3:00','Y']);
  w.AndBridge.onNativeUiData('home','[{"subtitle":"s"}]');assert.equal(ui[1][1][0].subtitle,'s','other screens untouched');
 });
+test('a momentary page failure (network, 429, 5xx) is retried twice; a 401/403 is not',async()=>{
+ for(const [bad,fails,expectRetry] of [[{ok:false,status:503},2,true],[{ok:false,status:429},1,true],[null,2,true],[{ok:false,status:401},1,false],[{ok:false,status:403},1,false]]){
+  const x=setup(237),ok=x.w.fetch;let n=0;
+  x.w.fetch=(u,o)=>JSON.parse(o.body).variables.offset===100&&n++<fails?(bad?Promise.resolve(bad):Promise.reject(new TypeError('Failed to fetch'))):ok(u,o);
+  x.api('spotify:playlist:P1');x.timers.shift()();
+  for(let r=0;r<6;r++){for(let i=0;i<5;i++)await settle();const t=x.timers.splice(0);t.forEach(f=>{try{f()}catch(_){}});}
+  const offsets=x.calls.map(c=>c.offset);
+  if(expectRetry){assert.equal(offsets.filter(o=>o===100).length,1,'the failed attempts are not counted as successful calls');assert.ok(offsets.includes(200),'paging continues after the retry');assert.equal(x.sent.at(-1)[1].length,237);}
+  else{assert.deepEqual(offsets,[0],'401/403: no retry');assert.equal(x.sent.length,0);}
+ }
+});
