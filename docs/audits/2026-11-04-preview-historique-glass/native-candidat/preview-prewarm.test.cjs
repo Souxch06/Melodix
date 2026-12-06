@@ -10,6 +10,11 @@ function setup(opts={}){
   __sfTogglePlayback:()=>{calls.push('toggle');return true},actSkipForward:()=>calls.push('next'),playFromUri:()=>calls.push('uri'),__sfMarkUserPlaybackIntent:()=>{}};
  if(opts.intentOnPause){const ap=w.actPlayPause;w.actPlayPause=t=>{w.__sfMarkUserPlaybackIntent();ap(t);};}
  if(opts.detached){function M(){this.muted=false;this.paused=true;}M.prototype.play=function(){this.paused=false;return 1;};w.HTMLMediaElement=M;w.detached=new M();const ap=w.actPlayPause;w.actPlayPause=t=>{ap(t);if(t)w.detached.play();else w.detached.paused=true;};}
+ if(opts.toggle)w.__sfTogglePlayback=opts.toggle(w);
+ // Same semantics as the protected bridge's actPlayPause: true/false force, no argument toggles the page state,
+ // the intent is always recorded, the button is clicked only when the state differs.
+ if(opts.bridge){let tick=0;w.actPlayPause=function(p){w.lastArgs=Array.prototype.slice.call(arguments);if(w.noButton)return;const cur=playing;const t=p===null||p===undefined?!cur:Boolean(p);
+  calls.push(t?'play':'pause');w.__sfUserRequestedPause=!t;if(t)w.__sfLastPlayRequestAt=++tick;if(cur!==t){playing=t;media.forEach(m=>{m.paused=!t;});}};w.pageNotStarted=()=>{playing=false;};}
  const env={playPauseButton:()=>({}),readNowPlaying:()=>({title:opts.title?opts.title():'T'}),previewPlaybackState:()=>w.__sfPrewarmActive?'paused':(playing?'playing':'paused'),
   previewRealText:s=>s||'',previewSeekObservation:()=>42000,publishPlayerState:()=>calls.push('publish')};
  new Function('window','document',...Object.keys(env),src)(w,doc,...Object.values(env));
@@ -62,4 +67,51 @@ test('audio element outside the DOM is muted too (user report 1022305)',()=>{
  assert.equal(x.w.detached.muted,true,'detached element muted before it plays');
  x.timers.find(t=>t.ms===3000).f();calm(x);
  assert.equal(x.w.__sfPrewarmActive,false);x.w.playFromUri('spotify:track:x');assert.equal(x.w.detached.muted,false,'sound back on the user\'s action');
+});
+// D1: MediaSession / notification (actPlayPause(true|false)) and PiP (actPlayPause()) reach the bridge directly.
+const muted=x=>x.media.every(m=>m.muted),unmuted=x=>x.media.every(m=>!m.muted);
+function holding(){const x=setup({bridge:true});x.run();x.timers.find(t=>t.ms===3000).f();calm(x);assert.ok(muted(x));assert.equal(x.w.__sfPrewarmActive,false);return x;}
+test('MediaSession Play during the warm-up keeps the buffered playback and unmutes, no second click',()=>{
+ const x=setup({bridge:true});x.run();assert.deepEqual(x.calls,['play']);assert.ok(muted(x),'own play does not unmute');
+ x.w.actPlayPause(true);assert.deepEqual(x.calls,['play','publish']);x.timers.find(t=>t.ms===0).f();assert.ok(unmuted(x));
+ x.timers.filter(t=>t.ms===3000).forEach(t=>t.f());assert.deepEqual(x.calls,['play','publish'],'no late pause');
+});
+test('MediaSession Play after the warm-up (holding) plays and brings the sound back',()=>{
+ const x=holding();x.w.actPlayPause(true);assert.equal(x.calls.at(-1),'play');assert.ok(x.media.every(m=>m.paused===false));assert.ok(unmuted(x));
+});
+test('MediaSession Pause never brings the sound back',()=>{
+ const x=holding();x.w.actPlayPause(false);assert.equal(x.calls.at(-1),'pause');assert.ok(muted(x));
+ const y=setup({bridge:true});y.run();y.w.actPlayPause(false);assert.deepEqual(y.calls,['play','pause']);assert.ok(muted(y),'pause during the warm-up');
+ y.timers.find(t=>t.ms===3000).f();calm(y);assert.ok(muted(y),'still muted once the warm-up ends');
+});
+test('no play-pause button: the bridge records nothing, the sound stays off',()=>{
+ const x=holding();x.w.noButton=true;x.w.actPlayPause(true);x.w.actPlayPause();assert.ok(muted(x));
+});
+test('PiP toggle (no argument) keeps the page toggle: never turned into a play',()=>{
+ const x=holding();x.w.actPlayPause();assert.deepEqual(x.w.lastArgs,[],'argument passed through unchanged');
+ assert.equal(x.calls.at(-1),'play','page paused: the toggle plays');assert.ok(unmuted(x));
+ const y=setup({bridge:true});y.run();y.w.actPlayPause();assert.deepEqual(y.w.lastArgs,[]);
+ assert.deepEqual(y.calls,['play','pause'],'page playing muted: the toggle pauses');assert.ok(muted(y));assert.ok(!y.timers.some(t=>t.ms===0),'no release scheduled');
+});
+test('PiP toggle during the warm-up while the page has not started yet: the page plays, warm-up ends, sound back',()=>{
+ const x=setup({bridge:true});x.run();x.w.pageNotStarted();x.w.actPlayPause();assert.deepEqual(x.w.lastArgs,[]);
+ assert.deepEqual(x.calls,['play','play']);x.timers.find(t=>t.ms===0).f();assert.ok(unmuted(x));
+ x.timers.filter(t=>t.ms===3000).forEach(t=>t.f());assert.deepEqual(x.calls,['play','play'],'no late pause');
+});
+test('after the warm-up is over the wrapper is inert: the page\'s own mute is left alone',()=>{
+ const x=holding();x.w.actPlayPause(true);assert.ok(unmuted(x));x.media.forEach(m=>{m.muted=true;});
+ x.w.actPlayPause(false);x.w.actPlayPause(true);x.w.actPlayPause();assert.ok(muted(x));
+});
+test('the warm-up\'s own plays and pauses never bring the sound back',()=>{
+ const x=setup({bridge:true});x.run();x.media.forEach(m=>{m.paused=false;});x.timers.find(t=>t.ms===3000).f();
+ for(let k=0;k<12;k++){const t=x.timers.filter(t=>t.ms===400||t.ms===250).pop();if(t){x.timers.splice(x.timers.indexOf(t),1);t.f();}x.media.forEach(m=>{m.paused=false;});}
+ assert.ok(x.calls.filter(c=>c==='pause').length>=2);assert.ok(muted(x));
+});
+test('Glass taps and skips unchanged; actPlayPause untouched when no warm-up ran',()=>{
+ const x=holding();x.w.actSkipForward();assert.ok(unmuted(x));assert.equal(x.calls.at(-1),'next');
+ const y=setup({bridge:true});y.run();assert.equal(y.w.__sfTogglePlayback(true),true);assert.deepEqual(y.calls,['play','publish']);
+ // Glass in holding: the toggle wrapper unmutes first, then the page toggle reaches actPlayPause once.
+ const z=setup({bridge:true,toggle:w=>()=>{w.actPlayPause(true);return true;}});z.run();z.timers.find(t=>t.ms===3000).f();calm(z);
+ const before=z.calls.length;z.w.__sfTogglePlayback(true);assert.deepEqual(z.calls.slice(before),['play']);assert.ok(unmuted(z));
+ const r=setup({bridge:true,remote:true});const orig=r.w.actPlayPause;r.run();assert.equal(r.w.actPlayPause,orig);
 });
