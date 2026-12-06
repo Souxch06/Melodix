@@ -1,0 +1,103 @@
+#!/usr/bin/env python3
+"""Mutation tests for M0: the verifier must accept the real M0 project and reject each
+forbidden change. Usage: test_m0.py PRISTINE_DECODE REPO_ROOT"""
+import importlib.util
+import shutil
+import sys
+import tempfile
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+CERT = "E3CEB66F4F67CCBD53D92272F5C6422C3B10664AA57A28512BBAFDB89657802F"
+
+
+def load(name):
+    spec = importlib.util.spec_from_file_location(name, HERE / f"{name}.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+prepare, verify = load("prepare_m0"), load("verify_m0")
+
+
+def build(pristine, repo, tmp, skip=()):
+    root = Path(tempfile.mkdtemp(dir=tmp))
+    shutil.copytree(pristine, root, dirs_exist_ok=True)
+    saved = {n: getattr(prepare, n) for n in skip}
+    for n in skip:
+        setattr(prepare, n, lambda *a: None)
+    try:
+        sys.argv = ["prepare_m0.py", str(root), str(repo), CERT, "1030001", "0" * 40]
+        prepare.main()
+    finally:
+        for n, f in saved.items():
+            setattr(prepare, n, f)
+    return root
+
+
+def edit(path, old, new):
+    t = path.read_text(encoding="utf-8")
+    assert old in t, (path, old)
+    path.write_text(t.replace(old, new, 1), encoding="utf-8")
+
+
+def append(path, data):
+    path.write_bytes(path.read_bytes() + data)
+
+
+MUTANTS = {
+    "engine WebService.smali": lambda r: edit(r / "smali/com/melodix/music/WebService.smali", "const/4 v0, 0x0", "const/4 v0, 0x1"),
+    "engine MediaSession gf1.smali": lambda r: edit(r / "smali/gf1.smali", '"actPlayPause(true);"', '"actPlayPause(false);"'),
+    "engine spotify_bridge.js": lambda r: append(r / "assets/spotify_bridge.js", b"\n"),
+    "engine ad_state_hook.js": lambda r: append(r / "assets/ad_state_hook.js", b"\n"),
+    "AndBridge method": lambda r: edit(r / "smali/com/melodix/music/AndBridge.smali", ".method public final recMediaStatus", ".method public recMediaStatus"),
+    "adblock_hosts.txt back to 1.2.9": lambda r: edit(r / "assets/adblock_hosts.txt", "# Melodix Compiled", "# SpotiDuck Compiled"),
+    "facebook_consent.js": lambda r: append(r / "assets/facebook_consent.js", b"//"),
+    "extra permission": lambda r: edit(r / "AndroidManifest.xml", '<uses-permission android:name="android.permission.INTERNET"/>',
+                                        '<uses-permission android:name="android.permission.INTERNET"/><uses-permission android:name="android.permission.READ_CONTACTS"/>'),
+    "AD_ID permission kept": lambda r: edit(r / "AndroidManifest.xml", '<uses-permission android:name="android.permission.INTERNET"/>',
+                                             '<uses-permission android:name="android.permission.INTERNET"/><uses-permission android:name="com.google.android.gms.permission.AD_ID"/>'),
+    "extra asset": lambda r: (r / "assets/extra.js").write_text("x"),
+    "versionCode not above 1022526": lambda r: edit(r / "apktool.yml", "versionCode: 1030001", "versionCode: 1022526"),
+    "wrong signature pin": lambda r: edit(r / "res/values/strings.xml", "E3:CE:B6", "E2:CE:B6"),
+}
+SKIPPED_STEPS = {
+    "Firebase left on": "firebase_off",
+    "SpotiDuck updater left on": "updater_off",
+    "SpotiDuck prefs/session names": "melodix_data_names",
+}
+
+
+def main():
+    pristine, repo = Path(sys.argv[1]), Path(sys.argv[2])
+    failures = []
+    with tempfile.TemporaryDirectory() as tmp:
+        good = build(pristine, repo, tmp)
+        errors, identical = verify.verify("project", pristine, good, repo)
+        print(("ok  " if not errors else "FAIL") + f" real M0 project accepted ({identical} identical files)")
+        if errors:
+            failures.append("real M0 project rejected: " + "; ".join(errors[:5]))
+        for name, mutate in MUTANTS.items():
+            root = Path(tempfile.mkdtemp(dir=tmp))
+            shutil.copytree(good, root, dirs_exist_ok=True)
+            mutate(root)
+            errors, _ = verify.verify("project", pristine, root, repo)
+            print(("ok  " if errors else "FAIL") + f" mutant rejected: {name}")
+            if not errors:
+                failures.append("mutant accepted: " + name)
+            shutil.rmtree(root)
+        for name, step in SKIPPED_STEPS.items():
+            root = build(pristine, repo, tmp, skip=(step,))
+            errors, _ = verify.verify("project", pristine, root, repo)
+            print(("ok  " if errors else "FAIL") + f" mutant rejected: {name}")
+            if not errors:
+                failures.append("mutant accepted: " + name)
+            shutil.rmtree(root)
+    if failures:
+        raise SystemExit("\n".join(failures))
+    print(f"M0 mutation tests: real project accepted, {len(MUTANTS) + len(SKIPPED_STEPS)} mutants rejected")
+
+
+if __name__ == "__main__":
+    main()
