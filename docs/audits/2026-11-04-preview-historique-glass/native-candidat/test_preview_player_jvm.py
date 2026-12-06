@@ -23,6 +23,8 @@ STUBS = {
 'com/melodix/music/PreviewPlayerMode.java': 'package com.melodix.music; public class PreviewPlayerMode { static int repeatMode; static boolean shuffleMode; public static String diagnosticReport(){return "\\nControl diagnostic";} }',
 'com/melodix/music/PreviewPlayerVolume.java': 'package com.melodix.music; public class PreviewPlayerVolume { public static String diagnosticReport(){return "\\nVolume diagnostic";} }',
 'com/melodix/music/PreviewPlayerTiles.java': 'package com.melodix.music; public class PreviewPlayerTiles { public static String diagnosticReport(){return "\\nPanels diagnostic";} }',
+'com/melodix/music/WebService.java': 'package com.melodix.music; public class WebService { public static String u="No Artist", v="No Track"; }',
+'com/melodix/music/PreviewNotificationRefresh.java': 'package com.melodix.music; final class PreviewNotificationRefresh { static int runs; static String shown; static void run(){runs++;shown=WebService.v+" / "+WebService.u;} }',
 'android/R.java': """package android; public final class R { public static final class id { public static final int progress=0x0102000d; } }""",
 'android/graphics/drawable/Drawable.java': """package android.graphics.drawable; public class Drawable { public int alpha=255; public Drawable mutate(){return this;} public void setAlpha(int a){alpha=a;} }""",
 'android/graphics/drawable/LayerDrawable.java': """package android.graphics.drawable; public class LayerDrawable extends Drawable { public Drawable fill=new Drawable(); public Drawable findDrawableByLayerId(int id){return id==android.R.id.progress?fill:null;} }""",
@@ -362,14 +364,14 @@ public class ControllerTest {
      { PreviewPlayerController qc=new PreviewPlayerController(new Activity());yes(PreviewPlayerControllerQueue.start(q,"spotify:track:A"));qc.queueTick("spotify:track:Z",1000,200000);yes(!PreviewPlayerControllerQueue.isEmpty());yes("spotify:track:A".equals(PreviewPlayerControllerQueue.current())); }
      yes(PreviewPlayerControllerQueue.snapshot()!=null);PreviewPlayerControllerQueue.clear();yes(PreviewPlayerControllerQueue.snapshot()==null);
      PreviewPlayerControllerQueue.clear(); }
-  // Artist regression (notification showed "No Artist" while the app showed the artist):
-  // a missing artist takes the page's real artist for the same title only, never a previous track's.
-  yes(PreviewPlayerController.artistFor("No Artist","Everyday").equals("No Artist"));
-  yes(PreviewPlayerController.artistFor("","Everyday").isEmpty());
-  yes(PreviewPlayerController.artistFor("Jon Lajoie","Everyday").equals("Jon Lajoie"));
-  PreviewPlayerController.knownTitle="Everyday"; PreviewPlayerController.knownArtist="Jon Lajoie";
-  yes(PreviewPlayerController.artistFor("No Artist","Everyday").equals("Jon Lajoie"));
-  yes(PreviewPlayerController.artistFor("No Artist","Teeth").equals("No Artist"));
+  // Artist regression (notification showed "No Artist" while the app showed the artist): each player payload
+  // reaches PreviewNotificationArtist; a missing notification artist is filled for the same title only.
+  { PreviewPlayerController nc=new PreviewPlayerController(new Activity());
+    WebService.v="Everyday";WebService.u="No Artist";PreviewNotificationArtist.sent("Everyday","No Artist");int runs=PreviewNotificationRefresh.runs;
+    nc.snapshot(sample("Teeth","5 Seconds of Summer",1000,180000,"playing",""));yes(WebService.u.equals("No Artist"));eq(PreviewNotificationRefresh.runs,runs);
+    nc.snapshot(sample("Everyday","No Artist",1000,180000,"playing",""));yes(WebService.u.equals("No Artist"));eq(PreviewNotificationRefresh.runs,runs);
+    nc.snapshot(sample("Everyday","Jon Lajoie",1000,180000,"playing",""));yes(PreviewNotificationRefresh.shown.equals("Everyday / Jon Lajoie"));eq(PreviewNotificationRefresh.runs,runs+1);
+    nc.snapshot(sample("Everyday","Jon Lajoie",2000,180000,"playing",""));eq(PreviewNotificationRefresh.runs,runs+1); }
   System.out.println("Preview controller JVM simulation passed");
  }
 }''',
@@ -381,6 +383,7 @@ def main():
         for name, content in STUBS.items():
             p = root/name; p.parent.mkdir(parents=True, exist_ok=True); p.write_text(content, encoding='utf8'); files.append(str(p))
         files.append(str(HERE / 'preview-player/PreviewPlayerControllerQueue.java'));
+        files.append(str(HERE / 'preview-player/PreviewNotificationArtist.java'))
         files.append(str(SOURCE)); out = root/'classes'; out.mkdir()
         java = os.environ.get('PREVIEW_TEST_JAVA', 'java')
         ecj = os.environ.get('PREVIEW_TEST_ECJ')

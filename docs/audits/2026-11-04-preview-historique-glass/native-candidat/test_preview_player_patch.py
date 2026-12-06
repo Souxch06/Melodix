@@ -55,6 +55,27 @@ class PreviewPlayer(unittest.TestCase):
         self.assertTrue('—' in helper or r'\u2014' in helper)
         self.assertTrue('é' in helper or r'\u00e9' in helper)
 
+    def test_notification_artist_is_wired_with_its_class(self):
+        # Structure only; the decisions are covered by test_preview_notification_artist_jvm.py.
+        bridge=method(self.get('smali/com/melodix/music/AndBridge.smali'),'.method public final recMediaStatus(')
+        stored=bridge.index('sput-object p1, Lcom/melodix/music/WebService;->u:Ljava/lang/String;')
+        call=bridge.index('invoke-static {v0, p1}, Lcom/melodix/music/PreviewNotificationArtist;->sent(Ljava/lang/String;Ljava/lang/String;)V')
+        self.assertLess(stored,call); self.assertLess(call,bridge.index('invoke-static {v0}, Lzi1;->b(Z)V'))
+        self.assertEqual(bridge.count('PreviewNotificationArtist'),1)
+        self.assertRegex(bridge, r'sget-object v0, Lcom/melodix/music/WebService;->v:Ljava/lang/String;\s+invoke-static \{v0, p1\}, Lcom/melodix/music/PreviewNotificationArtist;->sent')
+        helper=self.get('smali/com/melodix/music/PreviewPlayerController.smali')
+        guard=method(helper,'.method private guardPageClockReset(')
+        self.assertIn('invoke-static {v1, v2}, Lcom/melodix/music/PreviewNotificationArtist;->glass(Ljava/lang/String;Ljava/lang/String;)Z', guard)
+        self.assertIn('invoke-static {}, Lcom/melodix/music/PreviewNotificationRefresh;->run()V', guard)
+        self.assertNotIn('artistFor', helper); self.assertNotIn('knownArtist', helper)
+        refresh=method(self.get('smali/com/melodix/music/PreviewNotificationRefresh.smali'),'.method static run()V')
+        self.assertIn('const/4 v0, 0x0', refresh); self.assertIn('invoke-static {v0}, Lzi1;->b(Z)V', refresh)
+        artist=self.get('smali/com/melodix/music/PreviewNotificationArtist.smali')
+        for name in ('sent(','glass('):
+            body=method(artist,'.method public static declared-synchronized '+name)
+            self.assertEqual(body.count('monitor-enter v0'),1); self.assertEqual(body.count('monitor-exit v0'),2)
+            self.assertIn('.catchall {:try_start_0 .. :try_end_0} :catchall_0', body)
+
     def test_player_progress_style_keeps_real_clipping_and_no_tint_override(self):
         import xml.etree.ElementTree as ET
         android = '{http://schemas.android.com/apk/res/android}'

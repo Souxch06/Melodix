@@ -12,8 +12,11 @@ HERE = Path(__file__).resolve().parent
 SOURCE = HERE / 'preview-player' / 'PreviewPlayerController.java'
 STORE_SOURCE = HERE / 'preview-player' / 'PreviewLastTrackStore.java'
 STORE_SOURCE_SHA = '194662c8da926900bfe3aa4695121b19248f431f31e4a7ff343be374fa99a082'
+NOTIFICATION_SOURCE = HERE / 'preview-player' / 'PreviewNotificationArtist.java'
+NOTIFICATION_SOURCE_SHA = '18bf8a98405825f13de0d0e894281fcfef2c355d430c2a3f11cb801d7683ebb2'
 EXPECTED = {
     'assets/native_ui_shell.js': '7b171ed4773c34571cd5bc4974f764d303edb300f49f13bbdf5f6f3940d84004',
+    'smali/com/melodix/music/AndBridge.smali': '64c554a935112aed80edeccf9167adffcc9bb54bad824146aa89aaf5cdc74615',
     'smali/com/melodix/music/MainActivity.smali': 'dd14f96c2e3143b1e015e58a4c881911147e8312df1938a59e7ba3fa1b9a6f53',
     'smali/com/melodix/music/NativeSettingsRowFactory.smali': '87af4ac75e344b84f94374db7b94018b524a9af981f2367f8a9631f8b1c8ed63',
     'smali/e6.smali': '71fb560215540abcc1e45899946eb95211c6f6af711f32910ca9111ce6068991',
@@ -22,7 +25,7 @@ EXPECTED = {
     'res/layout-w600dp/activity_main.xml': '4d110f1df062fdf7676b9aa5e70146dd7ec148da3c0c614a553b5586ad5af8fe',
     'res/drawable/widget_progress_drawable.xml': '3a5f8f51ea984c7a8226d5acd69bf6b20383ca9622843d617b055c9fe18d772f',
 }
-SOURCE_SHA = '6cc02f4710ce7e9de3d829d8e44119af76a696d5c9b457676316952d88e996e2'
+SOURCE_SHA = 'b51084f2887c10eb599f1bbfe960a12e87f02f89cc365fabaccb469a462620e9'
 HELPER_SHA = {
     'PreviewPlayerController$1.smali': '04b724419c430be5f4ebacc3a1d443d30f480de152d809128c94ac4f13f4296c',
     'PreviewPlayerController$2.smali': 'ff9f8f02b423a2b9de58a5fb8ed5244f555f3bf9478776834d9e5bcb3616d39e',
@@ -87,7 +90,9 @@ HELPER_SHA = {
     'PreviewPlayerControllerPlayAll$29$1.smali': 'c22928e05317817133e47bd26847e906eb474be399990f75dcf57128d28e5f2a',
     'PreviewPlayerControllerPlayAll$29.smali': 'd92f608ea512a88110a777099b3c62f1236081158c516f536f9e229567ef97f9',
     'PreviewPlayerControllerPlayAll$30.smali': '264d7752d61e7369677d28cea8a67ea34ae651da11c37f6521b803b9b5de0f94',
-    'PreviewPlayerController.smali': '6839c8b3048cc2a4d9c0b70285dae997ab93400d2bd43713332897d19475faf2',
+    'PreviewPlayerController.smali': 'a0a2a8f336605af4a7acd18a0ecbfa5ef0fff2562f840d507b2f0881e3e11f95',
+    'PreviewNotificationArtist.smali': '9696abb49a446e3f177867b68faee1c6816d3f177936a3aa0620a4a529512951',
+    'PreviewNotificationRefresh.smali': '29cd3a61f83636cc8b8ecd80aeb9ce0282159ecd8d0d88c07fcebc22192bafba',
     'PreviewLastTrackStore$1$1.smali': '945ee7420a49b41550b889369932b30e3f0f43943fdb46700d0dbfaf550792dc',
     'PreviewLastTrackStore$1.smali': '8f54f12ff47b7a995072f2255a1c28ffa996e311e8865cd8550330758557ace2',
     'PreviewLastTrackStore$2.smali': '1e3ffc3af8858e6b6f609c18bdf689f5d00d0aaf1c592a201844e24fb91c5aaa',
@@ -111,7 +116,9 @@ def prepare(root):
         raise ValueError('Java helper changed without regenerating smali')
     if hashlib.sha256(STORE_SOURCE.read_bytes()).hexdigest() != STORE_SOURCE_SHA:
         raise ValueError('store changed without regenerating smali')
-    helpers = sorted((HERE / 'preview-player' / 'smali').glob('PreviewPlayerController*.smali')) + sorted((HERE / 'preview-player' / 'smali').glob('PreviewLastTrackStore*.smali'))
+    if hashlib.sha256(NOTIFICATION_SOURCE.read_bytes()).hexdigest() != NOTIFICATION_SOURCE_SHA:
+        raise ValueError('notification artist changed without rewriting its smali')
+    helpers = sorted((HERE / 'preview-player' / 'smali').glob('PreviewPlayerController*.smali')) + sorted((HERE / 'preview-player' / 'smali').glob('PreviewLastTrackStore*.smali')) + sorted((HERE / 'preview-player' / 'smali').glob('PreviewNotification*.smali'))
     if {p.name for p in helpers} != set(HELPER_SHA): raise ValueError('missing generated native controller')
     for p in helpers:
         if hashlib.sha256(p.read_bytes()).hexdigest() != HELPER_SHA[p.name]:
@@ -119,6 +126,17 @@ def prepare(root):
         dest = 'smali/com/melodix/music/' + p.name
         if (root / dest).exists(): raise ValueError('controller already exists')
         files[dest] = p.read_text()
+    # Notification artist: the protected bridge sends "No Artist" when its single page selector finds none.
+    # Right after recMediaStatus stores title and artist, PreviewNotificationArtist.sent rewrites the artist under
+    # its lock (the Glass player's artist for the same title only); the method's own zi1.b(false) then republishes.
+    # Patched here, with the class it calls: a call from a build without this class would dangle (966d7995).
+    path = 'smali/com/melodix/music/AndBridge.smali'
+    files[path] = replace(files[path], '''    sput-object p1, Lcom/melodix/music/WebService;->u:Ljava/lang/String;
+''', '''    sput-object p1, Lcom/melodix/music/WebService;->u:Ljava/lang/String;
+
+    sget-object v0, Lcom/melodix/music/WebService;->v:Ljava/lang/String;
+    invoke-static {v0, p1}, Lcom/melodix/music/PreviewNotificationArtist;->sent(Ljava/lang/String;Ljava/lang/String;)V
+''')
     # User report 1022399: the old PR-6 runtime diagnostic dialog popped up on
     # every Spotify page load. Disable only its entry point; Settings keeps its own diagnostic.
     path = 'smali/com/melodix/music/RuntimeDiagnostic.smali'
