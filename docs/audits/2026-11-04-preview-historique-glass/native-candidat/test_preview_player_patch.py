@@ -76,6 +76,19 @@ class PreviewPlayer(unittest.TestCase):
             self.assertEqual(body.count('monitor-enter v0'),1); self.assertEqual(body.count('monitor-exit v0'),2)
             self.assertIn('.catchall {:try_start_0 .. :try_end_0} :catchall_0', body)
 
+    def test_refused_play_pause_answers_without_a_state_change(self):
+        # Structure only; the four situations are covered by test_preview_player_jvm.py.
+        helper=self.get('smali/com/melodix/music/PreviewPlayerController.smali')
+        tap=method(helper,'.method public tapPlayPause()I')
+        self.assertEqual(tap.count('PreviewPlayerController;->refusedTap()V'),1)
+        self.assertLess(tap.index('->foreground:Z'),tap.index('->pending:Z')); self.assertLess(tap.index('->pending:Z'),tap.index('->haveReal:Z'))
+        self.assertLess(tap.index('->refusedTap()V'),tap.index('->begin(I)V'))
+        refused=method(helper,'.method private refusedTap()V')
+        self.assertRegex(refused,r'Lecture pas encore synchronis(?:é|\\u00e9)e avec Spotify')
+        for forbidden in ('->pending:Z','->pendingTarget:Z','->shownPlaying:Z','->serial:J','evaluateJavascript'): self.assertNotIn(forbidden,refused)
+        self.assertIn('const-wide/16 v3, 0xbb8',refused); self.assertIn('const-wide/16 v3, 0xfa',refused)
+        self.assertIn('Lcom/melodix/music/PreviewPlayerController;->pulse:Ljava/lang/Runnable;',refused)
+
     def test_player_progress_style_keeps_real_clipping_and_no_tint_override(self):
         import xml.etree.ElementTree as ET
         android = '{http://schemas.android.com/apk/res/android}'

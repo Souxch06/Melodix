@@ -1236,8 +1236,9 @@ public final class PreviewPlayerController implements Choreographer.FrameCallbac
         // 1022293: a stuck/slow page (no track, no live update) dropped every tap silently.
         // shortcut: the remembered track stays read-only only for the first 5 s in the
         // foreground; after that the tap is sent and Spotify's page decides (user-approved).
-        if (!haveReal || pending || !foreground) return -1;
-        if (lastConfirmedStateAt < 0 && (foregroundSince < 0 || now() - foregroundSince < 5000)) return -1;
+        // A pending command already pulses the buttons until Spotify confirms (or RECONCILE_MS): no extra feedback.
+        if (!foreground || pending) return -1;
+        if (!haveReal || (lastConfirmedStateAt < 0 && (foregroundSince < 0 || now() - foregroundSince < 5000))) { refusedTap(); return -1; }
         begin(1);
         long t = now();
         if (valid && shownPlaying) { base = position(t); anchor = t; moving = false; correction = 0; renderProgress(); }
@@ -1254,6 +1255,20 @@ public final class PreviewPlayerController implements Choreographer.FrameCallbac
             }
         }}, RECONCILE_MS);
         return pendingTarget ? 1 : 0;
+    }
+    // No confirmed Spotify state yet, so the tap is not sent. Answer it visibly: the buttons dim, then pulse (nothing
+    // pending) restores them after 250 ms, and one toast per 3 s. The shown and requested playback state are unchanged.
+    private long refusedToastNext;
+    private void refusedTap() {
+        Activity a = activity.get(); if (a == null) return;
+        View mini = a.findViewById(MINI_BUTTON), full = a.findViewById(FULL_BUTTON);
+        if (mini != null) mini.setAlpha(0.5f);
+        if (full != null) full.setAlpha(0.5f);
+        handler.removeCallbacks(pulse); handler.postDelayed(pulse, 250);
+        long t = now();
+        if (t < refusedToastNext) return;
+        refusedToastNext = t + 3000;
+        Toast.makeText(a, "Lecture pas encore synchronisée avec Spotify", Toast.LENGTH_SHORT).show();
     }
     public void begin(int kind) {
         tapAt = now(); commandAt = stateAt = optimisticAt = uiAt = -1;

@@ -325,6 +325,8 @@
 
 .field private final pulse:Ljava/lang/Runnable;
 
+.field private refusedToastNext:J
+
 .field private queueAlias:Ljava/lang/String;
 
 .field private queueCommandAt:J
@@ -16335,28 +16337,115 @@
     return-void
 .end method
 
+# No confirmed Spotify state yet, so the tap is not sent. Answer it visibly: the buttons dim, then pulse (nothing
+# pending) restores them after 250 ms, and one toast per 3 s. The shown and requested playback state are unchanged.
+.method private refusedTap()V
+    .locals 6
+
+    iget-object v0, p0, Lcom/melodix/music/PreviewPlayerController;->activity:Ljava/lang/ref/WeakReference;
+
+    invoke-virtual {v0}, Ljava/lang/ref/Reference;->get()Ljava/lang/Object;
+
+    move-result-object v0
+
+    check-cast v0, Landroid/app/Activity;
+
+    if-nez v0, :refused_activity
+
+    return-void
+
+    :refused_activity
+    const/high16 v1, 0x3f000000    # 0.5f
+
+    const v2, 0x7f090238
+
+    invoke-virtual {v0, v2}, Landroid/app/Activity;->findViewById(I)Landroid/view/View;
+
+    move-result-object v2
+
+    if-eqz v2, :refused_no_mini
+
+    invoke-virtual {v2, v1}, Landroid/view/View;->setAlpha(F)V
+
+    :refused_no_mini
+    const v2, 0x7f09023e
+
+    invoke-virtual {v0, v2}, Landroid/app/Activity;->findViewById(I)Landroid/view/View;
+
+    move-result-object v2
+
+    if-eqz v2, :refused_no_full
+
+    invoke-virtual {v2, v1}, Landroid/view/View;->setAlpha(F)V
+
+    :refused_no_full
+    iget-object v1, p0, Lcom/melodix/music/PreviewPlayerController;->handler:Landroid/os/Handler;
+
+    iget-object v2, p0, Lcom/melodix/music/PreviewPlayerController;->pulse:Ljava/lang/Runnable;
+
+    invoke-virtual {v1, v2}, Landroid/os/Handler;->removeCallbacks(Ljava/lang/Runnable;)V
+
+    const-wide/16 v3, 0xfa
+
+    invoke-virtual {v1, v2, v3, v4}, Landroid/os/Handler;->postDelayed(Ljava/lang/Runnable;J)Z
+
+    invoke-direct {p0}, Lcom/melodix/music/PreviewPlayerController;->now()J
+
+    move-result-wide v1
+
+    iget-wide v3, p0, Lcom/melodix/music/PreviewPlayerController;->refusedToastNext:J
+
+    cmp-long v5, v1, v3
+
+    if-gez v5, :refused_toast
+
+    return-void
+
+    :refused_toast
+    const-wide/16 v3, 0xbb8
+
+    add-long/2addr v3, v1
+
+    iput-wide v3, p0, Lcom/melodix/music/PreviewPlayerController;->refusedToastNext:J
+
+    const-string v1, "Lecture pas encore synchronis\u00e9e avec Spotify"
+
+    const/4 v2, 0x0
+
+    invoke-static {v0, v1, v2}, Landroid/widget/Toast;->makeText(Landroid/content/Context;Ljava/lang/CharSequence;I)Landroid/widget/Toast;
+
+    move-result-object v1
+
+    invoke-virtual {v1}, Landroid/widget/Toast;->show()V
+
+    return-void
+.end method
+
 .method public tapPlayPause()I
     .locals 7
 
-    .line 1201
-    iget-boolean v0, p0, Lcom/melodix/music/PreviewPlayerController;->haveReal:Z
+    # A pending command already pulses the buttons until Spotify confirms (or RECONCILE_MS): no extra feedback.
+    iget-boolean v0, p0, Lcom/melodix/music/PreviewPlayerController;->foreground:Z
 
     const/4 v1, -0x1
 
-    if-eqz v0, :cond_7
-
-    iget-boolean v0, p0, Lcom/melodix/music/PreviewPlayerController;->pending:Z
-
-    if-nez v0, :cond_7
-
-    iget-boolean v0, p0, Lcom/melodix/music/PreviewPlayerController;->foreground:Z
-
-    if-nez v0, :cond_0
+    if-nez v0, :preview_foreground
 
     goto/16 :goto_1
 
+    :preview_foreground
+    iget-boolean v0, p0, Lcom/melodix/music/PreviewPlayerController;->pending:Z
+
+    if-eqz v0, :preview_not_pending
+
+    goto/16 :goto_1
+
+    :preview_not_pending
+    iget-boolean v0, p0, Lcom/melodix/music/PreviewPlayerController;->haveReal:Z
+
+    if-eqz v0, :cond_1
+
     .line 1202
-    :cond_0
     iget-wide v2, p0, Lcom/melodix/music/PreviewPlayerController;->lastConfirmedStateAt:J
 
     const-wide/16 v4, 0x0
@@ -16386,6 +16475,8 @@
     if-gez v0, :cond_2
 
     :cond_1
+    invoke-direct {p0}, Lcom/melodix/music/PreviewPlayerController;->refusedTap()V
+
     return v1
 
     .line 1203

@@ -25,7 +25,7 @@ EXPECTED = {
     'res/layout-w600dp/activity_main.xml': '4d110f1df062fdf7676b9aa5e70146dd7ec148da3c0c614a553b5586ad5af8fe',
     'res/drawable/widget_progress_drawable.xml': '3a5f8f51ea984c7a8226d5acd69bf6b20383ca9622843d617b055c9fe18d772f',
 }
-SOURCE_SHA = 'b51084f2887c10eb599f1bbfe960a12e87f02f89cc365fabaccb469a462620e9'
+SOURCE_SHA = '4ff21687da562bc9c2ef7cb22da0457d54e16cb72878ab5724f4b5bd871c998d'
 HELPER_SHA = {
     'PreviewPlayerController$1.smali': '04b724419c430be5f4ebacc3a1d443d30f480de152d809128c94ac4f13f4296c',
     'PreviewPlayerController$2.smali': 'ff9f8f02b423a2b9de58a5fb8ed5244f555f3bf9478776834d9e5bcb3616d39e',
@@ -90,7 +90,7 @@ HELPER_SHA = {
     'PreviewPlayerControllerPlayAll$29$1.smali': 'c22928e05317817133e47bd26847e906eb474be399990f75dcf57128d28e5f2a',
     'PreviewPlayerControllerPlayAll$29.smali': 'd92f608ea512a88110a777099b3c62f1236081158c516f536f9e229567ef97f9',
     'PreviewPlayerControllerPlayAll$30.smali': '264d7752d61e7369677d28cea8a67ea34ae651da11c37f6521b803b9b5de0f94',
-    'PreviewPlayerController.smali': 'a0a2a8f336605af4a7acd18a0ecbfa5ef0fff2562f840d507b2f0881e3e11f95',
+    'PreviewPlayerController.smali': 'e562832640771324f966f40d12144e80e74a7c87a8bd1e89153686f65f24e134',
     'PreviewNotificationArtist.smali': '9696abb49a446e3f177867b68faee1c6816d3f177936a3aa0620a4a529512951',
     'PreviewNotificationRefresh.smali': '29cd3a61f83636cc8b8ecd80aeb9ce0282159ecd8d0d88c07fcebc22192bafba',
     'PreviewLastTrackStore$1$1.smali': '945ee7420a49b41550b889369932b30e3f0f43943fdb46700d0dbfaf550792dc',

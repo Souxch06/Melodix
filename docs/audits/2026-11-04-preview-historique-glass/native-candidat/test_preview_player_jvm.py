@@ -43,7 +43,7 @@ STUBS = {
 'android/view/MotionEvent.java': """package android.view; public class MotionEvent { public static final int ACTION_CANCEL=3; public int getActionMasked(){return 3;} }""",
 'android/view/Choreographer.java': '''package android.view; public class Choreographer { public interface FrameCallback { void doFrame(long n); } private static Choreographer c=new Choreographer(); public FrameCallback next; public static Choreographer getInstance(){return c;} public void postFrameCallback(FrameCallback f){next=f;} public static void frame(){FrameCallback f=c.next;c.next=null;if(f!=null)f.doFrame(0);} }''',
 'android/view/View.java': '''package android.view; import java.util.*; public class View { public int id=-1; public int getId(){return id;} public float viewAlpha=1f; public void setAlpha(float f){viewAlpha=f;} public interface OnLongClickListener{ boolean onLongClick(View v); } public interface OnTouchListener{boolean onTouch(View v,MotionEvent e);} public void setOnTouchListener(OnTouchListener x){} public OnLongClickListener listener; public String description=""; public void setContentDescription(CharSequence s){description=s.toString();} public boolean shown=true; public static final int VISIBLE=0,GONE=8; public int visibility=VISIBLE; public int getVisibility(){return visibility;} public void setVisibility(int x){visibility=x;} public boolean isShown(){return shown && visibility==VISIBLE;} public Map<String,View> tags=new HashMap<String,View>(); public void setOnLongClickListener(OnLongClickListener l){listener=l;} public View findViewWithTag(Object tag){return tags.get(tag);} public boolean performClick(){return false;} public void invalidate(){} }''',
-'android/widget/Toast.java': """package android.widget; import android.content.Context; public class Toast { public static int count; public static final int LENGTH_SHORT=0; public static final int LENGTH_LONG=1; public static Toast makeText(Context c,CharSequence s,int n){return new Toast();} public void show(){count++;} }""",
+'android/widget/Toast.java': """package android.widget; import android.content.Context; public class Toast { public static int count; public static String text; public static final int LENGTH_SHORT=0; public static final int LENGTH_LONG=1; public static Toast makeText(Context c,CharSequence s,int n){text=String.valueOf(s);return new Toast();} public void show(){count++;} }""",
 'org/json/JSONArray.java': """package org.json; public class JSONArray { private String[] rows; public JSONArray(String s){rows=s.isEmpty()?new String[0]:s.split(\"\\\\|\");} public JSONArray(){rows=new String[0];} public JSONArray put(Object o){String[] n=java.util.Arrays.copyOf(rows,rows.length+1);n[rows.length]=String.valueOf(o);rows=n;return this;} public String toString(){return String.join(\"|\",rows);} public int length(){return rows.length;} public JSONObject optJSONObject(int i){return new JSONObject(rows[i]);} }""",
 'com/melodix/music/PreviewPlayerControllerPlayAll.java': 'package com.melodix.music; final class PreviewPlayerControllerPlayAll { static final String TAG="melodixPlayAll"; static int adds; static String title(org.json.JSONObject o){return o.optString("title","");} static int follows; static void addFollow(android.app.Activity a){follows++;} static String artist(org.json.JSONObject o){return o.optString("subtitle","");} static void add(android.app.Activity a,String rows){adds++;} }',
 'android/view/ViewGroup.java': '''package android.view; public class ViewGroup extends View { public java.util.List<View> kids=new java.util.ArrayList<View>(); public int getChildCount(){return kids.size();} public View getChildAt(int i){return kids.get(i);} }''',
@@ -364,6 +364,26 @@ public class ControllerTest {
      { PreviewPlayerController qc=new PreviewPlayerController(new Activity());yes(PreviewPlayerControllerQueue.start(q,"spotify:track:A"));qc.queueTick("spotify:track:Z",1000,200000);yes(!PreviewPlayerControllerQueue.isEmpty());yes("spotify:track:A".equals(PreviewPlayerControllerQueue.current())); }
      yes(PreviewPlayerControllerQueue.snapshot()!=null);PreviewPlayerControllerQueue.clear();yes(PreviewPlayerControllerQueue.snapshot()==null);
      PreviewPlayerControllerQueue.clear(); }
+  // Refused Play/Pause (no confirmed Spotify state): visible answer, never a state change or a sent command.
+  { Activity r=new Activity();ImageView rb1=new ImageView(),rb2=new ImageView();r.views.put(0x7f090238,rb1);r.views.put(0x7f09023e,rb2);
+    String msg="Lecture pas encore synchronisée avec Spotify";
+    // 1. No Spotify state observed at all: dim, then restored; one toast per 3 s.
+    PreviewPlayerController rc=new PreviewPlayerController(r);rc.activityResumed();int toasts=Toast.count;int image=rb2.image;String desc=rb2.description;
+    eq(rc.tapPlayPause(),-1);eq(Toast.count,toasts+1);yes(msg.equals(Toast.text));yes(rb1.viewAlpha==0.5f&&rb2.viewAlpha==0.5f);eq(rb2.image,image);yes(rb2.description.equals(desc));
+    SystemClock.time+=250;Handler.flush();yes(rb1.viewAlpha==1f&&rb2.viewAlpha==1f);
+    SystemClock.time+=1000;eq(rc.tapPlayPause(),-1);eq(Toast.count,toasts+1);yes(rb2.viewAlpha==0.5f);SystemClock.time+=250;Handler.flush();yes(rb2.viewAlpha==1f);
+    SystemClock.time+=2600;eq(rc.tapPlayPause(),-1);eq(Toast.count,toasts+2);SystemClock.time+=250;Handler.flush();
+    // 2. A state is shown but none confirmed, within 5 s in the foreground: same answer; after 5 s the tap is sent.
+    PreviewPlayerController uc=new PreviewPlayerController(r);uc.activityResumed();long since=SystemClock.time;
+    uc.snapshot(sample("Fresh","Artist",1000,229000,"unknown",""));image=rb2.image;desc=rb2.description;SystemClock.time+=3500;toasts=Toast.count;
+    eq(uc.tapPlayPause(),-1);eq(Toast.count,toasts+1);yes(rb2.viewAlpha==0.5f);eq(rb2.image,image);yes(rb2.description.equals(desc));
+    SystemClock.time+=250;Handler.flush();yes(rb2.viewAlpha==1f);
+    SystemClock.time=since+5001;eq(uc.tapPlayPause(),1);yes(rb2.description.contains("en attente"));
+    // 3. A command already pending: the existing pulse is the answer, no toast.
+    toasts=Toast.count;eq(uc.tapPlayPause(),-1);eq(Toast.count,toasts);yes(rb2.description.contains("en attente"));
+    SystemClock.time+=8000;Handler.flush();SystemClock.time+=3000;
+    // 4. Not in the foreground: nothing shown.
+    uc.activityPaused();toasts=Toast.count;rb2.setAlpha(1f);eq(uc.tapPlayPause(),-1);eq(Toast.count,toasts);yes(rb2.viewAlpha==1f); }
   // Artist regression (notification showed "No Artist" while the app showed the artist): each player payload
   // reaches PreviewNotificationArtist; a missing notification artist is filled for the same title only.
   { PreviewPlayerController nc=new PreviewPlayerController(new Activity());
