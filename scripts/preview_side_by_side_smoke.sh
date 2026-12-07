@@ -197,6 +197,14 @@ if [ -n "$gb" ]; then
   adb exec-out uiautomator dump /dev/tty > "$out/ui-parametres.xml" 2>/dev/null || true
   echo "parametres title shown: $(grep -c 'text=\"Paramètres\"' "$out/ui-parametres.xml")" >> "$out/result.txt"
   echo "parametres section shown: $(grep -c 'COMPTE ET CONNEXION' "$out/ui-parametres.xml")" >> "$out/result.txt"
+  # Real tap on a Paramètres row: the Canvas switch. State is read before and after on the Paramètres page itself.
+  cb=$(grep -oE 'text="Visuels Canvas"[^>]*bounds="\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' "$out/ui-parametres.xml" | head -1 | grep -oE '\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' | tr '][,' '  ')
+  before=$(grep -oE 'text="Visuels Canvas"' "$out/ui-parametres.xml" | wc -l)
+  if [ -n "$cb" ]; then read -r c1 d1 c2 d2 <<< "$cb"; adb shell input tap $(( (c1 + c2) / 2 )) $(( (d1 + d2) / 2 )); sleep 3
+    adb exec-out uiautomator dump /dev/tty > "$out/ui-parametres-after-canvas.xml" 2>/dev/null || true
+    adb exec-out screencap -p > "$out/glass-parametres-after-canvas.png"
+    echo "canvas row tapped at ($(( (c1 + c2) / 2 )),$(( (d1 + d2) / 2 ))): rows before=$before after=$(grep -c 'Visuels Canvas' "$out/ui-parametres-after-canvas.xml")" >> "$out/result.txt"
+  else echo "canvas row: not found on the Paramètres page" >> "$out/result.txt"; fi
   # A real setting interaction: Accueil › Ouvrir closes Paramètres and returns to the Home.
   sx=$(devtools rect ".mel-settings__group:last-of-type .mel-settings__value")
   if [ "${sx:-none}" != none ] && [ "$sx" != "no process" ]; then
