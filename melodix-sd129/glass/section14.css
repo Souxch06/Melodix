@@ -729,3 +729,75 @@
     text-align: center;
     color: var(--mel-text-dim);
 }
+/* Dock and mini-player matched pixel by pixel to the Melodix Preview capture (1080 px wide phone):
+   bar lifted above the gesture bar, white icons with grey inactive labels, darker bar with a light edge,
+   taller active pill with a fine border, mini-player resting on the bar, bold white controls. */
+#mel-dock {
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 26px);
+    left: 16px;
+    right: 16px;
+    width: auto;
+    max-width: none;
+    transform: none;
+    padding: 6px;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 34px;
+    background: rgba(12, 12, 16, 0.95);
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+}
+#mel-dock button {
+    min-height: 54px;
+    border-radius: 28px;
+    color: #939395;
+    font: 700 13px/1.1 system-ui, -apple-system, "Segoe UI", sans-serif;
+    letter-spacing: 0;
+}
+#mel-dock button svg {
+    width: 26px;
+    height: 26px;
+    fill: #ffffff;
+}
+#mel-dock button[aria-current="page"] {
+    background: #3f4045;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    color: #ffffff;
+}
+#mel-mini {
+    left: 8px;
+    right: 8px;
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 98px);
+    border: 1px solid rgba(255, 255, 255, 0.10);
+    border-radius: 30px;
+    background: rgba(22, 22, 26, 0.96);
+}
+.mel-mini__btn svg {
+    width: 38px;
+    height: 38px;
+}
+.mel-mini__btn--play {
+    width: 60px;
+    height: 60px;
+    background: #f2f2f2;
+    color: #121214;
+}
+.mel-mini__btn--play svg {
+    width: 34px;
+    height: 34px;
+}
+/* Idle card: same look as the Preview (white controls); the buttons stay disabled. */
+.mel-mini__btn:disabled {
+    opacity: 1;
+}
+.mel-mini__progress {
+    left: 28px;
+    right: 28px;
+    bottom: 8px;
+    height: 5px;
+    background: rgba(255, 255, 255, 0.16);
+}
+#mel-home,
+#mel-search,
+#mel-results,
+.mel-page {
+    padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 230px);
+}

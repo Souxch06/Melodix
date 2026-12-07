@@ -53,7 +53,7 @@ ENGINE = [
 # M1b: assets/css_hacks.css may only keep every SpotiDuck 1.2.9 byte and append the reviewed Glass block.
 CSS = "assets/css_hacks.css"
 CSS_ORIGINAL_SHA256 = "80d17ad2aae0895f13eb17ac1b6ee6b061988c5ffa804b2e2242b1a9c4a27fd5"
-GLASS_BLOCK_SHA256 = "a3c34a0abe4ae70b8229c32b0c03f6f8d245f06e29d4b4340db398e73be5d5a9"
+GLASS_BLOCK_SHA256 = "5eb4ab54617af2c1459e08137df697e84fecd8fb4fc42367175a67c700cdfb97"
 # Declarations that would hide or disable an element; the Glass block must contain none.
 FORBIDDEN_CSS = re.compile(r"display\s*:\s*none|visibility\s*:\s*hidden")
 PLAYER_LAYOUT = re.compile(r"(^|[\s;{])(display|flex[a-z-]*|align-items|justify-content|grid[a-z-]*)\s*:")

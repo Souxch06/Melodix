@@ -36,7 +36,7 @@ const PAGE = '<!doctype html><meta name="viewport" content="width=device-width,i
       };
     });
     assert.equal(s.position, 'fixed', 'dock is fixed');
-    assert.equal(s.radius, '30px', 'dock is the rounded grey Glass bar of Preview 1022526');
+    assert.equal(s.radius, '34px', 'dock is the rounded grey Glass bar of Preview 1022526');
     assert.notEqual(s.backdrop, 'none', 'dock uses backdrop blur');
     assert.ok(s.bottomGap >= 10, 'dock clears the bottom edge by at least 10px: ' + s.bottomGap);
     assert.ok(s.buttonHeights.every(h => h >= 44), '44px touch targets: ' + s.buttonHeights);
