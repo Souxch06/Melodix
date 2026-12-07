@@ -444,9 +444,10 @@ public final class MelodixNativeUi {
         js(SEARCH_JS, new ValueCallback<String>() {
             @Override public void onReceiveValue(String v) {
                 if (tok != searchToken) return;
-                android.util.Log.i("MelodixNativeUi", "search poll n=" + n + " path=" + v.replaceAll(".*\"path\":\"", "").replaceAll("\".*", "").substring(0, Math.min(40, v.length())));
-                JSONArray a = null;
-                try { a = parseArray(v) == null ? null : new JSONObject(parseArray(v).toString()).optJSONArray("items"); } catch (Exception e) { a = null; }
+                JSONObject o = parse(v);
+                android.util.Log.i("MelodixNativeUi", "search poll n=" + n + " path=" + (o == null ? "none" : o.optString("path"))
+                        + " items=" + (o == null || o.optJSONArray("items") == null ? 0 : o.optJSONArray("items").length()));
+                JSONArray a = o == null ? null : o.optJSONArray("items");
                 if (a != null && a.length() > 0) { renderSearch(a); searchStatus.setText(""); return; }
                 if (n < 12) main.postDelayed(new Runnable() { @Override public void run() { pollSearch(tok, q, n + 1); } }, 1000);
                 else searchStatus.setText("Aucun r\u00e9sultat Spotify pour \u00ab " + q + " \u00bb (d\u00e9lai d\u00e9pass\u00e9).");
