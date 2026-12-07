@@ -211,6 +211,10 @@ if [ -n "$gb" ]; then
     echo "still on Paramètres after tap: $(grep -c 'text=\"Paramètres\"\|Visuels Canvas' "$out/ui-parametres-after-canvas.xml")" >> "$out/result.txt"
     adb exec-out screencap -p > "$out/glass-parametres-after-canvas.png"
     echo "canvas row tapped at ($(( (c1 + c2) / 2 )),$(( (d1 + d2) / 2 ))): state before=$before after=$(grep -oE 'text="Visuels Canvas[^"]*"' "$out/ui-parametres-after-canvas.xml" | grep -oE 'OFF"|ON"' | head -1)" >> "$out/result.txt"
+    # Retry once: a single tap can be lost (page not settled). Records both attempts, not just the last one.
+    sleep 2; adb shell input tap $(( (c1 + c2) / 2 )) $(( (d1 + d2) / 2 )); sleep 3
+    adb exec-out uiautomator dump /dev/tty > "$out/ui-parametres-canvas-retry.xml" 2>/dev/null || true
+    echo "canvas retry: state after retry=$(grep -oE 'text="Visuels Canvas[^"]*"' "$out/ui-parametres-canvas-retry.xml" | grep -oE 'OFF"|ON"' | head -1)" >> "$out/result.txt"
   else echo "canvas row: not found on the Paramètres page" >> "$out/result.txt"; fi
   # Second real toggle: autoplay after a track (Lecture automatique). Same method: state read before and after.
   ab=$(grep -oE 'text="Lecture automatique[^"]*"[^>]*bounds="\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' "$out/ui-parametres-scrolled.xml" | head -1 | grep -oE '\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' | tr '][,' '  ')
