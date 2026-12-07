@@ -12,6 +12,7 @@ Parts, in cascade order:
   4. section 11  : shell dock and mini-player (glass/section11.css, hand-written).
   5. section 12  : Home components (glass/section12.css, hand-written).
   6. section 13  : full-screen player finish (glass/section13.css, hand-written, looks only).
+  7. section 14  : grey Glass palette of Melodix Preview 1022526 (glass/section14.css, last in the cascade).
 """
 import re, sys
 from pathlib import Path
@@ -175,7 +176,9 @@ def main():
     s11 = (Path(__file__).parent / "section11.css").read_text(encoding="utf8")
     s12 = (Path(__file__).parent / "section12.css").read_text(encoding="utf8")
     s13 = (Path(__file__).parent / "section13.css").read_text(encoding="utf8")
-    block = tokens + s1_9 + s10.rstrip() + "\n\n" + s11.rstrip() + "\n\n" + s12.rstrip() + "\n\n" + s13.rstrip() + "\n"
+    s14 = (Path(__file__).parent / "section14.css").read_text(encoding="utf8")
+    block = (tokens + s1_9 + s10.rstrip() + "\n\n" + s11.rstrip() + "\n\n" + s12.rstrip() + "\n\n" + s13.rstrip()
+             + "\n\n" + s14.rstrip() + "\n")
     (out / "glass_block.css").write_text(block, encoding="utf8")
     rep = ["# Sections 1-9 : filtrage (généré par build_block.py)", "",
            f"- Règles retenues : {sum(1 for _ in nodes)} niveaux, keyframes retenus : {len(kf)}.",

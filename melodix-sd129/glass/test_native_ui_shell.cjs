@@ -55,7 +55,7 @@ const HOME = `<!doctype html><meta charset="utf-8"><body><button data-testid="lo
     const home = await open(HOME, 'https://open.spotify.com/');
     const h = await home.evaluate(() => ({
       visible: !document.getElementById('mel-home').hidden,
-      sections: [...document.querySelectorAll('#mel-home .mel-section-title,#mel-home h2')].map(e => e.textContent),
+      sections: [...document.querySelectorAll('#mel-home .mel-section h2')].map(e => e.textContent),
       cards: document.querySelectorAll('#mel-home .mel-card').length,
       rows: document.querySelectorAll('#mel-home .mel-row').length,
       login: !!document.querySelector('#mel-home .mel-login') }));

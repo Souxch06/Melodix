@@ -94,6 +94,10 @@
     var name = user ? (user.getAttribute('aria-label') || '').trim() : '';
     var root = document.createElement('div');
     root.appendChild(UI.header({ title: 'Accueil', sub: name || null, initial: name || 'M' }));
+    var hour = new Date().getHours(), greet = document.createElement('h2');
+    greet.className = 'mel-greeting';
+    greet.textContent = hour >= 5 && hour < 12 ? 'Bonjour' : hour >= 12 && hour < 18 ? 'Bon après-midi' : 'Bonsoir';
+    root.appendChild(greet);
     var login = document.querySelector('[data-testid="login-button"]');
     if (login && !user) {
       var b = document.createElement('button');
@@ -135,10 +139,24 @@
     dock = document.createElement('nav');
     dock.id = 'mel-dock';
     dock.setAttribute('aria-label', 'Navigation Melodix');
-    [['home', 'Accueil'], ['search', 'Recherche'], ['library', 'Bibliothèque']].forEach(function (n) {
+    var ICONS = {  // Material icons (Apache 2.0): home, search, library
+      home: 'M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z',
+      search: 'M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14',
+      library: 'M4 6H2v14c0 1.1.9 2 2 2h14v-2H4zm16-4H8c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2m0 14H8V4h12z'
+    };
+    [['home', 'Accueil'], ['search', 'Rechercher'], ['library', 'Bibliothèque']].forEach(function (n) {
       var b = document.createElement('button');
       b.type = 'button';
-      b.textContent = n[1];
+      var svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      svg.setAttribute('viewBox', '0 0 24 24');
+      svg.setAttribute('aria-hidden', 'true');
+      var path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      path.setAttribute('d', ICONS[n[0]]);
+      svg.appendChild(path);
+      var label = document.createElement('span');
+      label.textContent = n[1];
+      b.appendChild(svg);
+      b.appendChild(label);
       b.setAttribute('data-nav', n[0]);
       b.addEventListener('click', function () { navigate(NAV[n[0]].path, NAV[n[0]].sel); });
       dock.appendChild(b);

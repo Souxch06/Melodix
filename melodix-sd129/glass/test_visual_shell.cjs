@@ -35,14 +35,14 @@ const PAGE = '<!doctype html><meta name="viewport" content="width=device-width,i
       };
     });
     assert.equal(s.position, 'fixed', 'dock is fixed');
-    assert.equal(s.radius, '999px', 'dock is a pill');
+    assert.equal(s.radius, '30px', 'dock is the rounded grey Glass bar of Preview 1022526');
     assert.notEqual(s.backdrop, 'none', 'dock uses backdrop blur');
     assert.ok(s.bottomGap >= 10, 'dock clears the bottom edge by at least 10px: ' + s.bottomGap);
     assert.ok(s.buttonHeights.every(h => h >= 44), '44px touch targets: ' + s.buttonHeights);
     assert.deepEqual(s.active, ['page', null, null], 'Accueil is the active item on /');
     assert.equal(s.miniText, 'Titre de test · Artiste de test');
     assert.equal(s.miniH, 48);
-    console.log('ok   dock: fixed pill, backdrop blur, bottom gap ' + s.bottomGap + 'px, touch targets ' + s.buttonHeights.join('/') + 'px');
+    console.log('ok   dock: fixed rounded bar, backdrop blur, bottom gap ' + s.bottomGap + 'px, touch targets ' + s.buttonHeights.join('/') + 'px');
     console.log('ok   mini-player: 48px, title and artist from the bar, Accueil active on /');
     await page.screenshot({ path: path.join(outDir, 'shell-fixture-390x844.png') });
     console.log('ok   screenshot written (fixture only, not Spotify)');

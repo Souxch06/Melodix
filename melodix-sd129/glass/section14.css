@@ -1,0 +1,91 @@
+/* =========================================================================
+   SECTION 14: GREY GLASS (the look of Melodix Preview 1022526, measured on its emulator captures).
+   Last in the cascade: it redefines the colour tokens used above, so the Home, dock, mini-player,
+   full-screen player and Spotify pages share the grey Glass palette. Colours, gradients, radii only. */
+:root {
+    --mel-bg: #14141c;
+    --mel-text: #ffffff;
+    --mel-text-dim: #a3a3a8;
+    --mel-text-on-accent: #ffffff;
+    --mel-accent-a: #bdbdc2;
+    --mel-accent-grad: linear-gradient(135deg, #8c8c8f 0%, #5a5a5e 45%, #3a3a3e 100%);
+    --mel-accent-deep-wash-30: rgba(140, 140, 145, 0.30);
+    --mel-accent-wash-25: rgba(200, 200, 205, 0.25);
+    --mel-halo: rgba(255, 255, 255, 0.25);
+    --mel-glass-bg: rgba(38, 38, 44, 0.55);
+    --mel-glass-bg-strong: rgba(19, 19, 22, 0.92);
+    --mel-glass-border: rgba(255, 255, 255, 0.10);
+    --mel-glass-highlight: rgba(255, 255, 255, 0.08);
+    --mel-grad-a: #3a3a3e;
+    --mel-grad-b: #8c8c8f;
+}
+#mel-home {
+    background: linear-gradient(180deg, #525253 0%, #312f39 42%, #161629 78%, #13183b 100%);
+}
+.mel-header__avatar {
+    background: #1c1c20;
+    border: 1px solid var(--mel-glass-border);
+}
+.mel-greeting {
+    margin: 8px 16px 4px;
+    color: var(--mel-text);
+    font: 700 30px/1.15 system-ui, -apple-system, "Segoe UI", sans-serif;
+    letter-spacing: -0.01em;
+}
+.mel-login {
+    background: rgba(255, 255, 255, 0.92);
+    color: #121214;
+}
+.mel-card {
+    background: transparent;
+    border-color: transparent;
+    box-shadow: none;
+}
+.mel-card__art {
+    border-radius: 14px;
+    box-shadow: 0 10px 24px -12px rgba(0, 0, 0, 0.6);
+}
+#mel-dock {
+    background: rgba(19, 19, 22, 0.94);
+    border-color: var(--mel-glass-border);
+}
+#mel-dock button {
+    color: #939395;
+}
+#mel-dock button[aria-current="page"] {
+    background: #424247;
+    color: #ffffff;
+    box-shadow: none;
+}
+#mel-dock svg {
+    fill: currentColor;
+}
+#mel-mini {
+    background: rgba(22, 22, 25, 0.94);
+    border-color: var(--mel-glass-border);
+}
+#mel-mini::before {
+    background: #1c1c20;
+}
+#sf-fs-player .sf-fs-play,
+#sf-fs-player #sf-fs-play {
+    background-image: none !important;
+    background-color: transparent !important;
+    box-shadow: none !important;
+}
+#mel-dock {
+    border-radius: 30px;
+}
+#mel-dock button {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    min-height: 56px;
+    border-radius: 24px;
+}
+#mel-dock svg {
+    width: 24px;
+    height: 24px;
+}

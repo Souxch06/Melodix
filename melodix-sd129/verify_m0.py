@@ -53,7 +53,7 @@ ENGINE = [
 # M1b: assets/css_hacks.css may only keep every SpotiDuck 1.2.9 byte and append the reviewed Glass block.
 CSS = "assets/css_hacks.css"
 CSS_ORIGINAL_SHA256 = "80d17ad2aae0895f13eb17ac1b6ee6b061988c5ffa804b2e2242b1a9c4a27fd5"
-GLASS_BLOCK_SHA256 = "8bae25e7d163c0d9e92c56c27ddbded2b791ab06003bfc324c01ead66db6b9bd"
+GLASS_BLOCK_SHA256 = "063ad7e7254468079307614cf94c6be01a2b388d01999d49862d4377695393f3"
 # Declarations that would hide or disable an element; the Glass block must contain none.
 FORBIDDEN_CSS = re.compile(r"display\s*:\s*none|visibility\s*:\s*hidden")
 PLAYER_LAYOUT = re.compile(r"(^|[\s;{])(display|flex[a-z-]*|align-items|justify-content|grid[a-z-]*)\s*:")
@@ -246,7 +246,7 @@ def check_css(ref, cand, errors):
 # M1-integration: one injection in i51.onPageFinished, right after playlist_sort.js, and the reviewed shell asset.
 I51 = "smali/i51.smali"
 SHELL_ASSET = "assets/native_ui_shell.js"
-SHELL_SHA256 = "c8abac24524d1b440eeed7804e94dccaa2ef4d4b1fd442b5c3a368b22c7ba35f"
+SHELL_SHA256 = "b2fd02ee879e195cb2a7baf7ec000d0ed11e1378400b12662130fd0c83d1c5c0"
 PLAYLIST_LINE = '    const-string v1, "playlist_sort.js"'
 EVAL_LINE = "evaluateJavascript(Ljava/lang/String;Landroid/webkit/ValueCallback;)V"
 SHELL_LOAD = [
@@ -279,13 +279,13 @@ def check_shell(data, errors):
 # (Melodix background and accent). The AMOLED variant still overrides the background with pure black.
 SETTINGS_STYLE = '<style name="Theme.Spotifuck.Settings" parent="@style/Theme.AppCompat.NoActionBar">'
 SETTINGS_GLASS = [
-    ('<item name="android:colorBackground">@color/spotify_black</item>', '<item name="android:colorBackground">#ff0b0b14</item>'),
-    ('<item name="android:windowBackground">@color/spotify_black</item>', '<item name="android:windowBackground">#ff0b0b14</item>'),
-    ('<item name="android:statusBarColor">@color/spotify_black</item>', '<item name="android:statusBarColor">#ff0b0b14</item>'),
-    ('<item name="android:navigationBarColor">@color/spotify_black</item>', '<item name="android:navigationBarColor">#ff0b0b14</item>'),
-    ('<item name="colorAccent">@color/teal_200</item>', '<item name="colorAccent">#ffa855f7</item>'),
-    ('<item name="colorControlActivated">@color/teal_200</item>', '<item name="colorControlActivated">#ffa855f7</item>'),
-    ('<item name="colorSecondary">@color/teal_200</item>', '<item name="colorSecondary">#ffa855f7</item>'),
+    ('<item name="android:colorBackground">@color/spotify_black</item>', '<item name="android:colorBackground">#ff14141c</item>'),
+    ('<item name="android:windowBackground">@color/spotify_black</item>', '<item name="android:windowBackground">#ff14141c</item>'),
+    ('<item name="android:statusBarColor">@color/spotify_black</item>', '<item name="android:statusBarColor">#ff14141c</item>'),
+    ('<item name="android:navigationBarColor">@color/spotify_black</item>', '<item name="android:navigationBarColor">#ff14141c</item>'),
+    ('<item name="colorAccent">@color/teal_200</item>', '<item name="colorAccent">#ffbdbdc2</item>'),
+    ('<item name="colorControlActivated">@color/teal_200</item>', '<item name="colorControlActivated">#ffbdbdc2</item>'),
+    ('<item name="colorSecondary">@color/teal_200</item>', '<item name="colorSecondary">#ffbdbdc2</item>'),
 ]
 
 # Glass Settings button: the native btnSettings (top centre, opens SettingsActivity through MainActivity's listener)

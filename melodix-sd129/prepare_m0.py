@@ -207,7 +207,7 @@ ROUNDTRIP_ATTRS = ("state_dragged", "state_liftable", "state_lifted")
 # M1b: the only change to the SpotiDuck 1.2.9 engine assets. The Glass block is appended after
 # every original rule of assets/css_hacks.css; no original byte is changed (verify_m0.py checks this).
 GLASS_BLOCK = "melodix-sd129/glass/glass_block.css"
-GLASS_BLOCK_SHA256 = "8bae25e7d163c0d9e92c56c27ddbded2b791ab06003bfc324c01ead66db6b9bd"
+GLASS_BLOCK_SHA256 = "063ad7e7254468079307614cf94c6be01a2b388d01999d49862d4377695393f3"
 
 
 def append_glass(root, repo):
@@ -225,7 +225,7 @@ def append_glass(root, repo):
 # playlist_sort.js, with the same g9.e + evaluateJavascript pattern as the existing injections.
 # The asset is components.js followed by native_ui_shell.js (the shell uses window.MelodixUi).
 SHELL_PARTS = ("melodix-sd129/glass/components.js", "melodix-sd129/glass/native_ui_shell.js")
-SHELL_SHA256 = "c8abac24524d1b440eeed7804e94dccaa2ef4d4b1fd442b5c3a368b22c7ba35f"
+SHELL_SHA256 = "b2fd02ee879e195cb2a7baf7ec000d0ed11e1378400b12662130fd0c83d1c5c0"
 SHELL_LOAD = """    const-string v1, "native_ui_shell.js"
     invoke-static {v1}, Lg9;->e(Ljava/lang/String;)Ljava/lang/String;
     move-result-object v1
@@ -250,13 +250,13 @@ def inject_shell(root, repo):
 # (Melodix background and accent). The AMOLED variant still overrides the background with pure black.
 SETTINGS_STYLE = '<style name="Theme.Spotifuck.Settings" parent="@style/Theme.AppCompat.NoActionBar">'
 SETTINGS_GLASS = [
-    ('<item name="android:colorBackground">@color/spotify_black</item>', '<item name="android:colorBackground">#ff0b0b14</item>'),
-    ('<item name="android:windowBackground">@color/spotify_black</item>', '<item name="android:windowBackground">#ff0b0b14</item>'),
-    ('<item name="android:statusBarColor">@color/spotify_black</item>', '<item name="android:statusBarColor">#ff0b0b14</item>'),
-    ('<item name="android:navigationBarColor">@color/spotify_black</item>', '<item name="android:navigationBarColor">#ff0b0b14</item>'),
-    ('<item name="colorAccent">@color/teal_200</item>', '<item name="colorAccent">#ffa855f7</item>'),
-    ('<item name="colorControlActivated">@color/teal_200</item>', '<item name="colorControlActivated">#ffa855f7</item>'),
-    ('<item name="colorSecondary">@color/teal_200</item>', '<item name="colorSecondary">#ffa855f7</item>'),
+    ('<item name="android:colorBackground">@color/spotify_black</item>', '<item name="android:colorBackground">#ff14141c</item>'),
+    ('<item name="android:windowBackground">@color/spotify_black</item>', '<item name="android:windowBackground">#ff14141c</item>'),
+    ('<item name="android:statusBarColor">@color/spotify_black</item>', '<item name="android:statusBarColor">#ff14141c</item>'),
+    ('<item name="android:navigationBarColor">@color/spotify_black</item>', '<item name="android:navigationBarColor">#ff14141c</item>'),
+    ('<item name="colorAccent">@color/teal_200</item>', '<item name="colorAccent">#ffbdbdc2</item>'),
+    ('<item name="colorControlActivated">@color/teal_200</item>', '<item name="colorControlActivated">#ffbdbdc2</item>'),
+    ('<item name="colorSecondary">@color/teal_200</item>', '<item name="colorSecondary">#ffbdbdc2</item>'),
 ]
 
 
