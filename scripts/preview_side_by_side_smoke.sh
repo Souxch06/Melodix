@@ -201,8 +201,14 @@ if [ -n "$gb" ]; then
   # The row's text is "Visuels Canvas <subtitle> ON|OFF": match the start of the text, not an exact string.
   cb=$(grep -oE 'text="Visuels Canvas[^"]*"[^>]*bounds="\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' "$out/ui-parametres.xml" | head -1 | grep -oE '\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' | tr '][,' '  ')
   before=$(grep -oE 'text="Visuels Canvas[^"]*"' "$out/ui-parametres.xml" | grep -oE 'OFF"|ON"' | head -1)
+  # The Canvas row sits under the bottom bar: scroll the Paramètres page up once, then re-measure the row.
+  adb shell input swipe 540 1500 540 700 400; sleep 2
+  adb exec-out uiautomator dump /dev/tty > "$out/ui-parametres-scrolled.xml" 2>/dev/null || true
+  cb=$(grep -oE 'text="Visuels Canvas[^"]*"[^>]*bounds="\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' "$out/ui-parametres-scrolled.xml" | head -1 | grep -oE '\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' | tr '][,' '  ')
   if [ -n "$cb" ]; then read -r c1 d1 c2 d2 <<< "$cb"; adb shell input tap $(( (c1 + c2) / 2 )) $(( (d1 + d2) / 2 )); sleep 3
     adb exec-out uiautomator dump /dev/tty > "$out/ui-parametres-after-canvas.xml" 2>/dev/null || true
+    # Still on Paramètres after the tap? (a tap on the bar would leave the page)
+    echo "still on Paramètres after tap: $(grep -c 'text=\"Paramètres\"\|Visuels Canvas' "$out/ui-parametres-after-canvas.xml")" >> "$out/result.txt"
     adb exec-out screencap -p > "$out/glass-parametres-after-canvas.png"
     echo "canvas row tapped at ($(( (c1 + c2) / 2 )),$(( (d1 + d2) / 2 ))): state before=$before after=$(grep -oE 'text="Visuels Canvas[^"]*"' "$out/ui-parametres-after-canvas.xml" | grep -oE 'OFF"|ON"' | head -1)" >> "$out/result.txt"
   else echo "canvas row: not found on the Paramètres page" >> "$out/result.txt"; fi
