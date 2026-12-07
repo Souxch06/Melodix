@@ -53,9 +53,10 @@ ENGINE = [
 # M1b: assets/css_hacks.css may only keep every SpotiDuck 1.2.9 byte and append the reviewed Glass block.
 CSS = "assets/css_hacks.css"
 CSS_ORIGINAL_SHA256 = "80d17ad2aae0895f13eb17ac1b6ee6b061988c5ffa804b2e2242b1a9c4a27fd5"
-GLASS_BLOCK_SHA256 = "45ae597365617202000464066614f4d1ffb6be544aeed0a3a80af5b290fdee58"
+GLASS_BLOCK_SHA256 = "70baab119586cfdd1033f82d4788cbcdb5b7f98c527d04ccf85f8aeac030c669"
 # Declarations that would hide or disable an element; the Glass block must contain none.
 FORBIDDEN_CSS = re.compile(r"display\s*:\s*none|visibility\s*:\s*hidden")
+PLAYER_LAYOUT = re.compile(r"(^|[\s;{])(display|flex[a-z-]*|align-items|justify-content|grid[a-z-]*)\s*:")
 PIP = [('"com.melodix.music.PIP_', f'"{PREVIEW}.PIP_')]
 # smali file -> (literal substitutions with expected line count, removed lines, added lines)
 SMALI = {
@@ -236,6 +237,10 @@ def check_css(ref, cand, errors):
     code = re.sub(r"/\*.*?\*/", "", tail.decode("utf-8"), flags=re.S)  # comments may mention what they forbid
     if FORBIDDEN_CSS.search(code):
         errors.append(f"{CSS}: the Glass block hides an element (display:none / visibility:hidden)")
+    # The player layout belongs to SpotiDuck 1.2.9: no layout declaration may target #sf-fs-player.
+    for sel, body in re.findall(r"([^{}]+)\{([^{}]*)\}", code):
+        if "#sf-fs-player" in sel and PLAYER_LAYOUT.search(body):
+            errors.append(f"{CSS}: the Glass block changes the player layout ({' '.join(sel.split())[:60]})")
 
 
 def verify(mode, ref_root, cand_root, repo):

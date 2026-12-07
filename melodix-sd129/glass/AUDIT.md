@@ -1,23 +1,26 @@
 # Audit de cascade du bloc Glass (M1b)
 
-- Règles d'origine SpotiDuck 1.2.9 : 144 (préservées octet pour octet, voir verify_m0.py).
-- Règles du bloc Glass : 77, dont 14 ré-déclarent un sélecteur d'origine (surcharge par cascade).
-- Surcharges touchant lecteur, menus ou contrôles : 10.
-- Aucune règle du bloc ne contient `display:none` ni `visibility:hidden` (contrôle dans verify_m0.py, commentaires exclus).
+Portée : seuls les sélecteurs dont le texte est identique à un sélecteur d'origine SpotiDuck 1.2.9 sont comparés.
+Non couvert : conflits entre sélecteurs différents qui touchent le même élément, spécificité, interactions
+entre requêtes média. Ces points demandent un rendu comparé, non fait ici.
 
-## Surcharges touchant lecteur, menus ou contrôles
+- Règles d'origine 1.2.9 : 144 (préservées octet pour octet, vérifié par verify_m0.py).
+- Règles du bloc : 76 ; sélecteurs identiques à un sélecteur d'origine : 13.
+- Déclarations surchargées par type : visuelles 26, disposition 16, interaction/visibilité 2.
+- Aucune règle du bloc ne contient `display:none` ni `visibility:hidden` (verify_m0.py).
 
-- `#sf-fs-bg` : background, display, inset, overflow, pointer-events, position, z-index
-- `#sf-fs-player` : animation, font-family
-- `#sf-fs-art` : border-radius, box-shadow, max-height, max-width, transition
-- `#sf-fs-title` : color, font-size, font-weight, letter-spacing
-- `#sf-fs-artist` : color, font-size
-- `#sf-fs-bar-rail` : background, border-radius, height, overflow
-- `#sf-fs-bar-fill` : background-image, border-radius, box-shadow, height
-- `#sf-fs-art` : border-radius, max-height, max-width
-- `#sf-fs-player` : align-items, display, flex-direction, justify-content
+## Surcharges de disposition ou d'interaction (à relire)
+
+- `[data-testid="tracklist-row"]` : min-height
+- `#sf-fs-bg` : display, inset, overflow, pointer-events, position, z-index
+- `from` : transform
+- `to` : transform
+- `#sf-fs-art` : max-height, max-width
+- `#sf-fs-bar-rail` : height, overflow
+- `#sf-fs-bar-fill` : height
+- `#sf-fs-art` : max-height, max-width
 - `#sf-fs-art` : max-height, max-width
 
-## Sélecteurs d'origine absents du bloc (non touchés)
+## Surcharges visuelles seules
 
-- 96 sélecteurs d'origine ne sont pas réécrits par le bloc.
+4 sélecteurs ne modifient que des propriétés visuelles (couleurs, typographie, fonds, ombres, transitions, animations).

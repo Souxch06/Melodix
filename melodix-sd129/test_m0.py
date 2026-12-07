@@ -65,6 +65,7 @@ MUTANTS = {
     "original SpotiDuck css rule changed": lambda r: edit(r / "assets/css_hacks.css", "display: none !important;", "display: block !important;"),
     "Glass block altered": lambda r: append(r / "assets/css_hacks.css", b"/* extra */\n"),
     "Glass block hides an element": lambda r: append(r / "assets/css_hacks.css", b".mel-x{display:none}\n"),
+    "player layout rule re-added": lambda r: append(r / "assets/css_hacks.css", b"\n#sf-fs-player{display:flex !important;flex-direction:column !important}\n"),
 }
 SKIPPED_STEPS = {
     "Firebase left on": "firebase_off",
