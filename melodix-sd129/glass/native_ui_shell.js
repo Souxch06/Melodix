@@ -270,12 +270,16 @@
   function refresh() {
     queued = false;
     build();
-    // Only a real current track (Spotify's now-playing widget) feeds the mini-player; the logged-out bar is a promo.
+    // Only SpotiDuck's current track (window.track, the state it sends to MediaSession) shows the mini-player;
+    // Spotify's logged-out bar is a promo and must not look like playback. Title, artist and cover come from the
+    // same SpotiDuck state, falling back to Spotify's widget lines only while SpotiDuck has not filled them yet.
     var bar = document.querySelector(BAR), track = bar && bar.querySelector('[data-testid="now-playing-widget"]');
-    var lines = track ? track.innerText.split('\n').map(function (s) { return s.trim(); }).filter(Boolean) : [];
+    var sdTitle = typeof window.track === 'string' ? window.track.trim() : '';
+    var wl = track ? track.innerText.split('\n').map(function (s) { return s.trim(); }).filter(Boolean) : [];
+    var lines = sdTitle ? [sdTitle, (typeof window.artist === 'string' && window.artist.trim()) || wl[1] || ''] : [];
     var img = track && track.querySelector('img');
-    var cover = img ? (img.currentSrc || img.src || '') : '';
-    var text = lines.length ? lines.slice(0, 2).join(' · ') + '|' + cover : '';
+    var cover = (typeof window.cover === 'string' && window.cover) || (img ? (img.currentSrc || img.src || '') : '');
+    var text = lines.length ? lines.join(' · ') + '|' + cover : '';
     if (text !== lastText) {
       lastText = text;
       var art = document.createElement('span');

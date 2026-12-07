@@ -7,7 +7,7 @@ const page_html = (extra, widgetStyle = '') => `<!doctype html><body>
   <div data-testid="user-widget-link"></div>
   ${extra}
   <div data-testid="now-playing-bar"><div data-testid="now-playing-widget" style="${widgetStyle}"><div id="t">Titre A</div><div>Artiste A</div></div></div>
-  <script>window.opened = [];
+  <script>window.track = 'Titre A'; window.artist = 'Artiste A'; window.opened = [];
     ['now-playing-widget','cover-art-image','now-playing-bar'].forEach(function (n) {
       var el = document.querySelector('[data-testid="' + n + '"]');
       if (el) el.addEventListener('click', function () { opened.push(n); });
@@ -35,10 +35,10 @@ const page_html = (extra, widgetStyle = '') => `<!doctype html><body>
     console.log('ok   the shell creates no timer');
 
     // 2. updates are event-driven: a text change reaches the mini-player within one frame
-    await a.evaluate(() => { document.getElementById('t').textContent = 'Titre B'; });
+    await a.evaluate(() => { window.track = 'Titre B'; document.getElementById('t').textContent = 'Titre B'; });
     await a.waitForFunction(() => document.getElementById('mel-mini').textContent.indexOf('Titre B') === 0, null, { timeout: 500 });
     const t0 = Date.now();
-    await a.evaluate(() => { document.getElementById('t').textContent = 'Titre C'; });
+    await a.evaluate(() => { window.track = 'Titre C'; document.getElementById('t').textContent = 'Titre C'; });
     await a.waitForFunction(() => document.getElementById('mel-mini').textContent.indexOf('Titre C') === 0, null, { timeout: 500 });
     const delay = Date.now() - t0;
     assert.ok(delay < 300, 'mini-player updated in ' + delay + 'ms');

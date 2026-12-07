@@ -14,7 +14,7 @@ const LOGGED_IN = `<!doctype html><title>test</title><body>
   <a href="/collection" id="lib"></a>
   <button data-testid="control-button-playpause" id="pp"></button>
   <div data-testid="now-playing-bar" id="bar"><div data-testid="now-playing-widget"><div>Titre de test</div><div>Artiste de test</div></div></div>
-  <script>window.clicks = {home:0,search:0,lib:0,bar:0,pp:0};
+  <script>window.track = 'Titre de test'; window.artist = 'Artiste de test'; window.clicks = {home:0,search:0,lib:0,bar:0,pp:0};
     home.onclick=e=>{e.preventDefault();clicks.home++}; search.onclick=e=>{e.preventDefault();clicks.search++}; icon.onclick=()=>clicks.icon=(clicks.icon||0)+1; lib.onclick=e=>{e.preventDefault();clicks.lib++};
     pp.onclick=()=>clicks.pp++; bar.onclick=()=>clicks.bar++;</script></body>`;
 const HOME = `<!doctype html><meta charset="utf-8"><body><button data-testid="login-button" onclick="window.login=1">Log in</button><input id="q" autofocus><main>

@@ -11,7 +11,8 @@ const PAGE = '<!doctype html><meta name="viewport" content="width=device-width,i
   + '<div data-testid="user-widget-link" style="position:absolute;top:8px;right:8px;width:32px;height:32px;border-radius:50%;background:#444"></div>'
   + '<p style="padding:24px">Page de test locale : aucun contenu Spotify.</p>'
   + '<button data-testid="home-button" style="position:absolute;top:80px;left:8px">h</button>'
-  + '<div data-testid="now-playing-bar" style="position:absolute;top:120px;left:0;right:0;height:40px"><div data-testid="now-playing-widget"><div>Titre de test</div><div>Artiste de test</div></div></div></body>';
+  + '<div data-testid="now-playing-bar" style="position:absolute;top:120px;left:0;right:0;height:40px"><div data-testid="now-playing-widget"><div>Titre de test</div><div>Artiste de test</div></div></div>'
+  + "<script>window.track = 'Titre de test'; window.artist = 'Artiste de test';</script></body>";
 (async () => {
   const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium', args: ['--no-sandbox'] });
   try {

@@ -13,7 +13,7 @@ const html = `<!doctype html><meta charset="utf-8"><body><main></main>
     <button data-testid="control-button-playpause" aria-label="Play"></button>
     <div data-testid="playback-progressbar"><input type="range" min="0" max="200000" value="50000"></div>
   </div>
-  <script>window.calls = []; window.playing = false;
+  <script>window.calls = []; window.playing = false; window.track = 'Titre test'; window.artist = 'Artiste test';
     window.actSkipBack = () => calls.push('back');
     window.actSkipForward = () => calls.push('next');
     window.actPlayPause = (p, e) => calls.push('playpause:' + p);
@@ -59,6 +59,12 @@ const html = `<!doctype html><meta charset="utf-8"><body><main></main>
     assert.match(s.calls[s.calls.length - 1], /^seek:(9\d{4}|10\d{4})$/, 'tap at the middle seeks near 100000 ms: ' + s.calls[s.calls.length - 1]);
     console.log('ok   tap on the progress line seeks through actSeek (' + s.calls[s.calls.length - 1] + ')');
 
+    // Logged-out case seen on Android: Spotify's bar and widget exist but SpotiDuck has no current track.
+    await page.evaluate(() => { window.track = null; window.artist = null; window.playing = true;
+      document.querySelector('[data-testid=now-playing-widget]').setAttribute('data-x', '1');
+      document.querySelector('[data-testid=control-button-playpause]').setAttribute('aria-label', 'Play'); });
+    await page.waitForFunction(() => document.getElementById('mel-mini').hidden, null, { timeout: 1000 });
+    console.log('ok   no SpotiDuck track (logged-out promo bar): the mini-player is hidden, no empty pause state');
     assert.equal(await page.evaluate(() => window.__timers), 0, 'no timer created');
     assert.equal(await page.evaluate(() => window.playing), true, 'the shell never wrote window.playing');
     const sizes = await page.evaluate(() => [...document.querySelectorAll('.mel-mini__btn')].map(b => Math.round(b.getBoundingClientRect().height)));
