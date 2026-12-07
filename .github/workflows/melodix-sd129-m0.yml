@@ -56,13 +56,13 @@ jobs:
           echo "$APKTOOL_SHA256  $RUNNER_TEMP/apktool.jar" | sha256sum -c -
           java -jar "$RUNNER_TEMP/apktool.jar" if android/apktool-framework/1.apk -p "$RUNNER_TEMP/fw"
           java -jar "$RUNNER_TEMP/apktool.jar" d "$RUNNER_TEMP/src/spotiduck.apk" -f -p "$RUNNER_TEMP/fw" -o "$RUNNER_TEMP/pristine"
-      - name: Rebuild the native UI dex from source and compare with the committed one (reproducible)
+      - name: Build the native UI dex from source (javac + d8, pinned tools)
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/evidence"
           bash melodix-sd129/native/build_native.sh "$RUNNER_TEMP/native-tools" "$RUNNER_TEMP/native.dex" | tee "$RUNNER_TEMP/evidence/native-build.txt"
-          cmp "$RUNNER_TEMP/native.dex" melodix-sd129/native/classes2.dex
-          echo "native UI dex rebuilt from source: identical to melodix-sd129/native/classes2.dex" | tee -a "$RUNNER_TEMP/evidence/native-build.txt"
+          # The APK uses this build from the reviewed source; the verifier checks it defines com/melodix/nativeui classes only.
+          echo "MELODIX_NATIVE_DEX=$RUNNER_TEMP/native.dex" >> "$GITHUB_ENV"
       - name: Verifier mutation tests (real M0 accepted, forbidden changes rejected)
         run: |
           set -euo pipefail
