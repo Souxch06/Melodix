@@ -265,6 +265,14 @@ adb exec-out uiautomator dump /dev/tty > "$out/ui-native-search-results.xml" 2>/
 echo "native search results texts (Daft Punk): $(grep -c 'Daft Punk' "$out/ui-native-search-results.xml")" >> "$out/result.txt"
 echo "native search status: $(grep -oE 'text="(Recherche|Aucun r[^"]*)[^"]*"' "$out/ui-native-search-results.xml" | head -2 | tr '\n' ' ')" >> "$out/result.txt"
 echo "native search log: $(grep -h 'MelodixNativeUi: search' "$out/logcat-all.txt" 2>/dev/null | tail -2 | tr '\n' ' ')" >> "$out/result.txt"
+# Second query: the results must change with the query (decides whether the list really comes from the search).
+adb shell input tap 540 180; sleep 2
+for i in $(seq 14); do adb shell input keyevent 67; done
+adb shell input text "queen"; sleep 1; adb shell input keyevent 66; sleep 15
+adb exec-out uiautomator dump /dev/tty > "$out/ui-native-search-queen.xml" 2>/dev/null || true
+echo "native search queen texts (Queen): $(grep -c 'Queen' "$out/ui-native-search-queen.xml")" >> "$out/result.txt"
+echo "native search queen first texts: $(grep -oE 'text="[^"]{3,}"' "$out/ui-native-search-queen.xml" | head -4 | tr '\n' ' ')" >> "$out/result.txt"
+echo "native search queen log: $(grep -h 'MelodixNativeUi: search poll' "$out/logcat-all.txt" 2>/dev/null | tail -2 | tr '\n' ' ')" >> "$out/result.txt"
 if native_tap "Bibliothèque"; then sleep 8; adb exec-out screencap -p > "$out/native-library.png"; echo "native tab Bibliothèque: url $(tour state | grep -oE '"url":"[^"]*"')" >> "$out/result.txt"; fi
 if native_tap "Accueil"; then sleep 8; adb exec-out screencap -p > "$out/native-home-again.png"; echo "native tab Accueil: url $(tour state | grep -oE '"url":"[^"]*"')" >> "$out/result.txt"; fi
 if native_tap "Paramètres"; then sleep 5; adb exec-out screencap -p > "$out/native-settings.png"
