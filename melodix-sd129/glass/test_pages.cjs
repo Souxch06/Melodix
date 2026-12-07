@@ -68,30 +68,45 @@ const playlist = `<!doctype html><meta charset="utf-8"><body><main><section><div
     assert.equal(await shown(e, 'mel-detail'), false);
     console.log('ok   no readable tracks (error / loading): the page steps aside, Spotify message visible');
     const st = await open(`<!doctype html><meta charset="utf-8"><body><button data-testid="login-button" onclick="window.login=1">Log in</button><main></main>
-      <button data-testid="control-button-shuffle" aria-checked="true"></button><button data-testid="control-button-repeat" aria-checked="false"></button>
-      <script>window.calls=[];window.actShuffle=()=>calls.push('shuffle');window.actRepeat=()=>calls.push('repeat');</script></body>`, 'https://open.spotify.com/');
+      <button data-testid="control-button-shuffle" aria-checked="true" onclick="calls.push('shuffle')"></button>
+      <button data-testid="control-button-repeat" aria-checked="false" onclick="calls.push('repeat')"></button>
+      <script>window.calls=[];window.SF_CONFIG={autoPlayMode:'permanent',isCanvasDisabled:false};
+        window.AndBridge={setCanvasDisabled:function(v){calls.push('canvas:'+v)}};</script></body>`, 'https://open.spotify.com/');
     assert.equal(await st.evaluate(() => window.__melShell.openSettings()), true);
     await st.waitForTimeout(200);
     const so = await st.evaluate(() => ({ shown: document.getElementById('mel-settings').getBoundingClientRect().height > 0, hash: location.hash,
+      dock: document.querySelector('#mel-dock [aria-current=page]').dataset.nav,
+      kicker: document.querySelector('.mel-settings__kicker').textContent,
       sections: [...document.querySelectorAll('.mel-settings__section')].map(e => e.textContent),
-      values: Object.fromEntries([...document.querySelectorAll('.mel-settings__row')].map(r => [r.querySelector('.mel-settings__title').textContent, r.querySelector('.mel-settings__value').textContent])) }));
-    assert.equal(so.shown, true); assert.equal(so.hash, '#mel-settings');
-    assert.deepEqual(so.sections, ['Compte et connexion', 'Préférences de lecture', 'Spotify', 'Notifications', 'Apparence et thème', 'Accueil']);
-    assert.equal(await st.evaluate(() => document.querySelector('#mel-dock [aria-current=page]').dataset.nav), 'home', 'Accueil stays active in Paramètres');
-    assert.equal(so.values['État de la connexion Spotify'], 'Se connecter');
-    assert.equal(so.values['Lecture aléatoire'], 'ON'); assert.equal(so.values['Répétition'], 'OFF');
-    assert.equal(so.values['Bibliothèque'], 'Non chargée');
+      rows: [...document.querySelectorAll('.mel-settings__row')].map(r => [r.querySelector('.mel-settings__icon').textContent, r.querySelector('.mel-settings__title').textContent, r.querySelector('.mel-settings__value').textContent, r.querySelector('.mel-settings__value').dataset.state]) }));
+    assert.equal(so.shown, true); assert.equal(so.hash, '#mel-settings'); assert.equal(so.dock, 'home', 'Accueil stays active in Paramètres');
+    assert.equal(so.kicker, 'MELODIX  •  PARAMÈTRES');
+    assert.deepEqual(so.sections, ['COMPTE ET CONNEXION', 'PRÉFÉRENCES DE LECTURE', 'APPARENCE ET THÈME', 'NOTIFICATIONS', 'SPOTIFY'], 'the five sections of buildSpotifySettingsRows, in order');
+    const row = t => so.rows.find(r => r[1] === t);
+    assert.deepEqual(row('État de la connexion Spotify').slice(2), ['Se connecter', 'neutral']);
+    assert.deepEqual(row('Visuels Canvas'), ['✦', 'Visuels Canvas', 'ON', 'on']);
+    assert.deepEqual(row('Lecture aléatoire'), ['▶', 'Lecture aléatoire', 'ON', 'on']);
+    assert.deepEqual(row('Actualiser la bibliothèque').slice(2), ['Indisponible', 'unavailable']);
+    assert.equal(row('Compte non identifié')[0], '◉');
+    assert.equal(so.rows.length, 17);
     await st.screenshot({ path: path.join(dir, 'settings-glass.png') });
-    await st.click('.mel-settings__row:has-text("Lecture aléatoire") .mel-settings__value');
-    await st.click('.mel-settings__row:has-text("Répétition") .mel-settings__value');
-    assert.deepEqual(await st.evaluate(() => window.calls), ['shuffle', 'repeat'], 'toggles use SpotiDuck actShuffle / actRepeat');
-    await st.click('.mel-page-head__back');
-    await st.waitForTimeout(150);
+    const tap = async t => { await st.click(`.mel-settings__row:has(.mel-settings__title:text-is("${t}"))`); await st.waitForTimeout(120); };
+    await tap('Visuels Canvas');
+    assert.deepEqual(await st.evaluate(() => [SF_CONFIG.isCanvasDisabled, document.body.classList.contains('sf-hide-canvas'), JSON.parse(localStorage.getItem('melodix_spotify_settings_v1')).canvas]), [true, true, false]);
+    await tap('Lecture automatique après un titre');
+    assert.equal(await st.evaluate(() => SF_CONFIG.autoPlayMode), 'disabled');
+    await tap('Lecture aléatoire'); await tap('Répétition');
+    assert.deepEqual(await st.evaluate(() => window.calls), ['canvas:true', 'shuffle', 'repeat'], 'Canvas via AndBridge.setCanvasDisabled; shuffle/repeat via Spotify buttons');
+    assert.equal(await st.evaluate(() => [...document.querySelectorAll('.mel-settings__row')].find(r => r.textContent.includes('Visuels Canvas')).querySelector('.mel-settings__value').textContent), 'OFF', 'badge follows the real state');
+    await tap('État de la connexion Spotify');
+    assert.equal(await st.evaluate(() => window.login), 1, 'Se connecter uses Spotify login button');
+    await st.evaluate(() => window.__melShell.openSettings()); await st.waitForTimeout(150);
+    await st.click('.mel-page-head__back'); await st.waitForTimeout(150);
     assert.equal(await st.evaluate(() => [document.getElementById('mel-settings').getBoundingClientRect().height, location.hash].join('|')), '0|');
     await st.evaluate(() => window.__melShell.openSettings()); await st.waitForTimeout(150);
     await st.click('#mel-dock [data-nav=search]'); await st.waitForTimeout(150);
     assert.equal(await st.evaluate(() => document.getElementById('mel-settings').getBoundingClientRect().height), 0, 'dock closes Paramètres');
-    console.log('ok   Paramètres: Preview sections, values read from Spotify/SpotiDuck, toggles via actShuffle/actRepeat, back and dock close it (#mel-settings for the native gear)');
+    console.log('ok   Paramètres (Preview port): 5 original sections, 17 rows, glyphs and badge states; Canvas/autoplay change SF_CONFIG (+AndBridge.setCanvasDisabled), saved; shuffle/repeat/login via Spotify buttons; Accueil active; back/dock close');
     console.log('ALL PAGE TESTS PASS (test data only, not Spotify)');
   } finally { await browser.close(); }
 })().catch(e => { console.error('FAIL ' + e.message); process.exit(1); });

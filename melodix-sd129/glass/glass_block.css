@@ -2336,80 +2336,154 @@ body::after {
 .mel-page {
     padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 230px);
 }
-/* Melodix Paramètres page (Preview layout): hero card, small-caps sections, Glass rows with value pills. */
-.mel-settings__hero {
-    margin: 0 16px 28px;
-    padding: 22px 24px;
-    border: 1px solid rgba(255, 255, 255, 0.10);
-    border-radius: 28px;
-    background: rgba(255, 255, 255, 0.07);
+/* Melodix Paramètres, ported from Melodix Preview GlassScreenStyler.settings / styleSettingRow / glyph / glow:
+   1 dp = 1 CSS px, Android 0xAARRGGBB colours as rgba, "sans-serif-medium" = weight 500. */
+.mel-settings {
+    padding: 0 16px;
 }
-.mel-settings__kicker {
-    margin: 0 0 10px;
-    color: rgba(255, 255, 255, 0.62);
-    font: 600 13px/1.2 system-ui, -apple-system, "Segoe UI", sans-serif;
-    letter-spacing: 0.2em;
+.mel-settings__hero {                                   /* glow(a,0): 0x12 -> 0x05 -> 0 white, radius 20 */
+    margin: 0 0 6px;
+    padding: 16px;
+    border: 0;
+    border-radius: 20px;
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.071), rgba(255, 255, 255, 0.02), rgba(255, 255, 255, 0));
 }
-.mel-settings__claim {
-    margin: 0 0 10px;
-    color: #ffffff;
-    font: 600 28px/1.15 system-ui, -apple-system, "Segoe UI", sans-serif;
-}
-.mel-settings__lead {
+.mel-settings__kicker {                                 /* 12sp, 0x8cffffff, letter-spacing .14 */
     margin: 0;
-    color: var(--mel-text-dim);
-    font: 400 15px/1.3 system-ui, -apple-system, "Segoe UI", sans-serif;
+    color: rgba(255, 255, 255, 0.549);
+    font: 400 12px/1.3 Roboto, system-ui, sans-serif;
+    letter-spacing: 0.14em;
+    white-space: pre;
 }
-.mel-settings__section {
-    margin: 8px 20px 12px;
-    color: rgba(255, 255, 255, 0.62);
-    font: 700 13px/1.2 system-ui, -apple-system, "Segoe UI", sans-serif;
-    letter-spacing: 0.16em;
-    text-transform: uppercase;
+.mel-settings__claim {                                  /* 26sp bold 0xfffafafa, top 8 */
+    margin: 8px 0 0;
+    color: #fafafa;
+    font: 700 26px/1.2 Roboto, system-ui, sans-serif;
 }
-.mel-settings__group {
-    margin: 0 16px 26px;
-    border: 1px solid rgba(255, 255, 255, 0.10);
-    border-radius: 22px;
-    background: rgba(255, 255, 255, 0.06);
-    overflow: hidden;
+.mel-settings__lead {                                   /* 13sp 0x99ffffff, top 6 */
+    margin: 6px 0 0;
+    color: rgba(255, 255, 255, 0.6);
+    font: 400 13px/1.3 Roboto, system-ui, sans-serif;
 }
-.mel-settings__row {
+.mel-settings__section {                                /* eyebrow: 12sp 0x8cffffff .14 uppercase, padding 4/24/4/8 */
+    margin: 0;
+    padding: 24px 4px 8px;
+    color: rgba(255, 255, 255, 0.549);
+    font: 500 12px/1.3 Roboto, system-ui, sans-serif;
+    letter-spacing: 0.14em;
+}
+.mel-settings__row {                                    /* padding 16/12, min 72, glass 0x0f->0x0a r14 stroke 0x14, bottom 8 */
     display: flex;
     align-items: center;
-    gap: 14px;
-    min-height: 64px;
-    padding: 14px 16px;
+    width: 100%;
+    box-sizing: border-box;
+    min-height: 72px;
+    margin: 0 0 8px;
+    padding: 12px 16px;
+    border: 1px solid rgba(255, 255, 255, 0.078);
+    border-radius: 14px;
+    background: linear-gradient(135deg, rgba(255, 255, 255, 0.059), rgba(255, 255, 255, 0.039));
+    color: inherit;
+    text-align: left;
+    font: inherit;
+    -webkit-tap-highlight-color: transparent;
 }
-.mel-settings__row + .mel-settings__row {
-    border-top: 1px solid rgba(255, 255, 255, 0.07);
+button.mel-settings__row:active {                       /* ripple 0x1fffffff */
+    background: linear-gradient(135deg, rgba(255, 255, 255, 0.122), rgba(255, 255, 255, 0.09));
+}
+.mel-settings__icon {                                   /* 40x40, glass 0x1f->0x14 r20, glyph 18sp bold, right 12 */
+    flex: 0 0 40px;
+    width: 40px;
+    height: 40px;
+    margin-right: 12px;
+    display: grid;
+    place-items: center;
+    border-radius: 20px;
+    background: linear-gradient(135deg, rgba(255, 255, 255, 0.122), rgba(255, 255, 255, 0.078));
+    color: #fafafa;
+    font: 700 18px/1 Roboto, system-ui, sans-serif;
 }
 .mel-settings__text {
     flex: 1 1 auto;
     min-width: 0;
+    display: flex;
+    flex-direction: column;
 }
-.mel-settings__title {
-    color: #ffffff;
-    font: 600 16px/1.25 system-ui, -apple-system, "Segoe UI", sans-serif;
+.mel-settings__title {                                  /* 15sp medium 0xfffafafa, 2 lines */
+    color: #fafafa;
+    font: 500 15px/1.3 Roboto, system-ui, sans-serif;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
 }
-.mel-settings__sub {
+.mel-settings__sub {                                    /* 12sp 0x8cffffff, 3 lines */
     margin-top: 2px;
-    color: var(--mel-text-dim);
-    font: 400 13px/1.3 system-ui, -apple-system, "Segoe UI", sans-serif;
+    color: rgba(255, 255, 255, 0.549);
+    font: 400 12px/1.35 Roboto, system-ui, sans-serif;
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
 }
-.mel-settings__value {
+.mel-settings__value {                                  /* badge: 12sp, padding 12/8, r16, max 112, 2 lines */
     flex: 0 0 auto;
-    min-height: 40px;
-    padding: 0 16px;
-    display: inline-grid;
-    place-items: center;
-    border: 1px solid rgba(255, 255, 255, 0.14);
-    border-radius: 20px;
-    background: rgba(255, 255, 255, 0.10);
-    color: #ffffff;
-    font: 700 14px/1 system-ui, -apple-system, "Segoe UI", sans-serif;
+    max-width: 112px;
+    margin-left: 12px;
+    padding: 8px 12px;
+    box-sizing: border-box;
+    border: 1px solid rgba(255, 255, 255, 0.122);
+    border-radius: 16px;
+    background: rgba(255, 255, 255, 0.102);
+    color: rgba(255, 255, 255, 0.9);
+    font: 400 12px/1.3 Roboto, system-ui, sans-serif;
+    text-align: center;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
 }
-span.mel-settings__value {
-    background: transparent;
-    color: rgba(255, 255, 255, 0.72);
+.mel-settings__value[data-state="on"] {                 /* ON: white pill, dark text, no stroke */
+    border-color: transparent;
+    background: #fafafa;
+    color: #0a0a0a;
+}
+.mel-settings__value[data-state="unavailable"] {        /* Indisponible: 0x0d fill, 0x66 text */
+    background: rgba(255, 255, 255, 0.051);
+    color: rgba(255, 255, 255, 0.4);
+}
+/* Background and header of Melodix Preview, sampled on its Paramètres capture: light grey top-left, dark band on
+   the left, grey glow on the right at mid height, navy bottom-left. Shared by every Melodix page. */
+#mel-home,
+#mel-search,
+#mel-results,
+.mel-page {
+    background:
+        radial-gradient(70% 32% at 0% 0%, rgba(112, 112, 114, 0.55), rgba(112, 112, 114, 0) 70%),
+        radial-gradient(60% 30% at 100% 55%, rgba(84, 83, 90, 0.75), rgba(84, 83, 90, 0) 70%),
+        radial-gradient(60% 28% at 0% 82%, rgba(24, 34, 98, 0.85), rgba(24, 34, 98, 0) 70%),
+        radial-gradient(32% 22% at 0% 56%, rgba(6, 4, 18, 0.9), rgba(6, 4, 18, 0) 70%),
+        linear-gradient(180deg, #4a4a4c 0%, #343339 30%, #26252c 55%, #151419 78%, #141418 100%);
+}
+.mel-page-head {
+    gap: 12px;
+    min-height: 56px;
+    margin-bottom: 16px;
+}
+.mel-page-head .mel-logo {
+    flex: 0 0 44px;
+    width: 44px;
+    height: 44px;
+}
+.mel-page-head .mel-logo::after {
+    inset: 8px 5px;
+}
+.mel-page-head__back {
+    flex: 0 0 48px;
+    width: 48px;
+    height: 48px;
+    border-radius: 14px;
+}
+.mel-page-head__title {
+    font: 500 24px/1.2 Roboto, system-ui, sans-serif;
 }
