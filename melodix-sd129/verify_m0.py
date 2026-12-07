@@ -466,15 +466,24 @@ def settings_glass_text(t):
     return t[:start] + block + t[end:]
 
 
+# Classic build (no Glass layer): these files must stay byte-identical to SpotiDuck 1.2.9 after the rename.
+CLASSIC_PRISTINE = {CSS, I51, AI0, COLORS, SETTINGS_LAYOUT, SETTINGS_BUTTON, "res/values/styles.xml"}
+
+
 def verify(mode, ref_root, cand_root, repo):
     errors, identical = [], 0
     ref, cand = files(ref_root), files(cand_root)
-    expected_new = {"res/drawable-nodpi/melodix_launcher_foreground.webp", SHELL_ASSET}
+    expected_new = {"res/drawable-nodpi/melodix_launcher_foreground.webp"}
     if set(cand) - set(ref) != expected_new or set(ref) - set(cand):
         errors.append(f"file set: unexpected new {sorted(set(cand) - set(ref) - expected_new)[:10]} missing {sorted(set(ref) - set(cand))[:10]}")
     for rel in sorted(set(ref) & set(cand)):
         r, c = norm(rel, ref[rel].read_bytes()), strip_defaults(rel, cand[rel].read_bytes())
-        if rel in SMALI:
+        if rel in CLASSIC_PRISTINE:
+            if r != c:
+                errors.append(f"{rel}: must be SpotiDuck 1.2.9 unchanged in the classic build")
+            else:
+                identical += 1
+        elif rel in SMALI:
             check_smali(rel, r.decode(), c.decode(), errors)
         elif rel == "AndroidManifest.xml":
             check_manifest(r, c, errors)

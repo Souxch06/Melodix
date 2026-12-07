@@ -417,10 +417,8 @@ def main():
     updater_off(root)
     melodix_data_names(root)
     branding(root, repo)
-    append_glass(root, repo)
-    inject_shell(root, repo)
-    settings_glass(root)
-    gear_settings(root)
+    # Classic build: no Glass layer. SpotiDuck's own Spotify web UI (official Spotify web player) stays as shipped.
+    # append_glass / inject_shell / settings_glass / gear_settings are kept in this file but not called.
     print(f"M0 prepared: {PREVIEW} versionCode {code} from SpotiDuck 1.2.9 ({SOURCE_APK_SHA256[:12]})")
 
 

@@ -74,23 +74,13 @@ MUTANTS = {
     "Glass block altered": lambda r: append(r / "assets/css_hacks.css", b"/* extra */\n"),
     "Glass block hides an element": lambda r: append(r / "assets/css_hacks.css", b".mel-x{display:none}\n"),
     # M1-integration: the i51 injection and the shell asset, nothing else.
-    "shell injection asset name changed": lambda r: edit(r / "smali/i51.smali", '"native_ui_shell.js"', '"native_ui_shel.js"'),
     "extra instruction in i51": lambda r: edit(r / "smali/i51.smali", "sput-boolean v8, Lcom/melodix/music/AppSingleton;->D:Z", "sput-boolean v7, Lcom/melodix/music/AppSingleton;->D:Z"),
-    "shell writes the playback state": lambda r: append(r / "assets/native_ui_shell.js", b"\nwindow.playing = true;\n"),
-    "shell reaches the native bridge": lambda r: append(r / "assets/native_ui_shell.js", b"\nAndBridge.recMediaStatus('{}');\n"),
-    "Settings style changed beyond the Glass colours": lambda r: edit(r / "res/values/styles.xml", '<item name="android:windowLightStatusBar">false</item>', '<item name="android:windowLightStatusBar">true</item>'),
-    "Settings button drawable changed": lambda r: edit(r / "res/drawable/waves_white_bg.xml", "#ff434347", "#ff434348"),
-    "main layout changed beyond the Settings button": lambda r: edit(r / "res/layout/activity_main.xml", 'android:layout_marginEnd="16.0dip"', 'android:layout_marginEnd="17.0dip"'),
-    "gear placement edit altered": lambda r: gear_mutant(r),
-    "another colour changed": lambda r: edit(r / "res/values/colors.xml", '<color name="teal_200">#ffd9d9de</color>', '<color name="teal_200">#ff00ff00</color>'),
-    "gear routing altered": lambda r: edit(r / "smali/ai0.smali", '"#mel-settings"', '"#mel-other"'),
     "player layout rule re-added": lambda r: append(r / "assets/css_hacks.css", b"\n#sf-fs-player{display:flex !important;flex-direction:column !important}\n"),
 }
 SKIPPED_STEPS = {
     "Firebase left on": "firebase_off",
     "SpotiDuck updater left on": "updater_off",
     "SpotiDuck prefs/session names": "melodix_data_names",
-    "Glass Settings colours missing": "settings_glass",
 }
 
 
