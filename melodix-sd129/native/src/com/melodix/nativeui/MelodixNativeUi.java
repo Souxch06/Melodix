@@ -146,6 +146,14 @@ public final class MelodixNativeUi {
         android.util.Log.i("MelodixNativeUi", "root added to content: " + (content != null));
         root.requestApplyInsets();
         renderHome(null);
+        // Diagnostic: real sizes after layout (logged for the CI evidence).
+        root.post(new Runnable() { @Override public void run() {
+            android.util.Log.i("MelodixNativeUi", "layout root=" + root.getWidth() + "x" + root.getHeight()
+                    + " vis=" + root.getVisibility() + " parent=" + (root.getParent() == null ? "none" : root.getParent().getClass().getSimpleName())
+                    + " scroll=" + ((View) pageArea).getWidth() + "x" + ((View) pageArea).getHeight()
+                    + " home=" + homeContent.getWidth() + "x" + homeContent.getHeight() + " children=" + homeContent.getChildCount()
+                    + " rootIndex=" + (root.getParent() instanceof ViewGroup ? ((ViewGroup) root.getParent()).indexOfChild(root) + "/" + ((ViewGroup) root.getParent()).getChildCount() : -1));
+        } });
     }
 
     private void pageAreaTop(int top) { if (homeContent != null) homeContent.setPadding(0, top + dp(8), 0, dp(170)); }
