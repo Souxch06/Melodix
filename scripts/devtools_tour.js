@@ -37,6 +37,7 @@ const STATE = `(() => JSON.stringify({
   detailButtons: document.querySelectorAll('#mel-detail .mel-detail__btn').length,
   settings: !!document.getElementById('mel-settings') && document.getElementById('mel-settings').getBoundingClientRect().height > 0,
   hash: location.hash,
+  dockActive: (document.querySelector('#mel-dock [aria-current=page]') || {}).dataset ? document.querySelector('#mel-dock [aria-current=page]').dataset.nav : null,
   settingsSections: [...document.querySelectorAll('.mel-settings__section')].map(e => e.textContent),
   miniIdle: document.getElementById('mel-mini') ? document.getElementById('mel-mini').getAttribute('data-idle') : null,
   results: !!document.getElementById('mel-results') && document.getElementById('mel-results').getBoundingClientRect().height > 0,

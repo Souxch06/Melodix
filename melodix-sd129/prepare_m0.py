@@ -235,7 +235,7 @@ def append_glass(root, repo):
 # playlist_sort.js, with the same g9.e + evaluateJavascript pattern as the existing injections.
 # The asset is components.js followed by native_ui_shell.js (the shell uses window.MelodixUi).
 SHELL_PARTS = ("melodix-sd129/glass/components.js", "melodix-sd129/glass/native_ui_shell.js")
-SHELL_SHA256 = "3b09181d93dc388d24a15c375843f220770852449de5180a79aa18c99ecf276d"
+SHELL_SHA256 = "904539b760c4a4246cb7d185dd0a0c9c9a9184157376d4284c4c824eea7de9fd"
 SHELL_LOAD = """    const-string v1, "native_ui_shell.js"
     invoke-static {v1}, Lg9;->e(Ljava/lang/String;)Ljava/lang/String;
     move-result-object v1

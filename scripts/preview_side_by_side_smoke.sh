@@ -193,6 +193,15 @@ if [ -n "$gb" ]; then
   adb shell input tap $(( (gx1 + gx2) / 2 )) $(( (gy1 + gy2) / 2 )); sleep 4
   adb exec-out screencap -p > "$out/glass-parametres.png"; tour state > "$out/glass-parametres.json"
   echo "glass parametres (gear tap 1): $(cat "$out/glass-parametres.json")" >> "$out/result.txt"
+  # A real setting interaction: Accueil › Ouvrir closes Paramètres and returns to the Home.
+  sx=$(devtools rect ".mel-settings__group:last-of-type .mel-settings__value")
+  if [ "${sx:-none}" != none ] && [ "$sx" != "no process" ]; then
+    adb shell input tap $(( ${sx% *} + ${wx:-0} )) $(( ${sx#* } + ${wy:-0} )); sleep 4
+    tour state > "$out/glass-parametres-ouvrir.json"
+    echo "glass parametres > Accueil Ouvrir: $(cat "$out/glass-parametres-ouvrir.json")" >> "$out/result.txt"
+  else echo "glass parametres: Accueil row not found ($sx)" >> "$out/result.txt"; fi
+  adb shell input tap $(( (gx1 + gx2) / 2 )) $(( (gy1 + gy2) / 2 )); sleep 4
+  echo "glass parametres reopened: $(tour state)" >> "$out/result.txt"
   adb shell input tap $(( (gx1 + gx2) / 2 )) $(( (gy1 + gy2) / 2 )); sleep 5
   adb exec-out screencap -p > "$out/glass-native-settings.png"
   echo "gear tap 2 resumed: $(adb shell dumpsys activity activities | grep -m1 -oE 'topResumedActivity[^}]*|mResumedActivity[^}]*')" >> "$out/result.txt"

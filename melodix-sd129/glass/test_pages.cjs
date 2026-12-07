@@ -76,7 +76,8 @@ const playlist = `<!doctype html><meta charset="utf-8"><body><main><section><div
       sections: [...document.querySelectorAll('.mel-settings__section')].map(e => e.textContent),
       values: Object.fromEntries([...document.querySelectorAll('.mel-settings__row')].map(r => [r.querySelector('.mel-settings__title').textContent, r.querySelector('.mel-settings__value').textContent])) }));
     assert.equal(so.shown, true); assert.equal(so.hash, '#mel-settings');
-    assert.deepEqual(so.sections, ['Compte et connexion', 'Préférences de lecture', 'Spotify', 'Apparence et thème', 'Avancé']);
+    assert.deepEqual(so.sections, ['Compte et connexion', 'Préférences de lecture', 'Spotify', 'Notifications', 'Apparence et thème', 'Accueil']);
+    assert.equal(await st.evaluate(() => document.querySelector('#mel-dock [aria-current=page]').dataset.nav), 'home', 'Accueil stays active in Paramètres');
     assert.equal(so.values['État de la connexion Spotify'], 'Se connecter');
     assert.equal(so.values['Lecture aléatoire'], 'ON'); assert.equal(so.values['Répétition'], 'OFF');
     assert.equal(so.values['Bibliothèque'], 'Non chargée');

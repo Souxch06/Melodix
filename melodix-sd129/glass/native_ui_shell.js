@@ -519,6 +519,7 @@
     var user = userWidget(), name = user ? (user.getAttribute('aria-label') || '').trim() : '';
     var login = document.querySelector('[data-testid="login-button"]');
     var lib = window.mediaLib, shuffle = readToggle('control-button-shuffle'), repeat = readToggle('control-button-repeat');
+    var homeCount = home ? home.querySelectorAll('.mel-section').length : 0;
     var count = lib ? LIB_TABS.reduce(function (n, t) { return n + (Array.isArray(lib[t[0]]) ? lib[t[0]].length : 0); }, 0) : null;
     return [
       ['Compte et connexion', 'État de la connexion Spotify', user ? 'Session du lecteur web Spotify ouverte sur cet appareil.' : 'Aucune session Spotify ouverte sur cet appareil.',
@@ -531,8 +532,11 @@
       ['Spotify', 'Bibliothèque', count === null ? 'Pas encore chargée par SpotiDuck.' : count + ' éléments chargés par SpotiDuck.', count === null ? 'Non chargée' : 'Chargée', null],
       ['Spotify', 'Rechercher sur Spotify', 'Ouvre la recherche Spotify.', 'Ouvrir', function () { closeSettings(); navigate('/search'); }],
       ['Spotify', 'Compte Spotify en ligne', 'Réglages du compte, qualité audio et confidentialité, gérés par Spotify.', 'Ouvrir', function () { closeSettings(); location.assign('https://www.spotify.com/account/overview/'); }],
+      ['Notifications', 'Notifications de Melodix', 'L’autorisation se gère dans les réglages Android de l’application (Applications › Melodix › Notifications).', 'Réglages système', null],
       ['Apparence et thème', 'Thème actuel', 'Melodix Glass, identité sombre.', 'Sombre', null],
-      ['Avancé', 'Réglages avancés Melodix', 'Profils, service, lecteur, apparence : touchez l’engrenage en haut à droite.', '⚙', null]
+      ['Apparence et thème', 'Réglages avancés Melodix', 'Profils, service, lecteur, apparence : touchez l’engrenage en haut à droite.', '⚙', null],
+      ['Accueil', 'Contenu de l’accueil', homeCount ? homeCount + ' sections Spotify affichées sur l’accueil.' : 'Le contenu Spotify de l’accueil n’est pas encore chargé.',
+        homeCount ? 'Ouvrir' : 'En attente', function () { closeSettings(); navigate('/'); }]
     ];
   }
   function renderSettings() {
@@ -724,7 +728,8 @@
       if (ssig !== lastSettingsSig) { lastSettingsSig = ssig; renderSettings(); }
     }
     var showLib = !settingsOpen && (libOpen || path.indexOf('/collection') === 0);
-    var now = settingsOpen ? {} : { home: onHome() && !showLib, search: path.indexOf('/search') === 0 && !showLib, library: showLib };
+    // Paramètres is reached from the Home's gear: the Accueil tab stays active there.
+    var now = settingsOpen ? { home: true } : { home: onHome() && !showLib, search: path.indexOf('/search') === 0 && !showLib, library: showLib };
     dock.querySelectorAll('button').forEach(function (b) { setAttr(b, 'aria-current', now[b.getAttribute('data-nav')] ? 'page' : null); });
     setAttr(home, 'hidden', onHome() && !showLib ? null : '');
     setAttr(search, 'hidden', onSearchHome() && !showLib ? null : '');
