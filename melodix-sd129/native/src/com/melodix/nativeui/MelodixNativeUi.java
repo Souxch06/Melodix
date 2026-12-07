@@ -79,6 +79,7 @@ public final class MelodixNativeUi {
 
     /** Called once at the end of MainActivity.onCreate (smali hook). */
     public static void attach(final Activity a) {
+        android.util.Log.i("MelodixNativeUi", "attach");
         final MelodixNativeUi ui = new MelodixNativeUi(a);
         a.getWindow().getDecorView().post(new Runnable() { @Override public void run() { ui.build(); ui.tick(); } });
     }
@@ -99,6 +100,7 @@ public final class MelodixNativeUi {
 
     // ---------------------------------------------------------------- layout
     private void build() {
+        android.util.Log.i("MelodixNativeUi", "build");
         ViewGroup content = (ViewGroup) activity.findViewById(android.R.id.content);
         root = new FrameLayout(activity);
         root.setTag("melodix-native-ui");
@@ -137,6 +139,7 @@ public final class MelodixNativeUi {
         });
         root.setVisibility(View.VISIBLE); // Home shows at once; tick/showWeb decide afterwards
         content.addView(root, new FrameLayout.LayoutParams(-1, -1));
+        android.util.Log.i("MelodixNativeUi", "root added to content: " + (content != null));
         root.requestApplyInsets();
         renderHome(null);
     }
