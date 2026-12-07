@@ -30,6 +30,10 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.EditText;
+import android.net.Uri;
+import android.view.KeyEvent;
+import android.view.inputmethod.EditorInfo;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -64,6 +68,10 @@ public final class MelodixNativeUi {
     private FrameLayout root;
     private LinearLayout homeContent;
     private View pageArea;
+    private LinearLayout searchPane, searchResults;
+    private EditText searchInput;
+    private TextView searchStatus;
+    private int searchToken;
     private LinearLayout mini;
     private ImageView miniArt;
     private TextView miniTitle, miniArtist;
@@ -116,6 +124,9 @@ public final class MelodixNativeUi {
         scroll.addView(homeContent, new ScrollView.LayoutParams(-1, -2));
         pageArea = scroll;
         root.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
+        searchPane = buildSearchPane();
+        searchPane.setVisibility(View.GONE);
+        root.addView(searchPane, new FrameLayout.LayoutParams(-1, -1));
 
         // Bottom gradient under the mini-player and the bar (Spotify MainLayout bottom_gradient).
         View fade = new View(activity);
@@ -156,7 +167,10 @@ public final class MelodixNativeUi {
         } });
     }
 
-    private void pageAreaTop(int top) { if (homeContent != null) homeContent.setPadding(0, top + dp(8), 0, dp(170)); }
+    private void pageAreaTop(int top) {
+        if (homeContent != null) homeContent.setPadding(0, top + dp(8), 0, dp(170));
+        if (searchPane != null) searchPane.setPadding(dp(16), top + dp(8), dp(16), 0);
+    }
 
     private TextView text(String s, float sp, int color, boolean bold) {
         TextView t = new TextView(activity);
@@ -305,7 +319,8 @@ public final class MelodixNativeUi {
         tab = t;
         paintNav();
         if (TAB_HOME.equals(t)) { navigate("/"); showWeb(false); }
-        else { navigate(TAB_SEARCH.equals(t) ? "/search" : "/collection"); showWeb(true); } // not migrated yet: Spotify page
+        else if (TAB_SEARCH.equals(t)) { showWeb(false); }
+        else { navigate("/collection"); showWeb(true); } // not migrated yet: Spotify page
     }
 
     /**
@@ -316,7 +331,8 @@ public final class MelodixNativeUi {
     private void showWeb(boolean show) {
         View wv = webContainer();
         if (wv != null) wv.setVisibility(show ? View.VISIBLE : View.GONE);
-        pageArea.setVisibility(show ? View.GONE : View.VISIBLE); // was always GONE: native content never showed
+        pageArea.setVisibility(show || !TAB_HOME.equals(tab) ? View.GONE : View.VISIBLE);
+        if (searchPane != null) searchPane.setVisibility(!show && TAB_SEARCH.equals(tab) ? View.VISIBLE : View.GONE);
         root.setVisibility(show ? View.GONE : View.VISIBLE);
         root.setBackgroundColor(BG);
         root.setClickable(!show);
@@ -356,6 +372,104 @@ public final class MelodixNativeUi {
             + "var lib=window.mediaLib,pls=lib&&Array.isArray(lib.playlists)?lib.playlists.filter(function(p){return p&&p.name&&p.id;}).slice(0,7):[];"
             + "return JSON.stringify({user:user,login:login,shelves:sh,quick:pls.map(function(p){var m=/^spotify:playlist:(\\w+)$/.exec(p.id);"
             + "return {t:p.name,i:p.image||'',h:m?'/playlist/'+m[1]:''};}).filter(function(p){return p.h;})});})()";
+
+    // ---------------------------------------------------------------- Search (native input, results read from Spotify's page)
+    private LinearLayout buildSearchPane() {
+        LinearLayout p = new LinearLayout(activity);
+        p.setOrientation(LinearLayout.VERTICAL);
+        p.setBackgroundColor(BG);
+        searchInput = new EditText(activity);
+        searchInput.setSingleLine(true);
+        searchInput.setHint("Que voulez-vous \u00e9couter ?");
+        searchInput.setHintTextColor(0xff6a6a6a);
+        searchInput.setTextColor(0xff121212);
+        searchInput.setTextSize(16);
+        searchInput.setPadding(dp(16), 0, dp(16), 0);
+        searchInput.setBackground(round(0xffffffff, 4));
+        searchInput.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
+        searchInput.setOnEditorActionListener(new TextView.OnEditorActionListener() {
+            @Override public boolean onEditorAction(TextView v, int actionId, KeyEvent e) {
+                if (actionId != EditorInfo.IME_ACTION_SEARCH) return false;
+                String q = v.getText().toString().trim();
+                if (!q.isEmpty()) runSearch(q);
+                return true;
+            }
+        });
+        p.addView(searchInput, new LinearLayout.LayoutParams(-1, dp(48)));
+        searchStatus = text("", 14, SUBDUED, false);
+        searchStatus.setSingleLine(false);
+        searchStatus.setPadding(0, dp(16), 0, dp(8));
+        p.addView(searchStatus);
+        searchResults = new LinearLayout(activity);
+        searchResults.setOrientation(LinearLayout.VERTICAL);
+        searchResults.setPadding(0, 0, 0, dp(170));
+        ScrollView sc = new ScrollView(activity);
+        sc.setVerticalScrollBarEnabled(false);
+        sc.addView(searchResults, new ScrollView.LayoutParams(-1, -2));
+        p.addView(sc, new LinearLayout.LayoutParams(-1, 0, 1f));
+        return p;
+    }
+
+    private void runSearch(final String q) {
+        final int tok = ++searchToken;
+        searchResults.removeAllViews();
+        searchStatus.setText("Recherche \u00ab " + q + " \u00bb\u2026");
+        navigate("/search/" + Uri.encode(q)); // SpotiDuck's WebView runs Spotify's own search; the page is hidden
+        pollSearch(tok, q, 0);
+    }
+
+    private void pollSearch(final int tok, final String q, final int n) {
+        js(SEARCH_JS, new ValueCallback<String>() {
+            @Override public void onReceiveValue(String v) {
+                if (tok != searchToken) return;
+                JSONArray a = parseArray(v);
+                if (a != null && a.length() > 0) { renderSearch(a); searchStatus.setText(""); return; }
+                if (n < 12) main.postDelayed(new Runnable() { @Override public void run() { pollSearch(tok, q, n + 1); } }, 1000);
+                else searchStatus.setText("Aucun r\u00e9sultat Spotify pour \u00ab " + q + " \u00bb (d\u00e9lai d\u00e9pass\u00e9).");
+            }
+        });
+    }
+
+    private static JSONArray parseArray(String v) {
+        try {
+            if (v == null || "null".equals(v)) return null;
+            return new JSONArray(new JSONArray("[" + v + "]").getString(0));
+        } catch (Exception e) { return null; }
+    }
+
+    private void renderSearch(JSONArray a) {
+        searchResults.removeAllViews();
+        for (int i = 0; i < a.length(); i++) {
+            JSONObject r = a.optJSONObject(i);
+            if (r == null) continue;
+            final String href = r.optString("h");
+            LinearLayout row = new LinearLayout(activity);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(0, dp(8), 0, dp(8));
+            ImageView img = new ImageView(activity);
+            img.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            load(img, r.optString("i"), 56);
+            row.addView(img, new LinearLayout.LayoutParams(dp(56), dp(56)));
+            LinearLayout col = new LinearLayout(activity);
+            col.setOrientation(LinearLayout.VERTICAL);
+            col.addView(text(r.optString("t"), 16, TEXT, false));
+            col.addView(text(r.optString("s"), 13, SUBDUED, false));
+            LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(0, -2, 1f);
+            cp.leftMargin = dp(12);
+            row.addView(col, cp);
+            row.setClickable(true);
+            row.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { open(href); } });
+            searchResults.addView(row, new LinearLayout.LayoutParams(-1, -2));
+        }
+    }
+
+    // Spotify's own search page: result cards with their link, title, subtitle and cover (read only, nothing invented).
+    private static final String SEARCH_JS = "(function(){var seen={},out=[];document.querySelectorAll('main a[href]').forEach(function(a){"
+            + "var h=a.getAttribute('href')||'';if(!/^\\/(track|album|artist|playlist|show)\\//.test(h)||seen[h]||out.length>=30)return;seen[h]=1;"
+            + "var card=a.closest('[data-encore-id=card]')||a.closest('[role=row]')||a.parentElement;"
+            + "var lines=card?card.innerText.split('\\n').map(function(x){return x.trim()}).filter(Boolean):[];"
+            + "var img=card&&card.querySelector('img');out.push({h:h,t:lines[0]||a.textContent.trim(),s:lines[1]||'',i:img?img.src:''});});"
+            + "return JSON.stringify(out);})()";
 
     private void tick() {
         js(STATE_JS, new ValueCallback<String>() {
