@@ -147,6 +147,13 @@ def check_smali(rel, ref, cand, errors):
     if hits != count:
         errors.append(f"{rel}: expected {count} substituted lines in 1.2.9, found {hits}")
     r, c = collections.Counter(lines(ref)), collections.Counter(lines(cand))
+    if rel.endswith("MainActivity.smali"):
+        # The gear edit leaves :cond_6 unused; a rebuilt APK renumbers the later cond labels. Compare the
+        # instructions with label names folded; the positional check below pins the edit itself.
+        fold = lambda counter: collections.Counter(
+            re.sub(r":cond_\w+", ":cond", k) for k in counter.elements() if not re.fullmatch(r":cond_\w+", k))
+        r, c = fold(r), fold(c)
+        exp_removed, exp_added = fold(exp_removed), fold(exp_added)
     if r - c != exp_removed or c - r != exp_added:
         errors.append(f"{rel}: unexpected change\n  removed {dict(r - c)}\n  added {dict(c - r)}")
     if rel.endswith("MainActivity.smali"):
