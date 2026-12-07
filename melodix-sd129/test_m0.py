@@ -68,7 +68,8 @@ MUTANTS = {
     # M1-integration: the i51 injection and the shell asset, nothing else.
     "shell injection asset name changed": lambda r: edit(r / "smali/i51.smali", '"native_ui_shell.js"', '"native_ui_shel.js"'),
     "extra instruction in i51": lambda r: edit(r / "smali/i51.smali", "sput-boolean v8, Lcom/melodix/music/AppSingleton;->D:Z", "sput-boolean v7, Lcom/melodix/music/AppSingleton;->D:Z"),
-    "shell with a playback command": lambda r: append(r / "assets/native_ui_shell.js", b"\nactPlayPause(true);\n"),
+    "shell writes the playback state": lambda r: append(r / "assets/native_ui_shell.js", b"\nwindow.playing = true;\n"),
+    "shell reaches the native bridge": lambda r: append(r / "assets/native_ui_shell.js", b"\nAndBridge.recMediaStatus('{}');\n"),
     "Settings style changed beyond the Glass colours": lambda r: edit(r / "res/values/styles.xml", '<item name="android:windowLightStatusBar">false</item>', '<item name="android:windowLightStatusBar">true</item>'),
     "Settings button drawable changed": lambda r: edit(r / "res/drawable/waves_white_bg.xml", "#cc1a1730", "#cc1a1731"),
     "player layout rule re-added": lambda r: append(r / "assets/css_hacks.css", b"\n#sf-fs-player{display:flex !important;flex-direction:column !important}\n"),

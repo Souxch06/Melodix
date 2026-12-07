@@ -46,13 +46,13 @@ const page_html = (extra, widgetStyle = '') => `<!doctype html><body>
 
     // 3. opening: the first visible candidate wins (widget before bar)
     const b = await open(page_html('<div data-testid="now-playing-widget" style="height:40px"></div>'));
-    await b.click('#mel-mini');
+    await b.click('#mel-mini .mel-mini__open');
     assert.deepEqual(await b.evaluate(() => window.opened), ['now-playing-widget'], 'widget is preferred');
     console.log('ok   expanded player opens through now-playing-widget when present');
 
     // 4. widget and cover art hidden: falls back to the bar; nothing is clicked when nothing is visible
     const c = await open(page_html('<style>[data-testid=now-playing-bar]{min-height:40px}</style><div data-testid="cover-art-image" style="height:0;overflow:hidden"></div>', 'height:0;overflow:hidden'));
-    await c.click('#mel-mini');
+    await c.click('#mel-mini .mel-mini__open');
     const got = await c.evaluate(() => window.opened); assert.deepEqual(got, ['now-playing-bar'], 'hidden candidates are skipped: ' + JSON.stringify(got));
     console.log('ok   a hidden candidate is skipped and the bar is used');
     console.log('ALL SHELL EVENT TESTS PASS');

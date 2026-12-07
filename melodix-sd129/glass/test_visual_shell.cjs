@@ -41,9 +41,9 @@ const PAGE = '<!doctype html><meta name="viewport" content="width=device-width,i
     assert.ok(s.buttonHeights.every(h => h >= 44), '44px touch targets: ' + s.buttonHeights);
     assert.deepEqual(s.active, ['page', null, null], 'Accueil is the active item on /');
     assert.equal(s.miniText, 'Titre de testArtiste de test', 'title and artist lines from the widget');
-    assert.equal(s.miniH, 76);
+    assert.equal(s.miniH, 84);
     console.log('ok   dock: fixed rounded bar, backdrop blur, bottom gap ' + s.bottomGap + 'px, touch targets ' + s.buttonHeights.join('/') + 'px');
-    console.log('ok   mini-player: 76px, title and artist from the bar, Accueil active on /');
+    console.log('ok   mini-player: 84px, title and artist from the bar, Accueil active on /');
     await page.screenshot({ path: path.join(outDir, 'shell-fixture-390x844.png') });
     console.log('ok   screenshot written (fixture only, not Spotify)');
     console.log('ALL VISUAL SHELL TESTS PASS');

@@ -1744,3 +1744,89 @@ body::after {
     font-weight: 400;
     font-size: 16px;
 }
+/* Mini-player with SpotiDuck's controls (prev / play-pause / next) and a seekable progress line. */
+#mel-mini {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    height: 84px;
+    padding: 0 10px 8px 10px;
+    overflow: hidden;
+}
+.mel-mini__open {
+    display: flex;
+    flex: 1 1 auto;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+    min-height: 56px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    text-align: left;
+}
+.mel-mini__art {
+    flex-basis: 56px;
+    width: 56px;
+    height: 56px;
+    border-radius: 10px;
+}
+.mel-mini__controls {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: 2px;
+}
+.mel-mini__btn {
+    display: grid;
+    place-items: center;
+    width: 48px;
+    height: 48px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    color: #ffffff;
+    -webkit-tap-highlight-color: transparent;
+}
+.mel-mini__btn svg {
+    width: 32px;
+    height: 32px;
+    fill: currentColor;
+}
+.mel-mini__btn--play {
+    width: 56px;
+    height: 56px;
+    background: #f2f2f2;
+    color: #121214;
+}
+.mel-mini__btn:active {
+    transform: scale(0.92);
+}
+.mel-mini__progress {
+    position: absolute;
+    left: 24px;
+    right: 24px;
+    bottom: 6px;
+    height: 4px;
+    border-radius: 2px;
+    background: rgba(255, 255, 255, 0.18);
+}
+.mel-mini__progress::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: -14px;
+    bottom: -8px;
+}
+.mel-mini__fill {
+    height: 100%;
+    width: 0;
+    border-radius: 2px;
+    background: #f2f2f2;
+}
+#mel-mini {
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 92px);
+}

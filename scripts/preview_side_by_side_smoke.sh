@@ -137,7 +137,8 @@ tour watch 20 https://open.spotify.com/search > "$out/glass-search-direct-watch.
 adb exec-out screencap -p > "$out/glass-search-direct.png"; tour state > "$out/glass-search-direct.json"
 echo "glass search direct: $(cat "$out/glass-search-direct.json") watch: $(head -c 2500 "$out/glass-search-direct-watch.json")" >> "$out/result.txt"
 tour navigate https://open.spotify.com/ > /dev/null; sleep 15
-if adb shell dumpsys input_method | grep -q "mInputShown=true"; then adb shell input keyevent 4; sleep 2; echo "keyboard closed before the dock taps" >> "$out/result.txt"; fi
+# No test-side keyboard closing: the shell itself must keep the dock usable. Record the IME state seen.
+echo "ime before dock taps: $(adb shell dumpsys input_method | grep -oE '(mInputShown|mIsInputViewShown|isInputViewShown|mShowRequested)=[a-z]+' | sort -u | tr '\n' ' ')" >> "$out/result.txt"
 for nav in search library home; do
   xy=$(devtools rect "#mel-dock [data-nav=$nav]")
   if [ -n "$wv" ] && [ "${xy:-none}" != none ] && [ "$xy" != "no process" ]; then

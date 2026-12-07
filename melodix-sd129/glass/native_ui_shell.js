@@ -16,6 +16,8 @@
   var OPEN = ['[data-testid="now-playing-widget"]', '[data-testid="cover-art-image"]', '[data-testid="now-playing-bar"]'];
   var BAR = '[data-testid="now-playing-bar"]';
   var LINKS = 'a[href*="/playlist/"],a[href*="/album/"],a[href*="/artist/"],a[href*="/show/"],a[href*="/episode/"]';
+  var PLAY_ICON = 'M8 5v14l11-7z', PAUSE_ICON = 'M6 19h4V5H6zm8-14v14h4V5z';
+  var miniOpen = null, miniPlay = null, miniBar = null, miniFill = null;
   var dock = null, mini = null, home = null, queued = false, lastText = null, lastHomeSig = null;
 
   function visibleEl(el) { var r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; }
@@ -25,6 +27,23 @@
       if (el && visibleEl(el)) return el;
     }
     return null;
+  }
+  function svgIcon(d) {
+    var svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('aria-hidden', 'true');
+    var path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    path.setAttribute('d', d);
+    svg.appendChild(path);
+    return svg;
+  }
+  // Spotify's progress slider: the same element SpotiDuck reads for window.position / window.duration.
+  function range() { return document.querySelector('div[data-testid=playback-progressbar] input[type=range]'); }
+  // Playing state as SpotiDuck sees it: its window.playing, else Spotify's play/pause button label.
+  function isPlaying() {
+    if (typeof window.playing === 'boolean') return window.playing;
+    var pb = document.querySelector('button[data-testid="control-button-playpause"]');
+    return !!pb && /pause/i.test(pb.getAttribute('aria-label') || '');
   }
   function onHome() { return location.pathname === '/' || location.pathname === '/home'; }
   // Navigation through Spotify's own router: click a matching link or button if the page has one,
@@ -195,14 +214,52 @@
       b.addEventListener('click', function () { navigate(NAV[n[0]].path, NAV[n[0]].sel); });
       dock.appendChild(b);
     });
-    mini = document.createElement('button');
+    mini = document.createElement('div');
     mini.id = 'mel-mini';
-    mini.type = 'button';
-    mini.setAttribute('aria-label', 'Ouvrir le lecteur');
-    mini.addEventListener('click', openPlayer);
+    mini.setAttribute('role', 'group');
+    mini.setAttribute('aria-label', 'Lecture en cours');
+    miniOpen = document.createElement('button');
+    miniOpen.type = 'button';
+    miniOpen.className = 'mel-mini__open';
+    miniOpen.setAttribute('aria-label', 'Ouvrir le lecteur');
+    miniOpen.addEventListener('click', openPlayer);
+    var ctl = document.createElement('div');
+    ctl.className = 'mel-mini__controls';
+    // SpotiDuck's own playback commands (spotify_bridge.js); the shell never changes the playback state itself.
+    [['prev', 'Précédent', 'M6 6h2v12H6zm3.5 6 8.5 6V6z', function (e) { if (window.actSkipBack) window.actSkipBack(e); }],
+     ['play', 'Lecture', PLAY_ICON, function (e) { if (window.actPlayPause) window.actPlayPause(null, e); }],
+     ['next', 'Suivant', 'M6 18l8.5-6L6 6zM16 6v12h2V6z', function (e) { if (window.actSkipForward) window.actSkipForward(e); }]
+    ].forEach(function (c) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'mel-mini__btn mel-mini__btn--' + c[0];
+      b.setAttribute('aria-label', c[1]);
+      b.appendChild(svgIcon(c[2]));
+      b.addEventListener('click', c[3]);
+      ctl.appendChild(b);
+      if (c[0] === 'play') miniPlay = b;
+    });
+    miniBar = document.createElement('div');
+    miniBar.className = 'mel-mini__progress';
+    miniBar.setAttribute('role', 'slider');
+    miniBar.setAttribute('aria-label', 'Position de lecture');
+    miniFill = document.createElement('div');
+    miniFill.className = 'mel-mini__fill';
+    miniBar.appendChild(miniFill);
+    miniBar.addEventListener('click', function (e) {
+      var r = range(), box = miniBar.getBoundingClientRect();
+      if (!r || !window.actSeek || box.width <= 0) return;
+      var max = +r.getAttribute('max') || 0;
+      if (max > 0) window.actSeek(Math.round(Math.max(0, Math.min(1, (e.clientX - box.left) / box.width)) * max));
+    });
+    mini.appendChild(miniOpen);
+    mini.appendChild(ctl);
+    mini.appendChild(miniBar);
     document.body.appendChild(home);
     document.body.appendChild(mini);
     document.body.appendChild(dock);
+    dock.addEventListener('pointerdown', releaseKeyboard, true);
+    mini.addEventListener('pointerdown', releaseKeyboard, true);
   }
   function setAttr(el, name, value) {
     if (value === null) { if (el.hasAttribute(name)) el.removeAttribute(name); }
@@ -227,17 +284,29 @@
       var ti = document.createElement('span'); ti.className = 'mel-mini__title'; ti.textContent = lines[0] || '';
       var ar = document.createElement('span'); ar.className = 'mel-mini__artist'; ar.textContent = lines[1] || '';
       t.appendChild(ti); t.appendChild(ar);
-      mini.replaceChildren(art, t);
+      miniOpen.replaceChildren(art, t);
     }
+    var playing = isPlaying();
+    if (miniPlay.getAttribute('data-state') !== (playing ? 'playing' : 'paused')) {
+      miniPlay.setAttribute('data-state', playing ? 'playing' : 'paused');
+      miniPlay.setAttribute('aria-label', playing ? 'Pause' : 'Lecture');
+      miniPlay.replaceChildren(svgIcon(playing ? PAUSE_ICON : PLAY_ICON));
+    }
+    var r = range(), max = r ? +r.getAttribute('max') || 0 : 0, pos = r ? +r.getAttribute('value') || 0 : 0;
+    var pct = max > 0 ? Math.max(0, Math.min(100, pos / max * 100)) : 0;
+    var w = Math.round(pct * 100) / 100 + '%';
+    if (miniFill.style.width !== w) miniFill.style.width = w;
+    setAttr(miniBar, 'aria-valuenow', String(pos));
+    setAttr(miniBar, 'aria-valuemax', String(max));
     setAttr(mini, 'hidden', lines.length ? null : '');
     var path = location.pathname;
     var now = { home: onHome(), search: path.indexOf('/search') === 0, library: path.indexOf('/collection') === 0 };
     dock.querySelectorAll('button').forEach(function (b) { setAttr(b, 'aria-current', now[b.getAttribute('data-nav')] ? 'page' : null); });
     setAttr(home, 'hidden', onHome() ? null : '');
+    placeAboveKeyboard();
     if (onHome()) {
       // A Spotify field focused under the Home overlay cannot be seen, but would raise the keyboard over the dock.
-      var f = document.activeElement;
-      if (f && f !== document.body && /^(INPUT|TEXTAREA)$/.test(f.tagName) && !home.contains(f)) f.blur();
+      releaseKeyboard();
       var sh = shelves(), lib = library(), sig = signature(sh, lib);
       if (sig !== lastHomeSig) { lastHomeSig = sig; renderHome(sh, lib); }
     }
@@ -249,9 +318,33 @@
       var t = records[i].target;
       if (!(home && home.contains(t)) && !(dock && dock.contains(t)) && !(mini && mini.contains(t))) { schedule(); return; }
     }
-  }).observe(document.body, { childList: true, subtree: true, characterData: true });
+  }).observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true,
+    attributeFilter: ['value', 'max', 'aria-label', 'aria-checked', 'src'] });
+  // Keyboard: keep the dock and mini-player above the on-screen keyboard (visual viewport), and close the
+  // keyboard (blur the focused field) when a dock or mini-player control is touched.
+  function placeAboveKeyboard() {
+    var vv = window.visualViewport;
+    var kb = vv ? Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop)) : 0;
+    var tf = kb > 0 ? 'translateY(-' + kb + 'px)' : '';
+    if (dock && dock.style.transform !== tf) dock.style.transform = tf;
+    if (mini && mini.style.transform !== tf) mini.style.transform = tf;
+  }
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener('resize', placeAboveKeyboard);
+    window.visualViewport.addEventListener('scroll', placeAboveKeyboard);
+  }
+  function releaseKeyboard() {
+    var f = document.activeElement;
+    if (!f || f === document.body || !/^(INPUT|TEXTAREA)$/.test(f.tagName) || (home && home.contains(f))) return;
+    // Android WebView can keep the keyboard up after a plain blur; a field that is briefly read-only makes the
+    // IME close. The field's own read-only state is restored on the next frame.
+    var was = f.readOnly;
+    f.readOnly = true;
+    f.blur();
+    requestAnimationFrame(function () { f.readOnly = was; });
+  }
   window.addEventListener('popstate', schedule);
   window.addEventListener('resize', schedule);
-  window.__melShell = { version: 3, refresh: refresh, openPlayer: openPlayer, navigate: navigate };
+  window.__melShell = { version: 4, refresh: refresh, openPlayer: openPlayer, navigate: navigate };
   refresh();
 })();

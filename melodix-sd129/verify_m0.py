@@ -53,7 +53,7 @@ ENGINE = [
 # M1b: assets/css_hacks.css may only keep every SpotiDuck 1.2.9 byte and append the reviewed Glass block.
 CSS = "assets/css_hacks.css"
 CSS_ORIGINAL_SHA256 = "80d17ad2aae0895f13eb17ac1b6ee6b061988c5ffa804b2e2242b1a9c4a27fd5"
-GLASS_BLOCK_SHA256 = "271aeebca2acc93c5597908d9bf4fa6d40952bfdc15757e8d7ef73ef7b58d771"
+GLASS_BLOCK_SHA256 = "2e99f14b498cbac5daf81313c5b96a83d8daf61550b8dc506ddc636c3b0bbd5d"
 # Declarations that would hide or disable an element; the Glass block must contain none.
 FORBIDDEN_CSS = re.compile(r"display\s*:\s*none|visibility\s*:\s*hidden")
 PLAYER_LAYOUT = re.compile(r"(^|[\s;{])(display|flex[a-z-]*|align-items|justify-content|grid[a-z-]*)\s*:")
@@ -246,7 +246,7 @@ def check_css(ref, cand, errors):
 # M1-integration: one injection in i51.onPageFinished, right after playlist_sort.js, and the reviewed shell asset.
 I51 = "smali/i51.smali"
 SHELL_ASSET = "assets/native_ui_shell.js"
-SHELL_SHA256 = "44b68f0611783bbc2f3aa9e5a8ea7168fdad75f68a08316aa801b04d37574bc0"
+SHELL_SHA256 = "705aa310ab9cc79984dd0e0afa7e75fb4d3e1fa6f1cb4af4dd63a102a259d844"
 PLAYLIST_LINE = '    const-string v1, "playlist_sort.js"'
 EVAL_LINE = "evaluateJavascript(Ljava/lang/String;Landroid/webkit/ValueCallback;)V"
 SHELL_LOAD = [
@@ -255,7 +255,9 @@ SHELL_LOAD = [
     "    move-result-object v1",
     "    invoke-virtual {v0, v1, v9}, Landroid/webkit/WebView;->evaluateJavascript(Ljava/lang/String;Landroid/webkit/ValueCallback;)V",
 ]
-SHELL_FORBIDDEN = re.compile(r"actPlayPause|__sfTogglePlayback|actSeek|actSkip|control-button-playpause|window\.playing\s*=")
+# The mini-player may call SpotiDuck's own commands (window.actPlayPause / actSkipBack / actSkipForward / actSeek,
+# authorised by the owner) and read its state; it must never write that state or reach the native side directly.
+SHELL_FORBIDDEN = re.compile(r"__sfTogglePlayback|PlayerAPI|AndBridge|recMedia|window\.(playing|position|duration|track|artist|cover)\s*=(?!=)")
 
 
 def check_i51(ref, cand, errors):
@@ -273,7 +275,7 @@ def check_shell(data, errors):
         errors.append(f"{SHELL_ASSET}: not the reviewed Glass shell (sha {sha(data)})")
     code = re.sub(r"//[^\n]*", "", data.decode("utf-8"))
     if SHELL_FORBIDDEN.search(code):
-        errors.append(f"{SHELL_ASSET}: the shell touches playback or window.playing")
+        errors.append(f"{SHELL_ASSET}: the shell writes playback state or reaches the native bridge")
 
 # Glass Settings: the native SettingsActivity keeps its preferences and code; only its theme's colours change
 # (Melodix background and accent). The AMOLED variant still overrides the background with pure black.

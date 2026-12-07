@@ -45,7 +45,7 @@ const HOME = `<!doctype html><meta charset="utf-8"><body><button data-testid="lo
     await page.click('#mel-dock button:nth-child(1)');
     await page.click('#mel-dock button:nth-child(2)');
     await page.click('#mel-dock button:nth-child(3)');
-    await page.click('#mel-mini');
+    await page.click('#mel-mini .mel-mini__open');
     const c = await page.evaluate(() => window.clicks);
     assert.deepEqual([c.home, c.search, c.lib, c.bar], [1, 1, 1, 1], 'taps forward to SpotiDuck navigation');
     assert.equal(c.pp, 0, 'no play/pause click');
