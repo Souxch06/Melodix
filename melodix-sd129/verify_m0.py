@@ -53,7 +53,7 @@ ENGINE = [
 # M1b: assets/css_hacks.css may only keep every SpotiDuck 1.2.9 byte and append the reviewed Glass block.
 CSS = "assets/css_hacks.css"
 CSS_ORIGINAL_SHA256 = "80d17ad2aae0895f13eb17ac1b6ee6b061988c5ffa804b2e2242b1a9c4a27fd5"
-GLASS_BLOCK_SHA256 = "2e99f14b498cbac5daf81313c5b96a83d8daf61550b8dc506ddc636c3b0bbd5d"
+GLASS_BLOCK_SHA256 = "aa67d1b8c04ce0c9f5b722b93d30932eb16b2876622abd7b7dcba8ecb6cdc3c4"
 # Declarations that would hide or disable an element; the Glass block must contain none.
 FORBIDDEN_CSS = re.compile(r"display\s*:\s*none|visibility\s*:\s*hidden")
 PLAYER_LAYOUT = re.compile(r"(^|[\s;{])(display|flex[a-z-]*|align-items|justify-content|grid[a-z-]*)\s*:")
@@ -310,6 +310,28 @@ SETTINGS_BUTTON_XML = """<?xml version="1.0" encoding="utf-8"?>
 </layer-list>
 """.replace("{SETTINGS_GEAR}", SETTINGS_GEAR)
 
+# Glass Settings button placement: the native btnSettings moves from top centre to top right (48dp), like the
+# gear of Melodix Preview. Only its size and anchoring attributes change; id, listener and visibility logic stay.
+SETTINGS_LAYOUT = "res/layout/activity_main.xml"
+SETTINGS_BTN_OLD = ('android:layout_width="40.0dip" android:layout_height="40.0dip" android:layout_marginTop="5.0dip"',
+                    ' app:layout_constraintStart_toStartOf="parent"')
+SETTINGS_BTN_NEW = ('android:layout_width="48.0dip" android:layout_height="48.0dip" android:layout_marginTop="5.0dip" android:layout_marginEnd="16.0dip"',
+                    '')
+
+
+def settings_button_layout_text(t):
+    """Move btnSettings top right; None if the 1.2.9 tag is not exactly as expected."""
+    start = t.find('<ImageButton android:id="@id/btnSettings"')
+    if start < 0:
+        return None
+    end = t.index("/>", start)
+    tag = t[start:end]
+    for old, new in zip(SETTINGS_BTN_OLD, SETTINGS_BTN_NEW):
+        if tag.count(old) != 1:
+            return None
+        tag = tag.replace(old, new)
+    return t[:start] + tag + t[end:]
+
 
 def settings_glass_text(t):
     """Apply SETTINGS_GLASS inside the Theme.Spotifuck.Settings style only; None if the style is not as expected."""
@@ -349,6 +371,12 @@ def verify(mode, ref_root, cand_root, repo):
             text = c.decode()
             if (text != SETTINGS_BUTTON_XML if mode == "project" else (SETTINGS_GEAR not in text or "m421.6,238.1" in text)):
                 errors.append(f"{SETTINGS_BUTTON}: not the Glass Settings button drawable")
+            else:
+                identical += 1
+        elif rel == SETTINGS_LAYOUT:
+            expected = settings_button_layout_text(r.decode())
+            if expected is None or c.decode() != expected:
+                errors.append(f"{SETTINGS_LAYOUT}: differs from SpotiDuck 1.2.9 by more than the Settings button placement")
             else:
                 identical += 1
         elif rel == "res/values/styles.xml":

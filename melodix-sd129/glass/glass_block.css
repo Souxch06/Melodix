@@ -1686,7 +1686,8 @@ body::after {
 .mel-section h2 {
     font-size: 26px;
 }
-#mel-mini {
+/* :not([hidden]): a display value here would override the hidden attribute (seen on Android). */
+#mel-mini:not([hidden]) {
     display: flex;
     align-items: center;
     gap: 12px;
@@ -1745,7 +1746,8 @@ body::after {
     font-size: 16px;
 }
 /* Mini-player with SpotiDuck's controls (prev / play-pause / next) and a seekable progress line. */
-#mel-mini {
+/* :not([hidden]): a display value here would override the hidden attribute (seen on Android). */
+#mel-mini:not([hidden]) {
     display: flex;
     align-items: center;
     gap: 4px;

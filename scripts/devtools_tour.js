@@ -20,7 +20,7 @@ const STATE = `(() => JSON.stringify({
   rows: document.querySelectorAll('#mel-home .mel-row').length,
   empty: !!document.querySelector('#mel-home .mel-empty'),
   dock: [...document.querySelectorAll('#mel-dock button')].map(b => b.dataset.nav + (b.getAttribute('aria-current') ? '*' : '')),
-  mini: document.getElementById('mel-mini') ? (document.getElementById('mel-mini').hidden ? 'hidden' : 'shown') : null,
+  mini: document.getElementById('mel-mini') ? ((document.getElementById('mel-mini').getBoundingClientRect().height > 0 ? 'rendered' : 'not rendered') + (document.getElementById('mel-mini').hidden ? ' (hidden attr)' : '')) : null,
   miniControls: document.querySelectorAll('#mel-mini .mel-mini__btn').length,
   quickTiles: document.querySelectorAll('#mel-home .mel-quick__tile').length,
   logo: !!document.querySelector('#mel-home .mel-logo'),

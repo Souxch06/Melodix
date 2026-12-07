@@ -207,7 +207,7 @@ ROUNDTRIP_ATTRS = ("state_dragged", "state_liftable", "state_lifted")
 # M1b: the only change to the SpotiDuck 1.2.9 engine assets. The Glass block is appended after
 # every original rule of assets/css_hacks.css; no original byte is changed (verify_m0.py checks this).
 GLASS_BLOCK = "melodix-sd129/glass/glass_block.css"
-GLASS_BLOCK_SHA256 = "2e99f14b498cbac5daf81313c5b96a83d8daf61550b8dc506ddc636c3b0bbd5d"
+GLASS_BLOCK_SHA256 = "aa67d1b8c04ce0c9f5b722b93d30932eb16b2876622abd7b7dcba8ecb6cdc3c4"
 
 
 def append_glass(root, repo):
@@ -293,9 +293,37 @@ SETTINGS_BUTTON_XML = """<?xml version="1.0" encoding="utf-8"?>
 </layer-list>
 """.replace("{SETTINGS_GEAR}", SETTINGS_GEAR)
 
+# Glass Settings button placement: the native btnSettings moves from top centre to top right (48dp), like the
+# gear of Melodix Preview. Only its size and anchoring attributes change; id, listener and visibility logic stay.
+SETTINGS_LAYOUT = "res/layout/activity_main.xml"
+SETTINGS_BTN_OLD = ('android:layout_width="40.0dip" android:layout_height="40.0dip" android:layout_marginTop="5.0dip"',
+                    ' app:layout_constraintStart_toStartOf="parent"')
+SETTINGS_BTN_NEW = ('android:layout_width="48.0dip" android:layout_height="48.0dip" android:layout_marginTop="5.0dip" android:layout_marginEnd="16.0dip"',
+                    '')
+
+
+def settings_button_layout_text(t):
+    """Move btnSettings top right; None if the 1.2.9 tag is not exactly as expected."""
+    start = t.find('<ImageButton android:id="@id/btnSettings"')
+    if start < 0:
+        return None
+    end = t.index("/>", start)
+    tag = t[start:end]
+    for old, new in zip(SETTINGS_BTN_OLD, SETTINGS_BTN_NEW):
+        if tag.count(old) != 1:
+            return None
+        tag = tag.replace(old, new)
+    return t[:start] + tag + t[end:]
+
 
 def settings_glass(root):
     (root / SETTINGS_BUTTON).write_text(SETTINGS_BUTTON_XML, encoding="utf-8")
+    def layout(t):
+        out = settings_button_layout_text(t)
+        if out is None:
+            raise SystemExit("activity_main.xml: btnSettings is not the SpotiDuck 1.2.9 tag")
+        return out
+    edit(root / SETTINGS_LAYOUT, layout)
     def styles(t):
         out = settings_glass_text(t)
         if out is None:
