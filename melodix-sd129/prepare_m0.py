@@ -396,6 +396,31 @@ def roundtrip_fix(root):
     edit(root / "res/values/attrs.xml", attrs)
 
 
+NATIVE_HOOK = "    invoke-static {p0}, Lcom/melodix/nativeui/MelodixNativeUi;->attach(Landroid/app/Activity;)V\n"
+
+
+def inject_native(root):
+    """Native UI: the hook MelodixNativeUi.attach(this) as the last call of MainActivity.onCreate. The native dex
+    (MELODIX_NATIVE_DEX, built from source in CI) is added as classes2.dex after apktool's build (see the workflow)."""
+    import os
+    dex = Path(os.environ.get("MELODIX_NATIVE_DEX", ""))
+    if not dex.is_file() or dex.read_bytes()[:4] != b"dex\n":
+        raise SystemExit("MELODIX_NATIVE_DEX missing or not a dex: the native dex must be built before preparation")
+    if (root / "smali_classes2").exists():
+        raise SystemExit("smali_classes2 already exists: the native dex would collide with SpotiDuck's")
+    path = root / "smali/com/melodix/music/MainActivity.smali"
+    text = path.read_text(encoding="utf-8")
+    head = ".method public final onCreate(Landroid/os/Bundle;)V"
+    if text.count(head) != 1:
+        raise SystemExit("MainActivity.onCreate not found exactly once")
+    start = text.index(head)
+    end = text.index(".end method", start)
+    body = text[start:end]
+    ret = body.rindex("    return-void\n")
+    body = body[:ret] + NATIVE_HOOK + body[ret:]
+    path.write_text(text[:start] + body + text[end:], encoding="utf-8")
+
+
 def main():
     if len(sys.argv) == 3 and sys.argv[1] == "--roundtrip-only":
         # Reference build of the unmodified engine, used by verify_m0.py in apk mode.
@@ -417,6 +442,7 @@ def main():
     updater_off(root)
     melodix_data_names(root)
     branding(root, repo)
+    inject_native(root)
     # Classic build: no Glass layer. SpotiDuck's own Spotify web UI (official Spotify web player) stays as shipped.
     # append_glass / inject_shell / settings_glass / gear_settings are kept in this file but not called.
     print(f"M0 prepared: {PREVIEW} versionCode {code} from SpotiDuck 1.2.9 ({SOURCE_APK_SHA256[:12]})")

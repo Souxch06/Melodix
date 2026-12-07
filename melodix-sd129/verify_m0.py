@@ -16,6 +16,7 @@ This file restates each edit on its own; it does not import prepare_m0.py.
 """
 import collections
 import hashlib
+import os
 import re
 import sys
 import xml.etree.ElementTree as ET
@@ -147,6 +148,8 @@ def check_smali(rel, ref, cand, errors):
     if hits != count:
         errors.append(f"{rel}: expected {count} substituted lines in 1.2.9, found {hits}")
     r, c = collections.Counter(lines(ref)), collections.Counter(lines(cand))
+    if rel.endswith("MainActivity.smali"):
+        exp_added[NATIVE_HOOK.strip()] += 1  # native UI attach hook (checked positionally in check_native_smali)
     if rel.endswith("MainActivity.smali"):
         # The gear edit leaves :cond_6 unused; a rebuilt APK renumbers the later cond labels. Compare the
         # instructions with label names folded; the positional check below pins the edit itself.
@@ -354,6 +357,46 @@ def native_dex_ok(data):
     return bool(names) and all(n.startswith("Lcom/melodix/nativeui/") for n in names)
 
 
+def check_native_smali(mode, cand, errors):
+    """The native dex is in the build (project: MELODIX_NATIVE_DEX; apk: decoded smali_classes2) and MainActivity.onCreate
+    calls the hook as its last call before return."""
+    if mode == "project":
+        dex = os.environ.get("MELODIX_NATIVE_DEX", "")
+        if not dex or not native_dex_ok(Path(dex).read_bytes()):
+            errors.append("MELODIX_NATIVE_DEX: native dex missing or not only com/melodix/nativeui classes")
+    elif not any(k.startswith(NATIVE_SMALI_PREFIX) for k in cand):
+        errors.append(f"{NATIVE_SMALI_PREFIX}: native dex classes missing from the APK (classes2.dex)")
+    main_rel = "smali/com/melodix/music/MainActivity.smali"
+    if main_rel not in cand:
+        errors.append(f"{main_rel}: missing")
+        return
+    text = cand[main_rel].read_text(encoding="utf-8")
+    start = text.find(ONCREATE)
+    end = text.find(".end method", start) if start >= 0 else -1
+    if start < 0 or text.count(ONCREATE) != 1 or end < 0:
+        errors.append("MainActivity.onCreate not found exactly once")
+        return
+    body = text[start:end]
+    if body.count(NATIVE_HOOK) != 1 or body.rindex(NATIVE_HOOK) > body.rindex("return-void"):
+        errors.append("MainActivity.onCreate: native attach hook missing or not the last call before return")
+
+
+def check_native_apk(apk, errors):
+    """classes2.dex of the signed APK defines only com/melodix/nativeui classes; classes.dex has none of them."""
+    import zipfile
+    with zipfile.ZipFile(apk) as z:
+        names = z.namelist()
+        if "classes2.dex" not in names:
+            errors.append("APK: classes2.dex missing")
+            return
+        if not native_dex_ok(z.read("classes2.dex")):
+            errors.append("APK: classes2.dex does not contain only com/melodix/nativeui classes")
+        for n in names:
+            if n.startswith("classes") and n.endswith(".dex") and n != "classes2.dex":
+                if b"Lcom/melodix/nativeui/" in z.read(n):
+                    errors.append(f"APK: {n} also defines native UI classes")
+
+
 def check_i51(ref, cand, errors):
     """cand must be ref with SHELL_LOAD inserted right after the evaluateJavascript that follows playlist_sort.js."""
     r, c = lines(ref), lines(cand)
@@ -473,7 +516,9 @@ CLASSIC_PRISTINE = {CSS, I51, AI0, COLORS, SETTINGS_LAYOUT, SETTINGS_BUTTON, "re
 def verify(mode, ref_root, cand_root, repo):
     errors, identical = [], 0
     ref, cand = files(ref_root), files(cand_root)
-    expected_new = {"res/drawable-nodpi/melodix_launcher_foreground.webp"}
+    # apk mode: apktool decodes classes2.dex of the signed APK into smali_classes2 (the native dex).
+    expected_new = {"res/drawable-nodpi/melodix_launcher_foreground.webp"} | (
+        {k for k in cand if k.startswith(NATIVE_SMALI_PREFIX)} if mode == "apk" else set())
     if set(cand) - set(ref) != expected_new or set(ref) - set(cand):
         errors.append(f"file set: unexpected new {sorted(set(cand) - set(ref) - expected_new)[:10]} missing {sorted(set(ref) - set(cand))[:10]}")
     for rel in sorted(set(ref) & set(cand)):
@@ -550,6 +595,9 @@ def verify(mode, ref_root, cand_root, repo):
             errors.append(f"ENGINE {rel}: not identical to SpotiDuck 1.2.9")
     if SHELL_ASSET in cand:
         check_shell(cand[SHELL_ASSET].read_bytes(), errors)
+    check_native_smali(mode, cand, errors)
+    if mode == "apk" and os.environ.get("MELODIX_APK"):
+        check_native_apk(Path(os.environ["MELODIX_APK"]), errors)
     if b'"actPlayPause(true);"' not in cand.get("smali/gf1.smali", Path("/dev/null")).read_bytes():
         errors.append("smali/gf1.smali is not the MediaSession callback any more")
     yml = (cand_root / "apktool.yml").read_text(encoding="utf-8")
