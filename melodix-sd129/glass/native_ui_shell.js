@@ -41,6 +41,12 @@
     var bar = document.querySelector(BAR);
     var lines = bar ? bar.innerText.split('\n').map(function (s) { return s.trim(); }).filter(Boolean) : [];
     mini.textContent = lines.length ? lines.slice(0, 2).join(' · ') : '';
+    var path = location.pathname;
+    var now = { home: path === '/' || path === '/home', search: path.indexOf('/search') === 0, library: path.indexOf('/collection') === 0 };
+    dock.querySelectorAll('button').forEach(function (b, i) {
+      var key = ['home', 'search', 'library'][i];
+      if (now[key]) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+    });
     mini.hidden = !lines.length;
   }
   window.__melShell = { version: 1, refresh: refresh };

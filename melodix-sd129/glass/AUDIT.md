@@ -5,7 +5,7 @@ Non couvert : conflits entre sélecteurs différents qui touchent le même élé
 entre requêtes média. Ces points demandent un rendu comparé, non fait ici.
 
 - Règles d'origine 1.2.9 : 144 (préservées octet pour octet, vérifié par verify_m0.py).
-- Règles du bloc : 76 ; sélecteurs identiques à un sélecteur d'origine : 13.
+- Règles du bloc : 83 ; sélecteurs identiques à un sélecteur d'origine : 13.
 - Déclarations surchargées par type : visuelles 26, disposition 16, interaction/visibilité 2.
 - Aucune règle du bloc ne contient `display:none` ni `visibility:hidden` (verify_m0.py).
 

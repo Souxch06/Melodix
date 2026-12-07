@@ -1,3 +1,151 @@
+/* =========================================================================
+   MELODIX GLASS TOKENS: copied unchanged from the Glass theme's :root, plus the one
+   token the blocks below use that the theme never defined. Custom properties only:
+   they change no existing SpotiDuck rule. */
+:root {
+    /* ---------------------------------------------------------------------
+       MELODIX GLASS: the green accent is gone. Two values, deliberately
+       different, because one colour cannot do both jobs:
+         - --mel-accent-a / -b  the violet to magenta brand gradient, used as a
+                                BACKGROUND. White on #7C3AED is 5.70:1 (AA).
+         - --mel-accent         the READABLE accent for text, icons and thin
+                                strokes on the dark background. #7C3AED only
+                                reaches 3.52:1 there, which fails AA, so the
+                                readable value is the lighter violet #A78BFA
+                                (7.20:1 on #0B0B14).
+       tests/css_theme_integrity.test.js asserts contrast(--mel-bg, --mel-accent)
+       and the retry-label pair, so these two must stay distinguishable.
+       --------------------------------------------------------------------- */
+    --mel-bg: #0b0b14;
+    --mel-glow-a: #3B1D7A;
+    --mel-glow-b: #6B1A55;
+    --mel-text: #F5F5FA;
+    --mel-text-dim: #A1A1B5;
+    --mel-text-2: #A1A1B5;
+    --mel-accent-a: #7C3AED;
+    --mel-accent-b: #DB2777;
+    --mel-accent: #a78bfa;
+    --mel-accent-deep: #8b5cf6;
+    --mel-accent-fill-a: #7C3AED;
+    --mel-accent-fill-b: #DB2777;
+    /* gradient token: every "accent surface" reads this one value */
+    --mel-accent-grad: linear-gradient(135deg, var(--mel-accent-a), var(--mel-accent-b));
+    --mel-accent-deep-strong: rgba(139, 92, 246, 0.5);
+    --mel-accent-deep-wash-08: rgba(139, 92, 246, 0.08);
+    --mel-accent-deep-wash-25: rgba(139, 92, 246, 0.25);
+    --mel-accent-deep-wash-30: rgba(139, 92, 246, 0.3);
+    --mel-accent-deep-wash-40: rgba(139, 92, 246, 0.4);
+    --mel-accent-strong: rgba(167, 139, 250, 0.58);
+    --mel-accent-wash-09: rgba(167, 139, 250, 0.09);
+    --mel-accent-wash-11: rgba(167, 139, 250, 0.11);
+    --mel-accent-wash-14: rgba(167, 139, 250, 0.14);
+    --mel-magenta: #DB2777;
+    /* Text that sits ON the accent gradient. White clears AA on both ends
+       (5.70:1 on the violet, 4.60:1 on the magenta). */
+    --mel-text-on-accent: #ffffff;
+    /* Veil over the blurred artwork: two scrims and the opaque base the
+       gradient ends on. Tokens, because the stylesheet body may not carry a
+       raw colour (tests/smali_sanity.test.js). */
+    --mel-fs-veil-top: rgba(11, 11, 20, 0.55);
+    --mel-fs-veil-mid: rgba(11, 11, 20, 0.82);
+    --mel-magenta-strong: rgba(219, 39, 119, 0.55);
+    --mel-magenta-wash-10: rgba(219, 39, 119, 0.1);
+    --mel-magenta-wash-18: rgba(219, 39, 119, 0.18);
+    /* MELODIX GLASS: the frosted surfaces. One definition, used by the top
+       bar, the mini player, the tab bar and the full-screen player. */
+    --mel-glass-bg: rgba(255, 255, 255, 0.07);
+    --mel-glass-bg-strong: rgba(255, 255, 255, 0.11);
+    --mel-glass-border: rgba(255, 255, 255, 0.14);
+    --mel-glass-highlight: rgba(255, 255, 255, 0.18);
+    --mel-glass-shadow: inset 0 1px 0 var(--mel-glass-highlight);
+    /* Floating chrome sits over artwork of any brightness. rgba(11,11,20,.62)
+       over pure white still leaves #F5F5FA at 5.1:1, so the bar, the dock and
+       the mini player keep AA whatever the album cover. */
+    --mel-glass-scrim: rgba(11, 11, 20, 0.62);
+    /* The content sits on a barely-there veil so the background glows read
+       through it, and the top of the window gets a white hairline wash that
+       makes the first frosted surface legible. Both are tokens because the
+       stylesheet body may not carry a raw colour. */
+    --mel-view-wash: rgba(255, 255, 255, 0.04);
+    /* The reflection of a glass button: a white wash at the top of the fill,
+       fading to nothing. Used as a background-image, never as a colour. */
+    --mel-glass-grad: linear-gradient(180deg, rgba(255, 255, 255, 0.10) 0%, rgba(255, 255, 255, 0.02) 46%, rgba(255, 255, 255, 0) 100%);
+    --mel-glass-wash-top: rgba(255, 255, 255, 0.05);
+    --mel-glass-blur: 24px;
+    --mel-glass-blur-sm: 16px;
+    --mel-glass-saturate: 150%;
+    --mel-glass-fallback-bg: rgba(20, 20, 32, 0.92);
+    --mel-glass-fallback-bg-strong: rgba(20, 20, 32, 0.96);
+    --mel-radius-card: 24px;
+    --mel-radius-art: 16px;
+    --mel-radius-pill: 999px;
+    /* The touch stack: dock height, mini-player height, the gap between the
+       two, and the breathing room above the mini player. Every offset of the
+       dock, the mini player, the drawer and the reserved content space below
+       is computed from these four values (and repeated in the bridge fallback
+       stylesheet with the same fallbacks), so the stack can never drift. */
+    --sf-dock-h: 68px;
+    --sf-mini-h: 68px;
+    --sf-mini-gap: 10px;
+    --sf-stack-gap: 4px;
+    /* The dock floats: it no longer touches the screen edges, so the air
+       beneath it and its side margins are part of every offset that used to
+       be measured from the bottom of the window. */
+    --sf-dock-inset: 16px;
+    --sf-dock-lift: 24px;
+    --mel-radius-sheet: 28px;
+    --mel-shadow-card: 0 18px 40px -18px rgba(0, 0, 0, 0.75);
+    --mel-shadow-accent: 0 12px 32px -12px rgba(124, 58, 237, 0.55);
+    --mel-shadow-accent-b: 0 12px 32px -12px rgba(219, 39, 119, 0.45);
+    --mel-halo: 0 0 0 3px rgba(167, 139, 250, 0.35);
+    --mel-ease-out: cubic-bezier(0.22, 0.61, 0.36, 1);
+    --mel-dur: 220ms;
+    /* Backdrops mirror the native shell (res/values/colors.xml mel_background
+       and mel_surface) so moving between the WebView - login, fallback home -
+       and the native shell never flashes a different dark. */
+    --mel-bg-2: #141222;
+    --mel-bg-3: #0c0a18;
+    --mel-grad-a: #a78bfa;
+    --mel-grad-a-strong: rgba(167, 139, 250, 0.85);
+    --mel-grad-b: #db2777;
+    --mel-grad-b-strong: rgba(219, 39, 119, 0.65);
+    --mel-overlay-1: rgba(22, 20, 38, 0.97);
+    --mel-overlay-2: rgba(16, 15, 28, 0.94);
+    --mel-overlay-3: rgba(14, 13, 26, 0.985);
+    --mel-overlay-4: rgba(12, 12, 24, 0.97);
+    --mel-scrim-24: rgba(0, 0, 0, 0.24);
+    --mel-scrim-28: rgba(0, 0, 0, 0.28);
+    --mel-scrim-40: rgba(0, 0, 0, 0.4);
+    --mel-scrim-46: rgba(0, 0, 0, 0.46);
+    --mel-scrim-50: rgba(0, 0, 0, 0.5);
+    --mel-scrim-55: rgba(0, 0, 0, 0.55);
+    --mel-scrim-60: rgba(0, 0, 0, 0.6);
+    --mel-scrim-70: rgba(0, 0, 0, 0.7);
+    --mel-scrim-95: rgba(0, 0, 0, 0.95);
+    --mel-surface-dark: #241f36;
+    --mel-surface-dark-2: #1e1a2e;
+    --mel-surface-dark-3: #171327;
+    --mel-surface-dark-4: #141122;
+    --mel-surface-light: #f5f5fa;
+    --mel-surface-light-2: #eeeef7;
+    --mel-surface-light-3: #e4e2f0;
+    --mel-text-mute-a: #aeaec2;
+    --mel-text-mute-b: #a1a1b5;
+    --mel-text-mute-c: #a1a1b5;
+    --mel-wash-025: rgba(255, 255, 255, 0.025);
+    --mel-wash-035: rgba(255, 255, 255, 0.035);
+    --mel-wash-055: rgba(255, 255, 255, 0.055);
+    --mel-wash-07: rgba(255, 255, 255, 0.07);
+    --mel-wash-08: rgba(255, 255, 255, 0.08);
+    --mel-wash-09: rgba(255, 255, 255, 0.09);
+    --mel-wash-10: rgba(255, 255, 255, 0.1);
+    --mel-wash-20: rgba(255,255,255,0.2);
+    --mel-home-status-wash: rgba(255, 255, 255, 0.045);
+    --mel-home-status-stroke: rgba(255, 255, 255, 0.11);
+    --mel-home-status-error-stroke: rgba(255, 130, 130, 0.38);
+    --mel-home-status-error-wash: rgba(150, 42, 54, 0.12);
+    --mel-accent-wash-25: rgba(167, 139, 250, 0.25);
+}
 
 /* =========================================================================
    SECTION 10: MELODIX GLASS THEME
@@ -717,4 +865,96 @@ body::after {
     border: 0 !important;
     background-color: transparent !important;
     background-image: var(--mel-accent-grad) !important;
+}
+
+/* =========================================================================
+   SECTION 11: MELODIX SHELL DOCK AND MINI-PLAYER (added by native_ui_shell.js)
+   Styles only the two elements the shell creates (#mel-dock, #mel-mini). They
+   read the Glass tokens above, sit above the Android gesture area through
+   env(safe-area-inset-bottom), and keep 44px touch targets. Nothing here hides an
+   element or touches a SpotiDuck selector. */
+#mel-dock {
+    position: fixed;
+    left: 50%;
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 10px);
+    transform: translateX(-50%);
+    width: min(92vw, 420px);
+    height: 64px;
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    justify-content: space-around;
+    padding: 0 8px;
+    z-index: 10005;
+    border-radius: var(--mel-radius-pill, 999px);
+    border: 1px solid var(--mel-glass-border);
+    background: var(--mel-glass-bg-strong);
+    -webkit-backdrop-filter: blur(var(--mel-glass-blur, 18px)) saturate(var(--mel-glass-saturate, 160%));
+    backdrop-filter: blur(var(--mel-glass-blur, 18px)) saturate(var(--mel-glass-saturate, 160%));
+    box-shadow: var(--mel-glass-shadow, 0 8px 24px rgba(0, 0, 0, 0.35)), inset 0 1px 0 var(--mel-glass-highlight);
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+#mel-dock button {
+    flex: 1 1 0;
+    min-height: 44px;
+    min-width: 44px;
+    margin: 0;
+    padding: 0 6px;
+    border: 0;
+    border-radius: var(--mel-radius-pill, 999px);
+    background: transparent;
+    color: var(--mel-text-dim);
+    font: 600 12px/1.1 system-ui, -apple-system, "Segoe UI", sans-serif;
+    letter-spacing: 0.02em;
+    cursor: pointer;
+    transition: color var(--mel-dur, 180ms) var(--mel-ease-out, ease-out),
+                background var(--mel-dur, 180ms) var(--mel-ease-out, ease-out);
+    -webkit-tap-highlight-color: transparent;
+}
+
+#mel-dock button[aria-current="page"] {
+    color: var(--mel-text-on-accent, #fff);
+    background: var(--mel-accent-grad, linear-gradient(135deg, #7C3AED, #DB2777));
+    box-shadow: 0 4px 14px var(--mel-accent-deep-wash-30, rgba(139, 92, 246, 0.3));
+}
+
+#mel-dock button:focus-visible,
+#mel-mini:focus-visible {
+    outline: 2px solid var(--mel-accent, #a78bfa);
+    outline-offset: 2px;
+}
+
+#mel-mini {
+    position: fixed;
+    left: 10px;
+    right: 10px;
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 84px);
+    height: 48px;
+    box-sizing: border-box;
+    z-index: 10004;
+    padding: 0 16px;
+    border: 1px solid var(--mel-glass-border);
+    border-radius: 16px;
+    background: var(--mel-glass-bg);
+    -webkit-backdrop-filter: blur(var(--mel-glass-blur, 18px)) saturate(var(--mel-glass-saturate, 160%));
+    backdrop-filter: blur(var(--mel-glass-blur, 18px)) saturate(var(--mel-glass-saturate, 160%));
+    color: var(--mel-text, #F5F5FA);
+    font: 500 14px/1.2 system-ui, -apple-system, "Segoe UI", sans-serif;
+    text-align: left;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    cursor: pointer;
+}
+
+#mel-mini::before {
+    content: "";
+    display: inline-block;
+    width: 3px;
+    height: 22px;
+    margin-right: 10px;
+    vertical-align: middle;
+    border-radius: 2px;
+    background: var(--mel-accent-grad, linear-gradient(135deg, #7C3AED, #DB2777));
 }
