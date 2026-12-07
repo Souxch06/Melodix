@@ -3,7 +3,7 @@
 // Run: node melodix-sd129/glass/test_native_ui_shell.cjs   (pre-installed Playwright Chromium)
 const { chromium } = require('playwright');
 const fs = require('fs'), path = require('path'), assert = require('assert/strict');
-const shell = fs.readFileSync(path.join(__dirname, 'native_ui_shell.js'), 'utf8');
+const shell = ['components.js', 'native_ui_shell.js'].map((f) => fs.readFileSync(path.join(__dirname, f), 'utf8')).join('\n');
 const BASE = 'https://open.spotify.com/test';
 const LOGGED_OUT = '<!doctype html><title>login</title><body><input type="password"></body>';
 const LOGGED_IN = `<!doctype html><title>test</title><body>
@@ -16,21 +16,26 @@ const LOGGED_IN = `<!doctype html><title>test</title><body>
   <script>window.clicks = {home:0,search:0,lib:0,bar:0,pp:0};
     home.onclick=()=>clicks.home++; search.onclick=()=>clicks.search++; lib.onclick=e=>{e.preventDefault();clicks.lib++};
     pp.onclick=()=>clicks.pp++; bar.onclick=()=>clicks.bar++;</script></body>`;
+const HOME = `<!doctype html><meta charset="utf-8"><body><button data-testid="login-button" onclick="window.login=1">Log in</button><main>
+  <section><h2>Écoutés récemment</h2>
+    <div data-encore-id="card"><img src="data:,"><a id="a1" href="/album/A1" onclick="event.preventDefault();window.hits='a1'">Album un</a><div>Artiste</div></div>
+    <div data-encore-id="card"><a href="/playlist/P2" onclick="event.preventDefault()">Mix</a></div></section>
+  <section><h2>Sans liens</h2></section></main>
+  <script>window.mediaLib={playlists:[{id:'spotify:playlist:P1',name:'Ma playlist'},{id:'bad',name:'x'}],albums:[],artists:[],podcasts:[]}</script></body>`;
 (async () => {
   const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium', args: ['--no-sandbox'] });
-  async function open(html) {
+  async function open(html, url = BASE) {
     const page = await browser.newPage({ viewport: { width: 400, height: 800 } });
-    await page.route(BASE, r => r.fulfill({ contentType: 'text/html', body: html }));
-    await page.goto(BASE);
+    await page.route(url, r => r.fulfill({ contentType: 'text/html', body: html }));
+    await page.goto(url);
     await page.evaluate(shell);                     // what i51 does with the asset, after playlist_sort.js
     await page.waitForTimeout(150);
     return page;
   }
   try {
-    const out = await open(LOGGED_OUT);
-    assert.equal(await out.evaluate(() => !!document.getElementById('mel-dock')), false, 'no dock when logged out');
-    assert.equal(await out.evaluate(() => !!document.getElementById('mel-mini')), false, 'no mini-player when logged out');
-    console.log('ok   logged-out page: nothing is added');
+    const out = await open(LOGGED_OUT, 'https://accounts.spotify.com/login');
+    assert.equal(await out.evaluate(() => !!document.getElementById('mel-dock') || !!window.__melShell), false, 'nothing on the login host');
+    console.log('ok   accounts.spotify.com login page: nothing is added');
 
     const page = await open(LOGGED_IN);
     assert.equal(await page.evaluate(() => document.querySelectorAll('#mel-dock button').length), 3, 'three nav buttons');
@@ -47,10 +52,27 @@ const LOGGED_IN = `<!doctype html><title>test</title><body>
     assert.equal(await page.evaluate(() => 'playing' in window), false, 'window.playing is never written');
     console.log('ok   taps forward once to navigation and mini-player; play/pause never clicked; no window.playing');
 
-    await page.evaluate(() => document.getElementById('u').remove());
-    await page.waitForTimeout(1300);
-    assert.equal(await page.evaluate(() => !!document.getElementById('mel-dock')), false, 'dock removed when logged out');
-    console.log('ok   dock disappears when the user widget disappears');
+    const home = await open(HOME, 'https://open.spotify.com/');
+    const h = await home.evaluate(() => ({
+      visible: !document.getElementById('mel-home').hidden,
+      sections: [...document.querySelectorAll('#mel-home .mel-section-title,#mel-home h2')].map(e => e.textContent),
+      cards: document.querySelectorAll('#mel-home .mel-card').length,
+      rows: document.querySelectorAll('#mel-home .mel-row').length,
+      login: !!document.querySelector('#mel-home .mel-login') }));
+    assert.equal(h.visible, true, 'Home visible on /');
+    assert.deepEqual(h.sections.filter(t => t !== 'Accueil'), ['Écoutés récemment', 'Vos playlists'], 'sections from page and mediaLib');
+    assert.equal(h.cards, 2, 'two page cards');
+    assert.equal(h.rows, 1, 'one playlist row (the invalid id is skipped)');
+    assert.equal(h.login, true, 'login shortcut forwards to the page button');
+    await home.click('#mel-home .mel-card');
+    assert.equal(await home.evaluate(() => window.hits), 'a1', 'card tap clicks the Spotify link');
+    await home.click('#mel-home .mel-row');
+    assert.equal(await home.evaluate(() => location.pathname), '/playlist/P1', 'row tap navigates to the playlist');
+    assert.equal(await home.evaluate(() => document.getElementById('mel-home').hidden), true, 'Home hidden off /');
+    console.log('ok   Home on /: page shelf and mediaLib playlists rendered, taps forward, hidden on other paths');
+    const empty = await open('<!doctype html><body><main></main></body>', 'https://open.spotify.com/');
+    assert.match(await empty.evaluate(() => document.getElementById('mel-home').textContent), /pas encore chargé/);
+    console.log('ok   empty Home shows the empty state, no invented content');
     console.log('ALL NATIVE SHELL TESTS PASS');
   } finally { await browser.close(); }
 })().catch(e => { console.error('FAIL ' + e.message); process.exit(1); });

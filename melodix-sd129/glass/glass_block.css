@@ -1457,3 +1457,30 @@ body::after {
     outline: 2px solid var(--mel-accent, #a78bfa);
     outline-offset: 2px;
 }
+/* Home overlay created by the shell on open.spotify.com/ only (the hidden attribute hides it elsewhere;
+   no display rule here so [hidden] keeps working). It sits under the dock and mini-player. */
+#mel-home {
+    position: fixed;
+    inset: 0;
+    z-index: 10003;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 140px);
+    background: var(--mel-bg, #0b0b10);
+    color: var(--mel-text);
+}
+.mel-login {
+    margin: 4px 16px 8px;
+    min-height: 44px;
+    padding: 0 20px;
+    border: 0;
+    border-radius: 22px;
+    background: var(--mel-accent-grad);
+    color: var(--mel-text-on-accent, #fff);
+    font: 600 15px/1 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+.mel-empty {
+    margin: 24px 16px;
+    color: var(--mel-text-dim);
+    font: 400 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
+}

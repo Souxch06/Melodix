@@ -2,7 +2,7 @@
 // Local pages under a spotify.com host; no account, no session. Run: node melodix-sd129/glass/test_shell_events.cjs
 const { chromium } = require('playwright');
 const fs = require('fs'), path = require('path'), assert = require('assert/strict');
-const shell = fs.readFileSync(path.join(__dirname, 'native_ui_shell.js'), 'utf8');
+const shell = ['components.js', 'native_ui_shell.js'].map((f) => fs.readFileSync(path.join(__dirname, f), 'utf8')).join('\n');
 const page_html = (extra) => `<!doctype html><body>
   <div data-testid="user-widget-link"></div>
   ${extra}

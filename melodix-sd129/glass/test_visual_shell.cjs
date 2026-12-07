@@ -4,7 +4,7 @@
 const { chromium } = require('playwright');
 const fs = require('fs'), path = require('path'), assert = require('assert/strict');
 const dir = __dirname;
-const shell = fs.readFileSync(path.join(dir, 'native_ui_shell.js'), 'utf8');
+const shell = ['components.js', 'native_ui_shell.js'].map((f) => fs.readFileSync(path.join(dir, f), 'utf8')).join('\n');
 const css = fs.readFileSync(path.join(dir, 'glass_block.css'), 'utf8');
 const outDir = process.argv[2] || dir;
 const PAGE = '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><body style="margin:0;background:#0b0b14;color:#F5F5FA;font:16px system-ui;min-height:100vh">'

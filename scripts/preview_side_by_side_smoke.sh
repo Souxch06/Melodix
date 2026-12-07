@@ -112,6 +112,21 @@ if [ -n "$wv" ] && [ "${xy:-none}" != none ] && [ "$xy" != "no process" ]; then
   devtools survey > "$out/survey-classic.json"
   adb shell input keyevent 4; sleep 4
 fi
+# Glass tour on the public open.spotify.com (logged out, no account): Home, then dock taps. Informative.
+tour() { local pid; pid=$(adb shell pidof "$pkg" | tr -d '\r'); [ -n "$pid" ] || { echo "no process"; return; }
+  adb forward tcp:9222 localabstract:webview_devtools_remote_"$pid" >/dev/null 2>&1 || true
+  node scripts/devtools_tour.js "$@" 2>&1 || true; adb forward --remove tcp:9222 >/dev/null 2>&1 || true; }
+tour navigate https://open.spotify.com/ > "$out/tour-navigate.txt"; sleep 20
+adb exec-out screencap -p > "$out/glass-home.png"; tour state > "$out/glass-home.json"
+echo "glass home: $(cat "$out/glass-home.json")" >> "$out/result.txt"
+for nav in search library home; do
+  xy=$(devtools rect "#mel-dock [data-nav=$nav]")
+  if [ -n "$wv" ] && [ "${xy:-none}" != none ] && [ "$xy" != "no process" ]; then
+    adb shell input tap $(( ${xy% *} + wx )) $(( ${xy#* } + wy )); sleep 8
+    adb exec-out screencap -p > "$out/glass-$nav.png"; tour state > "$out/glass-$nav.json"
+    echo "glass $nav: $(cat "$out/glass-$nav.json")" >> "$out/result.txt"
+  else echo "glass $nav: dock button not found ($xy)" >> "$out/result.txt"; fi
+done
 adb shell log -t melodix-smoke "EXPECTED_STOP $pkg"
 adb shell am force-stop $pkg; sleep 2
 adb shell am start -W -n "$pkg/com.melodix.music.MainActivity" > "$out/am-start-relaunch.txt"; sleep 20
