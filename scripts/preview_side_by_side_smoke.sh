@@ -101,7 +101,12 @@ devtools() { # $@ = devtools_survey.js arguments, run against the Preview's WebV
 }
 # Login screens as the WebView really receives them (structure only, no input typed, nothing submitted).
 devtools survey > "$out/survey-login.json"
-adb exec-out uiautomator dump /dev/tty > "$out/ui-login.xml" 2>/dev/null || true
+# uiautomator dump can fail transiently (seen on API 34): up to three tries until the WebView is in the dump.
+for try in 1 2 3; do
+  adb exec-out uiautomator dump /dev/tty > "$out/ui-login.xml" 2>/dev/null || true
+  grep -q 'android.webkit.WebView' "$out/ui-login.xml" && break
+  sleep 3
+done
 # DevTools gives page coordinates; the WebView itself starts lower on screen (its bounds from the UI dump).
 wv=$(grep -oE 'class="android.webkit.WebView"[^>]*bounds="\[[0-9]+,[0-9]+\]' "$out/ui-login.xml" | head -1 | grep -oE '\[[0-9]+,[0-9]+\]$' | tr -d '[]')
 wx=${wv%%,*}; wy=${wv##*,}; echo "webview origin: ${wv:-unknown}" >> "$out/result.txt"
