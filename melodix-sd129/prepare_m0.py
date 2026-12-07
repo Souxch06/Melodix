@@ -207,7 +207,7 @@ ROUNDTRIP_ATTRS = ("state_dragged", "state_liftable", "state_lifted")
 # M1b: the only change to the SpotiDuck 1.2.9 engine assets. The Glass block is appended after
 # every original rule of assets/css_hacks.css; no original byte is changed (verify_m0.py checks this).
 GLASS_BLOCK = "melodix-sd129/glass/glass_block.css"
-GLASS_BLOCK_SHA256 = "1fd456d06b49dc040b6248cc14e844ed65f49dc20400648d11e6f7911087c569"
+GLASS_BLOCK_SHA256 = "26dbbcbf662847e083fe88d1156413c3042b1192b3cdc77da608b9cc5f1de6f3"
 
 
 def append_glass(root, repo):
@@ -246,6 +246,42 @@ def inject_shell(root, repo):
     lines.insert(end + 1, SHELL_LOAD)
     path.write_text("".join(lines), encoding="utf-8")
 
+# Glass Settings: the native SettingsActivity keeps its preferences and code; only its theme's colours change
+# (Melodix background and accent). The AMOLED variant still overrides the background with pure black.
+SETTINGS_STYLE = '<style name="Theme.Spotifuck.Settings" parent="@style/Theme.AppCompat.NoActionBar">'
+SETTINGS_GLASS = [
+    ('<item name="android:colorBackground">@color/spotify_black</item>', '<item name="android:colorBackground">#ff0b0b14</item>'),
+    ('<item name="android:windowBackground">@color/spotify_black</item>', '<item name="android:windowBackground">#ff0b0b14</item>'),
+    ('<item name="android:statusBarColor">@color/spotify_black</item>', '<item name="android:statusBarColor">#ff0b0b14</item>'),
+    ('<item name="android:navigationBarColor">@color/spotify_black</item>', '<item name="android:navigationBarColor">#ff0b0b14</item>'),
+    ('<item name="colorAccent">@color/teal_200</item>', '<item name="colorAccent">#ffa855f7</item>'),
+    ('<item name="colorControlActivated">@color/teal_200</item>', '<item name="colorControlActivated">#ffa855f7</item>'),
+    ('<item name="colorSecondary">@color/teal_200</item>', '<item name="colorSecondary">#ffa855f7</item>'),
+]
+
+
+def settings_glass_text(t):
+    """Apply SETTINGS_GLASS inside the Theme.Spotifuck.Settings style only; None if the style is not as expected."""
+    start = t.find(SETTINGS_STYLE)
+    if start < 0 or t.count(SETTINGS_STYLE) != 1:
+        return None
+    end = t.index("</style>", start)
+    block = t[start:end]
+    for old, new in SETTINGS_GLASS:
+        if block.count(old) != 1:
+            return None
+        block = block.replace(old, new)
+    return t[:start] + block + t[end:]
+
+
+def settings_glass(root):
+    def styles(t):
+        out = settings_glass_text(t)
+        if out is None:
+            raise SystemExit("styles.xml: Theme.Spotifuck.Settings is not the SpotiDuck 1.2.9 style")
+        return out
+    edit(root / "res/values/styles.xml", styles)
+
 
 def roundtrip_fix(root):
     def attrs(t):
@@ -279,6 +315,7 @@ def main():
     branding(root, repo)
     append_glass(root, repo)
     inject_shell(root, repo)
+    settings_glass(root)
     print(f"M0 prepared: {PREVIEW} versionCode {code} from SpotiDuck 1.2.9 ({SOURCE_APK_SHA256[:12]})")
 
 

@@ -69,12 +69,14 @@ MUTANTS = {
     "shell injection asset name changed": lambda r: edit(r / "smali/i51.smali", '"native_ui_shell.js"', '"native_ui_shel.js"'),
     "extra instruction in i51": lambda r: edit(r / "smali/i51.smali", "sput-boolean v8, Lcom/melodix/music/AppSingleton;->D:Z", "sput-boolean v7, Lcom/melodix/music/AppSingleton;->D:Z"),
     "shell with a playback command": lambda r: append(r / "assets/native_ui_shell.js", b"\nactPlayPause(true);\n"),
+    "Settings style changed beyond the Glass colours": lambda r: edit(r / "res/values/styles.xml", '<item name="android:windowLightStatusBar">false</item>', '<item name="android:windowLightStatusBar">true</item>'),
     "player layout rule re-added": lambda r: append(r / "assets/css_hacks.css", b"\n#sf-fs-player{display:flex !important;flex-direction:column !important}\n"),
 }
 SKIPPED_STEPS = {
     "Firebase left on": "firebase_off",
     "SpotiDuck updater left on": "updater_off",
     "SpotiDuck prefs/session names": "melodix_data_names",
+    "Glass Settings colours missing": "settings_glass",
 }
 
 

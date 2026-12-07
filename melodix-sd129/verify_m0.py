@@ -53,7 +53,7 @@ ENGINE = [
 # M1b: assets/css_hacks.css may only keep every SpotiDuck 1.2.9 byte and append the reviewed Glass block.
 CSS = "assets/css_hacks.css"
 CSS_ORIGINAL_SHA256 = "80d17ad2aae0895f13eb17ac1b6ee6b061988c5ffa804b2e2242b1a9c4a27fd5"
-GLASS_BLOCK_SHA256 = "1fd456d06b49dc040b6248cc14e844ed65f49dc20400648d11e6f7911087c569"
+GLASS_BLOCK_SHA256 = "26dbbcbf662847e083fe88d1156413c3042b1192b3cdc77da608b9cc5f1de6f3"
 # Declarations that would hide or disable an element; the Glass block must contain none.
 FORBIDDEN_CSS = re.compile(r"display\s*:\s*none|visibility\s*:\s*hidden")
 PLAYER_LAYOUT = re.compile(r"(^|[\s;{])(display|flex[a-z-]*|align-items|justify-content|grid[a-z-]*)\s*:")
@@ -275,6 +275,33 @@ def check_shell(data, errors):
     if SHELL_FORBIDDEN.search(code):
         errors.append(f"{SHELL_ASSET}: the shell touches playback or window.playing")
 
+# Glass Settings: the native SettingsActivity keeps its preferences and code; only its theme's colours change
+# (Melodix background and accent). The AMOLED variant still overrides the background with pure black.
+SETTINGS_STYLE = '<style name="Theme.Spotifuck.Settings" parent="@style/Theme.AppCompat.NoActionBar">'
+SETTINGS_GLASS = [
+    ('<item name="android:colorBackground">@color/spotify_black</item>', '<item name="android:colorBackground">#ff0b0b14</item>'),
+    ('<item name="android:windowBackground">@color/spotify_black</item>', '<item name="android:windowBackground">#ff0b0b14</item>'),
+    ('<item name="android:statusBarColor">@color/spotify_black</item>', '<item name="android:statusBarColor">#ff0b0b14</item>'),
+    ('<item name="android:navigationBarColor">@color/spotify_black</item>', '<item name="android:navigationBarColor">#ff0b0b14</item>'),
+    ('<item name="colorAccent">@color/teal_200</item>', '<item name="colorAccent">#ffa855f7</item>'),
+    ('<item name="colorControlActivated">@color/teal_200</item>', '<item name="colorControlActivated">#ffa855f7</item>'),
+    ('<item name="colorSecondary">@color/teal_200</item>', '<item name="colorSecondary">#ffa855f7</item>'),
+]
+
+
+def settings_glass_text(t):
+    """Apply SETTINGS_GLASS inside the Theme.Spotifuck.Settings style only; None if the style is not as expected."""
+    start = t.find(SETTINGS_STYLE)
+    if start < 0 or t.count(SETTINGS_STYLE) != 1:
+        return None
+    end = t.index("</style>", start)
+    block = t[start:end]
+    for old, new in SETTINGS_GLASS:
+        if block.count(old) != 1:
+            return None
+        block = block.replace(old, new)
+    return t[:start] + block + t[end:]
+
 
 def verify(mode, ref_root, cand_root, repo):
     errors, identical = [], 0
@@ -296,6 +323,12 @@ def verify(mode, ref_root, cand_root, repo):
             check_public(r.decode(), c.decode(), errors)
         elif rel in ICON_BYTES or rel in ICON_XML or rel == "assets/adblock_hosts.txt":
             pass  # checked below against the repository / protected digests
+        elif rel == "res/values/styles.xml":
+            expected = settings_glass_text(r.decode())
+            if expected is None or c.decode() != expected:
+                errors.append("res/values/styles.xml: differs from SpotiDuck 1.2.9 by more than the Glass Settings colours")
+            else:
+                identical += 1
         elif rel == I51:
             check_i51(r.decode(), c.decode(), errors)
             identical += 1
