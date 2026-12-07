@@ -182,7 +182,7 @@ public final class MelodixNativeUi {
         miniArt.setScaleType(ImageView.ScaleType.CENTER_CROP);
         miniArt.setBackground(round(SURFACE, 4));
         clip(miniArt, 4);
-        row.addView(miniArt, new LinearLayout.LayoutParams(dp(40), dp(40)));
+        row.addView(miniArt, new LinearLayout.LayoutParams(dp(54), dp(54)));  // cover_art_max_size 54dp [res]
         LinearLayout info = new LinearLayout(activity);
         info.setOrientation(LinearLayout.VERTICAL);
         info.setPadding(dp(10), 0, dp(8), 0);
@@ -198,7 +198,15 @@ public final class MelodixNativeUi {
         miniPlay.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { js("window.actPlayPause&&window.actPlayPause(null)", null); }
         });
+        // Touch target 48dp around a 40dp play glyph (mini_primary_button_size 40dp [res]).
         row.addView(miniPlay, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        // Next track: the real SpotiDuck command (window.actSkipForward), 24dp glyph (mini_secondary_button_size [res]).
+        NextIcon next = new NextIcon(activity);
+        next.setContentDescription("Suivant");
+        next.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { js("window.actSkipForward&&window.actSkipForward()", null); }
+        });
+        row.addView(next, new LinearLayout.LayoutParams(dp(48), dp(48)));
         mini.addView(row, new LinearLayout.LayoutParams(-1, -2));
         FrameLayout track = new FrameLayout(activity);
         track.setBackgroundColor(0x4dffffff);
@@ -572,6 +580,18 @@ public final class MelodixNativeUi {
                 c.drawLine(cx + (float) Math.cos(a) * r * 1.05f, cy + (float) Math.sin(a) * r * 1.05f,
                         cx + (float) Math.cos(a) * r * 1.45f, cy + (float) Math.sin(a) * r * 1.45f, p);
             }
+        }
+    }
+
+    static final class NextIcon extends View {
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        NextIcon(Context c) { super(c); p.setColor(TEXT); }
+        @Override protected void onDraw(Canvas c) {
+            float w = getWidth(), h = getHeight(), s = Math.min(w, h) * 0.5f, x = (w - s) / 2, y = (h - s) / 2;
+            Path t = new Path();
+            t.moveTo(x, y); t.lineTo(x + s * 0.75f, y + s / 2); t.lineTo(x, y + s); t.close();
+            c.drawPath(t, p);
+            c.drawRect(x + s * 0.8f, y, x + s, y + s, p);
         }
     }
 
