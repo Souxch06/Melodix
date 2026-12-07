@@ -341,12 +341,12 @@ public final class MelodixNativeUi {
             + "artist:typeof window.artist==='string'?window.artist:'',cover:typeof window.cover==='string'?window.cover:'',"
             + "playing:window.playing===true,pos:r?+r.getAttribute('value')||0:0,dur:r?+r.getAttribute('max')||0:0});})()";
 
-    private static final String HOME_JS = "(function(){var seen={},sh=[];"
+    private static final String HOME_JS = "(function(){var seen={},sh=[],tt={};"
             + "var user=!!document.querySelector('[data-testid=\"user-widget-link\"],[data-testid=\"user-widget-avatar\"]');"
             + "var login=!!document.querySelector('[data-testid=\"login-button\"]');"
             + "document.querySelectorAll('main section').forEach(function(sec){if(sh.length>=12)return;"
             + "var h=sec.querySelector('h2,[role=\"heading\"]');var t=((h&&h.textContent)||sec.getAttribute('aria-label')||'').replace(/\\s+/g,' ').trim()||'S\\u00e9lections Spotify';"
-            + "var items=[];sec.querySelectorAll('a[href*=\"/playlist/\"],a[href*=\"/album/\"],a[href*=\"/artist/\"],a[href*=\"/show/\"],a[href*=\"/episode/\"]').forEach(function(a){"
+            + "if(tt[t])return;tt[t]=1;var items=[];sec.querySelectorAll('a[href*=\"/playlist/\"],a[href*=\"/album/\"],a[href*=\"/artist/\"],a[href*=\"/show/\"],a[href*=\"/episode/\"]').forEach(function(a){"
             + "var href=a.getAttribute('href');if(!href||seen[href]||items.length>=20)return;seen[href]=1;"
             + "var card=a.closest('[data-encore-id=\"card\"]')||a.closest('[role=\"group\"]')||a.parentElement;var img=card&&card.querySelector('img');"
             + "var lines=card?card.innerText.split('\\n').map(function(x){return x.trim();}).filter(Boolean):[];"
