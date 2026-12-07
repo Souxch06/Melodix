@@ -1,21 +1,7 @@
-/* =========================================================================
-   MELODIX GLASS TOKENS: copied unchanged from the Glass theme's :root, plus the one
-   token the blocks below use that the theme never defined. Custom properties only:
-   they change no existing SpotiDuck rule. */
+/* MELODIX GLASS TOKENS: copied unchanged from the theme's :root, plus one token the blocks use that
+   the theme never defined. Custom properties only. */
 :root {
-    /* ---------------------------------------------------------------------
-       MELODIX GLASS: the green accent is gone. Two values, deliberately
-       different, because one colour cannot do both jobs:
-         - --mel-accent-a / -b  the violet to magenta brand gradient, used as a
-                                BACKGROUND. White on #7C3AED is 5.70:1 (AA).
-         - --mel-accent         the READABLE accent for text, icons and thin
-                                strokes on the dark background. #7C3AED only
-                                reaches 3.52:1 there, which fails AA, so the
-                                readable value is the lighter violet #A78BFA
-                                (7.20:1 on #0B0B14).
-       tests/css_theme_integrity.test.js asserts contrast(--mel-bg, --mel-accent)
-       and the retry-label pair, so these two must stay distinguishable.
-       --------------------------------------------------------------------- */
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                
     --mel-bg: #0b0b14;
     --mel-glow-a: #3B1D7A;
     --mel-glow-b: #6B1A55;
@@ -28,7 +14,7 @@
     --mel-accent-deep: #8b5cf6;
     --mel-accent-fill-a: #7C3AED;
     --mel-accent-fill-b: #DB2777;
-    /* gradient token: every "accent surface" reads this one value */
+                                                                     
     --mel-accent-grad: linear-gradient(135deg, var(--mel-accent-a), var(--mel-accent-b));
     --mel-accent-deep-strong: rgba(139, 92, 246, 0.5);
     --mel-accent-deep-wash-08: rgba(139, 92, 246, 0.08);
@@ -40,35 +26,25 @@
     --mel-accent-wash-11: rgba(167, 139, 250, 0.11);
     --mel-accent-wash-14: rgba(167, 139, 250, 0.14);
     --mel-magenta: #DB2777;
-    /* Text that sits ON the accent gradient. White clears AA on both ends
-       (5.70:1 on the violet, 4.60:1 on the magenta). */
+                                                                                                                                   
     --mel-text-on-accent: #ffffff;
-    /* Veil over the blurred artwork: two scrims and the opaque base the
-       gradient ends on. Tokens, because the stylesheet body may not carry a
-       raw colour (tests/smali_sanity.test.js). */
+                                                                                                                                                                                                        
     --mel-fs-veil-top: rgba(11, 11, 20, 0.55);
     --mel-fs-veil-mid: rgba(11, 11, 20, 0.82);
     --mel-magenta-strong: rgba(219, 39, 119, 0.55);
     --mel-magenta-wash-10: rgba(219, 39, 119, 0.1);
     --mel-magenta-wash-18: rgba(219, 39, 119, 0.18);
-    /* MELODIX GLASS: the frosted surfaces. One definition, used by the top
-       bar, the mini player, the tab bar and the full-screen player. */
+                                                                                                                                                   
     --mel-glass-bg: rgba(255, 255, 255, 0.07);
     --mel-glass-bg-strong: rgba(255, 255, 255, 0.11);
     --mel-glass-border: rgba(255, 255, 255, 0.14);
     --mel-glass-highlight: rgba(255, 255, 255, 0.18);
     --mel-glass-shadow: inset 0 1px 0 var(--mel-glass-highlight);
-    /* Floating chrome sits over artwork of any brightness. rgba(11,11,20,.62)
-       over pure white still leaves #F5F5FA at 5.1:1, so the bar, the dock and
-       the mini player keep AA whatever the album cover. */
+                                                                                                                                                                                                                         
     --mel-glass-scrim: rgba(11, 11, 20, 0.62);
-    /* The content sits on a barely-there veil so the background glows read
-       through it, and the top of the window gets a white hairline wash that
-       makes the first frosted surface legible. Both are tokens because the
-       stylesheet body may not carry a raw colour. */
+                                                                                                                                                                                                                                                                                          
     --mel-view-wash: rgba(255, 255, 255, 0.04);
-    /* The reflection of a glass button: a white wash at the top of the fill,
-       fading to nothing. Used as a background-image, never as a colour. */
+                                                                                                                                                         
     --mel-glass-grad: linear-gradient(180deg, rgba(255, 255, 255, 0.10) 0%, rgba(255, 255, 255, 0.02) 46%, rgba(255, 255, 255, 0) 100%);
     --mel-glass-wash-top: rgba(255, 255, 255, 0.05);
     --mel-glass-blur: 24px;
@@ -79,18 +55,12 @@
     --mel-radius-card: 24px;
     --mel-radius-art: 16px;
     --mel-radius-pill: 999px;
-    /* The touch stack: dock height, mini-player height, the gap between the
-       two, and the breathing room above the mini player. Every offset of the
-       dock, the mini player, the drawer and the reserved content space below
-       is computed from these four values (and repeated in the bridge fallback
-       stylesheet with the same fallbacks), so the stack can never drift. */
+                                                                                                                                                                                                                                                                                                                                                                                                    
     --sf-dock-h: 68px;
     --sf-mini-h: 68px;
     --sf-mini-gap: 10px;
     --sf-stack-gap: 4px;
-    /* The dock floats: it no longer touches the screen edges, so the air
-       beneath it and its side margins are part of every offset that used to
-       be measured from the bottom of the window. */
+                                                                                                                                                                                                           
     --sf-dock-inset: 16px;
     --sf-dock-lift: 24px;
     --mel-radius-sheet: 28px;
@@ -100,9 +70,7 @@
     --mel-halo: 0 0 0 3px rgba(167, 139, 250, 0.35);
     --mel-ease-out: cubic-bezier(0.22, 0.61, 0.36, 1);
     --mel-dur: 220ms;
-    /* Backdrops mirror the native shell (res/values/colors.xml mel_background
-       and mel_surface) so moving between the WebView - login, fallback home -
-       and the native shell never flashes a different dark. */
+                                                                                                                                                                                                                            
     --mel-bg-2: #141222;
     --mel-bg-3: #0c0a18;
     --mel-grad-a: #a78bfa;
@@ -145,6 +113,397 @@
     --mel-home-status-error-stroke: rgba(255, 130, 130, 0.38);
     --mel-home-status-error-wash: rgba(150, 42, 54, 0.12);
     --mel-accent-wash-25: rgba(167, 139, 250, 0.25);
+}
+
+/* SECTIONS 1-9 (Glass theme), filtered: visual-only rules whose selectors SpotiDuck 1.2.9 produces. */
+[data-testid*="track"], [data-testid*="row"] {
+    -webkit-tap-highlight-color: transparent !important;
+}
+.os-scrollbar {
+    --os-size: 6px !important;
+}
+div[data-testid=root] {
+    --panel-gap: 0 !important;
+}
+div[data-testid=tracklist-row] button:not([data-testid=add-to-playlist-button]) {
+    opacity: 0.6 !important;
+}
+.npbtn {
+    cursor: pointer;
+    color: var(--mel-text-dim);
+    background: transparent;
+    border: none;
+    border-radius: 50%;
+    transition: transform 0.2s ease, color 0.2s ease, background 0.2s ease;
+}
+.npbtn:active {
+    background: var(--mel-wash-10);
+}
+.npbtn.active {
+    color: var(--mel-accent);
+    text-shadow: 0 0 12px var(--mel-accent-strong);
+}
+.os-scrollbar-vertical {
+    opacity: 1 !important;
+}
+aside[data-testid=now-playing-bar] {
+    box-shadow: 0 0 10px var(--mel-scrim-50);
+    background: var(--background-base, var(--mel-bg)) !important;
+    will-change: transform, opacity;
+}
+body.sf-fullscreen-disabled.sf-expanded aside[data-testid=now-playing-bar] {
+    background: linear-gradient(to bottom,
+                                                      
+        color-mix(in srgb, var(--cinema-mode-bg-color-to, var(--mel-surface-dark)), transparent 30%) 0%,
+                                                                                                   
+                                                                                                              
+                                                                 
+        var(--mel-scrim-95) 100%) !important;
+    -webkit-backdrop-filter: blur(40px) saturate(170%);
+    border-top: 1px solid var(--mel-wash-10);
+    box-shadow: 0 -12px 30px var(--mel-scrim-60);
+}
+div[data-testid=now-playing-widget]>div:nth-child(2) span {
+    font-size: 13px !important;
+}
+.YourLibraryX {
+    background: var(--background-elevated-base) !important;
+}
+.sf-canvas-blur aside[data-testid="now-playing-view"] [data-testid="cover-art-image"] {
+    object-fit: cover !important;
+    opacity: 0.6 !important;
+}
+.sf-canvas-blur aside[data-testid="now-playing-view"] {
+    background: transparent !important;
+}
+.sf-video-bg [data-testid*="canvas"], .sf-video-bg video[src*="canvaz"], .sf-video-bg .npv-background-video {
+    object-fit: cover !important;
+    opacity: 1 !important;
+}
+.VideoPlayer__container video:not([src*="canvaz"]), #VideoPlayerCinema_ReactPortal video:not([src*="canvaz"]) {
+    object-fit: contain !important;
+}
+.sf-video-bg aside[data-testid="now-playing-view"] {
+    background: transparent !important;
+}
+.sf-video-bg aside[data-testid="now-playing-view"]:not(:has(video)) [data-testid="cover-art-image"] {
+    object-fit: cover !important;
+    opacity: 0.6 !important;
+}
+body.sf-fullscreen-enabled.sf-expanded aside[data-testid="now-playing-view"], body.sf-fullscreen-enabled.sf-expanded #Desktop_PanelContainer_Id {
+    background: transparent !important;
+}
+body.sf-fullscreen-enabled.sf-expanded aside[data-testid=now-playing-bar] {
+    background: var(--mel-scrim-70) !important;
+    border-top: 1px solid var(--mel-wash-10);
+}
+body.sf-expanded div:has(> #VideoPlayerCinema_ReactPortal):not(:has(video)) > div > div {
+    --cinema-media-height: calc(58vh - var(--sf-safe-area-top, env(safe-area-inset-top)));
+    border-radius: 16px;
+}
+body.sf-expanded div[data-testid="video-player-cinema"] video, body.sf-expanded .VideoPlayer__container video, body.sf-expanded #VideoPlayerCinema_ReactPortal video {
+    object-fit: contain !important;
+}
+body.sf-expanded aside[data-testid=now-playing-bar], body.sf-expanded aside[data-testid=now-playing-bar] * {
+    opacity: 1 !important;
+}
+body.sf-expanded [data-testid=now-playing-widget], body.sf-expanded [data-testid=player-controls], body.sf-expanded [data-testid=playback-progressbar], body.sf-expanded [data-testid=now-playing-view-top-bar], body.sf-expanded #global-nav-bar {
+    opacity: 1 !important;
+    will-change: opacity, transform;
+}
+#sf-fs-player {
+    background: var(--mel-bg) !important;
+    color: var(--mel-text);
+    font-family: 'Montserrat', sans-serif;
+    animation: sfFsSlideIn 0.4s cubic-bezier(0.33, 1, 0.68, 1);
+    user-select: none;
+    -webkit-user-select: none;
+}
+.sf-fs-top-title {
+    font-size: 14px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    color: var(--mel-text-dim);
+}
+.sf-fs-min, .sf-fs-top-right button, .sf-fs-controls button, .sf-fs-extra-controls button {
+    background: none !important;
+    border: none !important;
+    color: var(--mel-text) !important;
+    cursor: pointer;
+}
+.sf-fs-min svg, .sf-fs-top-right svg {
+    fill: var(--mel-text) !important;
+}
+.sf-fs-art-container::before {
+    border-radius: 12px !important;
+    background: linear-gradient(135deg, var(--sf-art-color-from, var(--mel-grad-b)), var(--sf-art-color-to, var(--mel-grad-a))) !important;
+    opacity: 0.75 !important;
+    will-change: transform, opacity;
+}
+#sf-fs-art {
+    border-radius: 12px;
+    box-shadow: 0 10px 30px var(--mel-scrim-40) !important;
+    object-fit: cover;
+    will-change: transform, opacity;
+}
+.sf-fs-info {
+    text-align: center;
+}
+#sf-fs-title {
+    font-size: 24px;
+    font-weight: 700;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    color: var(--mel-text);
+}
+#sf-fs-artist {
+    font-size: 16px;
+    color: var(--mel-text-dim);
+}
+#sf-fs-pos, #sf-fs-dur {
+    font-size: 12px;
+    color: var(--mel-text-dim);
+    font-variant-numeric: tabular-nums;
+}
+#sf-fs-bar-container {
+    cursor: pointer;
+}
+#sf-fs-bar-rail {
+    background: var(--mel-wash-20);
+    border-radius: 2px;
+}
+#sf-fs-bar-fill {
+    background: var(--mel-text);
+    border-radius: 2px;
+}
+#sf-fs-bar-handle {
+    background: var(--mel-text);
+    border-radius: 50%;
+    box-shadow: 0 0 10px var(--sf-art-color-to, var(--mel-grad-a-strong)), 0 0 4px var(--sf-art-color-from, var(--mel-grad-b-strong));
+}
+.sf-fs-controls svg, .sf-fs-extra-controls svg {
+    fill: currentColor !important;
+}
+.sf-fs-play {
+    background: linear-gradient(135deg, var(--sf-art-color-from, var(--mel-grad-b)), var(--sf-art-color-to, var(--mel-grad-a))) !important;
+    color: var(--mel-text) !important;
+    border-radius: 50% !important;
+    transition: transform 0.2s ease !important;
+    border: none !important;
+    box-shadow: none !important;
+}
+.sf-fs-play::before {
+    border-radius: 50% !important;
+    background: linear-gradient(135deg, var(--sf-art-color-from, var(--mel-grad-b)), var(--sf-art-color-to, var(--mel-grad-a))) !important;
+    opacity: 0.9 !important;
+    transition: opacity 0.2s ease, filter 0.2s ease, transform 0.2s ease !important;
+}
+.sf-fs-play:hover::before {
+    opacity: 1 !important;
+}
+#sf-fs-bar-fill {
+    background: linear-gradient(90deg, var(--sf-art-color-from, var(--mel-grad-b)), var(--sf-art-color-to, var(--mel-grad-a))) !important;
+    border-radius: 2px;
+    box-shadow: 0 0 10px var(--sf-art-color-to, var(--mel-grad-a-strong)), 0 0 4px var(--sf-art-color-from, var(--mel-grad-b-strong)) !important;
+}
+.sf-fs-controls button, .sf-fs-extra-controls button {
+    background: none !important;
+    border: none !important;
+    cursor: pointer;
+    color: var(--mel-text-dim);
+}
+.sf-fs-controls button:active, .sf-fs-extra-controls button:active {
+    opacity: 0.7;
+}
+@media (min-aspect-ratio: 1/1) {
+    #sf-fs-player {
+        background: var(--mel-bg) !important;
+    }
+    #sf-fs-bg {
+        background-size: cover !important;
+        background-position: center !important;
+        transition: background-image 0.6s ease-in-out !important;
+    }
+    .sf-fs-art-container::before {
+        border-radius: 16px !important;
+        background: linear-gradient(135deg, var(--sf-art-color-from, var(--mel-grad-b)), var(--sf-art-color-to, var(--mel-grad-a))) !important;
+        opacity: 0.8 !important;
+        will-change: transform, opacity;
+    }
+    #sf-fs-art {
+        border-radius: 16px !important;
+        box-shadow: 0 12px 35px var(--mel-scrim-55) !important;
+        object-fit: cover !important;
+        will-change: transform, opacity;
+    }
+    .sf-fs-info {
+        text-align: center !important;
+    }
+    #sf-fs-title {
+        font-size: 32px !important;
+        font-weight: 700 !important;
+        white-space: normal !important;
+        text-overflow: clip !important;
+    }
+    #sf-fs-artist {
+        font-size: 20px !important;
+        color: var(--mel-text-dim) !important;
+    }
+}
+@media (min-aspect-ratio: 1/1) and (max-height: 480px) {
+    #sf-fs-title {
+        font-size: 22px !important;
+    }
+    #sf-fs-artist {
+        font-size: 15px !important;
+    }
+}
+body.sf-tv-nav *:focus-visible, body.sf-tv-nav *:focus-visible * {
+    outline: none !important;
+}
+body.sf-tv-nav a:focus-visible, body.sf-tv-nav button:focus-visible, body.sf-tv-nav [role="button"]:focus-visible, body.sf-tv-nav [role="link"]:focus-visible, body.sf-tv-nav [role="menuitem"]:focus-visible, body.sf-tv-nav [role="option"]:focus-visible, body.sf-tv-nav [role="tab"]:focus-visible, body.sf-tv-nav [role="checkbox"]:focus-visible, body.sf-tv-nav [role="listitem"]:focus-visible, body.sf-tv-nav [tabindex]:focus-visible, body.sf-tv-nav input:focus-visible, body.sf-tv-nav [data-testid="tracklist-row"]:focus-visible, body.sf-tv-nav [data-encore-id="listRow"]:focus-visible {
+    outline: 3px solid var(--mel-accent-deep) !important;
+    outline-offset: 2px !important;
+    box-shadow: 0 0 0 5px var(--mel-accent-deep-wash-25) !important;
+    border-radius: 4px !important;
+}
+body.sf-tv-nav button[aria-label*="Play" i]:focus-visible, body.sf-tv-nav button[aria-label*="Pause" i]:focus-visible, body.sf-tv-nav button[aria-label*="Skip" i]:focus-visible, body.sf-tv-nav button[aria-label*="Next" i]:focus-visible, body.sf-tv-nav button[aria-label*="Previous" i]:focus-visible, body.sf-tv-nav button[data-testid="control-button-playpause"]:focus-visible, body.sf-tv-nav button[data-testid="control-button-skip-forward"]:focus-visible, body.sf-tv-nav button[data-testid="control-button-skip-back"]:focus-visible {
+    outline: 3px solid var(--mel-accent-deep) !important;
+    outline-offset: 4px !important;
+    box-shadow: 0 0 0 6px var(--mel-accent-deep-wash-30), 0 0 16px var(--mel-accent-deep-wash-40) !important;
+    border-radius: 50% !important;
+}
+body.sf-tv-nav [data-testid="tracklist-row"]:focus-visible, body.sf-tv-nav [data-encore-id="listRow"]:focus-visible {
+    background-color: var(--mel-accent-deep-wash-08) !important;
+    outline-offset: -2px !important;
+    border-radius: 6px !important;
+}
+body.sf-tv-nav input:focus-visible {
+    border-radius: 8px !important;
+    box-shadow: 0 0 0 3px var(--mel-accent-deep-strong) !important;
+}
+@media screen and (max-width: 820px),
+       screen and (hover: none) and (pointer: coarse) {
+    #global-nav-bar {
+        background: var(--mel-overlay-2) !important;
+        border-bottom: 1px solid var(--melodix-mobile-outline) !important;
+        -webkit-backdrop-filter: blur(18px) saturate(145%);
+    }
+    #global-nav-bar button, #global-nav-bar [role="button"], #Desktop_LeftSidebar_Id button, #Desktop_LeftSidebar_Id a {
+        border-radius: 12px !important;
+        -webkit-tap-highlight-color: transparent !important;
+        transition: background-color 160ms ease, color 160ms ease, transform 160ms ease !important;
+    }
+    #global-nav-bar button[aria-current="page"], #global-nav-bar button[aria-pressed="true"], #global-nav-bar [aria-current="page"] {
+        color: var(--melodix-mobile-accent) !important;
+    }
+    #global-nav-bar form[role="search"] {
+        border: 1px solid var(--melodix-mobile-outline) !important;
+        border-radius: 14px !important;
+        background: var(--mel-wash-055) !important;
+        transition: border-color 160ms ease, box-shadow 160ms ease !important;
+    }
+    #global-nav-bar form[role="search"]:focus-within {
+        border-color: var(--mel-accent-strong) !important;
+        box-shadow: 0 0 0 3px var(--melodix-mobile-accent-soft) !important;
+    }
+    #global-nav-bar input[data-testid="search-input"] {
+        color: var(--mel-surface-light) !important;
+        font-size: 15px !important;
+    }
+    #main-view h1 {
+        font-size: clamp(26px, 7vw, 32px) !important;
+        line-height: 1.15 !important;
+        letter-spacing: -0.025em !important;
+        font-weight: 750 !important;
+    }
+    #main-view h2 {
+        font-size: clamp(20px, 5.5vw, 24px) !important;
+        line-height: 1.2 !important;
+        letter-spacing: -0.02em !important;
+        font-weight: 700 !important;
+    }
+    #main-view [data-testid="card"] {
+        border: 1px solid var(--mel-wash-035) !important;
+        border-radius: 16px !important;
+        background-color: var(--mel-wash-025) !important;
+        transition: background-color 160ms ease, transform 160ms ease !important;
+    }
+    #main-view [data-testid="card"]:active {
+        background-color: var(--melodix-mobile-accent-soft) !important;
+    }
+    #main-view [data-testid="card"] img {
+        border-radius: 12px !important;
+    }
+    #main-view button[data-testid*="filter"] {
+        border-radius: 999px !important;
+    }
+    #main-view button[data-testid*="filter"][aria-pressed="true"], #main-view button[data-testid*="filter"][aria-selected="true"] {
+        color: var(--mel-bg-3) !important;
+        background: var(--melodix-mobile-accent) !important;
+        border-color: transparent !important;
+    }
+    #main-view [data-testid="tracklist-row"] {
+        border-radius: 10px !important;
+        transition: background-color 160ms ease !important;
+    }
+    #main-view [data-testid="tracklist-row"]:active {
+        background-color: var(--mel-accent-wash-09) !important;
+    }
+    #Desktop_LeftSidebar_Id {
+        background: var(--mel-overlay-3) !important;
+        border-right: 1px solid var(--melodix-mobile-outline) !important;
+        box-shadow: 12px 0 32px var(--mel-scrim-28) !important;
+    }
+    #Desktop_LeftSidebar_Id .YourLibraryX {
+        background: var(--mel-surface-dark-4) !important;
+    }
+    #main-view a:focus-visible, #main-view button:focus-visible {
+        outline: 2px solid var(--melodix-mobile-accent) !important;
+        outline-offset: 2px !important;
+    }
+}
+@media screen and (max-width: 820px) and (orientation: portrait),
+       screen and (hover: none) and (pointer: coarse) {
+    #main-view, #main-view [data-overlayscrollbars-viewport] {
+        scroll-padding-bottom: calc(var(--sf-dock-lift, 24px) + var(--sf-dock-h, 68px) + var(--sf-mini-gap, 10px) + var(--sf-mini-h, 68px) + var(--sf-stack-gap, 4px) + 6px + var(--sf-safe-area-bottom, env(safe-area-inset-bottom))) !important;
+    }
+    body:not(.sf-fs-open) aside[data-testid="now-playing-bar"] {
+        border: 1px solid var(--mel-wash-09) !important;
+        border-radius: 16px !important;
+        background: var(--mel-overlay-1) !important;
+        box-shadow: 0 12px 30px var(--mel-scrim-46) !important;
+        -webkit-backdrop-filter: blur(20px) saturate(150%) !important;
+    }
+    body:not(.sf-fs-open) aside[data-testid="now-playing-bar"] [data-testid="CoverSlotCollapsed__container"] {
+        border-radius: 9px !important;
+    }
+    body:not(.sf-fs-open) aside[data-testid="now-playing-bar"] .sf-track-info, body:not(.sf-fs-open) aside[data-testid="now-playing-bar"] [data-testid="now-playing-widget"] > div:nth-child(2) {
+        text-align: left !important;
+    }
+    body:not(.sf-fs-open) aside[data-testid="now-playing-bar"] .sf-track-info a, body:not(.sf-fs-open) aside[data-testid="now-playing-bar"] .sf-track-info span {
+        text-overflow: ellipsis !important;
+        white-space: nowrap !important;
+    }
+    body:not(.sf-fs-open) aside[data-testid="now-playing-bar"] button[data-testid="control-button-playpause"] {
+        border-radius: 50% !important;
+    }
+}
+body:has(a.fuckd) {
+    background: radial-gradient(1200px 600px at 50% -10%, var(--mel-accent-wash-14), transparent 60%),
+                linear-gradient(180deg, var(--mel-bg-2) 0%, var(--mel-bg) 100%) !important;
+}
+[data-testid*="card"] {
+    border-radius: 16px !important;
+    transition: transform .15s ease, box-shadow .15s ease !important;
+}
+[data-testid*="card"]:hover {
+    box-shadow: 0 12px 32px var(--mel-scrim-60) !important;
+}
+@keyframes sfFsSlideIn {
+    from { transform: translateY(100%); }
+    to { transform: translateY(0); }
 }
 
 /* =========================================================================
@@ -957,4 +1316,144 @@ body::after {
     vertical-align: middle;
     border-radius: 2px;
     background: var(--mel-accent-grad, linear-gradient(135deg, #7C3AED, #DB2777));
+}
+
+/* =========================================================================
+   SECTION 12: MELODIX HOME COMPONENTS (used by components.js; mel- prefix only).
+   They style only the nodes components.js creates. Glass tokens come from the block above. */
+.mel-header {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: calc(env(safe-area-inset-top, 0px) + 16px) 16px 8px;
+    color: var(--mel-text);
+}
+.mel-header__avatar {
+    flex: 0 0 40px;
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    background: var(--mel-accent-grad);
+    color: var(--mel-text-on-accent, #fff);
+    font: 600 16px/1 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+.mel-header__title {
+    margin: 0;
+    font: 700 26px/1.1 system-ui, -apple-system, "Segoe UI", sans-serif;
+    letter-spacing: -0.01em;
+}
+.mel-header__sub {
+    margin: 2px 0 0;
+    color: var(--mel-text-dim);
+    font: 400 13px/1.3 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+.mel-section { padding: 8px 0 16px; }
+.mel-section__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 44px;
+    padding: 0 16px;
+    color: var(--mel-text);
+}
+.mel-section__head h2 {
+    margin: 0;
+    font: 700 18px/1.2 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+.mel-section__action {
+    min-height: 44px;
+    padding: 0 4px;
+    border: 0;
+    background: transparent;
+    color: var(--mel-text-dim);
+    font: 600 13px system-ui, -apple-system, "Segoe UI", sans-serif;
+    cursor: pointer;
+}
+.mel-section__scroll {
+    display: flex;
+    gap: 12px;
+    overflow-x: auto;
+    padding: 4px 16px;
+    scroll-snap-type: x mandatory;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+}
+.mel-card {
+    flex: 0 0 140px;
+    min-height: 44px;
+    padding: 10px;
+    border: 1px solid var(--mel-glass-border);
+    border-radius: 18px;
+    background: var(--mel-glass-bg);
+    -webkit-backdrop-filter: blur(var(--mel-glass-blur, 18px)) saturate(var(--mel-glass-saturate, 160%));
+    backdrop-filter: blur(var(--mel-glass-blur, 18px)) saturate(var(--mel-glass-saturate, 160%));
+    box-shadow: var(--mel-glass-shadow, 0 8px 24px rgba(0, 0, 0, 0.35));
+    color: var(--mel-text);
+    text-align: left;
+    scroll-snap-align: start;
+    cursor: pointer;
+}
+.mel-card__art {
+    width: 100%;
+    aspect-ratio: 1 / 1;
+    margin-bottom: 8px;
+    border-radius: 12px;
+    background: var(--mel-accent-grad) center / cover no-repeat;
+}
+.mel-card__title,
+.mel-row__title,
+.mel-row__sub,
+.mel-card__sub {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+.mel-card__title { font: 600 14px/1.25 system-ui, -apple-system, "Segoe UI", sans-serif; }
+.mel-card__sub {
+    margin-top: 2px;
+    color: var(--mel-text-dim);
+    font: 400 12px/1.25 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+.mel-list { display: flex; flex-direction: column; gap: 2px; padding: 0 8px; }
+.mel-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    min-height: 56px;
+    padding: 8px;
+    border: 0;
+    border-radius: 12px;
+    background: transparent;
+    color: var(--mel-text);
+    text-align: left;
+    cursor: pointer;
+}
+.mel-row:hover,
+.mel-row:active { background: var(--mel-glass-bg); }
+.mel-row__art {
+    flex: 0 0 44px;
+    width: 44px;
+    height: 44px;
+    border-radius: 8px;
+    background: var(--mel-accent-grad) center / cover no-repeat;
+}
+.mel-row__text { flex: 1 1 auto; min-width: 0; }
+.mel-row__title { font: 600 15px/1.25 system-ui, -apple-system, "Segoe UI", sans-serif; }
+.mel-row__sub {
+    color: var(--mel-text-dim);
+    font: 400 13px/1.25 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+.mel-row__meta {
+    flex: 0 0 auto;
+    color: var(--mel-text-dim);
+    font: 400 12px system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+.mel-card:focus-visible,
+.mel-row:focus-visible,
+.mel-section__action:focus-visible {
+    outline: 2px solid var(--mel-accent, #a78bfa);
+    outline-offset: 2px;
 }

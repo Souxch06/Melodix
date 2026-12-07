@@ -1,0 +1,91 @@
+/* =========================================================================
+   SECTION 11: MELODIX SHELL DOCK AND MINI-PLAYER (added by native_ui_shell.js)
+   Styles only the two elements the shell creates (#mel-dock, #mel-mini). They
+   read the Glass tokens above, sit above the Android gesture area through
+   env(safe-area-inset-bottom), and keep 44px touch targets. Nothing here hides an
+   element or touches a SpotiDuck selector. */
+#mel-dock {
+    position: fixed;
+    left: 50%;
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 10px);
+    transform: translateX(-50%);
+    width: min(92vw, 420px);
+    height: 64px;
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    justify-content: space-around;
+    padding: 0 8px;
+    z-index: 10005;
+    border-radius: var(--mel-radius-pill, 999px);
+    border: 1px solid var(--mel-glass-border);
+    background: var(--mel-glass-bg-strong);
+    -webkit-backdrop-filter: blur(var(--mel-glass-blur, 18px)) saturate(var(--mel-glass-saturate, 160%));
+    backdrop-filter: blur(var(--mel-glass-blur, 18px)) saturate(var(--mel-glass-saturate, 160%));
+    box-shadow: var(--mel-glass-shadow, 0 8px 24px rgba(0, 0, 0, 0.35)), inset 0 1px 0 var(--mel-glass-highlight);
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+#mel-dock button {
+    flex: 1 1 0;
+    min-height: 44px;
+    min-width: 44px;
+    margin: 0;
+    padding: 0 6px;
+    border: 0;
+    border-radius: var(--mel-radius-pill, 999px);
+    background: transparent;
+    color: var(--mel-text-dim);
+    font: 600 12px/1.1 system-ui, -apple-system, "Segoe UI", sans-serif;
+    letter-spacing: 0.02em;
+    cursor: pointer;
+    transition: color var(--mel-dur, 180ms) var(--mel-ease-out, ease-out),
+                background var(--mel-dur, 180ms) var(--mel-ease-out, ease-out);
+    -webkit-tap-highlight-color: transparent;
+}
+
+#mel-dock button[aria-current="page"] {
+    color: var(--mel-text-on-accent, #fff);
+    background: var(--mel-accent-grad, linear-gradient(135deg, #7C3AED, #DB2777));
+    box-shadow: 0 4px 14px var(--mel-accent-deep-wash-30, rgba(139, 92, 246, 0.3));
+}
+
+#mel-dock button:focus-visible,
+#mel-mini:focus-visible {
+    outline: 2px solid var(--mel-accent, #a78bfa);
+    outline-offset: 2px;
+}
+
+#mel-mini {
+    position: fixed;
+    left: 10px;
+    right: 10px;
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 84px);
+    height: 48px;
+    box-sizing: border-box;
+    z-index: 10004;
+    padding: 0 16px;
+    border: 1px solid var(--mel-glass-border);
+    border-radius: 16px;
+    background: var(--mel-glass-bg);
+    -webkit-backdrop-filter: blur(var(--mel-glass-blur, 18px)) saturate(var(--mel-glass-saturate, 160%));
+    backdrop-filter: blur(var(--mel-glass-blur, 18px)) saturate(var(--mel-glass-saturate, 160%));
+    color: var(--mel-text, #F5F5FA);
+    font: 500 14px/1.2 system-ui, -apple-system, "Segoe UI", sans-serif;
+    text-align: left;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    cursor: pointer;
+}
+
+#mel-mini::before {
+    content: "";
+    display: inline-block;
+    width: 3px;
+    height: 22px;
+    margin-right: 10px;
+    vertical-align: middle;
+    border-radius: 2px;
+    background: var(--mel-accent-grad, linear-gradient(135deg, #7C3AED, #DB2777));
+}

@@ -207,7 +207,7 @@ ROUNDTRIP_ATTRS = ("state_dragged", "state_liftable", "state_lifted")
 # M1b: the only change to the SpotiDuck 1.2.9 engine assets. The Glass block is appended after
 # every original rule of assets/css_hacks.css; no original byte is changed (verify_m0.py checks this).
 GLASS_BLOCK = "melodix-sd129/glass/glass_block.css"
-GLASS_BLOCK_SHA256 = "f5152d14162a6d261e323406aeb191c586f77e7e5addb270446c64ec3befe3a7"
+GLASS_BLOCK_SHA256 = "625eb54df1f1a225ab1a334c98d4bd0cf95bbcf651506a03fdd2cea409adb010"
 
 
 def append_glass(root, repo):
@@ -224,7 +224,7 @@ def append_glass(root, repo):
 # M1-integration: the Glass shell is loaded by one extra injection in i51.onPageFinished, right after
 # playlist_sort.js, with the same g9.e + evaluateJavascript pattern as the existing injections.
 SHELL = "melodix-sd129/glass/native_ui_shell.js"
-SHELL_SHA256 = "c894e36a5a44dba6f80663fedd1ae0eed63bc552e4b199f622cca66ab36576ed"
+SHELL_SHA256 = "606b4c6b093235619e8a7c398edc434ba63a697106cc741bf9a4ee377d645739"
 SHELL_LOAD = """    const-string v1, "native_ui_shell.js"
     invoke-static {v1}, Lg9;->e(Ljava/lang/String;)Ljava/lang/String;
     move-result-object v1
