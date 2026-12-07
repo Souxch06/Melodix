@@ -332,7 +332,10 @@ public final class MelodixNativeUi {
         View wv = webContainer();
         if (wv != null) wv.setVisibility(show ? View.VISIBLE : View.GONE);
         pageArea.setVisibility(show || !TAB_HOME.equals(tab) ? View.GONE : View.VISIBLE);
-        if (searchPane != null) searchPane.setVisibility(!show && TAB_SEARCH.equals(tab) ? View.VISIBLE : View.GONE);
+        if (searchPane != null) {
+            searchPane.setVisibility(!show && TAB_SEARCH.equals(tab) ? View.VISIBLE : View.GONE);
+            searchPane.requestLayout(); // a pane that was GONE measures 0x0 until a layout pass runs
+        }
         root.setVisibility(show ? View.GONE : View.VISIBLE);
         root.setBackgroundColor(BG);
         root.setClickable(!show);
@@ -411,12 +414,12 @@ public final class MelodixNativeUi {
     }
 
     private void logSearchLayout(final String when) {
-        root.post(new Runnable() { @Override public void run() {
+        main.postDelayed(new Runnable() { @Override public void run() {
             android.util.Log.i("MelodixNativeUi", "search " + when + " root=" + root.getVisibility() + " " + root.getWidth() + "x" + root.getHeight()
                     + " pane=" + searchPane.getVisibility() + " " + searchPane.getWidth() + "x" + searchPane.getHeight()
                     + " input=" + searchInput.getVisibility() + " " + searchInput.getWidth() + "x" + searchInput.getHeight()
                     + " scroll=" + pageArea.getVisibility() + " tab=" + tab);
-        } });
+        } }, 800);
     }
 
     private void runSearch(final String q) {
