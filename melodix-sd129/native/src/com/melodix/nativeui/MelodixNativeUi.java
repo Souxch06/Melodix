@@ -329,8 +329,17 @@ public final class MelodixNativeUi {
      * The WebView itself is never destroyed or paused: playback keeps running underneath.
      */
     private void showWeb(boolean show) {
+        // The native root lives INSIDE webViewContainer: hiding the container would hide the native layer too (0x0 layout).
+        // So the container stays VISIBLE and only its web children (WebView, web navigation) are hidden.
         View wv = webContainer();
-        if (wv != null) wv.setVisibility(show ? View.VISIBLE : View.GONE);
+        if (wv instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) wv;
+            for (int i = 0; i < g.getChildCount(); i++) {
+                View c = g.getChildAt(i);
+                if (c != root) c.setVisibility(show ? View.VISIBLE : View.GONE);
+            }
+            wv.setVisibility(View.VISIBLE);
+        }
         pageArea.setVisibility(show || !TAB_HOME.equals(tab) ? View.GONE : View.VISIBLE);
         if (searchPane != null) {
             searchPane.setVisibility(!show && TAB_SEARCH.equals(tab) ? View.VISIBLE : View.GONE);
