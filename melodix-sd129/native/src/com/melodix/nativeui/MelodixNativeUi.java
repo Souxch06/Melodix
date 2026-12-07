@@ -341,6 +341,9 @@ public final class MelodixNativeUi {
             wv.setVisibility(View.VISIBLE);
         }
         pageArea.setVisibility(show || !TAB_HOME.equals(tab) ? View.GONE : View.VISIBLE);
+        // SpotiDuck's own top-right button (btnSettings) sits outside the WebView container: hide it under the native layer.
+        View bs = activity.findViewById(activity.getResources().getIdentifier("btnSettings", "id", activity.getPackageName()));
+        if (bs != null) bs.setVisibility(show ? View.VISIBLE : View.GONE);
         if (searchPane != null) {
             searchPane.setVisibility(!show && TAB_SEARCH.equals(tab) ? View.VISIBLE : View.GONE);
             searchPane.requestLayout(); // a pane that was GONE measures 0x0 until a layout pass runs
@@ -505,7 +508,7 @@ public final class MelodixNativeUi {
 
     // Spotify's own search page: result cards with their link, title, subtitle and cover (read only, nothing invented).
     private static final String SEARCH_JS = "(function(){var seen={},out=[];document.querySelectorAll('main a[href]').forEach(function(a){"
-            + "var h=a.getAttribute('href')||'';if(!/^\\/(track|album|artist|playlist|show)\\//.test(h)||seen[h]||out.length>=30)return;seen[h]=1;"
+            + "var h=(a.getAttribute('href')||'').split('?')[0];if(!/^\\/(track|album|artist|playlist|show)\\//.test(h)||seen[h]||out.length>=30)return;seen[h]=1;"
             + "var card=a.closest('[data-encore-id=card]')||a.closest('[role=row]')||a.parentElement;"
             + "var lines=card?card.innerText.split('\\n').map(function(x){return x.trim()}).filter(Boolean):[];"
             + "var img=card&&card.querySelector('img');out.push({h:h,t:lines[0]||a.textContent.trim(),s:lines[1]||'',i:img?img.src:''});});"

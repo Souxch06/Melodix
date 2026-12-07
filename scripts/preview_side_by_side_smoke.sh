@@ -250,7 +250,7 @@ dismiss_anr() {
     local wb; wb=$(grep -oE 'text="Wait"[^>]*bounds="\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' "$out/ui-anr-check.xml" | grep -oE '\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' | head -1 | tr '][,' '  ')
     if [ -n "$wb" ]; then read -r x1 y1 x2 y2 <<< "$wb"; adb shell input tap $(( (x1 + x2) / 2 )) $(( (y1 + y2) / 2 )); sleep 3; echo "anr: Wait tapped" >> "$out/result.txt"; fi
   fi
-  echo "foreground: $(adb shell dumpsys activity activities 2>/dev/null | grep -o 'mResumedActivity.*' | head -1 | cut -c1-120)" >> "$out/result.txt"
+  echo "foreground: $(adb shell dumpsys window 2>/dev/null | grep -m1 'mCurrentFocus' | cut -c1-160)" >> "$out/result.txt"
 }
 
 native_tap() { # $1 = content-desc; taps the centre of the first native view carrying it
