@@ -393,7 +393,7 @@ def check_native_apk(apk, errors):
             errors.append("APK: classes2.dex does not contain only com/melodix/nativeui classes")
         for n in names:
             if n.startswith("classes") and n.endswith(".dex") and n != "classes2.dex":
-                if b"Lcom/melodix/nativeui/" in z.read(n):
+                if any(c.startswith("Lcom/melodix/nativeui/") for c in dex_classes(z.read(n))):  # defined, not referenced (the hook references it)
                     errors.append(f"APK: {n} also defines native UI classes")
 
 
