@@ -138,7 +138,11 @@ public final class MelodixNativeUi {
             }
         });
         root.setVisibility(View.VISIBLE); // Home shows at once; tick/showWeb decide afterwards
-        content.addView(root, new FrameLayout.LayoutParams(-1, -1));
+        // Insert the native layer INSIDE SpotiDuck's webViewContainer, as a sibling of the WebView, not above the activity.
+        // The WebView stays attached and alive (playback continues); it is hidden by showWeb on native screens.
+        View wvc = webContainer();
+        if (wvc instanceof ViewGroup) ((ViewGroup) wvc).addView(root, new FrameLayout.LayoutParams(-1, -1));
+        else content.addView(root, new FrameLayout.LayoutParams(-1, -1));
         android.util.Log.i("MelodixNativeUi", "root added to content: " + (content != null));
         root.requestApplyInsets();
         renderHome(null);
