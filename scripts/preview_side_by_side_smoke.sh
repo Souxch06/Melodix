@@ -212,6 +212,13 @@ if [ -n "$gb" ]; then
     adb exec-out screencap -p > "$out/glass-parametres-after-canvas.png"
     echo "canvas row tapped at ($(( (c1 + c2) / 2 )),$(( (d1 + d2) / 2 ))): state before=$before after=$(grep -oE 'text="Visuels Canvas[^"]*"' "$out/ui-parametres-after-canvas.xml" | grep -oE 'OFF"|ON"' | head -1)" >> "$out/result.txt"
   else echo "canvas row: not found on the Paramètres page" >> "$out/result.txt"; fi
+  # Second real toggle: autoplay after a track (Lecture automatique). Same method: state read before and after.
+  ab=$(grep -oE 'text="Lecture automatique[^"]*"[^>]*bounds="\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' "$out/ui-parametres-scrolled.xml" | head -1 | grep -oE '\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' | tr '][,' '  ')
+  abefore=$(grep -oE 'text="Lecture automatique[^"]*"' "$out/ui-parametres-scrolled.xml" | grep -oE 'OFF"|ON"' | head -1)
+  if [ -n "$ab" ]; then read -r a1 b1 a2 b2 <<< "$ab"; adb shell input tap $(( (a1 + a2) / 2 )) $(( (b1 + b2) / 2 )); sleep 3
+    adb exec-out uiautomator dump /dev/tty > "$out/ui-parametres-after-autoplay.xml" 2>/dev/null || true
+    echo "autoplay row: state before=$abefore after=$(grep -oE 'text="Lecture automatique[^"]*"' "$out/ui-parametres-after-autoplay.xml" | grep -oE 'OFF"|ON"' | head -1) still-on-parametres=$(grep -c 'Paramètres' "$out/ui-parametres-after-autoplay.xml")" >> "$out/result.txt"
+  else echo "autoplay row: not found after scroll" >> "$out/result.txt"; fi
   # A real setting interaction: Accueil › Ouvrir closes Paramètres and returns to the Home.
   sx=$(devtools rect ".mel-settings__group:last-of-type .mel-settings__value")
   if [ "${sx:-none}" != none ] && [ "$sx" != "no process" ]; then
