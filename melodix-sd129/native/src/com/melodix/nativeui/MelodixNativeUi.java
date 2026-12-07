@@ -436,9 +436,24 @@ public final class MelodixNativeUi {
         final int tok = ++searchToken;
         searchResults.removeAllViews();
         searchStatus.setText("Recherche \u00ab " + q + " \u00bb\u2026");
-        navigate("/search/" + Uri.encode(q)); // SpotiDuck's WebView runs Spotify's own search; the page is hidden
-        pollSearch(tok, q, 0);
+        // Spotify's own search box: open /search, type the query with the page's input events, press Enter.
+        // (Changing the URL alone did not re-render Spotify's results.)
+        navigate("/search");
+        main.postDelayed(new Runnable() { @Override public void run() {
+            js(FILL_SEARCH_JS.replace("__Q__", JSONObject.quote(q)), new ValueCallback<String>() {
+                @Override public void onReceiveValue(String v) {
+                    android.util.Log.i("MelodixNativeUi", "search fill=" + v);
+                }
+            });
+        } }, 2500);
+        main.postDelayed(new Runnable() { @Override public void run() { pollSearch(tok, q, 0); } }, 3000);
     }
+
+    // Writes the query into Spotify's real search input and fires the input/keyboard events its app listens to.
+    private static final String FILL_SEARCH_JS = "(function(q){var i=document.querySelector('input[data-testid=search-input],input[type=search],input[placeholder*=Rechercher],input[placeholder*=Search]');"
+            + "if(!i)return 'noinput';var s=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;s.call(i,q);"
+            + "i.dispatchEvent(new Event('input',{bubbles:true}));i.dispatchEvent(new Event('change',{bubbles:true}));"
+            + "i.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',keyCode:13,which:13,bubbles:true}));return 'ok';})(__Q__)";
 
     private void pollSearch(final int tok, final String q, final int n) {
         js(SEARCH_JS, new ValueCallback<String>() {
