@@ -193,6 +193,10 @@ if [ -n "$gb" ]; then
   adb shell input tap $(( (gx1 + gx2) / 2 )) $(( (gy1 + gy2) / 2 )); sleep 4
   adb exec-out screencap -p > "$out/glass-parametres.png"; tour state > "$out/glass-parametres.json"
   echo "glass parametres (gear tap 1): $(cat "$out/glass-parametres.json")" >> "$out/result.txt"
+  # Real content check: the opened Paramètres page must show its title and its first section (not the web page).
+  adb exec-out uiautomator dump /dev/tty > "$out/ui-parametres.xml" 2>/dev/null || true
+  echo "parametres title shown: $(grep -c 'text=\"Paramètres\"' "$out/ui-parametres.xml")" >> "$out/result.txt"
+  echo "parametres section shown: $(grep -c 'COMPTE ET CONNEXION' "$out/ui-parametres.xml")" >> "$out/result.txt"
   # A real setting interaction: Accueil › Ouvrir closes Paramètres and returns to the Home.
   sx=$(devtools rect ".mel-settings__group:last-of-type .mel-settings__value")
   if [ "${sx:-none}" != none ] && [ "$sx" != "no process" ]; then
