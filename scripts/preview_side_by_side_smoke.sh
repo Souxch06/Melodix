@@ -257,6 +257,14 @@ adb exec-out screencap -p > "$out/native-home.png"
 adb exec-out uiautomator dump /dev/tty > "$out/ui-native-home.xml" 2>/dev/null || true
 echo "native home texts: $(grep -oE 'text="[^"]+"' "$out/ui-native-home.xml" | head -40 | tr '\n' ' ')" >> "$out/result.txt"
 if native_tap "Rechercher"; then sleep 8; adb exec-out screencap -p > "$out/native-search.png"; echo "native tab Rechercher: url $(tour state | grep -oE '"url":"[^"]*"')" >> "$out/result.txt"; fi
+# Native search: type a real query into the native field; results must come from Spotify's own search page.
+adb shell input tap 540 180; sleep 2
+adb shell input text "daft%spunk"; sleep 1; adb shell input keyevent 66; sleep 15
+adb exec-out screencap -p > "$out/native-search-results.png"
+adb exec-out uiautomator dump /dev/tty > "$out/ui-native-search-results.xml" 2>/dev/null || true
+echo "native search results texts (Daft Punk): $(grep -c 'Daft Punk' "$out/ui-native-search-results.xml")" >> "$out/result.txt"
+echo "native search status: $(grep -oE 'text="(Recherche|Aucun r[^"]*)[^"]*"' "$out/ui-native-search-results.xml" | head -2 | tr '\n' ' ')" >> "$out/result.txt"
+echo "native search log: $(grep -h 'MelodixNativeUi: search' "$out/logcat-all.txt" 2>/dev/null | tail -2 | tr '\n' ' ')" >> "$out/result.txt"
 if native_tap "Bibliothèque"; then sleep 8; adb exec-out screencap -p > "$out/native-library.png"; echo "native tab Bibliothèque: url $(tour state | grep -oE '"url":"[^"]*"')" >> "$out/result.txt"; fi
 if native_tap "Accueil"; then sleep 8; adb exec-out screencap -p > "$out/native-home-again.png"; echo "native tab Accueil: url $(tour state | grep -oE '"url":"[^"]*"')" >> "$out/result.txt"; fi
 if native_tap "Paramètres"; then sleep 5; adb exec-out screencap -p > "$out/native-settings.png"
