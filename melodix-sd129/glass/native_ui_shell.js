@@ -21,6 +21,7 @@
   var PLAY_ICON = 'M8 5v14l11-7z', PAUSE_ICON = 'M6 19h4V5H6zm8-14v14h4V5z';
   var miniOpen = null, miniPlay = null, miniBar = null, miniFill = null;
   var search = null, searchInput = null, lastSearchSig = null, results = null, lastResultsSig = null;
+  var libView = null, libOpen = false, libTab = 'playlists', lastLibSig = null, detail = null, lastDetailSig = null;
   var dock = null, mini = null, home = null, queued = false, lastText = null, lastHomeSig = null;
 
   function visibleEl(el) { var r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; }
@@ -68,7 +69,31 @@
 
   // Shelves as Spotify renders them on the home page: each <section> with a heading and media links.
   function inShell(el) {
-    return !!el.closest('#mel-home,#mel-search,#mel-results,#mel-dock,#mel-mini');
+    return !!el.closest('#mel-home,#mel-search,#mel-results,#mel-library,#mel-detail,#mel-dock,#mel-mini');
+  }
+  // Header shared by every Melodix page (Melodix Preview layout): optional back button, green logo, title.
+  // The gear on the right is SpotiDuck's native Settings button, drawn above the WebView.
+  function pageHeader(title, onBack) {
+    var h = document.createElement('header');
+    h.className = 'mel-page-head';
+    if (onBack) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'mel-page-head__back';
+      b.setAttribute('aria-label', 'Retour');
+      b.appendChild(svgIcon('M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20z'));
+      b.addEventListener('click', onBack);
+      h.appendChild(b);
+    }
+    var logo = document.createElement('span');
+    logo.className = 'mel-logo';
+    logo.setAttribute('aria-hidden', 'true');
+    var t = document.createElement('h1');
+    t.className = 'mel-page-head__title';
+    t.textContent = title;
+    h.appendChild(logo);
+    h.appendChild(t);
+    return h;
   }
   function shelves(skipTrackLists) {
     var out = [], seen = {};
@@ -119,10 +144,7 @@
     var user = document.querySelector('[data-testid="user-widget-link"],[data-testid="user-widget-avatar"]');
     var name = user ? (user.getAttribute('aria-label') || '').trim() : '';
     var root = document.createElement('div');
-    var head = UI.header({ title: 'Accueil', sub: null, initial: 'M' });
-    var avatar = head.querySelector('.mel-header__avatar');
-    if (avatar) { avatar.textContent = ''; avatar.classList.add('mel-logo'); avatar.setAttribute('aria-label', 'Melodix'); }
-    root.appendChild(head);
+    root.appendChild(pageHeader('Accueil'));
     var hour = new Date().getHours(), greet = document.createElement('h2');
     greet.className = 'mel-greeting';
     greet.textContent = hour >= 5 && hour < 12 ? 'Bonjour' : hour >= 12 && hour < 18 ? 'Bon après-midi' : 'Bonsoir';
@@ -192,6 +214,15 @@
   }
   // Glass Search page on /search: a field that runs Spotify's own search (route /search/<query>, whose results
   // page Spotify renders, errors included) and Spotify's browse categories read from the page.
+  var SEARCH_ICON = 'M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14';
+  function searchButton() {
+    var b = document.createElement('button');
+    b.type = 'submit';
+    b.className = 'mel-search__go';
+    b.setAttribute('aria-label', 'Lancer la recherche');
+    b.appendChild(svgIcon(SEARCH_ICON));
+    return b;
+  }
   function onSearchHome() { return location.pathname === '/search' || location.pathname === '/search/'; }
   function buildSearch() {
     var root = document.createElement('div');
@@ -199,20 +230,18 @@
     root.setAttribute('role', 'region');
     root.setAttribute('aria-label', 'Recherche Melodix');
     root.hidden = true;
-    var head = document.createElement('h1');
-    head.className = 'mel-search__title';
-    head.textContent = 'Rechercher';
+    var head = pageHeader('Rechercher');
     var form = document.createElement('form');
     form.className = 'mel-search__form';
     form.setAttribute('aria-label', 'Recherche Spotify');  // no role=search: SpotiDuck's css shifts form[role=search] by 48px
     searchInput = document.createElement('input');
     searchInput.type = 'search';
     searchInput.className = 'mel-search__input';
-    searchInput.placeholder = 'Artistes, titres ou podcasts';
+    searchInput.placeholder = 'Que souhaitez-vous écouter ?';
     searchInput.setAttribute('aria-label', 'Rechercher sur Spotify');
     searchInput.setAttribute('enterkeyhint', 'search');
-    form.appendChild(svgIcon('M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14'));
     form.appendChild(searchInput);
+    form.appendChild(searchButton());
     form.addEventListener('submit', function (e) {
       e.preventDefault();
       var q = searchInput.value.trim();
@@ -290,10 +319,11 @@
     if (!m) return null;
     try { return decodeURIComponent(m[1]); } catch (e) { return m[1]; }
   }
-  function trackRows() {
+  function trackRows(limit) {
     var out = [];
+    limit = limit || 10;
     var rows = (document.querySelector('main') || document.body).querySelectorAll('[data-testid="tracklist-row"]');
-    for (var i = 0; i < rows.length && out.length < 10; i++) {
+    for (var i = 0; i < rows.length && out.length < limit; i++) {
       var row = rows[i];
       if (inShell(row)) continue;
       var t = row.querySelector('a[href*="/track/"]');
@@ -316,16 +346,9 @@
   }
   function renderResults(q, rows, sh) {
     var nodes = [];
-    var head = document.createElement('div');
-    head.className = 'mel-results__head';
-    var back = document.createElement('button');
-    back.type = 'button';
-    back.className = 'mel-results__back';
-    back.setAttribute('aria-label', 'Retour à Rechercher');
-    back.appendChild(svgIcon('M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20z'));
-    back.addEventListener('click', function () { navigate('/search'); });
+    nodes.push(pageHeader('Rechercher', function () { navigate('/search'); }));
     var form = document.createElement('form');
-    form.className = 'mel-search__form mel-results__form';
+    form.className = 'mel-search__form';
     form.setAttribute('aria-label', 'Recherche Spotify');
     var input = document.createElement('input');
     input.type = 'search';
@@ -334,14 +357,13 @@
     input.setAttribute('aria-label', 'Rechercher sur Spotify');
     input.setAttribute('enterkeyhint', 'search');
     form.appendChild(input);
+    form.appendChild(searchButton());
     form.addEventListener('submit', function (e) {
       e.preventDefault();
       var v = input.value.trim();
       if (v && v !== q) { input.blur(); navigate('/search/' + encodeURIComponent(v)); }
     });
-    head.appendChild(back);
-    head.appendChild(form);
-    nodes.push(head);
+    nodes.push(form);
     if (rows.length) {
       nodes.push(UI.section({ title: 'Titres', list: true }, rows.map(function (r) {
         return UI.row({ title: r.title, sub: r.sub, art: r.art, onClick: function () {
@@ -358,6 +380,125 @@
     });
     results.replaceChildren.apply(results, nodes);
   }
+  // Glass Library: SpotiDuck's own library cache (window.mediaLib) by category, like Melodix Preview. Opened by
+  // the dock; logged in, Spotify's /collection is opened underneath too. Logged out it says so (no invented data).
+  var LIB_TABS = [['playlists', 'Playlists'], ['albums', 'Albums'], ['artists', 'Artistes'], ['podcasts', 'Podcasts']];
+  function buildPage(id, label) {
+    var root = document.createElement('div');
+    root.id = id;
+    root.className = 'mel-page';
+    root.setAttribute('role', 'region');
+    root.setAttribute('aria-label', label);
+    root.hidden = true;
+    return root;
+  }
+  function renderLibrary() {
+    var user = document.querySelector('[data-testid="user-widget-link"],[data-testid="user-widget-avatar"]');
+    var lib = window.mediaLib;
+    var nodes = [pageHeader('Votre bibliothèque')];
+    var chips = document.createElement('div');
+    chips.className = 'mel-chips';
+    LIB_TABS.forEach(function (t) {
+      var c = document.createElement('button');
+      c.type = 'button';
+      c.className = 'mel-chip';
+      c.textContent = t[1];
+      if (t[0] === libTab) c.setAttribute('aria-pressed', 'true');
+      c.addEventListener('click', function () { libTab = t[0]; lastLibSig = null; schedule(); });
+      chips.appendChild(c);
+    });
+    nodes.push(chips);
+    var list = lib && Array.isArray(lib[libTab]) ? lib[libTab].filter(function (x) { return x && x.name && uriToPath(x.id); }) : [];
+    if (list.length) {
+      var title = LIB_TABS.filter(function (t) { return t[0] === libTab; })[0][1];
+      nodes.push(UI.section({ title: title, list: true }, list.slice(0, 80).map(function (x) {
+        return UI.row({ title: x.name, sub: (x.artists || []).join(', '), art: x.image,
+          onClick: function () { libOpen = false; navigate(uriToPath(x.id)); } });
+      })));
+    } else {
+      var e = document.createElement('p');
+      e.className = 'mel-empty';
+      e.textContent = !user ? 'Connectez-vous à Spotify pour voir votre bibliothèque.'
+        : !lib ? 'Votre bibliothèque Spotify n’est pas encore chargée.' : 'Rien dans cette catégorie pour l’instant.';
+      nodes.push(e);
+      var login = document.querySelector('[data-testid="login-button"]');
+      if (!user && login) {
+        var b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'mel-login';
+        b.textContent = 'Se connecter';
+        b.addEventListener('click', function () { login.click(); });
+        nodes.push(b);
+      }
+    }
+    var scroll = libView.scrollTop;
+    libView.replaceChildren.apply(libView, nodes);
+    libView.scrollTop = scroll;
+  }
+  // Glass playlist / album page over Spotify's own page: its title, cover and track rows; play and shuffle are
+  // Spotify's own action-bar buttons. Without readable rows the overlay steps aside (Spotify page, errors visible).
+  function detailKind() { var m = /^\/(playlist|album)\/[A-Za-z0-9]+\/?$/.exec(location.pathname); return m ? m[1] : null; }
+  function actionButton(re) {
+    var bar = document.querySelector('main [data-testid="action-bar-row"]') || document.querySelector('main');
+    if (!bar) return null;
+    var bs = bar.querySelectorAll('button');
+    for (var i = 0; i < bs.length; i++) if (!inShell(bs[i]) && re.test(bs[i].getAttribute('aria-label') || bs[i].getAttribute('data-testid') || '')) return bs[i];
+    return null;
+  }
+  function renderDetail(kind, title, cover, rows) {
+    var nodes = [pageHeader(title, function () { history.back(); })];
+    var hero = document.createElement('div');
+    hero.className = 'mel-detail__hero';
+    var art = document.createElement('div');
+    art.className = 'mel-detail__art';
+    if (cover) art.style.backgroundImage = 'url("' + cover.replace(/"/g, '') + '")';
+    else art.textContent = kind === 'album' ? 'ALBUM' : 'PLAYLIST';
+    hero.appendChild(art);
+    nodes.push(hero);
+    var info = document.createElement('div');
+    info.className = 'mel-detail__info';
+    var h = document.createElement('h2');
+    h.className = 'mel-detail__title';
+    h.textContent = title;
+    var meta = document.createElement('p');
+    meta.className = 'mel-detail__meta';
+    meta.textContent = rows.length + (rows.length > 1 ? ' titres' : ' titre');
+    var actions = document.createElement('div');
+    actions.className = 'mel-detail__actions';
+    var shuffle = actionButton(/shuffle|aléatoire/i), play = actionButton(/^play-button$|^play|^lire/i);
+    if (shuffle) {
+      var sb = document.createElement('button');
+      sb.type = 'button';
+      sb.className = 'mel-detail__btn';
+      sb.setAttribute('aria-label', 'Lecture aléatoire');
+      sb.appendChild(svgIcon('M10.59 9.17 5.41 4 4 5.41l5.17 5.17zM14.5 4l2.04 2.04L4 18.59 5.41 20 17.96 7.46 20 9.5V4zm.33 9.41-1.41 1.41 3.13 3.13L14.5 20H20v-5.5l-2.04 2.04z'));
+      sb.addEventListener('click', function () { if (shuffle.isConnected) shuffle.click(); });
+      actions.appendChild(sb);
+    }
+    if (play) {
+      var pb = document.createElement('button');
+      pb.type = 'button';
+      pb.className = 'mel-detail__btn mel-detail__btn--play';
+      pb.setAttribute('aria-label', 'Lecture');
+      pb.appendChild(svgIcon(PLAY_ICON));
+      pb.addEventListener('click', function () { if (play.isConnected) play.click(); });
+      actions.appendChild(pb);
+    }
+    info.appendChild(h);
+    info.appendChild(meta);
+    info.appendChild(actions);
+    nodes.push(info);
+    nodes.push(UI.section({ title: '', list: true }, rows.map(function (r, i) {
+      var row = UI.row({ title: r.title, sub: r.sub, art: r.art, meta: String(i + 1), onClick: function () {
+        if (r.play && r.play.isConnected) r.play.click(); else if (r.link.isConnected) r.link.click();
+      } });
+      row.classList.add('mel-row--numbered');
+      return row;
+    })));
+    var scroll = detail.scrollTop;
+    detail.replaceChildren.apply(detail, nodes);
+    detail.scrollTop = scroll;
+  }
   function build() {
     if (dock) return;
     home = document.createElement('div');
@@ -366,6 +507,8 @@
     home.setAttribute('aria-label', 'Accueil Melodix');
     search = buildSearch();
     results = buildResults();
+    libView = buildPage('mel-library', 'Bibliothèque Melodix');
+    detail = buildPage('mel-detail', 'Détail Melodix');
     dock = document.createElement('nav');
     dock.id = 'mel-dock';
     dock.setAttribute('aria-label', 'Navigation Melodix');
@@ -388,7 +531,18 @@
       b.appendChild(svg);
       b.appendChild(label);
       b.setAttribute('data-nav', n[0]);
-      b.addEventListener('click', function () { navigate(NAV[n[0]].path, NAV[n[0]].sel); });
+      b.addEventListener('click', function () {
+        if (n[0] === 'library') {
+          libOpen = true; lastLibSig = null;
+          // Logged in, Spotify's library page opens underneath; logged out Spotify would redirect it to the home.
+          if (document.querySelector('[data-testid="user-widget-link"],[data-testid="user-widget-avatar"]')) navigate(NAV.library.path, NAV.library.sel);
+          schedule();
+          return;
+        }
+        libOpen = false;
+        navigate(NAV[n[0]].path, NAV[n[0]].sel);
+        schedule();
+      });
       dock.appendChild(b);
     });
     mini = document.createElement('div');
@@ -399,7 +553,7 @@
     miniOpen.type = 'button';
     miniOpen.className = 'mel-mini__open';
     miniOpen.setAttribute('aria-label', 'Ouvrir le lecteur');
-    miniOpen.addEventListener('click', openPlayer);
+    miniOpen.addEventListener('click', function () { if (!mini.hasAttribute('data-idle')) openPlayer(); });
     var ctl = document.createElement('div');
     ctl.className = 'mel-mini__controls';
     // SpotiDuck's own playback commands (spotify_bridge.js); the shell never changes the playback state itself.
@@ -424,6 +578,7 @@
     miniFill.className = 'mel-mini__fill';
     miniBar.appendChild(miniFill);
     miniBar.addEventListener('click', function (e) {
+      if (mini.hasAttribute('data-idle')) return;
       var r = range(), box = miniBar.getBoundingClientRect();
       if (!r || !window.actSeek || box.width <= 0) return;
       var max = +r.getAttribute('max') || 0;
@@ -435,6 +590,8 @@
     document.body.appendChild(home);
     document.body.appendChild(search);
     document.body.appendChild(results);
+    document.body.appendChild(libView);
+    document.body.appendChild(detail);
     document.body.appendChild(mini);
     document.body.appendChild(dock);
     dock.addEventListener('pointerdown', releaseKeyboard, true);
@@ -456,11 +613,14 @@
     var lines = sdTitle ? [sdTitle, (typeof window.artist === 'string' && window.artist.trim()) || wl[1] || ''] : [];
     var img = track && track.querySelector('img');
     var cover = (typeof window.cover === 'string' && window.cover) || (img ? (img.currentSrc || img.src || '') : '');
-    var text = lines.length ? lines.join(' · ') + '|' + cover : '';
+    var idle = !lines.length;
+    // No SpotiDuck track: an honest idle state (Melodix Preview shows the same card), never a pause icon.
+    if (idle) { lines = ['Aucune lecture en cours', 'Choisissez un titre pour commencer']; cover = ''; }
+    var text = (idle ? 'idle|' : '') + lines.join(' · ') + '|' + cover;
     if (text !== lastText) {
       lastText = text;
       var art = document.createElement('span');
-      art.className = 'mel-mini__art';
+      art.className = 'mel-mini__art' + (idle ? ' mel-logo' : '');
       if (cover) art.style.backgroundImage = 'url("' + cover.replace(/"/g, '') + '")';
       var t = document.createElement('span');
       t.className = 'mel-mini__text';
@@ -469,25 +629,48 @@
       t.appendChild(ti); t.appendChild(ar);
       miniOpen.replaceChildren(art, t);
     }
-    var playing = isPlaying();
+    setAttr(mini, 'data-idle', idle ? 'true' : null);
+    mini.querySelectorAll('.mel-mini__btn').forEach(function (b) { b.disabled = idle; });
+    var playing = !idle && isPlaying();
     if (miniPlay.getAttribute('data-state') !== (playing ? 'playing' : 'paused')) {
       miniPlay.setAttribute('data-state', playing ? 'playing' : 'paused');
       miniPlay.setAttribute('aria-label', playing ? 'Pause' : 'Lecture');
       miniPlay.replaceChildren(svgIcon(playing ? PAUSE_ICON : PLAY_ICON));
     }
-    var r = range(), max = r ? +r.getAttribute('max') || 0 : 0, pos = r ? +r.getAttribute('value') || 0 : 0;
+    var r = idle ? null : range(), max = r ? +r.getAttribute('max') || 0 : 0, pos = r ? +r.getAttribute('value') || 0 : 0;
     var pct = max > 0 ? Math.max(0, Math.min(100, pos / max * 100)) : 0;
     var w = Math.round(pct * 100) / 100 + '%';
     if (miniFill.style.width !== w) miniFill.style.width = w;
     setAttr(miniBar, 'aria-valuenow', String(pos));
     setAttr(miniBar, 'aria-valuemax', String(max));
-    setAttr(mini, 'hidden', lines.length ? null : '');
+    setAttr(mini, 'hidden', null);
     var path = location.pathname;
-    var now = { home: onHome(), search: path.indexOf('/search') === 0, library: path.indexOf('/collection') === 0 };
+    var showLib = libOpen || path.indexOf('/collection') === 0;
+    var now = { home: onHome() && !showLib, search: path.indexOf('/search') === 0 && !showLib, library: showLib };
     dock.querySelectorAll('button').forEach(function (b) { setAttr(b, 'aria-current', now[b.getAttribute('data-nav')] ? 'page' : null); });
-    setAttr(home, 'hidden', onHome() ? null : '');
-    setAttr(search, 'hidden', onSearchHome() ? null : '');
-    var q = resultsQuery(), showResults = false;
+    setAttr(home, 'hidden', onHome() && !showLib ? null : '');
+    setAttr(search, 'hidden', onSearchHome() && !showLib ? null : '');
+    setAttr(libView, 'hidden', showLib ? null : '');
+    if (showLib) {
+      var lsig = JSON.stringify([libTab, !!document.querySelector('[data-testid="user-widget-link"],[data-testid="user-widget-avatar"]'),
+        window.mediaLib ? LIB_TABS.map(function (t) { return (window.mediaLib[t[0]] || []).length; }) : null]);
+      if (lsig !== lastLibSig) { lastLibSig = lsig; renderLibrary(); }
+    }
+    var kind = showLib ? null : detailKind(), showDetail = false;
+    if (kind) {
+      var dt = document.querySelector('main h1');
+      var dtitle = dt && !inShell(dt) ? dt.textContent.replace(/\s+/g, ' ').trim() : '';
+      var drows = trackRows(60);
+      showDetail = !!dtitle && drows.length > 0;
+      if (showDetail) {
+        var cimg = document.querySelector('main [data-testid="entity-image"] img') || document.querySelector('main section img');
+        var dcover = cimg && !inShell(cimg) ? (cimg.currentSrc || cimg.src || '') : '';
+        var dsig = JSON.stringify([kind, dtitle, dcover, drows.map(function (r) { return [r.title, r.sub]; })]);
+        if (dsig !== lastDetailSig) { lastDetailSig = dsig; renderDetail(kind, dtitle, dcover, drows); }
+      }
+    }
+    setAttr(detail, 'hidden', showDetail ? null : '');
+    var q = showLib ? null : resultsQuery(), showResults = false;
     if (q !== null) {
       var rows = trackRows(), rsh = shelves(true);
       showResults = rows.length > 0 || rsh.length > 0;
@@ -517,7 +700,8 @@
     // Ignore changes made inside the shell's own nodes.
     for (var i = 0; i < records.length; i++) {
       var t = records[i].target;
-      if (!(home && home.contains(t)) && !(search && search.contains(t)) && !(results && results.contains(t)) && !(dock && dock.contains(t)) && !(mini && mini.contains(t))) { schedule(); return; }
+      var el = t.nodeType === 1 ? t : t.parentElement;
+      if (!el || !inShell(el)) { schedule(); return; }
     }
   }).observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true,
     attributeFilter: ['value', 'max', 'aria-label', 'aria-checked', 'src'] });
@@ -536,7 +720,7 @@
   }
   function releaseKeyboard() {
     var f = document.activeElement;
-    if (!f || f === document.body || !/^(INPUT|TEXTAREA)$/.test(f.tagName) || (home && home.contains(f)) || (search && search.contains(f)) || (results && results.contains(f))) return;
+    if (!f || f === document.body || !/^(INPUT|TEXTAREA)$/.test(f.tagName) || inShell(f)) return;
     // Android WebView can keep the keyboard up after a plain blur; a field that is briefly read-only makes the
     // IME close. The field's own read-only state is restored on the next frame.
     var was = f.readOnly;
@@ -546,6 +730,6 @@
   }
   window.addEventListener('popstate', schedule);
   window.addEventListener('resize', schedule);
-  window.__melShell = { version: 5, refresh: refresh, openPlayer: openPlayer, navigate: navigate };
+  window.__melShell = { version: 6, refresh: refresh, openPlayer: openPlayer, navigate: navigate };
   refresh();
 })();

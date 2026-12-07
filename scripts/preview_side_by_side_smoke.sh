@@ -171,6 +171,16 @@ if [ -n "$wv" ] && [ "${xy:-none}" != none ] && [ "$xy" != "no process" ]; then
   adb exec-out uiautomator dump /dev/tty > "$out/ui-glass.xml" 2>/dev/null || true
   echo "gear bounds on the Glass pages: $(grep -oE 'btnSettings"[^>]*bounds="[^"]*"' "$out/ui-glass.xml" | grep -oE 'bounds="[^"]*"')" >> "$out/result.txt"
 fi
+# Glass Library (dock) and a public Spotify playlist page (Today's Top Hits, readable without an account).
+xy=$(devtools rect "#mel-dock [data-nav=library]")
+if [ -n "$wv" ] && [ "${xy:-none}" != none ] && [ "$xy" != "no process" ]; then
+  adb shell input tap $(( ${xy% *} + wx )) $(( ${xy#* } + wy )); sleep 6
+  adb exec-out screencap -p > "$out/glass-library-page.png"; tour state > "$out/glass-library-page.json"
+  echo "glass library page: $(cat "$out/glass-library-page.json")" >> "$out/result.txt"
+fi
+tour navigate https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M > /dev/null; sleep 20
+adb exec-out screencap -p > "$out/glass-playlist.png"; tour state > "$out/glass-playlist.json"
+echo "glass playlist: $(cat "$out/glass-playlist.json")" >> "$out/result.txt"
 adb shell log -t melodix-smoke "EXPECTED_STOP $pkg"
 adb shell am force-stop $pkg; sleep 2
 adb shell am start -W -n "$pkg/com.melodix.music.MainActivity" > "$out/am-start-relaunch.txt"; sleep 20

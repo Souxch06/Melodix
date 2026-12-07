@@ -79,7 +79,7 @@ MUTANTS = {
     "shell writes the playback state": lambda r: append(r / "assets/native_ui_shell.js", b"\nwindow.playing = true;\n"),
     "shell reaches the native bridge": lambda r: append(r / "assets/native_ui_shell.js", b"\nAndBridge.recMediaStatus('{}');\n"),
     "Settings style changed beyond the Glass colours": lambda r: edit(r / "res/values/styles.xml", '<item name="android:windowLightStatusBar">false</item>', '<item name="android:windowLightStatusBar">true</item>'),
-    "Settings button drawable changed": lambda r: edit(r / "res/drawable/waves_white_bg.xml", "#cc1a1730", "#cc1a1731"),
+    "Settings button drawable changed": lambda r: edit(r / "res/drawable/waves_white_bg.xml", "#ff434347", "#ff434348"),
     "main layout changed beyond the Settings button": lambda r: edit(r / "res/layout/activity_main.xml", 'android:layout_marginEnd="16.0dip"', 'android:layout_marginEnd="17.0dip"'),
     "gear placement edit altered": lambda r: gear_mutant(r),
     "another colour changed": lambda r: edit(r / "res/values/colors.xml", '<color name="teal_200">#ffd9d9de</color>', '<color name="teal_200">#ff00ff00</color>'),

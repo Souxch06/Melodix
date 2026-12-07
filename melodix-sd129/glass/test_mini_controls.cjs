@@ -66,10 +66,18 @@ const html = `<!doctype html><meta charset="utf-8"><body><main></main>
     await page.evaluate(() => { window.track = null; window.artist = null; window.playing = true;
       document.querySelector('[data-testid=now-playing-widget]').setAttribute('data-x', '1');
       document.querySelector('[data-testid=control-button-playpause]').setAttribute('aria-label', 'Play'); });
-    await page.waitForFunction(() => document.getElementById('mel-mini').hidden, null, { timeout: 1000 });
-    assert.equal(await page.evaluate(() => document.getElementById('mel-mini').getBoundingClientRect().height), 0,
-      'hidden mini-player is really not rendered with the Glass CSS');
-    console.log('ok   no SpotiDuck track (logged-out promo bar): the mini-player is hidden, no empty pause state');
+    await page.waitForFunction(() => document.getElementById('mel-mini').getAttribute('data-idle') === 'true', null, { timeout: 1000 });
+    const idle = await page.evaluate(() => ({
+      text: document.querySelector('#mel-mini .mel-mini__title').textContent,
+      play: document.querySelector('.mel-mini__btn--play').getAttribute('aria-label'),
+      disabled: [...document.querySelectorAll('.mel-mini__btn')].every(b => b.disabled),
+      fill: document.querySelector('.mel-mini__fill').style.width }));
+    assert.deepEqual(idle, { text: 'Aucune lecture en cours', play: 'Lecture', disabled: true, fill: '0%' });
+    const before = await page.evaluate(() => window.calls.length);
+    await page.click('#mel-mini .mel-mini__open', { force: true });
+    await page.click('.mel-mini__btn--play', { force: true });
+    assert.equal(await page.evaluate(() => window.calls.length), before, 'idle controls call nothing');
+    console.log('ok   no SpotiDuck track: honest idle card (Aucune lecture en cours), Lecture icon, controls disabled, nothing called');
     assert.equal(await page.evaluate(() => window.__timers), 0, 'no timer created');
     assert.equal(await page.evaluate(() => window.playing), true, 'the shell never wrote window.playing');
     console.log('ok   no timer, window.playing untouched, targets ' + sizes.join('/') + 'px');
