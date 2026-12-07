@@ -444,7 +444,9 @@ public final class MelodixNativeUi {
         js(SEARCH_JS, new ValueCallback<String>() {
             @Override public void onReceiveValue(String v) {
                 if (tok != searchToken) return;
-                JSONArray a = parseArray(v);
+                android.util.Log.i("MelodixNativeUi", "search poll n=" + n + " path=" + v.replaceAll(".*\"path\":\"", "").replaceAll("\".*", "").substring(0, Math.min(40, v.length())));
+                JSONArray a = null;
+                try { a = parseArray(v) == null ? null : new JSONObject(parseArray(v).toString()).optJSONArray("items"); } catch (Exception e) { a = null; }
                 if (a != null && a.length() > 0) { renderSearch(a); searchStatus.setText(""); return; }
                 if (n < 12) main.postDelayed(new Runnable() { @Override public void run() { pollSearch(tok, q, n + 1); } }, 1000);
                 else searchStatus.setText("Aucun r\u00e9sultat Spotify pour \u00ab " + q + " \u00bb (d\u00e9lai d\u00e9pass\u00e9).");
@@ -491,7 +493,7 @@ public final class MelodixNativeUi {
             + "var card=a.closest('[data-encore-id=card]')||a.closest('[role=row]')||a.parentElement;"
             + "var lines=card?card.innerText.split('\\n').map(function(x){return x.trim()}).filter(Boolean):[];"
             + "var img=card&&card.querySelector('img');out.push({h:h,t:lines[0]||a.textContent.trim(),s:lines[1]||'',i:img?img.src:''});});"
-            + "return JSON.stringify(out);})()";
+            + "return JSON.stringify({path:location.pathname,items:out});})()";
 
     private void tick() {
         js(STATE_JS, new ValueCallback<String>() {
