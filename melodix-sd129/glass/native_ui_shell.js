@@ -20,7 +20,7 @@
   var LINKS = 'a[href*="/playlist/"],a[href*="/album/"],a[href*="/artist/"],a[href*="/show/"],a[href*="/episode/"]';
   var PLAY_ICON = 'M8 5v14l11-7z', PAUSE_ICON = 'M6 19h4V5H6zm8-14v14h4V5z';
   var miniOpen = null, miniPlay = null, miniBar = null, miniFill = null;
-  var search = null, searchInput = null, lastSearchSig = null;
+  var search = null, searchInput = null, lastSearchSig = null, results = null, lastResultsSig = null;
   var dock = null, mini = null, home = null, queued = false, lastText = null, lastHomeSig = null;
 
   function visibleEl(el) { var r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; }
@@ -67,13 +67,17 @@
   function openPlayer() { var el = firstVisible(OPEN); if (el) el.click(); return !!el; }
 
   // Shelves as Spotify renders them on the home page: each <section> with a heading and media links.
-  function shelves() {
+  function inShell(el) {
+    return !!el.closest('#mel-home,#mel-search,#mel-results,#mel-dock,#mel-mini');
+  }
+  function shelves(skipTrackLists) {
     var out = [], seen = {};
     var main = document.querySelector('main') || document.body;
     var secs = main.querySelectorAll('section');
     for (var s = 0; s < secs.length && out.length < 12; s++) {
       var sec = secs[s];
-      if (home && home.contains(sec)) continue;
+      if (inShell(sec)) continue;
+      if (skipTrackLists && sec.querySelector('[data-testid="tracklist-row"]')) continue;
       var h = sec.querySelector('h2,[role="heading"]');
       var title = ((h && h.textContent) || sec.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim();
       if (!title) continue;
@@ -200,7 +204,7 @@
     head.textContent = 'Rechercher';
     var form = document.createElement('form');
     form.className = 'mel-search__form';
-    form.setAttribute('role', 'search');
+    form.setAttribute('aria-label', 'Recherche Spotify');  // no role=search: SpotiDuck's css shifts form[role=search] by 48px
     searchInput = document.createElement('input');
     searchInput.type = 'search';
     searchInput.className = 'mel-search__input';
@@ -223,6 +227,21 @@
     root.appendChild(grid);
     return root;
   }
+  // The colour Spotify paints a browse card with: the first opaque background on the link, inside it, or on a
+  // close ancestor below the page containers (main, section, anything taller than a card). Empty when none.
+  function cardColor(a) {
+    var cands = [a].concat(Array.prototype.slice.call(a.querySelectorAll('*'), 0, 12));
+    for (var n = a.parentElement, k = 0; n && k < 5; n = n.parentElement, k++) {
+      if (/^(MAIN|SECTION|BODY|HTML)$/.test(n.tagName) || n.getBoundingClientRect().height > 320) break;
+      cands.push(n);
+    }
+    for (var i = 0; i < cands.length; i++) {
+      var bg = getComputedStyle(cands[i]).backgroundColor;
+      var m = /rgba?\(([\d.]+), ([\d.]+), ([\d.]+)(?:, ([\d.]+))?\)/.exec(bg || '');
+      if (m && (m[4] === undefined || +m[4] > 0.5)) return 'rgb(' + m[1] + ', ' + m[2] + ', ' + m[3] + ')';
+    }
+    return '';
+  }
   function categories() {
     var out = [], seen = {};
     var links = document.querySelectorAll('main a[href^="/genre/"], main a[href^="/section/"]');
@@ -232,9 +251,7 @@
       var name = (a.textContent || a.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim();
       if (!name) continue;
       seen[href] = 1;
-      var box = a.closest('[style*="background"]') || a;
-      var bg = getComputedStyle(box).backgroundColor;
-      out.push({ name: name.slice(0, 40), href: href, link: a, color: /rgba?\(0, 0, 0(, 0)?\)|transparent/.test(bg) ? '' : bg });
+      out.push({ name: name.slice(0, 40), href: href, link: a, color: cardColor(a) });
     }
     return out;
   }
@@ -265,6 +282,82 @@
     }
     body.replaceChildren.apply(body, nodes);
   }
+  // Glass results page on /search/<query>: Spotify's own results (its song rows and result sections) shown in
+  // Glass; taps use Spotify's links and play buttons. When Spotify shows nothing readable (no result, an error,
+  // a sign-in wall) the overlay steps aside so Spotify's page and message stay visible.
+  function resultsQuery() {
+    var m = /^\/search\/([^/]+)\/?$/.exec(location.pathname);
+    if (!m) return null;
+    try { return decodeURIComponent(m[1]); } catch (e) { return m[1]; }
+  }
+  function trackRows() {
+    var out = [];
+    var rows = (document.querySelector('main') || document.body).querySelectorAll('[data-testid="tracklist-row"]');
+    for (var i = 0; i < rows.length && out.length < 10; i++) {
+      var row = rows[i];
+      if (inShell(row)) continue;
+      var t = row.querySelector('a[href*="/track/"]');
+      var title = ((t && t.textContent) || '').replace(/\s+/g, ' ').trim();
+      if (!title) continue;
+      var artists = Array.prototype.map.call(row.querySelectorAll('a[href*="/artist/"]'), function (x) { return x.textContent.trim(); }).filter(Boolean);
+      var img = row.querySelector('img');
+      var play = row.querySelector('button[data-testid="play-button"]') || row.querySelector('button[aria-label]');
+      out.push({ title: title, sub: artists.join(', '), art: img ? (img.currentSrc || img.src || '') : '', link: t, play: play, row: row });
+    }
+    return out;
+  }
+  function buildResults() {
+    var root = document.createElement('div');
+    root.id = 'mel-results';
+    root.setAttribute('role', 'region');
+    root.setAttribute('aria-label', 'Résultats Melodix');
+    root.hidden = true;
+    return root;
+  }
+  function renderResults(q, rows, sh) {
+    var nodes = [];
+    var head = document.createElement('div');
+    head.className = 'mel-results__head';
+    var back = document.createElement('button');
+    back.type = 'button';
+    back.className = 'mel-results__back';
+    back.setAttribute('aria-label', 'Retour à Rechercher');
+    back.appendChild(svgIcon('M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20z'));
+    back.addEventListener('click', function () { navigate('/search'); });
+    var form = document.createElement('form');
+    form.className = 'mel-search__form mel-results__form';
+    form.setAttribute('aria-label', 'Recherche Spotify');
+    var input = document.createElement('input');
+    input.type = 'search';
+    input.className = 'mel-search__input';
+    input.value = q;
+    input.setAttribute('aria-label', 'Rechercher sur Spotify');
+    input.setAttribute('enterkeyhint', 'search');
+    form.appendChild(input);
+    form.addEventListener('submit', function (e) {
+      e.preventDefault();
+      var v = input.value.trim();
+      if (v && v !== q) { input.blur(); navigate('/search/' + encodeURIComponent(v)); }
+    });
+    head.appendChild(back);
+    head.appendChild(form);
+    nodes.push(head);
+    if (rows.length) {
+      nodes.push(UI.section({ title: 'Titres', list: true }, rows.map(function (r) {
+        return UI.row({ title: r.title, sub: r.sub, art: r.art, onClick: function () {
+          // Spotify's own play button on its row when it has one, otherwise its track link.
+          if (r.play && r.play.isConnected) r.play.click(); else if (r.link.isConnected) r.link.click();
+        } });
+      })));
+    }
+    sh.forEach(function (s) {
+      nodes.push(UI.section({ title: s.title }, s.items.map(function (it) {
+        return UI.card({ title: it.title || subtitleOf(it), sub: it.title ? subtitleOf(it) : '', art: it.art,
+          onClick: function () { if (it.link.isConnected) it.link.click(); else navigate(it.href); } });
+      })));
+    });
+    results.replaceChildren.apply(results, nodes);
+  }
   function build() {
     if (dock) return;
     home = document.createElement('div');
@@ -272,6 +365,7 @@
     home.setAttribute('role', 'region');
     home.setAttribute('aria-label', 'Accueil Melodix');
     search = buildSearch();
+    results = buildResults();
     dock = document.createElement('nav');
     dock.id = 'mel-dock';
     dock.setAttribute('aria-label', 'Navigation Melodix');
@@ -340,6 +434,7 @@
     mini.appendChild(miniBar);
     document.body.appendChild(home);
     document.body.appendChild(search);
+    document.body.appendChild(results);
     document.body.appendChild(mini);
     document.body.appendChild(dock);
     dock.addEventListener('pointerdown', releaseKeyboard, true);
@@ -392,6 +487,18 @@
     dock.querySelectorAll('button').forEach(function (b) { setAttr(b, 'aria-current', now[b.getAttribute('data-nav')] ? 'page' : null); });
     setAttr(home, 'hidden', onHome() ? null : '');
     setAttr(search, 'hidden', onSearchHome() ? null : '');
+    var q = resultsQuery(), showResults = false;
+    if (q !== null) {
+      var rows = trackRows(), rsh = shelves(true);
+      showResults = rows.length > 0 || rsh.length > 0;
+      if (showResults) {
+        releaseKeyboard();
+        var rsig = JSON.stringify([q, rows.map(function (r) { return [r.title, r.sub, r.art]; }),
+          rsh.map(function (x) { return [x.title, x.items.map(function (i) { return i.href; })]; })]);
+        if (rsig !== lastResultsSig) { lastResultsSig = rsig; renderResults(q, rows, rsh); }
+      }
+    }
+    setAttr(results, 'hidden', showResults ? null : '');
     if (onSearchHome()) {
       releaseKeyboard();  // Spotify's own field under the overlay; the Glass field is excluded
       var cats = categories(), csig = JSON.stringify(cats.map(function (c) { return [c.href, c.name, c.color]; }));
@@ -410,7 +517,7 @@
     // Ignore changes made inside the shell's own nodes.
     for (var i = 0; i < records.length; i++) {
       var t = records[i].target;
-      if (!(home && home.contains(t)) && !(search && search.contains(t)) && !(dock && dock.contains(t)) && !(mini && mini.contains(t))) { schedule(); return; }
+      if (!(home && home.contains(t)) && !(search && search.contains(t)) && !(results && results.contains(t)) && !(dock && dock.contains(t)) && !(mini && mini.contains(t))) { schedule(); return; }
     }
   }).observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true,
     attributeFilter: ['value', 'max', 'aria-label', 'aria-checked', 'src'] });
@@ -429,7 +536,7 @@
   }
   function releaseKeyboard() {
     var f = document.activeElement;
-    if (!f || f === document.body || !/^(INPUT|TEXTAREA)$/.test(f.tagName) || (home && home.contains(f)) || (search && search.contains(f))) return;
+    if (!f || f === document.body || !/^(INPUT|TEXTAREA)$/.test(f.tagName) || (home && home.contains(f)) || (search && search.contains(f)) || (results && results.contains(f))) return;
     // Android WebView can keep the keyboard up after a plain blur; a field that is briefly read-only makes the
     // IME close. The field's own read-only state is restored on the next frame.
     var was = f.readOnly;

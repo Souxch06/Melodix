@@ -53,7 +53,7 @@ ENGINE = [
 # M1b: assets/css_hacks.css may only keep every SpotiDuck 1.2.9 byte and append the reviewed Glass block.
 CSS = "assets/css_hacks.css"
 CSS_ORIGINAL_SHA256 = "80d17ad2aae0895f13eb17ac1b6ee6b061988c5ffa804b2e2242b1a9c4a27fd5"
-GLASS_BLOCK_SHA256 = "5c37550b3a68d4a20f75a9a6e3f6d3c1888f9424ccfe15fab2bbe88fe0125b23"
+GLASS_BLOCK_SHA256 = "6b476577a8fe8fd997b010a91de046459248046a3d08508f3aba1f79b9b460fd"
 # Declarations that would hide or disable an element; the Glass block must contain none.
 FORBIDDEN_CSS = re.compile(r"display\s*:\s*none|visibility\s*:\s*hidden")
 PLAYER_LAYOUT = re.compile(r"(^|[\s;{])(display|flex[a-z-]*|align-items|justify-content|grid[a-z-]*)\s*:")
@@ -261,7 +261,7 @@ def check_css(ref, cand, errors):
 # M1-integration: one injection in i51.onPageFinished, right after playlist_sort.js, and the reviewed shell asset.
 I51 = "smali/i51.smali"
 SHELL_ASSET = "assets/native_ui_shell.js"
-SHELL_SHA256 = "e8638ce3a1a52624d9baa27dd850ae1ded8b3601dc9513a324b52e8bbc72f678"
+SHELL_SHA256 = "bc9878c00cea7b4805f17e49f1c44bd833361c2bcd46fab446951f2c23f3f4d5"
 PLAYLIST_LINE = '    const-string v1, "playlist_sort.js"'
 EVAL_LINE = "evaluateJavascript(Ljava/lang/String;Landroid/webkit/ValueCallback;)V"
 SHELL_LOAD = [

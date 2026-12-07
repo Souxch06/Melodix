@@ -1974,3 +1974,64 @@ body::after {
     color: #ffffff !important;
     fill: #ffffff !important;
 }
+/* Glass results page (/search/<query>): back button and the query field, then Spotify's results. */
+#mel-results {
+    position: fixed;
+    inset: 0;
+    z-index: 10003;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
+    padding: calc(env(safe-area-inset-top, 0px) + 16px) 0 calc(env(safe-area-inset-bottom, 0px) + 190px);
+    background: linear-gradient(180deg, #525253 0%, #312f39 42%, #161629 78%, #13183b 100%);
+    color: var(--mel-text);
+}
+#mel-results::-webkit-scrollbar {
+    width: 0;
+    height: 0;
+}
+#mel-results:not([hidden]) {
+    animation: melPageIn 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.mel-results__head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 8px 76px 12px 8px;
+}
+.mel-results__back {
+    flex: 0 0 44px;
+    width: 44px;
+    height: 44px;
+    display: grid;
+    place-items: center;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.10);
+    color: #ffffff;
+}
+.mel-results__back svg {
+    width: 24px;
+    height: 24px;
+    fill: currentColor;
+}
+.mel-results__form {
+    flex: 1 1 auto;
+    min-width: 0;
+    margin: 0;
+}
+#mel-results .mel-row {
+    background: transparent;
+    border-color: transparent;
+}
+/* Spotify's own top bar on pages Melodix does not cover: keep its menu button clear of the native gear. */
+#global-nav-bar {
+    padding-right: 64px !important;
+    box-sizing: border-box !important;
+}
+@media (prefers-reduced-motion: reduce) {
+    #mel-results:not([hidden]) {
+        animation: none;
+    }
+}

@@ -27,6 +27,13 @@ const STATE = `(() => JSON.stringify({
   searchPage: !!document.getElementById('mel-search') && document.getElementById('mel-search').getBoundingClientRect().height > 0,
   searchCats: document.querySelectorAll('#mel-search .mel-search__cat').length,
   searchEmpty: !!document.querySelector('#mel-search .mel-empty'),
+  catColors: [...document.querySelectorAll('#mel-search .mel-search__cat')].slice(0, 6).map(b => getComputedStyle(b).backgroundColor),
+  fieldLeft: document.querySelector('#mel-search .mel-search__form') ? Math.round(document.querySelector('#mel-search .mel-search__form').getBoundingClientRect().left) : null,
+  results: !!document.getElementById('mel-results') && document.getElementById('mel-results').getBoundingClientRect().height > 0,
+  resultRows: document.querySelectorAll('#mel-results .mel-row').length,
+  resultSections: [...document.querySelectorAll('#mel-results .mel-section h2')].map(h => h.textContent.slice(0, 30)),
+  spotifyRows: document.querySelectorAll('main [data-testid="tracklist-row"]').length,
+  navPadRight: document.getElementById('global-nav-bar') ? getComputedStyle(document.getElementById('global-nav-bar')).paddingRight : null,
   fsPlayer: !!document.getElementById('sf-fs-player'),
   glassCss: [...document.styleSheets].some(s => { try { return [...s.cssRules].some(r => (r.selectorText || '') === '#mel-dock'); } catch (e) { return false; } })
 }))()`;
