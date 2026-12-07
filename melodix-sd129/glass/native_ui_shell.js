@@ -159,8 +159,9 @@
   function refresh() {
     queued = false;
     build();
-    var bar = document.querySelector(BAR);
-    var lines = bar ? bar.innerText.split('\n').map(function (s) { return s.trim(); }).filter(Boolean) : [];
+    // Only a real current track (Spotify's now-playing widget) feeds the mini-player; the logged-out bar is a promo.
+    var bar = document.querySelector(BAR), track = bar && bar.querySelector('[data-testid="now-playing-widget"]');
+    var lines = track ? track.innerText.split('\n').map(function (s) { return s.trim(); }).filter(Boolean) : [];
     var text = lines.length ? lines.slice(0, 2).join(' · ') : '';
     if (text !== lastText) { mini.textContent = text; lastText = text; }
     setAttr(mini, 'hidden', lines.length ? null : '');
@@ -169,6 +170,9 @@
     dock.querySelectorAll('button').forEach(function (b) { setAttr(b, 'aria-current', now[b.getAttribute('data-nav')] ? 'page' : null); });
     setAttr(home, 'hidden', onHome() ? null : '');
     if (onHome()) {
+      // A Spotify field focused under the Home overlay cannot be seen, but would raise the keyboard over the dock.
+      var f = document.activeElement;
+      if (f && f !== document.body && /^(INPUT|TEXTAREA)$/.test(f.tagName) && !home.contains(f)) f.blur();
       var sh = shelves(), lib = library(), sig = signature(sh, lib);
       if (sig !== lastHomeSig) { lastHomeSig = sig; renderHome(sh, lib); }
     }

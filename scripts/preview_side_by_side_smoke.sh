@@ -137,6 +137,16 @@ for nav in search library home; do
     echo "glass $nav (dock tap): $(cat "$out/glass-$nav.json") watch: $(head -c 2500 "$out/glass-$nav-watch.json")" >> "$out/result.txt"
   else echo "glass $nav: dock button not found ($xy)" >> "$out/result.txt"; fi
 done
+# Native Settings, opened by the real btnSettings button (Glass drawable and theme colours). Informative.
+adb exec-out uiautomator dump /dev/tty > "$out/ui-home.xml" 2>/dev/null || true
+sb=$(grep -oE 'resource-id="[^"]*:id/btnSettings"[^>]*bounds="\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' "$out/ui-home.xml" | grep -oE '\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' | tr '][,' '  ' )
+if [ -n "$sb" ]; then
+  read -r sx1 sy1 sx2 sy2 <<< "$sb"; adb shell input tap $(( (sx1 + sx2) / 2 )) $(( (sy1 + sy2) / 2 )); sleep 5
+  adb exec-out screencap -p > "$out/glass-settings.png"
+  adb shell dumpsys activity activities | grep -m1 -oE 'mResumedActivity[^}]*|topResumedActivity[^}]*' > "$out/glass-settings-activity.txt" || true
+  echo "glass settings: button at $sb, resumed: $(cat "$out/glass-settings-activity.txt")" >> "$out/result.txt"
+  adb shell input keyevent 4; sleep 3
+else echo "glass settings: btnSettings not found in the UI dump" >> "$out/result.txt"; fi
 adb shell log -t melodix-smoke "EXPECTED_STOP $pkg"
 adb shell am force-stop $pkg; sleep 2
 adb shell am start -W -n "$pkg/com.melodix.music.MainActivity" > "$out/am-start-relaunch.txt"; sleep 20

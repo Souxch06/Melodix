@@ -53,7 +53,7 @@ ENGINE = [
 # M1b: assets/css_hacks.css may only keep every SpotiDuck 1.2.9 byte and append the reviewed Glass block.
 CSS = "assets/css_hacks.css"
 CSS_ORIGINAL_SHA256 = "80d17ad2aae0895f13eb17ac1b6ee6b061988c5ffa804b2e2242b1a9c4a27fd5"
-GLASS_BLOCK_SHA256 = "26dbbcbf662847e083fe88d1156413c3042b1192b3cdc77da608b9cc5f1de6f3"
+GLASS_BLOCK_SHA256 = "eea7d10e8ba3a5c74469d29f825d8a2a523dc53d79623b934f2331b69acece4e"
 # Declarations that would hide or disable an element; the Glass block must contain none.
 FORBIDDEN_CSS = re.compile(r"display\s*:\s*none|visibility\s*:\s*hidden")
 PLAYER_LAYOUT = re.compile(r"(^|[\s;{])(display|flex[a-z-]*|align-items|justify-content|grid[a-z-]*)\s*:")
@@ -246,7 +246,7 @@ def check_css(ref, cand, errors):
 # M1-integration: one injection in i51.onPageFinished, right after playlist_sort.js, and the reviewed shell asset.
 I51 = "smali/i51.smali"
 SHELL_ASSET = "assets/native_ui_shell.js"
-SHELL_SHA256 = "d04cbb6b2c91161cfa6de8fa9e90f2b8b106f283e83a50aef464f359ef7c376f"
+SHELL_SHA256 = "c8abac24524d1b440eeed7804e94dccaa2ef4d4b1fd442b5c3a368b22c7ba35f"
 PLAYLIST_LINE = '    const-string v1, "playlist_sort.js"'
 EVAL_LINE = "evaluateJavascript(Ljava/lang/String;Landroid/webkit/ValueCallback;)V"
 SHELL_LOAD = [
@@ -288,6 +288,26 @@ SETTINGS_GLASS = [
     ('<item name="colorSecondary">@color/teal_200</item>', '<item name="colorSecondary">#ffa855f7</item>'),
 ]
 
+# Glass Settings button: the native btnSettings (top centre, opens SettingsActivity through MainActivity's listener)
+# keeps its view, size and listener; only its drawable, used by nothing else, becomes a gear on a Glass circle.
+SETTINGS_BUTTON = "res/drawable/waves_white_bg.xml"
+SETTINGS_GEAR = "M19.14,12.94c0.04,-0.3 0.06,-0.61 0.06,-0.94c0,-0.32 -0.02,-0.64 -0.07,-0.94l2.03,-1.58c0.18,-0.14 0.23,-0.41 0.12,-0.61l-1.92,-3.32c-0.12,-0.22 -0.37,-0.29 -0.59,-0.22l-2.39,0.96c-0.5,-0.38 -1.03,-0.7 -1.62,-0.94L14.4,2.81c-0.04,-0.24 -0.24,-0.41 -0.48,-0.41h-3.84c-0.24,0 -0.43,0.17 -0.47,0.41L9.25,5.35C8.66,5.59 8.12,5.92 7.63,6.29L5.24,5.33c-0.22,-0.08 -0.47,0 -0.59,0.22L2.74,8.87C2.62,9.08 2.66,9.34 2.86,9.48l2.03,1.58C4.84,11.36 4.8,11.69 4.8,12s0.02,0.64 0.07,0.94l-2.03,1.58c-0.18,0.14 -0.23,0.41 -0.12,0.61l1.92,3.32c0.12,0.22 0.37,0.29 0.59,0.22l2.39,-0.96c0.5,0.38 1.03,0.7 1.62,0.94l0.36,2.54c0.05,0.24 0.24,0.41 0.48,0.41h3.84c0.24,0 0.44,-0.17 0.47,-0.41l0.36,-2.54c0.59,-0.24 1.13,-0.56 1.62,-0.94l2.39,0.96c0.22,0.08 0.47,0 0.59,-0.22l1.92,-3.32c0.12,-0.22 0.07,-0.47 -0.12,-0.61L19.14,12.94zM12,15.6c-1.98,0 -3.6,-1.62 -3.6,-3.6s1.62,-3.6 3.6,-3.6s3.6,1.62 3.6,3.6S13.98,15.6 12,15.6z"
+SETTINGS_BUTTON_XML = """<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="oval">
+            <solid android:color="#cc1a1730" />
+            <stroke android:width="1.0dip" android:color="#40ffffff" />
+        </shape>
+    </item>
+    <item android:left="9.0dip" android:top="9.0dip" android:right="9.0dip" android:bottom="9.0dip">
+        <vector android:width="24.0dip" android:height="24.0dip" android:viewportWidth="24.0" android:viewportHeight="24.0">
+            <path android:fillColor="#ffffffff" android:pathData="{SETTINGS_GEAR}" />
+        </vector>
+    </item>
+</layer-list>
+""".replace("{SETTINGS_GEAR}", SETTINGS_GEAR)
+
 
 def settings_glass_text(t):
     """Apply SETTINGS_GLASS inside the Theme.Spotifuck.Settings style only; None if the style is not as expected."""
@@ -323,6 +343,12 @@ def verify(mode, ref_root, cand_root, repo):
             check_public(r.decode(), c.decode(), errors)
         elif rel in ICON_BYTES or rel in ICON_XML or rel == "assets/adblock_hosts.txt":
             pass  # checked below against the repository / protected digests
+        elif rel == SETTINGS_BUTTON:
+            text = c.decode()
+            if (text != SETTINGS_BUTTON_XML if mode == "project" else (SETTINGS_GEAR not in text or "m421.6,238.1" in text)):
+                errors.append(f"{SETTINGS_BUTTON}: not the Glass Settings button drawable")
+            else:
+                identical += 1
         elif rel == "res/values/styles.xml":
             expected = settings_glass_text(r.decode())
             if expected is None or c.decode() != expected:

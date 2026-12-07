@@ -12,11 +12,11 @@ const LOGGED_IN = `<!doctype html><title>test</title><body>
   <button data-testid="search-icon" id="search"></button>
   <a href="/collection" id="lib"></a>
   <button data-testid="control-button-playpause" id="pp"></button>
-  <div data-testid="now-playing-bar" id="bar"><div>Titre de test</div><div>Artiste de test</div></div>
+  <div data-testid="now-playing-bar" id="bar"><div data-testid="now-playing-widget"><div>Titre de test</div><div>Artiste de test</div></div></div>
   <script>window.clicks = {home:0,search:0,lib:0,bar:0,pp:0};
     home.onclick=()=>clicks.home++; search.onclick=()=>clicks.search++; lib.onclick=e=>{e.preventDefault();clicks.lib++};
     pp.onclick=()=>clicks.pp++; bar.onclick=()=>clicks.bar++;</script></body>`;
-const HOME = `<!doctype html><meta charset="utf-8"><body><button data-testid="login-button" onclick="window.login=1">Log in</button><main>
+const HOME = `<!doctype html><meta charset="utf-8"><body><button data-testid="login-button" onclick="window.login=1">Log in</button><input id="q" autofocus><main>
   <section><h2>Écoutés récemment</h2>
     <div data-encore-id="card"><img src="data:,"><a id="a1" href="/album/A1" onclick="event.preventDefault();window.hits='a1'">Album un</a><div>Artiste</div></div>
     <div data-encore-id="card"><a href="/playlist/P2" onclick="event.preventDefault()">Mix</a></div></section>
@@ -64,11 +64,12 @@ const HOME = `<!doctype html><meta charset="utf-8"><body><button data-testid="lo
     assert.equal(h.cards, 2, 'two page cards');
     assert.equal(h.rows, 1, 'one playlist row (the invalid id is skipped)');
     assert.equal(h.login, true, 'login shortcut forwards to the page button');
+    assert.notEqual(await home.evaluate(() => document.activeElement && document.activeElement.id), 'q', 'hidden Spotify field is not left focused under the Home');
     await home.click('#mel-home .mel-card');
     assert.equal(await home.evaluate(() => window.hits), 'a1', 'card tap clicks the Spotify link');
     await home.click('#mel-home .mel-row');
     assert.equal(await home.evaluate(() => location.pathname), '/playlist/P1', 'row tap navigates to the playlist');
-    assert.equal(await home.evaluate(() => document.getElementById('mel-home').hidden), true, 'Home hidden off /');
+    await home.waitForFunction(() => document.getElementById('mel-home').hidden, null, { timeout: 2000 });
     console.log('ok   Home on /: page shelf and mediaLib playlists rendered, taps forward, hidden on other paths');
     const empty = await open('<!doctype html><body><main></main></body>', 'https://open.spotify.com/');
     assert.match(await empty.evaluate(() => document.getElementById('mel-home').textContent), /pas encore chargé/);

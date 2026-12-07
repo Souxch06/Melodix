@@ -15,6 +15,8 @@ const STATE = `(() => JSON.stringify({
   sections: [...document.querySelectorAll('#mel-home .mel-section h2')].map(h => h.textContent.slice(0, 40)),
   pageSections: document.querySelectorAll('main section').length,
   cards: document.querySelectorAll('#mel-home .mel-card').length,
+  cardW: [...document.querySelectorAll('#mel-home .mel-card')].slice(0, 3).map(c => Math.round(c.getBoundingClientRect().width)),
+  focused: document.activeElement ? document.activeElement.tagName : null,
   rows: document.querySelectorAll('#mel-home .mel-row').length,
   empty: !!document.querySelector('#mel-home .mel-empty'),
   dock: [...document.querySelectorAll('#mel-dock button')].map(b => b.dataset.nav + (b.getAttribute('aria-current') ? '*' : '')),

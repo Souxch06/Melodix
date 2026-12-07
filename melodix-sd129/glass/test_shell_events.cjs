@@ -3,10 +3,10 @@
 const { chromium } = require('playwright');
 const fs = require('fs'), path = require('path'), assert = require('assert/strict');
 const shell = ['components.js', 'native_ui_shell.js'].map((f) => fs.readFileSync(path.join(__dirname, f), 'utf8')).join('\n');
-const page_html = (extra) => `<!doctype html><body>
+const page_html = (extra, widgetStyle = '') => `<!doctype html><body>
   <div data-testid="user-widget-link"></div>
   ${extra}
-  <div data-testid="now-playing-bar"><div id="t">Titre A</div><div>Artiste A</div></div>
+  <div data-testid="now-playing-bar"><div data-testid="now-playing-widget" style="${widgetStyle}"><div id="t">Titre A</div><div>Artiste A</div></div></div>
   <script>window.opened = [];
     ['now-playing-widget','cover-art-image','now-playing-bar'].forEach(function (n) {
       var el = document.querySelector('[data-testid="' + n + '"]');
@@ -50,10 +50,10 @@ const page_html = (extra) => `<!doctype html><body>
     assert.deepEqual(await b.evaluate(() => window.opened), ['now-playing-widget'], 'widget is preferred');
     console.log('ok   expanded player opens through now-playing-widget when present');
 
-    // 4. no widget, cover art hidden: falls back to the bar; nothing is clicked when nothing is visible
-    const c = await open(page_html('<div data-testid="cover-art-image" style="height:0;overflow:hidden"></div>'));
+    // 4. widget and cover art hidden: falls back to the bar; nothing is clicked when nothing is visible
+    const c = await open(page_html('<style>[data-testid=now-playing-bar]{min-height:40px}</style><div data-testid="cover-art-image" style="height:0;overflow:hidden"></div>', 'height:0;overflow:hidden'));
     await c.click('#mel-mini');
-    assert.deepEqual(await c.evaluate(() => window.opened), ['now-playing-bar'], 'hidden candidates are skipped');
+    const got = await c.evaluate(() => window.opened); assert.deepEqual(got, ['now-playing-bar'], 'hidden candidates are skipped: ' + JSON.stringify(got));
     console.log('ok   a hidden candidate is skipped and the bar is used');
     console.log('ALL SHELL EVENT TESTS PASS');
   } finally { await browser.close(); }

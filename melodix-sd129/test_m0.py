@@ -70,6 +70,7 @@ MUTANTS = {
     "extra instruction in i51": lambda r: edit(r / "smali/i51.smali", "sput-boolean v8, Lcom/melodix/music/AppSingleton;->D:Z", "sput-boolean v7, Lcom/melodix/music/AppSingleton;->D:Z"),
     "shell with a playback command": lambda r: append(r / "assets/native_ui_shell.js", b"\nactPlayPause(true);\n"),
     "Settings style changed beyond the Glass colours": lambda r: edit(r / "res/values/styles.xml", '<item name="android:windowLightStatusBar">false</item>', '<item name="android:windowLightStatusBar">true</item>'),
+    "Settings button drawable changed": lambda r: edit(r / "res/drawable/waves_white_bg.xml", "#cc1a1730", "#cc1a1731"),
     "player layout rule re-added": lambda r: append(r / "assets/css_hacks.css", b"\n#sf-fs-player{display:flex !important;flex-direction:column !important}\n"),
 }
 SKIPPED_STEPS = {
