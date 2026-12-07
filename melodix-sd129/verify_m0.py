@@ -272,7 +272,8 @@ SHELL_LOAD = [
 ]
 # The mini-player may call SpotiDuck's own commands (window.actPlayPause / actSkipBack / actSkipForward / actSeek,
 # authorised by the owner) and read its state; it must never write that state or reach the native side directly.
-SHELL_FORBIDDEN = re.compile(r"__sfTogglePlayback|PlayerAPI|AndBridge|recMedia|window\.(playing|position|duration|track|artist|cover)\s*=(?!=)")
+# Only AndBridge.setCanvasDisabled (the Canvas preference of Melodix Preview's Paramètres) is reachable.
+SHELL_FORBIDDEN = re.compile(r"__sfTogglePlayback|PlayerAPI|AndBridge\.(?!setCanvasDisabled\b)\w+|recMedia|window\.(playing|position|duration|track|artist|cover)\s*=(?!=)")
 
 AI0 = "smali/ai0.smali"
 GEAR_GLASS = [
