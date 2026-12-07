@@ -119,12 +119,22 @@ tour() { local pid; pid=$(adb shell pidof "$pkg" | tr -d '\r'); [ -n "$pid" ] ||
 tour navigate https://open.spotify.com/ > "$out/tour-navigate.txt"; sleep 20
 adb exec-out screencap -p > "$out/glass-home.png"; tour state > "$out/glass-home.json"
 echo "glass home: $(cat "$out/glass-home.json")" >> "$out/result.txt"
+# What paints at the centre of the Home title (top first), for the overlap seen at 06b363be.
+tour stack '#mel-home .mel-header__title' > "$out/glass-home-stack.json"
+tour stack '#mel-home .mel-header__avatar' > "$out/glass-home-stack-avatar.json"
+echo "glass home stack: $(head -c 1500 "$out/glass-home-stack.json")" >> "$out/result.txt"
+# Search, reached two ways: direct load of /search, then from the Home through the Glass dock (real tap).
+tour watch 20 https://open.spotify.com/search > "$out/glass-search-direct-watch.json"
+adb exec-out screencap -p > "$out/glass-search-direct.png"; tour state > "$out/glass-search-direct.json"
+echo "glass search direct: $(cat "$out/glass-search-direct.json") watch: $(head -c 2500 "$out/glass-search-direct-watch.json")" >> "$out/result.txt"
+tour navigate https://open.spotify.com/ > /dev/null; sleep 15
 for nav in search library home; do
   xy=$(devtools rect "#mel-dock [data-nav=$nav]")
   if [ -n "$wv" ] && [ "${xy:-none}" != none ] && [ "$xy" != "no process" ]; then
-    adb shell input tap $(( ${xy% *} + wx )) $(( ${xy#* } + wy )); sleep 8
+    tour watch 15 > "$out/glass-$nav-watch.json" &
+    sleep 2; adb shell input tap $(( ${xy% *} + wx )) $(( ${xy#* } + wy )); wait
     adb exec-out screencap -p > "$out/glass-$nav.png"; tour state > "$out/glass-$nav.json"
-    echo "glass $nav: $(cat "$out/glass-$nav.json")" >> "$out/result.txt"
+    echo "glass $nav (dock tap): $(cat "$out/glass-$nav.json") watch: $(head -c 2500 "$out/glass-$nav-watch.json")" >> "$out/result.txt"
   else echo "glass $nav: dock button not found ($xy)" >> "$out/result.txt"; fi
 done
 adb shell log -t melodix-smoke "EXPECTED_STOP $pkg"
@@ -138,6 +148,9 @@ if adb shell pidof com.melodix.music > /dev/null; then ok "normal app process st
 adb logcat -d > "$out/logcat-all.txt"
 adb logcat -d -b crash > "$out/crash.txt"
 grep -E "MelodixWeb|chromium|Console|CONSOLE" "$out/logcat-all.txt" > "$out/logcat-web.txt" || true
+# Google Play Services and FontsProvider lifecycle (the external cause of the API 34 kill at 06b363be).
+grep -E "com\.google\.android\.gms|FontsProvider|fonts\.provider" "$out/logcat-all.txt" > "$out/logcat-gms.txt" || true
+grep -E "ActivityManager.*(Killing|died|Process .* has died).*(gms|melodix)" "$out/logcat-all.txt" > "$out/logcat-kills.txt" || true
 if grep -qE "Process: $pkg(,|$| )" "$out/crash.txt" || grep -qE "ANR in $pkg" "$out/logcat-all.txt"; then
   fail "Preview crash or ANR (see crash.txt)"
 fi
