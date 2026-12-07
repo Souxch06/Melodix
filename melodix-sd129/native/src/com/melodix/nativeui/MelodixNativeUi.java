@@ -319,7 +319,7 @@ public final class MelodixNativeUi {
         tab = t;
         paintNav();
         if (TAB_HOME.equals(t)) { navigate("/"); showWeb(false); }
-        else if (TAB_SEARCH.equals(t)) { showWeb(false); }
+        else if (TAB_SEARCH.equals(t)) { showWeb(false); logSearchLayout("tab"); }
         else { navigate("/collection"); showWeb(true); } // not migrated yet: Spotify page
     }
 
@@ -410,7 +410,17 @@ public final class MelodixNativeUi {
         return p;
     }
 
+    private void logSearchLayout(final String when) {
+        root.post(new Runnable() { @Override public void run() {
+            android.util.Log.i("MelodixNativeUi", "search " + when + " root=" + root.getVisibility() + " " + root.getWidth() + "x" + root.getHeight()
+                    + " pane=" + searchPane.getVisibility() + " " + searchPane.getWidth() + "x" + searchPane.getHeight()
+                    + " input=" + searchInput.getVisibility() + " " + searchInput.getWidth() + "x" + searchInput.getHeight()
+                    + " scroll=" + pageArea.getVisibility() + " tab=" + tab);
+        } });
+    }
+
     private void runSearch(final String q) {
+        logSearchLayout("submit");
         final int tok = ++searchToken;
         searchResults.removeAllViews();
         searchStatus.setText("Recherche \u00ab " + q + " \u00bb\u2026");
