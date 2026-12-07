@@ -293,11 +293,24 @@ public final class MelodixNativeUi {
         else { navigate(TAB_SEARCH.equals(t) ? "/search" : "/collection"); showWeb(true); } // not migrated yet: Spotify page
     }
 
-    /** Native pages cover the WebView; a not-yet-migrated screen shows Spotify's page with the native bars on top. */
+    /**
+     * show=true : page Spotify web (connexion, pages non migrées) → WebView visible, couche native cachée.
+     * show=false : écran natif Melodix → WebView réellement masquée (GONE, pas recouverte), couche native affichée.
+     * The WebView itself is never destroyed or paused: playback keeps running underneath.
+     */
     private void showWeb(boolean show) {
-        pageArea.setVisibility(show ? View.GONE : View.VISIBLE);
-        root.setBackgroundColor(show ? Color.TRANSPARENT : BG);
+        View wv = webContainer();
+        if (wv != null) wv.setVisibility(show ? View.VISIBLE : View.GONE);
+        pageArea.setVisibility(View.GONE);
+        root.setVisibility(show ? View.GONE : View.VISIBLE);
+        root.setBackgroundColor(BG);
         root.setClickable(!show);
+    }
+
+    /** SpotiDuck's webViewContainer (activity_main.xml): hides the WebView and all of its web navigation with it. */
+    private View webContainer() {
+        int id = activity.getResources().getIdentifier("webViewContainer", "id", activity.getPackageName());
+        return id == 0 ? null : activity.findViewById(id);
     }
 
     private void navigate(String path) {
