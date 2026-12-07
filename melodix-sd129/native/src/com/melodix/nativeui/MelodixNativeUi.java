@@ -316,7 +316,7 @@ public final class MelodixNativeUi {
     private void showWeb(boolean show) {
         View wv = webContainer();
         if (wv != null) wv.setVisibility(show ? View.VISIBLE : View.GONE);
-        pageArea.setVisibility(View.GONE);
+        pageArea.setVisibility(show ? View.GONE : View.VISIBLE); // was always GONE: native content never showed
         root.setVisibility(show ? View.GONE : View.VISIBLE);
         root.setBackgroundColor(BG);
         root.setClickable(!show);
