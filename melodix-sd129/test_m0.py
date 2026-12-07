@@ -83,6 +83,7 @@ MUTANTS = {
     "main layout changed beyond the Settings button": lambda r: edit(r / "res/layout/activity_main.xml", 'android:layout_marginEnd="16.0dip"', 'android:layout_marginEnd="17.0dip"'),
     "gear placement edit altered": lambda r: gear_mutant(r),
     "another colour changed": lambda r: edit(r / "res/values/colors.xml", '<color name="teal_200">#ffd9d9de</color>', '<color name="teal_200">#ff00ff00</color>'),
+    "gear routing altered": lambda r: edit(r / "smali/ai0.smali", '"#mel-settings"', '"#mel-other"'),
     "player layout rule re-added": lambda r: append(r / "assets/css_hacks.css", b"\n#sf-fs-player{display:flex !important;flex-direction:column !important}\n"),
 }
 SKIPPED_STEPS = {

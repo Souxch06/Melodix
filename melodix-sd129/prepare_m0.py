@@ -217,7 +217,7 @@ ROUNDTRIP_ATTRS = ("state_dragged", "state_liftable", "state_lifted")
 # M1b: the only change to the SpotiDuck 1.2.9 engine assets. The Glass block is appended after
 # every original rule of assets/css_hacks.css; no original byte is changed (verify_m0.py checks this).
 GLASS_BLOCK = "melodix-sd129/glass/glass_block.css"
-GLASS_BLOCK_SHA256 = "5eb4ab54617af2c1459e08137df697e84fecd8fb4fc42367175a67c700cdfb97"
+GLASS_BLOCK_SHA256 = "4eb32dcea5d064269ee0e7bf43d2dcf98b905da09ed73ddf51a3612e1aaf280d"
 
 
 def append_glass(root, repo):
@@ -235,12 +235,50 @@ def append_glass(root, repo):
 # playlist_sort.js, with the same g9.e + evaluateJavascript pattern as the existing injections.
 # The asset is components.js followed by native_ui_shell.js (the shell uses window.MelodixUi).
 SHELL_PARTS = ("melodix-sd129/glass/components.js", "melodix-sd129/glass/native_ui_shell.js")
-SHELL_SHA256 = "7df3fb20e9a7c8b54e65c70527e0df4249577b66d322d5c72fb5fcc0f38da89f"
+SHELL_SHA256 = "3b09181d93dc388d24a15c375843f220770852449de5180a79aa18c99ecf276d"
 SHELL_LOAD = """    const-string v1, "native_ui_shell.js"
     invoke-static {v1}, Lg9;->e(Ljava/lang/String;)Ljava/lang/String;
     move-result-object v1
     invoke-virtual {v0, v1, v9}, Landroid/webkit/WebView;->evaluateJavascript(Ljava/lang/String;Landroid/webkit/ValueCallback;)V
 """
+
+
+# Glass Paramètres: on open.spotify.com the native gear (ai0 default branch) asks the shell to open the Melodix
+# Paramètres page; on that page (URL ends with #mel-settings), or off Spotify, it opens SpotiDuck's native
+# SettingsActivity exactly as before. Nothing else in ai0 changes.
+GEAR_GLASS = [
+    "    iget-object v0, p0, Lcom/melodix/music/MainActivity;->G:Landroid/webkit/WebView;",
+    "    if-eqz v0, :mel_native_settings",
+    "    invoke-virtual {v0}, Landroid/webkit/WebView;->getUrl()Ljava/lang/String;",
+    "    move-result-object v1",
+    "    if-eqz v1, :mel_native_settings",
+    '    const-string v2, "https://open.spotify.com/"',
+    "    invoke-virtual {v1, v2}, Ljava/lang/String;->startsWith(Ljava/lang/String;)Z",
+    "    move-result v2",
+    "    if-eqz v2, :mel_native_settings",
+    '    const-string v2, "#mel-settings"',
+    "    invoke-virtual {v1, v2}, Ljava/lang/String;->endsWith(Ljava/lang/String;)Z",
+    "    move-result v2",
+    "    if-nez v2, :mel_native_settings",
+    '    const-string v1, "window.__melShell&&window.__melShell.openSettings()"',
+    "    const/4 v2, 0x0",
+    "    invoke-virtual {v0, v1, v2}, Landroid/webkit/WebView;->evaluateJavascript(Ljava/lang/String;Landroid/webkit/ValueCallback;)V",
+    "    return-void",
+    "    :mel_native_settings",
+]
+GEAR_ANCHOR = "    packed-switch p1, :pswitch_data_0"
+
+
+def gear_settings(root):
+    def ai0(t):
+        t = sub_once(t, ".method public final onClick(Landroid/view/View;)V\n    .locals 1\n",
+                     ".method public final onClick(Landroid/view/View;)V\n    .locals 3\n", "ai0 onClick locals")
+        i = t.index(GEAR_ANCHOR + "\n")
+        j = t.index("    sget p1, Lcom/melodix/music/MainActivity;->i0:I\n", i)
+        if t.count(GEAR_ANCHOR) != 1 or j - i > 200:
+            raise SystemExit("ai0: settings click is not the SpotiDuck 1.2.9 code")
+        return t[:j] + "\n".join(GEAR_GLASS) + "\n" + t[j:]
+    edit(root / "smali/ai0.smali", ai0)
 
 
 def inject_shell(root, repo):
@@ -383,6 +421,7 @@ def main():
     append_glass(root, repo)
     inject_shell(root, repo)
     settings_glass(root)
+    gear_settings(root)
     print(f"M0 prepared: {PREVIEW} versionCode {code} from SpotiDuck 1.2.9 ({SOURCE_APK_SHA256[:12]})")
 
 

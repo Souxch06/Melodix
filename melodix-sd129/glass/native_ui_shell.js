@@ -21,6 +21,7 @@
   var PLAY_ICON = 'M8 5v14l11-7z', PAUSE_ICON = 'M6 19h4V5H6zm8-14v14h4V5z';
   var miniOpen = null, miniPlay = null, miniBar = null, miniFill = null;
   var search = null, searchInput = null, lastSearchSig = null, results = null, lastResultsSig = null;
+  var settingsView = null, settingsOpen = false, lastSettingsSig = null;
   var libView = null, libOpen = false, libTab = 'playlists', lastLibSig = null, detail = null, lastDetailSig = null;
   var dock = null, mini = null, home = null, queued = false, lastText = null, lastHomeSig = null;
 
@@ -69,7 +70,7 @@
 
   // Shelves as Spotify renders them on the home page: each <section> with a heading and media links.
   function inShell(el) {
-    return !!el.closest('#mel-home,#mel-search,#mel-results,#mel-library,#mel-detail,#mel-dock,#mel-mini');
+    return !!el.closest('#mel-home,#mel-search,#mel-results,#mel-library,#mel-detail,#mel-settings,#mel-dock,#mel-mini');
   }
   // Header shared by every Melodix page (Melodix Preview layout): optional back button, green logo, title.
   // The gear on the right is SpotiDuck's native Settings button, drawn above the WebView.
@@ -104,8 +105,8 @@
       if (inShell(sec)) continue;
       if (skipTrackLists && sec.querySelector('[data-testid="tracklist-row"]')) continue;
       var h = sec.querySelector('h2,[role="heading"]');
-      var title = ((h && h.textContent) || sec.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim();
-      if (!title) continue;
+      // Untitled Spotify shelf: "Sélections Spotify", the label Melodix Preview gives it.
+      var title = ((h && h.textContent) || sec.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim() || 'Sélections Spotify';
       var items = [], links = sec.querySelectorAll(LINKS);
       for (var i = 0; i < links.length && items.length < 20; i++) {
         var a = links[i], href = a.getAttribute('href');
@@ -196,9 +197,8 @@
     lib.forEach(function (g) {
       if (g.title === 'Vos playlists') g = { title: g.title, items: g.items.slice(user ? 5 : 6) };
       if (!g.items.length) return;
-      root.appendChild(UI.section({ title: g.title, list: g.title === 'Vos playlists' }, g.items.map(function (x) {
-        var make = g.title === 'Vos playlists' ? UI.row : UI.card;
-        return make({ title: x.name, sub: (x.artists || []).join(', '), art: x.image,
+      root.appendChild(UI.section({ title: g.title }, g.items.map(function (x) {
+        return UI.card({ title: x.name, sub: (x.artists || []).join(', '), art: x.image,
           onClick: function () { navigate(uriToPath(x.id)); } });
       })));
     });
@@ -499,6 +499,75 @@
     detail.replaceChildren.apply(detail, nodes);
     detail.scrollTop = scroll;
   }
+  // Melodix Paramètres (Melodix Preview page): opened by the native gear on open.spotify.com. Every value is read
+  // from Spotify's page or SpotiDuck's state; actions use Spotify's own buttons or SpotiDuck's existing commands.
+  // The gear again (URL #mel-settings) opens SpotiDuck's native settings for the advanced options.
+  function userWidget() { return document.querySelector('[data-testid="user-widget-link"],[data-testid="user-widget-avatar"]'); }
+  function readToggle(testid) {
+    var b = document.querySelector('button[data-testid="' + testid + '"]');
+    if (!b) return null;
+    var v = b.getAttribute('aria-checked') || b.getAttribute('aria-pressed');
+    return v === null ? null : v === 'true' || v === 'mixed';
+  }
+  function setSettingsHash(on) {
+    var url = location.pathname + location.search + (on ? '#mel-settings' : '');
+    if ((location.hash === '#mel-settings') !== on) history.replaceState(history.state, '', url);
+  }
+  function openSettings() { settingsOpen = true; libOpen = false; lastSettingsSig = null; setSettingsHash(true); schedule(); return true; }
+  function closeSettings() { settingsOpen = false; setSettingsHash(false); schedule(); }
+  function settingsRows() {
+    var user = userWidget(), name = user ? (user.getAttribute('aria-label') || '').trim() : '';
+    var login = document.querySelector('[data-testid="login-button"]');
+    var lib = window.mediaLib, shuffle = readToggle('control-button-shuffle'), repeat = readToggle('control-button-repeat');
+    var count = lib ? LIB_TABS.reduce(function (n, t) { return n + (Array.isArray(lib[t[0]]) ? lib[t[0]].length : 0); }, 0) : null;
+    return [
+      ['Compte et connexion', 'État de la connexion Spotify', user ? 'Session du lecteur web Spotify ouverte sur cet appareil.' : 'Aucune session Spotify ouverte sur cet appareil.',
+        user ? 'Connecté' : (login ? 'Se connecter' : 'Non connecté'), !user && login ? function () { closeSettings(); login.click(); } : null],
+      ['Compte et connexion', name || 'Compte non identifié', name ? 'Nom affiché par Spotify.' : 'Aucune identité lue ; rien n’est inventé.', name ? 'Spotify' : '—', null],
+      ['Préférences de lecture', 'Lecture aléatoire', shuffle === null ? 'Contrôle Spotify indisponible sur cette page.' : 'État lu sur le contrôle Spotify du lecteur.',
+        shuffle === null ? 'Indisponible' : shuffle ? 'ON' : 'OFF', shuffle !== null && window.actShuffle ? function (e) { window.actShuffle(e); } : null],
+      ['Préférences de lecture', 'Répétition', repeat === null ? 'Contrôle Spotify indisponible sur cette page.' : 'État lu sur le contrôle Spotify du lecteur.',
+        repeat === null ? 'Indisponible' : repeat ? 'ON' : 'OFF', repeat !== null && window.actRepeat ? function (e) { window.actRepeat(e); } : null],
+      ['Spotify', 'Bibliothèque', count === null ? 'Pas encore chargée par SpotiDuck.' : count + ' éléments chargés par SpotiDuck.', count === null ? 'Non chargée' : 'Chargée', null],
+      ['Spotify', 'Rechercher sur Spotify', 'Ouvre la recherche Spotify.', 'Ouvrir', function () { closeSettings(); navigate('/search'); }],
+      ['Spotify', 'Compte Spotify en ligne', 'Réglages du compte, qualité audio et confidentialité, gérés par Spotify.', 'Ouvrir', function () { closeSettings(); location.assign('https://www.spotify.com/account/overview/'); }],
+      ['Apparence et thème', 'Thème actuel', 'Melodix Glass, identité sombre.', 'Sombre', null],
+      ['Avancé', 'Réglages avancés Melodix', 'Profils, service, lecteur, apparence : touchez l’engrenage en haut à droite.', '⚙', null]
+    ];
+  }
+  function renderSettings() {
+    var nodes = [pageHeader('Paramètres', closeSettings)];
+    var hero = document.createElement('div');
+    hero.className = 'mel-settings__hero';
+    hero.innerHTML = '<p class="mel-settings__kicker">MELODIX · PARAMÈTRES</p><h2 class="mel-settings__claim">Votre musique,<br>à votre façon.</h2><p class="mel-settings__lead">Personnalisez votre expérience.</p>';
+    nodes.push(hero);
+    var current = null, group = null;
+    settingsRows().forEach(function (r) {
+      if (r[0] !== current) {
+        current = r[0];
+        var h = document.createElement('h3');
+        h.className = 'mel-settings__section';
+        h.textContent = r[0];
+        group = document.createElement('div');
+        group.className = 'mel-settings__group';
+        nodes.push(h, group);
+      }
+      var row = document.createElement('div');
+      row.className = 'mel-settings__row';
+      var text = document.createElement('div');
+      text.className = 'mel-settings__text';
+      var t = document.createElement('div'); t.className = 'mel-settings__title'; t.textContent = r[1];
+      var sub = document.createElement('div'); sub.className = 'mel-settings__sub'; sub.textContent = r[2];
+      text.appendChild(t); text.appendChild(sub);
+      var v = document.createElement(r[4] ? 'button' : 'span');
+      v.className = 'mel-settings__value';
+      if (r[4]) { v.type = 'button'; v.addEventListener('click', function (e) { r[4](e); lastSettingsSig = null; schedule(); }); }
+      v.textContent = r[3];
+      row.appendChild(text); row.appendChild(v);
+      group.appendChild(row);
+    });
+    settingsView.replaceChildren.apply(settingsView, nodes);
+  }
   function build() {
     if (dock) return;
     home = document.createElement('div');
@@ -509,6 +578,7 @@
     results = buildResults();
     libView = buildPage('mel-library', 'Bibliothèque Melodix');
     detail = buildPage('mel-detail', 'Détail Melodix');
+    settingsView = buildPage('mel-settings', 'Paramètres Melodix');
     dock = document.createElement('nav');
     dock.id = 'mel-dock';
     dock.setAttribute('aria-label', 'Navigation Melodix');
@@ -532,6 +602,7 @@
       b.appendChild(label);
       b.setAttribute('data-nav', n[0]);
       b.addEventListener('click', function () {
+        if (settingsOpen) closeSettings();
         if (n[0] === 'library') {
           libOpen = true; lastLibSig = null;
           // Logged in, Spotify's library page opens underneath; logged out Spotify would redirect it to the home.
@@ -592,6 +663,7 @@
     document.body.appendChild(results);
     document.body.appendChild(libView);
     document.body.appendChild(detail);
+    document.body.appendChild(settingsView);
     document.body.appendChild(mini);
     document.body.appendChild(dock);
     dock.addEventListener('pointerdown', releaseKeyboard, true);
@@ -645,8 +717,14 @@
     setAttr(miniBar, 'aria-valuemax', String(max));
     setAttr(mini, 'hidden', null);
     var path = location.pathname;
-    var showLib = libOpen || path.indexOf('/collection') === 0;
-    var now = { home: onHome() && !showLib, search: path.indexOf('/search') === 0 && !showLib, library: showLib };
+    if (settingsOpen && location.hash !== '#mel-settings') settingsOpen = false;  // left by a Spotify navigation
+    setAttr(settingsView, 'hidden', settingsOpen ? null : '');
+    if (settingsOpen) {
+      var ssig = JSON.stringify(settingsRows().map(function (r) { return [r[1], r[2], r[3]]; }));
+      if (ssig !== lastSettingsSig) { lastSettingsSig = ssig; renderSettings(); }
+    }
+    var showLib = !settingsOpen && (libOpen || path.indexOf('/collection') === 0);
+    var now = settingsOpen ? {} : { home: onHome() && !showLib, search: path.indexOf('/search') === 0 && !showLib, library: showLib };
     dock.querySelectorAll('button').forEach(function (b) { setAttr(b, 'aria-current', now[b.getAttribute('data-nav')] ? 'page' : null); });
     setAttr(home, 'hidden', onHome() && !showLib ? null : '');
     setAttr(search, 'hidden', onSearchHome() && !showLib ? null : '');
@@ -730,6 +808,6 @@
   }
   window.addEventListener('popstate', schedule);
   window.addEventListener('resize', schedule);
-  window.__melShell = { version: 6, refresh: refresh, openPlayer: openPlayer, navigate: navigate };
+  window.__melShell = { version: 7, refresh: refresh, openPlayer: openPlayer, navigate: navigate, openSettings: openSettings };
   refresh();
 })();

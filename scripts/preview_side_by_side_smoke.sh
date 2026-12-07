@@ -181,6 +181,23 @@ fi
 tour navigate https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M > /dev/null; sleep 20
 adb exec-out screencap -p > "$out/glass-playlist.png"; tour state > "$out/glass-playlist.json"
 echo "glass playlist: $(cat "$out/glass-playlist.json")" >> "$out/result.txt"
+# Native gear on a Glass page: first tap opens the Melodix Paramètres page, second tap SpotiDuck's settings.
+tour navigate https://open.spotify.com/ > /dev/null; sleep 15
+for try in 1 2 3; do
+  adb exec-out uiautomator dump /dev/tty > "$out/ui-gear.xml" 2>/dev/null || true
+  grep -q 'btnSettings' "$out/ui-gear.xml" && break; sleep 3
+done
+gb=$(grep -oE 'resource-id="[^"]*:id/btnSettings"[^>]*bounds="\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' "$out/ui-gear.xml" | grep -oE '\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' | tr '][,' '  ')
+if [ -n "$gb" ]; then
+  read -r gx1 gy1 gx2 gy2 <<< "$gb"
+  adb shell input tap $(( (gx1 + gx2) / 2 )) $(( (gy1 + gy2) / 2 )); sleep 4
+  adb exec-out screencap -p > "$out/glass-parametres.png"; tour state > "$out/glass-parametres.json"
+  echo "glass parametres (gear tap 1): $(cat "$out/glass-parametres.json")" >> "$out/result.txt"
+  adb shell input tap $(( (gx1 + gx2) / 2 )) $(( (gy1 + gy2) / 2 )); sleep 5
+  adb exec-out screencap -p > "$out/glass-native-settings.png"
+  echo "gear tap 2 resumed: $(adb shell dumpsys activity activities | grep -m1 -oE 'topResumedActivity[^}]*|mResumedActivity[^}]*')" >> "$out/result.txt"
+  adb shell input keyevent 4; sleep 3
+else echo "glass parametres: gear not found in the UI dump" >> "$out/result.txt"; fi
 adb shell log -t melodix-smoke "EXPECTED_STOP $pkg"
 adb shell am force-stop $pkg; sleep 2
 adb shell am start -W -n "$pkg/com.melodix.music.MainActivity" > "$out/am-start-relaunch.txt"; sleep 20

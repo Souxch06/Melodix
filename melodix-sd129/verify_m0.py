@@ -53,7 +53,7 @@ ENGINE = [
 # M1b: assets/css_hacks.css may only keep every SpotiDuck 1.2.9 byte and append the reviewed Glass block.
 CSS = "assets/css_hacks.css"
 CSS_ORIGINAL_SHA256 = "80d17ad2aae0895f13eb17ac1b6ee6b061988c5ffa804b2e2242b1a9c4a27fd5"
-GLASS_BLOCK_SHA256 = "5eb4ab54617af2c1459e08137df697e84fecd8fb4fc42367175a67c700cdfb97"
+GLASS_BLOCK_SHA256 = "4eb32dcea5d064269ee0e7bf43d2dcf98b905da09ed73ddf51a3612e1aaf280d"
 # Declarations that would hide or disable an element; the Glass block must contain none.
 FORBIDDEN_CSS = re.compile(r"display\s*:\s*none|visibility\s*:\s*hidden")
 PLAYER_LAYOUT = re.compile(r"(^|[\s;{])(display|flex[a-z-]*|align-items|justify-content|grid[a-z-]*)\s*:")
@@ -261,7 +261,7 @@ def check_css(ref, cand, errors):
 # M1-integration: one injection in i51.onPageFinished, right after playlist_sort.js, and the reviewed shell asset.
 I51 = "smali/i51.smali"
 SHELL_ASSET = "assets/native_ui_shell.js"
-SHELL_SHA256 = "7df3fb20e9a7c8b54e65c70527e0df4249577b66d322d5c72fb5fcc0f38da89f"
+SHELL_SHA256 = "3b09181d93dc388d24a15c375843f220770852449de5180a79aa18c99ecf276d"
 PLAYLIST_LINE = '    const-string v1, "playlist_sort.js"'
 EVAL_LINE = "evaluateJavascript(Ljava/lang/String;Landroid/webkit/ValueCallback;)V"
 SHELL_LOAD = [
@@ -273,6 +273,49 @@ SHELL_LOAD = [
 # The mini-player may call SpotiDuck's own commands (window.actPlayPause / actSkipBack / actSkipForward / actSeek,
 # authorised by the owner) and read its state; it must never write that state or reach the native side directly.
 SHELL_FORBIDDEN = re.compile(r"__sfTogglePlayback|PlayerAPI|AndBridge|recMedia|window\.(playing|position|duration|track|artist|cover)\s*=(?!=)")
+
+AI0 = "smali/ai0.smali"
+GEAR_GLASS = [
+    "    iget-object v0, p0, Lcom/melodix/music/MainActivity;->G:Landroid/webkit/WebView;",
+    "    if-eqz v0, :mel_native_settings",
+    "    invoke-virtual {v0}, Landroid/webkit/WebView;->getUrl()Ljava/lang/String;",
+    "    move-result-object v1",
+    "    if-eqz v1, :mel_native_settings",
+    '    const-string v2, "https://open.spotify.com/"',
+    "    invoke-virtual {v1, v2}, Ljava/lang/String;->startsWith(Ljava/lang/String;)Z",
+    "    move-result v2",
+    "    if-eqz v2, :mel_native_settings",
+    '    const-string v2, "#mel-settings"',
+    "    invoke-virtual {v1, v2}, Ljava/lang/String;->endsWith(Ljava/lang/String;)Z",
+    "    move-result v2",
+    "    if-nez v2, :mel_native_settings",
+    '    const-string v1, "window.__melShell&&window.__melShell.openSettings()"',
+    "    const/4 v2, 0x0",
+    "    invoke-virtual {v0, v1, v2}, Landroid/webkit/WebView;->evaluateJavascript(Ljava/lang/String;Landroid/webkit/ValueCallback;)V",
+    "    return-void",
+    "    :mel_native_settings",
+]
+GEAR_ANCHOR = "    packed-switch p1, :pswitch_data_0"
+
+
+def check_ai0(ref, cand, errors):
+    """cand must be ref with onClick's .locals 1 -> 3 and GEAR_GLASS inserted before the default branch."""
+    r = [l for l in lines(ref)]
+    i = r.index(".method public final onClick(Landroid/view/View;)V")
+    if r[i + 1] != ".locals 1":
+        errors.append("ai0: unexpected 1.2.9 onClick"); return
+    r[i + 1] = ".locals 3"
+    a = r.index(GEAR_ANCHOR.strip())
+    k = next(n for n in range(a, len(r)) if r[n] == "sget p1, Lcom/melodix/music/MainActivity;->i0:I")
+    expected = r[:k] + [l.strip() for l in GEAR_GLASS] + r[k:]
+    # A rebuilt APK renames labels (:mel_native_settings -> :cond_N); compare label names by first appearance.
+    def canon_labels(seq):
+        names, out = {}, []
+        for l in seq:
+            out.append(re.sub(r":[A-Za-z_][\w]*", lambda m: names.setdefault(m.group(0), ":L%d" % len(names)), l))
+        return out
+    if canon_labels(lines(cand)) != canon_labels(expected):
+        errors.append("smali/ai0.smali: differs from SpotiDuck 1.2.9 by more than the reviewed Glass gear routing")
 
 
 def check_i51(ref, cand, errors):
@@ -434,6 +477,9 @@ def verify(mode, ref_root, cand_root, repo):
                 errors.append("res/values/styles.xml: differs from SpotiDuck 1.2.9 by more than the Glass Settings colours")
             else:
                 identical += 1
+        elif rel == AI0:
+            check_ai0(r.decode(), c.decode(), errors)
+            identical += 1
         elif rel == I51:
             check_i51(r.decode(), c.decode(), errors)
             identical += 1

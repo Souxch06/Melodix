@@ -67,6 +67,30 @@ const playlist = `<!doctype html><meta charset="utf-8"><body><main><section><div
     const e = await open('<!doctype html><meta charset="utf-8"><body><main><h1 id="err">Couldn’t load</h1></main></body>', 'https://open.spotify.com/album/X');
     assert.equal(await shown(e, 'mel-detail'), false);
     console.log('ok   no readable tracks (error / loading): the page steps aside, Spotify message visible');
+    const st = await open(`<!doctype html><meta charset="utf-8"><body><button data-testid="login-button" onclick="window.login=1">Log in</button><main></main>
+      <button data-testid="control-button-shuffle" aria-checked="true"></button><button data-testid="control-button-repeat" aria-checked="false"></button>
+      <script>window.calls=[];window.actShuffle=()=>calls.push('shuffle');window.actRepeat=()=>calls.push('repeat');</script></body>`, 'https://open.spotify.com/');
+    assert.equal(await st.evaluate(() => window.__melShell.openSettings()), true);
+    await st.waitForTimeout(200);
+    const so = await st.evaluate(() => ({ shown: document.getElementById('mel-settings').getBoundingClientRect().height > 0, hash: location.hash,
+      sections: [...document.querySelectorAll('.mel-settings__section')].map(e => e.textContent),
+      values: Object.fromEntries([...document.querySelectorAll('.mel-settings__row')].map(r => [r.querySelector('.mel-settings__title').textContent, r.querySelector('.mel-settings__value').textContent])) }));
+    assert.equal(so.shown, true); assert.equal(so.hash, '#mel-settings');
+    assert.deepEqual(so.sections, ['Compte et connexion', 'Préférences de lecture', 'Spotify', 'Apparence et thème', 'Avancé']);
+    assert.equal(so.values['État de la connexion Spotify'], 'Se connecter');
+    assert.equal(so.values['Lecture aléatoire'], 'ON'); assert.equal(so.values['Répétition'], 'OFF');
+    assert.equal(so.values['Bibliothèque'], 'Non chargée');
+    await st.screenshot({ path: path.join(dir, 'settings-glass.png') });
+    await st.click('.mel-settings__row:has-text("Lecture aléatoire") .mel-settings__value');
+    await st.click('.mel-settings__row:has-text("Répétition") .mel-settings__value');
+    assert.deepEqual(await st.evaluate(() => window.calls), ['shuffle', 'repeat'], 'toggles use SpotiDuck actShuffle / actRepeat');
+    await st.click('.mel-page-head__back');
+    await st.waitForTimeout(150);
+    assert.equal(await st.evaluate(() => [document.getElementById('mel-settings').getBoundingClientRect().height, location.hash].join('|')), '0|');
+    await st.evaluate(() => window.__melShell.openSettings()); await st.waitForTimeout(150);
+    await st.click('#mel-dock [data-nav=search]'); await st.waitForTimeout(150);
+    assert.equal(await st.evaluate(() => document.getElementById('mel-settings').getBoundingClientRect().height), 0, 'dock closes Paramètres');
+    console.log('ok   Paramètres: Preview sections, values read from Spotify/SpotiDuck, toggles via actShuffle/actRepeat, back and dock close it (#mel-settings for the native gear)');
     console.log('ALL PAGE TESTS PASS (test data only, not Spotify)');
   } finally { await browser.close(); }
 })().catch(e => { console.error('FAIL ' + e.message); process.exit(1); });
