@@ -84,6 +84,8 @@ MUTANTS = {
     "gear placement edit altered": lambda r: gear_mutant(r),
     "another colour changed": lambda r: edit(r / "res/values/colors.xml", '<color name="teal_200">#ffd9d9de</color>', '<color name="teal_200">#ff00ff00</color>'),
     "gear routing altered": lambda r: edit(r / "smali/ai0.smali", '"#mel-settings"', '"#mel-other"'),
+    "native dex replaced": lambda r: append(r / "classes2.dex", b"x"),
+    "native attach moved": lambda r: edit(r / "smali/com/melodix/music/MainActivity.smali", "    invoke-static {p0}, Lcom/melodix/nativeui/MelodixNativeUi;->attach(Landroid/app/Activity;)V\n", ""),
     "player layout rule re-added": lambda r: append(r / "assets/css_hacks.css", b"\n#sf-fs-player{display:flex !important;flex-direction:column !important}\n"),
 }
 SKIPPED_STEPS = {

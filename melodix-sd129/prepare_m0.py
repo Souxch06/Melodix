@@ -217,7 +217,7 @@ ROUNDTRIP_ATTRS = ("state_dragged", "state_liftable", "state_lifted")
 # M1b: the only change to the SpotiDuck 1.2.9 engine assets. The Glass block is appended after
 # every original rule of assets/css_hacks.css; no original byte is changed (verify_m0.py checks this).
 GLASS_BLOCK = "melodix-sd129/glass/glass_block.css"
-GLASS_BLOCK_SHA256 = "8545d50c312622151c50dc4f2be939d35ab75c6012a11f5253de949e4741c00e"
+GLASS_BLOCK_SHA256 = "5114465c336ae4a1392f78741cf6ff01f8cff7edbf59fe94a5c47b22afbf4e8d"
 
 
 def append_glass(root, repo):
@@ -235,7 +235,7 @@ def append_glass(root, repo):
 # playlist_sort.js, with the same g9.e + evaluateJavascript pattern as the existing injections.
 # The asset is components.js followed by native_ui_shell.js (the shell uses window.MelodixUi).
 SHELL_PARTS = ("melodix-sd129/glass/components.js", "melodix-sd129/glass/native_ui_shell.js")
-SHELL_SHA256 = "930d5c2830f2106c07e8e697c6275aea1288397d87837031f295c41f77b5c2e5"
+SHELL_SHA256 = "313c230e2f428623639323b178ca29ecdc3e5138cecf688843695d51ecfa5821"
 SHELL_LOAD = """    const-string v1, "native_ui_shell.js"
     invoke-static {v1}, Lg9;->e(Ljava/lang/String;)Ljava/lang/String;
     move-result-object v1
@@ -279,6 +279,29 @@ def gear_settings(root):
             raise SystemExit("ai0: settings click is not the SpotiDuck 1.2.9 code")
         return t[:j] + "\n".join(GEAR_GLASS) + "\n" + t[j:]
     edit(root / "smali/ai0.smali", ai0)
+
+# Native UI (claude/native-ui): an independent dex (melodix-sd129/native, original Melodix code) added as classes2.dex,
+# attached by one call at the end of MainActivity.onCreate. SpotiDuck's classes.dex and the 8 engine files are unchanged.
+NATIVE_DEX = "melodix-sd129/native/classes2.dex"
+NATIVE_DEX_SHA256 = "abb922af0472df5f0fe9984417b3c20c019494018f7f38037d67981c2a9878b8"
+NATIVE_HOOK = "invoke-static {p0}, Lcom/melodix/nativeui/MelodixNativeUi;->attach(Landroid/app/Activity;)V"
+NATIVE_SMALI_PREFIX = "smali_classes2/com/melodix/nativeui/"
+ONCREATE = ".method public final onCreate(Landroid/os/Bundle;)V"
+
+
+def native_ui(root, repo):
+    src = repo / NATIVE_DEX
+    if sha(src) != NATIVE_DEX_SHA256:
+        raise SystemExit("native UI dex is not the reviewed build")
+    shutil.copyfile(src, root / "classes2.dex")
+    def hook(t):
+        i = t.index(ONCREATE + "\n")
+        j = t.index(".end method", i)
+        k = t.rindex("    return-void\n", i, j)
+        if t.count(ONCREATE) != 1:
+            raise SystemExit("MainActivity: onCreate is not the SpotiDuck 1.2.9 method")
+        return t[:k] + "    " + NATIVE_HOOK + "\n" + t[k:]
+    edit(root / "smali/com/melodix/music/MainActivity.smali", hook)
 
 
 def inject_shell(root, repo):
@@ -422,6 +445,7 @@ def main():
     inject_shell(root, repo)
     settings_glass(root)
     gear_settings(root)
+    native_ui(root, repo)
     print(f"M0 prepared: {PREVIEW} versionCode {code} from SpotiDuck 1.2.9 ({SOURCE_APK_SHA256[:12]})")
 
 

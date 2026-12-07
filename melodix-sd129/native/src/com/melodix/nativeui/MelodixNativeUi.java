@@ -1,0 +1,595 @@
+package com.melodix.nativeui;
+
+import android.app.Activity;
+import android.content.Context;
+import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Outline;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.RectF;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Handler;
+import android.os.Looper;
+import android.text.TextUtils;
+import android.util.LruCache;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.ViewOutlineProvider;
+import android.view.WindowInsets;
+import android.webkit.ValueCallback;
+import android.webkit.WebView;
+import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.util.Calendar;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/**
+ * Melodix native UI over SpotiDuck 1.2.9 (first delivery: frame, Home, mini-player, bottom bar).
+ *
+ * The SpotiDuck WebView (MainActivity.G) stays alive under this layer and keeps the engine: playback, MediaSession,
+ * notification. This layer only reads state through evaluateJavascript (Spotify's page and SpotiDuck's window.track,
+ * window.mediaLib…) and sends SpotiDuck's existing commands (window.actPlayPause / actSkipForward / actSkipBack).
+ * Screens not migrated yet show Spotify's web page. Original Melodix code: no Spotify code, font or icon is used.
+ */
+public final class MelodixNativeUi {
+    // Layout facts of Spotify Android's mobile UI (Encore dimens), re-implemented: spacing and touch targets.
+    private static final int BG = 0xff121212, SURFACE = 0xff1f1f1f, MINI = 0xff2a2a2a, TEXT = 0xffffffff,
+            SUBDUED = 0xffb3b3b3, NAV_INACTIVE = 0xffa7a7a7;
+    private static final String TAB_HOME = "home", TAB_SEARCH = "search", TAB_LIBRARY = "library";
+
+    private final Activity activity;
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final ExecutorService io = Executors.newFixedThreadPool(3);
+    private final LruCache<String, Bitmap> images = new LruCache<String, Bitmap>(24 * 1024 * 1024) {
+        @Override protected int sizeOf(String k, Bitmap b) { return b.getByteCount(); }
+    };
+    private FrameLayout root;
+    private LinearLayout homeContent;
+    private View pageArea;
+    private LinearLayout mini;
+    private ImageView miniArt;
+    private TextView miniTitle, miniArtist;
+    private PlayIcon miniPlay;
+    private View miniProgress;
+    private LinearLayout nav;
+    private String tab = TAB_HOME;
+    private String lastHome = "";
+    private String lastPath = "";
+    private String lastMiniCover = "";
+
+    private MelodixNativeUi(Activity a) { activity = a; }
+
+    /** Called once at the end of MainActivity.onCreate (smali hook). */
+    public static void attach(final Activity a) {
+        final MelodixNativeUi ui = new MelodixNativeUi(a);
+        a.getWindow().getDecorView().post(new Runnable() { @Override public void run() { ui.build(); ui.tick(); } });
+    }
+
+    private int dp(float v) { return Math.round(v * activity.getResources().getDisplayMetrics().density); }
+
+    private WebView web() {
+        try {
+            Object w = activity.getClass().getField("G").get(activity);
+            return w instanceof WebView ? (WebView) w : null;
+        } catch (Exception e) { return null; }
+    }
+
+    private void js(String code, ValueCallback<String> cb) {
+        WebView w = web();
+        if (w != null) w.evaluateJavascript(code, cb);
+    }
+
+    // ---------------------------------------------------------------- layout
+    private void build() {
+        ViewGroup content = (ViewGroup) activity.findViewById(android.R.id.content);
+        root = new FrameLayout(activity);
+        root.setTag("melodix-native-ui");
+        root.setBackgroundColor(BG);
+        root.setElevation(dp(20));
+        root.setClickable(true); // touches never reach the WebView under the native layer
+
+        ScrollView scroll = new ScrollView(activity);
+        scroll.setVerticalScrollBarEnabled(false);
+        homeContent = new LinearLayout(activity);
+        homeContent.setOrientation(LinearLayout.VERTICAL);
+        homeContent.setPadding(0, 0, 0, dp(170));
+        scroll.addView(homeContent, new ScrollView.LayoutParams(-1, -2));
+        pageArea = scroll;
+        root.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
+
+        // Bottom gradient under the mini-player and the bar (Spotify MainLayout bottom_gradient).
+        View fade = new View(activity);
+        fade.setBackground(new GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP,
+                new int[]{0xff000000, 0xe6000000, 0x00000000}));
+        FrameLayout.LayoutParams fp = new FrameLayout.LayoutParams(-1, dp(150), Gravity.BOTTOM);
+        root.addView(fade, fp);
+
+        LinearLayout bottom = new LinearLayout(activity);
+        bottom.setOrientation(LinearLayout.VERTICAL);
+        bottom.addView(buildMini(), new LinearLayout.LayoutParams(-1, -2));
+        bottom.addView(buildNav(), new LinearLayout.LayoutParams(-1, -2));
+        root.addView(bottom, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
+        final View bottomView = bottom;
+        root.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
+            @Override public WindowInsets onApplyWindowInsets(View v, WindowInsets in) {
+                bottomView.setPadding(0, 0, 0, in.getSystemWindowInsetBottom());
+                pageAreaTop(in.getSystemWindowInsetTop());
+                return in;
+            }
+        });
+        root.setVisibility(View.GONE); // shown once the WebView is known to be on open.spotify.com
+        content.addView(root, new FrameLayout.LayoutParams(-1, -1));
+        root.requestApplyInsets();
+        renderHome(null);
+    }
+
+    private void pageAreaTop(int top) { if (homeContent != null) homeContent.setPadding(0, top + dp(8), 0, dp(170)); }
+
+    private TextView text(String s, float sp, int color, boolean bold) {
+        TextView t = new TextView(activity);
+        t.setText(s);
+        t.setTextSize(sp);
+        t.setTextColor(color);
+        t.setTypeface(Typeface.create("sans-serif", bold ? Typeface.BOLD : Typeface.NORMAL));
+        t.setSingleLine(true);
+        t.setEllipsize(TextUtils.TruncateAt.END);
+        t.setIncludeFontPadding(false);
+        return t;
+    }
+
+    private GradientDrawable round(int color, float radiusDp) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(color);
+        g.setCornerRadius(dp(radiusDp));
+        return g;
+    }
+
+    private void clip(View v, final float radiusDp) {
+        v.setOutlineProvider(new ViewOutlineProvider() {
+            @Override public void getOutline(View view, Outline o) { o.setRoundRect(0, 0, view.getWidth(), view.getHeight(), dp(radiusDp)); }
+        });
+        v.setClipToOutline(true);
+    }
+
+    // ---------------------------------------------------------------- mini-player
+    private View buildMini() {
+        mini = new LinearLayout(activity);
+        mini.setOrientation(LinearLayout.VERTICAL);
+        mini.setBackground(round(MINI, 6));
+        mini.setVisibility(View.GONE);
+        LinearLayout row = new LinearLayout(activity);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(8), dp(8), dp(4), dp(8));
+        miniArt = new ImageView(activity);
+        miniArt.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        miniArt.setBackground(round(SURFACE, 4));
+        clip(miniArt, 4);
+        row.addView(miniArt, new LinearLayout.LayoutParams(dp(40), dp(40)));
+        LinearLayout info = new LinearLayout(activity);
+        info.setOrientation(LinearLayout.VERTICAL);
+        info.setPadding(dp(10), 0, dp(8), 0);
+        miniTitle = text("", 13, TEXT, true);
+        miniArtist = text("", 13, SUBDUED, false);
+        info.addView(miniTitle);
+        LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(-2, -2);
+        ap.topMargin = dp(3);
+        info.addView(miniArtist, ap);
+        row.addView(info, new LinearLayout.LayoutParams(0, -2, 1f));
+        miniPlay = new PlayIcon(activity);
+        miniPlay.setContentDescription("Lecture");
+        miniPlay.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { js("window.actPlayPause&&window.actPlayPause(null)", null); }
+        });
+        row.addView(miniPlay, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        mini.addView(row, new LinearLayout.LayoutParams(-1, -2));
+        FrameLayout track = new FrameLayout(activity);
+        track.setBackgroundColor(0x4dffffff);
+        miniProgress = new View(activity);
+        miniProgress.setBackgroundColor(TEXT);
+        track.addView(miniProgress, new FrameLayout.LayoutParams(0, -1));
+        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(-1, dp(2));
+        tp.leftMargin = dp(8); tp.rightMargin = dp(8);
+        mini.addView(track, tp);
+        mini.setOnClickListener(new View.OnClickListener() {
+            // Opens SpotiDuck's own full-screen player (its now-playing widget), until the native player exists.
+            @Override public void onClick(View v) {
+                showWeb(true);
+                js("(function(){var e=document.querySelector('[data-testid=\"now-playing-widget\"],[data-testid=\"cover-art-image\"]');if(e)e.click();})()", null);
+            }
+        });
+        FrameLayout wrap = new FrameLayout(activity);
+        wrap.setPadding(dp(8), 0, dp(8), 0);
+        wrap.addView(mini, new FrameLayout.LayoutParams(-1, -2));
+        return wrap;
+    }
+
+    private void updateMini(JSONObject s) {
+        String title = s.optString("track", "");
+        if (title.isEmpty()) { mini.setVisibility(View.GONE); return; } // nothing playing: no mini-player, as Spotify
+        mini.setVisibility(View.VISIBLE);
+        miniTitle.setText(title);
+        miniArtist.setText(s.optString("artist", ""));
+        boolean playing = s.optBoolean("playing", false);
+        miniPlay.setPlaying(playing);
+        miniPlay.setContentDescription(playing ? "Pause" : "Lecture");
+        double pos = s.optDouble("pos", 0), dur = s.optDouble("dur", 0);
+        View track = (View) miniProgress.getParent();
+        int w = track.getWidth();
+        ViewGroup.LayoutParams lp = miniProgress.getLayoutParams();
+        lp.width = dur > 0 ? (int) Math.max(0, Math.min(w, w * pos / dur)) : 0;
+        miniProgress.setLayoutParams(lp);
+        String cover = s.optString("cover", "");
+        if (!cover.equals(lastMiniCover)) { lastMiniCover = cover; load(miniArt, cover, 40); }
+    }
+
+    // ---------------------------------------------------------------- bottom bar
+    private View buildNav() {
+        nav = new LinearLayout(activity);
+        nav.setPadding(0, dp(6), 0, dp(4));
+        String[][] tabs = {{TAB_HOME, "Accueil"}, {TAB_SEARCH, "Rechercher"}, {TAB_LIBRARY, "Bibliothèque"}};
+        for (final String[] t : tabs) {
+            LinearLayout b = new LinearLayout(activity);
+            b.setOrientation(LinearLayout.VERTICAL);
+            b.setGravity(Gravity.CENTER);
+            b.setTag(t[0]);
+            b.setMinimumHeight(dp(56));
+            b.setContentDescription(t[1]);
+            NavIcon icon = new NavIcon(activity, t[0]);
+            b.addView(icon, new LinearLayout.LayoutParams(dp(26), dp(26)));
+            TextView l = text(t[1], 10, NAV_INACTIVE, false);
+            l.setGravity(Gravity.CENTER);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+            lp.topMargin = dp(4);
+            b.addView(l, lp);
+            b.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { selectTab(t[0]); } });
+            nav.addView(b, new LinearLayout.LayoutParams(0, -2, 1f));
+        }
+        paintNav();
+        return nav;
+    }
+
+    private void paintNav() {
+        for (int i = 0; i < nav.getChildCount(); i++) {
+            LinearLayout b = (LinearLayout) nav.getChildAt(i);
+            boolean on = tab.equals(b.getTag());
+            ((NavIcon) b.getChildAt(0)).setActive(on);
+            TextView l = (TextView) b.getChildAt(1);
+            l.setTextColor(on ? TEXT : NAV_INACTIVE);
+            l.setTypeface(Typeface.create("sans-serif", on ? Typeface.BOLD : Typeface.NORMAL));
+            b.setSelected(on);
+        }
+    }
+
+    private void selectTab(String t) {
+        tab = t;
+        paintNav();
+        if (TAB_HOME.equals(t)) { navigate("/"); showWeb(false); }
+        else { navigate(TAB_SEARCH.equals(t) ? "/search" : "/collection"); showWeb(true); } // not migrated yet: Spotify page
+    }
+
+    /** Native pages cover the WebView; a not-yet-migrated screen shows Spotify's page with the native bars on top. */
+    private void showWeb(boolean show) {
+        pageArea.setVisibility(show ? View.GONE : View.VISIBLE);
+        root.setBackgroundColor(show ? Color.TRANSPARENT : BG);
+        root.setClickable(!show);
+    }
+
+    private void navigate(String path) {
+        js("(function(p){var a=document.querySelector('a[href=\"'+p+'\"]');if(a){a.click();return;}"
+                + "if(location.pathname!==p){history.pushState(history.state,'',p);dispatchEvent(new PopStateEvent('popstate',{state:history.state}));}})("
+                + JSONObject.quote(path) + ")", null);
+    }
+
+    // ---------------------------------------------------------------- data from Spotify's page and SpotiDuck
+    private static final String STATE_JS = "(function(){window.__melNativeUi=1;"
+            + "var r=document.querySelector('div[data-testid=playback-progressbar] input[type=range]');"
+            + "return JSON.stringify({host:location.host,path:location.pathname,track:typeof window.track==='string'?window.track:'',"
+            + "artist:typeof window.artist==='string'?window.artist:'',cover:typeof window.cover==='string'?window.cover:'',"
+            + "playing:window.playing===true,pos:r?+r.getAttribute('value')||0:0,dur:r?+r.getAttribute('max')||0:0});})()";
+
+    private static final String HOME_JS = "(function(){var seen={},sh=[];"
+            + "var user=!!document.querySelector('[data-testid=\"user-widget-link\"],[data-testid=\"user-widget-avatar\"]');"
+            + "var login=!!document.querySelector('[data-testid=\"login-button\"]');"
+            + "document.querySelectorAll('main section').forEach(function(sec){if(sh.length>=12)return;"
+            + "var h=sec.querySelector('h2,[role=\"heading\"]');var t=((h&&h.textContent)||sec.getAttribute('aria-label')||'').replace(/\\s+/g,' ').trim()||'S\\u00e9lections Spotify';"
+            + "var items=[];sec.querySelectorAll('a[href*=\"/playlist/\"],a[href*=\"/album/\"],a[href*=\"/artist/\"],a[href*=\"/show/\"],a[href*=\"/episode/\"]').forEach(function(a){"
+            + "var href=a.getAttribute('href');if(!href||seen[href]||items.length>=20)return;seen[href]=1;"
+            + "var card=a.closest('[data-encore-id=\"card\"]')||a.closest('[role=\"group\"]')||a.parentElement;var img=card&&card.querySelector('img');"
+            + "var lines=card?card.innerText.split('\\n').map(function(x){return x.trim();}).filter(Boolean):[];"
+            + "var name=(a.textContent||a.getAttribute('aria-label')||'').replace(/\\s+/g,' ').trim()||lines[0]||'';"
+            + "items.push({t:name,s:lines.filter(function(x){return x!==name;})[0]||'',i:img?(img.currentSrc||img.src||''):'',h:href,"
+            + "round:/\\/artist\\//.test(href)});});if(items.length)sh.push({t:t.slice(0,80),items:items});});"
+            + "var lib=window.mediaLib,pls=lib&&Array.isArray(lib.playlists)?lib.playlists.filter(function(p){return p&&p.name&&p.id;}).slice(0,7):[];"
+            + "return JSON.stringify({user:user,login:login,shelves:sh,quick:pls.map(function(p){var m=/^spotify:playlist:(\\w+)$/.exec(p.id);"
+            + "return {t:p.name,i:p.image||'',h:m?'/playlist/'+m[1]:''};}).filter(function(p){return p.h;})});})()";
+
+    private void tick() {
+        js(STATE_JS, new ValueCallback<String>() {
+            @Override public void onReceiveValue(String v) {
+                JSONObject s = parse(v);
+                if (s != null) {
+                    // Login, account and challenge pages (accounts.spotify.com…): the official page alone, no native layer.
+                    root.setVisibility("open.spotify.com".equals(s.optString("host")) ? View.VISIBLE : View.GONE);
+                    updateMini(s);
+                    String path = s.optString("path", "");
+                    // Back to Spotify's home (Android back, a link): the native Home comes back.
+                    if (!path.equals(lastPath)) {
+                        lastPath = path;
+                        if ("/".equals(path) && TAB_HOME.equals(tab)) showWeb(false);
+                    }
+                }
+            }
+        });
+        if (pageArea != null && pageArea.getVisibility() == View.VISIBLE) {
+            js(HOME_JS, new ValueCallback<String>() {
+                @Override public void onReceiveValue(String v) {
+                    if (v != null && !v.equals(lastHome)) { lastHome = v; renderHome(parse(v)); }
+                }
+            });
+        }
+        main.postDelayed(new Runnable() { @Override public void run() { tick(); } }, 1000);
+    }
+
+    private static JSONObject parse(String v) {
+        try {
+            if (v == null || "null".equals(v)) return null;
+            return new JSONObject(new JSONArray("[" + v + "]").getString(0)); // evaluateJavascript returns a JSON string literal
+        } catch (Exception e) { return null; }
+    }
+
+    // ---------------------------------------------------------------- Home
+    private void renderHome(JSONObject d) {
+        homeContent.removeAllViews();
+        int h = Calendar.getInstance().get(Calendar.HOUR_OF_DAY);
+        LinearLayout head = new LinearLayout(activity);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.setPadding(dp(16), dp(16), dp(4), dp(16));
+        TextView greet = text(h >= 5 && h < 12 ? "Bonjour" : h >= 12 && h < 18 ? "Bon après-midi" : "Bonsoir", 24, TEXT, true);
+        head.addView(greet, new LinearLayout.LayoutParams(0, -2, 1f));
+        // SpotiDuck's native settings (the WebView gear is under this layer): same activity, opened directly.
+        GearIcon gear = new GearIcon(activity);
+        gear.setContentDescription("Paramètres");
+        gear.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                activity.startActivity(new Intent().setClassName(activity, "com.melodix.music.SettingsActivity"));
+            }
+        });
+        head.addView(gear, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        homeContent.addView(head);
+        if (d == null) { homeContent.addView(empty("Chargement de l’accueil Spotify…")); return; }
+        if (!d.optBoolean("user") && d.optBoolean("login")) {
+            TextView b = text("Se connecter", 15, 0xff000000, true);
+            b.setGravity(Gravity.CENTER);
+            b.setBackground(round(TEXT, 24));
+            b.setPadding(dp(28), dp(14), dp(28), dp(14));
+            b.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    showWeb(true); // the official Spotify login page, in the WebView
+                    js("(function(){var b=document.querySelector('[data-testid=\"login-button\"]');if(b)b.click();})()", null);
+                }
+            });
+            LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-2, -2);
+            bp.leftMargin = dp(16); bp.bottomMargin = dp(8);
+            homeContent.addView(b, bp);
+        }
+        JSONArray quick = d.optJSONArray("quick");
+        if (quick != null && quick.length() > 0) homeContent.addView(quickGrid(quick));
+        JSONArray shelves = d.optJSONArray("shelves");
+        if (shelves == null || shelves.length() == 0) { homeContent.addView(empty("Le contenu Spotify de l’accueil n’est pas encore chargé.")); return; }
+        for (int i = 0; i < shelves.length(); i++) {
+            JSONObject s = shelves.optJSONObject(i);
+            if (s != null) homeContent.addView(shelf(s));
+        }
+    }
+
+    private TextView empty(String s) {
+        TextView t = text(s, 14, SUBDUED, false);
+        t.setSingleLine(false);
+        t.setPadding(dp(16), dp(8), dp(16), dp(8));
+        return t;
+    }
+
+    /** Two-column shortcut grid of the user's playlists (SpotiDuck window.mediaLib), Spotify Home style. */
+    private View quickGrid(JSONArray q) {
+        LinearLayout grid = new LinearLayout(activity);
+        grid.setOrientation(LinearLayout.VERTICAL);
+        grid.setPadding(dp(16), 0, dp(16), dp(8));
+        LinearLayout line = null;
+        for (int i = 0; i < q.length(); i++) {
+            final JSONObject p = q.optJSONObject(i);
+            if (i % 2 == 0) {
+                line = new LinearLayout(activity);
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(56));
+                lp.bottomMargin = dp(8);
+                grid.addView(line, lp);
+            }
+            LinearLayout tile = new LinearLayout(activity);
+            tile.setGravity(Gravity.CENTER_VERTICAL);
+            tile.setBackground(round(0xff2a2a2a, 4));
+            clip(tile, 4);
+            ImageView art = new ImageView(activity);
+            art.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            art.setBackgroundColor(SURFACE);
+            tile.addView(art, new LinearLayout.LayoutParams(dp(56), dp(56)));
+            TextView t = text(p.optString("t"), 13, TEXT, true);
+            t.setSingleLine(false);
+            t.setMaxLines(2);
+            t.setPadding(dp(8), 0, dp(8), 0);
+            tile.addView(t, new LinearLayout.LayoutParams(0, -2, 1f));
+            load(art, p.optString("i"), 56);
+            tile.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { open(p.optString("h")); } });
+            LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(0, -1, 1f);
+            if (i % 2 == 0) tp.rightMargin = dp(8);
+            line.addView(tile, tp);
+        }
+        if (q.length() % 2 == 1 && line != null) line.addView(new View(activity), new LinearLayout.LayoutParams(0, -1, 1f));
+        return grid;
+    }
+
+    /** A Spotify shelf: section title and a horizontal row of cards (artwork, title, subtitle). */
+    private View shelf(JSONObject s) {
+        LinearLayout box = new LinearLayout(activity);
+        box.setOrientation(LinearLayout.VERTICAL);
+        TextView title = text(s.optString("t"), 22, TEXT, true);
+        title.setPadding(dp(16), dp(24), dp(16), dp(12));
+        box.addView(title);
+        HorizontalScrollView hs = new HorizontalScrollView(activity);
+        hs.setHorizontalScrollBarEnabled(false);
+        LinearLayout row = new LinearLayout(activity);
+        row.setPadding(dp(16), 0, dp(4), 0);
+        JSONArray items = s.optJSONArray("items");
+        for (int i = 0; items != null && i < items.length(); i++) {
+            final JSONObject it = items.optJSONObject(i);
+            LinearLayout card = new LinearLayout(activity);
+            card.setOrientation(LinearLayout.VERTICAL);
+            boolean round = it.optBoolean("round");
+            ImageView art = new ImageView(activity);
+            art.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            art.setBackground(round(SURFACE, round ? 75 : 6));
+            clip(art, round ? 75 : 6);
+            card.addView(art, new LinearLayout.LayoutParams(dp(150), dp(150)));
+            TextView t = text(it.optString("t"), 13, TEXT, true);
+            t.setSingleLine(false);
+            t.setMaxLines(2);
+            LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(dp(150), -2);
+            tp.topMargin = dp(8);
+            card.addView(t, tp);
+            String sub = it.optString("s");
+            if (!sub.isEmpty()) {
+                TextView st = text(sub, 13, SUBDUED, false);
+                LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(dp(150), -2);
+                sp.topMargin = dp(4);
+                card.addView(st, sp);
+            }
+            load(art, it.optString("i"), 150);
+            card.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { open(it.optString("h")); } });
+            LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(-2, -2);
+            cp.rightMargin = dp(12);
+            row.addView(card, cp);
+        }
+        hs.addView(row);
+        box.addView(hs);
+        return box;
+    }
+
+    /** Pages not migrated yet: Spotify's page through its own link, shown under the native bars. */
+    private void open(String href) {
+        if (href == null || href.isEmpty()) return;
+        navigate(href);
+        showWeb(true);
+    }
+
+    // ---------------------------------------------------------------- images
+    private void load(final ImageView view, final String url, final int sizeDp) {
+        view.setImageDrawable(null);
+        view.setTag(url);
+        if (url == null || !url.startsWith("https://")) return;
+        Bitmap cached = images.get(url);
+        if (cached != null) { view.setImageBitmap(cached); return; }
+        final int px = dp(sizeDp);
+        io.execute(new Runnable() {
+            @Override public void run() {
+                Bitmap b = null;
+                try {
+                    HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+                    c.setConnectTimeout(8000);
+                    c.setReadTimeout(8000);
+                    InputStream in = c.getInputStream();
+                    Bitmap full = BitmapFactory.decodeStream(in);
+                    in.close();
+                    if (full != null) b = Bitmap.createScaledBitmap(full, px, px, true);
+                } catch (Exception e) { b = null; } // image unavailable: the placeholder colour stays
+                final Bitmap fb = b;
+                if (fb != null) images.put(url, fb);
+                main.post(new Runnable() {
+                    @Override public void run() { if (fb != null && url.equals(view.getTag())) view.setImageBitmap(fb); }
+                });
+            }
+        });
+    }
+
+    // ---------------------------------------------------------------- icons (original drawings, no icon font)
+    static final class NavIcon extends View {
+        private final String kind;
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private boolean active;
+        NavIcon(Context c, String kind) { super(c); this.kind = kind; }
+        void setActive(boolean a) { active = a; invalidate(); }
+        @Override protected void onDraw(Canvas c) {
+            float w = getWidth(), h = getHeight(), s = Math.min(w, h);
+            p.setColor(active ? TEXT : NAV_INACTIVE);
+            p.setStrokeWidth(s * 0.085f);
+            p.setStrokeJoin(Paint.Join.ROUND);
+            p.setStrokeCap(Paint.Cap.ROUND);
+            p.setStyle(active && !TAB_SEARCH.equals(kind) ? Paint.Style.FILL_AND_STROKE : Paint.Style.STROKE);
+            if (TAB_HOME.equals(kind)) {
+                Path path = new Path();
+                path.moveTo(s * 0.5f, s * 0.12f); path.lineTo(s * 0.88f, s * 0.45f); path.lineTo(s * 0.88f, s * 0.88f);
+                path.lineTo(s * 0.12f, s * 0.88f); path.lineTo(s * 0.12f, s * 0.45f); path.close();
+                c.drawPath(path, p);
+            } else if (TAB_SEARCH.equals(kind)) {
+                p.setStrokeWidth(s * (active ? 0.12f : 0.085f));
+                c.drawCircle(s * 0.43f, s * 0.43f, s * 0.29f, p);
+                c.drawLine(s * 0.65f, s * 0.65f, s * 0.9f, s * 0.9f, p);
+            } else {
+                p.setStyle(Paint.Style.STROKE);
+                c.drawLine(s * 0.18f, s * 0.12f, s * 0.18f, s * 0.88f, p);
+                c.drawLine(s * 0.42f, s * 0.12f, s * 0.42f, s * 0.88f, p);
+                Path book = new Path();
+                book.moveTo(s * 0.62f, s * 0.16f); book.lineTo(s * 0.86f, s * 0.84f);
+                c.drawPath(book, p);
+            }
+        }
+    }
+
+    static final class GearIcon extends View {
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        GearIcon(Context c) { super(c); p.setColor(TEXT); p.setStyle(Paint.Style.STROKE); }
+        @Override protected void onDraw(Canvas c) {
+            float cx = getWidth() / 2f, cy = getHeight() / 2f, r = Math.min(getWidth(), getHeight()) * 0.22f;
+            p.setStrokeWidth(r * 0.38f);
+            c.drawCircle(cx, cy, r * 0.62f, p);
+            for (int i = 0; i < 8; i++) {
+                double a = Math.PI * i / 4;
+                c.drawLine(cx + (float) Math.cos(a) * r * 1.05f, cy + (float) Math.sin(a) * r * 1.05f,
+                        cx + (float) Math.cos(a) * r * 1.45f, cy + (float) Math.sin(a) * r * 1.45f, p);
+            }
+        }
+    }
+
+    static final class PlayIcon extends View {
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private boolean playing;
+        PlayIcon(Context c) { super(c); p.setColor(TEXT); }
+        void setPlaying(boolean b) { if (b != playing) { playing = b; invalidate(); } }
+        @Override protected void onDraw(Canvas c) {
+            float w = getWidth(), h = getHeight(), s = Math.min(w, h) * 0.5f, x = (w - s) / 2, y = (h - s) / 2;
+            if (playing) {
+                c.drawRoundRect(new RectF(x + s * 0.1f, y, x + s * 0.38f, y + s), s * 0.06f, s * 0.06f, p);
+                c.drawRoundRect(new RectF(x + s * 0.62f, y, x + s * 0.9f, y + s), s * 0.06f, s * 0.06f, p);
+            } else {
+                Path t = new Path();
+                t.moveTo(x + s * 0.12f, y); t.lineTo(x + s, y + s * 0.5f); t.lineTo(x + s * 0.12f, y + s); t.close();
+                c.drawPath(t, p);
+            }
+        }
+    }
+}

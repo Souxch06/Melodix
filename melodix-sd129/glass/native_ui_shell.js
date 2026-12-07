@@ -761,6 +761,11 @@
   function refresh() {
     queued = false;
     build();
+    // Native Melodix UI present (it sets window.__melNativeUi): the web Glass layer steps aside entirely.
+    if (window.__melNativeUi) {
+      [home, search, results, libView, detail, settingsView, mini, dock].forEach(function (n) { if (n) setAttr(n, 'hidden', ''); });
+      return;
+    }
     // Only SpotiDuck's current track (window.track, the state it sends to MediaSession) shows the mini-player;
     // Spotify's logged-out bar is a promo and must not look like playback. Title, artist and cover come from the
     // same SpotiDuck state, falling back to Spotify's widget lines only while SpotiDuck has not filled them yet.

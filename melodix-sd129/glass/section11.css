@@ -4,6 +4,10 @@
    read the Glass tokens above, sit above the Android gesture area through
    env(safe-area-inset-bottom), and keep 44px touch targets. Nothing here hides an
    element or touches a SpotiDuck selector. */
+/* display only while shown, so the hidden attribute keeps working (native UI mode). */
+#mel-dock:not([hidden]) {
+    display: flex;
+}
 #mel-dock {
     position: fixed;
     left: 50%;
@@ -12,7 +16,6 @@
     width: min(92vw, 420px);
     height: 64px;
     box-sizing: border-box;
-    display: flex;
     align-items: center;
     justify-content: space-around;
     padding: 0 8px;

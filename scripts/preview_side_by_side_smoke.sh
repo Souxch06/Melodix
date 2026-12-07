@@ -207,6 +207,25 @@ if [ -n "$gb" ]; then
   echo "gear tap 2 resumed: $(adb shell dumpsys activity activities | grep -m1 -oE 'topResumedActivity[^}]*|mResumedActivity[^}]*')" >> "$out/result.txt"
   adb shell input keyevent 4; sleep 3
 else echo "glass parametres: gear not found in the UI dump" >> "$out/result.txt"; fi
+# ---- Native Melodix UI (claude/native-ui): real taps on native views found by their content description.
+native_tap() { # $1 = content-desc; taps the centre of the first native view carrying it
+  local b=""; for try in 1 2 3; do
+    adb exec-out uiautomator dump /dev/tty > "$out/ui-native.xml" 2>/dev/null || true
+    b=$(grep -oE "content-desc=\"$1\"[^>]*bounds=\"\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]" "$out/ui-native.xml" | head -1 | grep -oE '\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' | tr '][,' '  ')
+    [ -n "$b" ] && break; sleep 3
+  done
+  [ -n "$b" ] || { echo "native: '$1' not found" >> "$out/result.txt"; return 1; }
+  read -r a1 b1 a2 b2 <<< "$b"; adb shell input tap $(( (a1 + a2) / 2 )) $(( (b1 + b2) / 2 ))
+}
+tour navigate https://open.spotify.com/ > /dev/null; sleep 25
+adb exec-out screencap -p > "$out/native-home.png"
+adb exec-out uiautomator dump /dev/tty > "$out/ui-native-home.xml" 2>/dev/null || true
+echo "native home texts: $(grep -oE 'text="[^"]+"' "$out/ui-native-home.xml" | head -40 | tr '\n' ' ')" >> "$out/result.txt"
+if native_tap "Rechercher"; then sleep 8; adb exec-out screencap -p > "$out/native-search.png"; echo "native tab Rechercher: url $(tour state | grep -oE '"url":"[^"]*"')" >> "$out/result.txt"; fi
+if native_tap "Bibliothèque"; then sleep 8; adb exec-out screencap -p > "$out/native-library.png"; echo "native tab Bibliothèque: url $(tour state | grep -oE '"url":"[^"]*"')" >> "$out/result.txt"; fi
+if native_tap "Accueil"; then sleep 8; adb exec-out screencap -p > "$out/native-home-again.png"; echo "native tab Accueil: url $(tour state | grep -oE '"url":"[^"]*"')" >> "$out/result.txt"; fi
+if native_tap "Paramètres"; then sleep 5; adb exec-out screencap -p > "$out/native-settings.png"
+  echo "native gear: $(adb shell dumpsys activity activities | grep -m1 -oE 'topResumedActivity[^}]*|mResumedActivity[^}]*')" >> "$out/result.txt"; adb shell input keyevent 4; sleep 3; fi
 adb shell log -t melodix-smoke "EXPECTED_STOP $pkg"
 adb shell am force-stop $pkg; sleep 2
 adb shell am start -W -n "$pkg/com.melodix.music.MainActivity" > "$out/am-start-relaunch.txt"; sleep 20

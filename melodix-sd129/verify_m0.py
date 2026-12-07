@@ -53,7 +53,7 @@ ENGINE = [
 # M1b: assets/css_hacks.css may only keep every SpotiDuck 1.2.9 byte and append the reviewed Glass block.
 CSS = "assets/css_hacks.css"
 CSS_ORIGINAL_SHA256 = "80d17ad2aae0895f13eb17ac1b6ee6b061988c5ffa804b2e2242b1a9c4a27fd5"
-GLASS_BLOCK_SHA256 = "8545d50c312622151c50dc4f2be939d35ab75c6012a11f5253de949e4741c00e"
+GLASS_BLOCK_SHA256 = "5114465c336ae4a1392f78741cf6ff01f8cff7edbf59fe94a5c47b22afbf4e8d"
 # Declarations that would hide or disable an element; the Glass block must contain none.
 FORBIDDEN_CSS = re.compile(r"display\s*:\s*none|visibility\s*:\s*hidden")
 PLAYER_LAYOUT = re.compile(r"(^|[\s;{])(display|flex[a-z-]*|align-items|justify-content|grid[a-z-]*)\s*:")
@@ -69,7 +69,7 @@ SMALI = {
         "invoke-direct {p1, v0}, Ljava/lang/Thread;-><init>(Ljava/lang/Runnable;)V",
         "invoke-virtual {p1}, Ljava/lang/Thread;->start()V",
         "if-eqz v3, :cond_6",
-    ], ["const/4 v3, 0x1"], 7),
+    ], ["const/4 v3, 0x1", "invoke-static {p0}, Lcom/melodix/nativeui/MelodixNativeUi;->attach(Landroid/app/Activity;)V"], 7),
     "smali/com/melodix/music/AppSingleton.smali": ([(f'"{SD_HOSTS}"', f'"{MX_HOSTS}"')], [], ["const/4 v5, 0x0"], 2),
     "smali/com/melodix/music/SettingsActivity.smali": ([(f'"{SD_HOSTS}"', f'"{MX_HOSTS}"')], [], [], 1),
     "smali/h21.smali": ([(f'"{SD_HOSTS}"', f'"{MX_HOSTS}"')], [], [], 1),
@@ -163,6 +163,14 @@ def check_smali(rel, ref, cand, errors):
         i = seq.index('const-string v4, "bigwindow"')
         if seq[i + 1:i + 4] != ["invoke-static {v3, v4}, Lxc0;->a(Ljava/lang/Object;Ljava/lang/Object;)Z", "move-result v3", "const/4 v3, 0x1"]:
             errors.append("MainActivity: the Settings button placement edit is not the reviewed forced-true after the bigwindow test")
+    if rel.endswith("MainActivity.smali"):
+        # Native UI: the attach call is the last instruction before onCreate's final return-void.
+        seq = [l for l in lines(cand)]
+        i = seq.index(ONCREATE)
+        j = seq.index(".end method", i)
+        last = max(n for n in range(i, j) if seq[n] == "return-void")
+        if seq[last - 1] != NATIVE_HOOK or seq.count(NATIVE_HOOK) != 1:
+            errors.append("MainActivity: the native UI attach is not the single call before onCreate's final return-void")
     if rel.endswith("AppSingleton.smali"):
         seq = lines(cand)
         i = seq.index("invoke-virtual {v5}, Lcom/melodix/music/AndBridge;->isSignatureValid()Z")
@@ -261,7 +269,7 @@ def check_css(ref, cand, errors):
 # M1-integration: one injection in i51.onPageFinished, right after playlist_sort.js, and the reviewed shell asset.
 I51 = "smali/i51.smali"
 SHELL_ASSET = "assets/native_ui_shell.js"
-SHELL_SHA256 = "930d5c2830f2106c07e8e697c6275aea1288397d87837031f295c41f77b5c2e5"
+SHELL_SHA256 = "313c230e2f428623639323b178ca29ecdc3e5138cecf688843695d51ecfa5821"
 PLAYLIST_LINE = '    const-string v1, "playlist_sort.js"'
 EVAL_LINE = "evaluateJavascript(Ljava/lang/String;Landroid/webkit/ValueCallback;)V"
 SHELL_LOAD = [
@@ -317,6 +325,14 @@ def check_ai0(ref, cand, errors):
         return out
     if canon_labels(lines(cand)) != canon_labels(expected):
         errors.append("smali/ai0.smali: differs from SpotiDuck 1.2.9 by more than the reviewed Glass gear routing")
+
+# Native UI (claude/native-ui): an independent dex (melodix-sd129/native, original Melodix code) added as classes2.dex,
+# attached by one call at the end of MainActivity.onCreate. SpotiDuck's classes.dex and the 8 engine files are unchanged.
+NATIVE_DEX = "melodix-sd129/native/classes2.dex"
+NATIVE_DEX_SHA256 = "abb922af0472df5f0fe9984417b3c20c019494018f7f38037d67981c2a9878b8"
+NATIVE_HOOK = "invoke-static {p0}, Lcom/melodix/nativeui/MelodixNativeUi;->attach(Landroid/app/Activity;)V"
+NATIVE_SMALI_PREFIX = "smali_classes2/com/melodix/nativeui/"
+ONCREATE = ".method public final onCreate(Landroid/os/Bundle;)V"
 
 
 def check_i51(ref, cand, errors):
@@ -435,6 +451,13 @@ def verify(mode, ref_root, cand_root, repo):
     errors, identical = [], 0
     ref, cand = files(ref_root), files(cand_root)
     expected_new = {"res/drawable-nodpi/melodix_launcher_foreground.webp", SHELL_ASSET}
+    native_new = {p for p in set(cand) - set(ref) if (mode == "project" and p == "classes2.dex") or
+                  (mode == "apk" and p.startswith(NATIVE_SMALI_PREFIX) and p.endswith(".smali"))}
+    if not native_new:
+        errors.append("native UI: classes2.dex / smali_classes2/com/melodix/nativeui missing")
+    if mode == "project" and "classes2.dex" in cand and sha(cand["classes2.dex"].read_bytes()) != NATIVE_DEX_SHA256:
+        errors.append("classes2.dex: not the reviewed native UI build")
+    expected_new = expected_new | native_new
     if set(cand) - set(ref) != expected_new or set(ref) - set(cand):
         errors.append(f"file set: unexpected new {sorted(set(cand) - set(ref) - expected_new)[:10]} missing {sorted(set(ref) - set(cand))[:10]}")
     for rel in sorted(set(ref) & set(cand)):
