@@ -280,58 +280,6 @@ def gear_settings(root):
         return t[:j] + "\n".join(GEAR_GLASS) + "\n" + t[j:]
     edit(root / "smali/ai0.smali", ai0)
 
-# Native UI (claude/native-ui): an independent dex (melodix-sd129/native, original Melodix code) added as classes2.dex,
-# attached by one call at the end of MainActivity.onCreate. SpotiDuck's classes.dex and the 8 engine files are unchanged.
-NATIVE_DEX = "melodix-sd129/native/classes2.dex"  # rebuilt from source in CI (build_native.sh); local runs use the committed build
-NATIVE_HOOK = "invoke-static {p0}, Lcom/melodix/nativeui/MelodixNativeUi;->attach(Landroid/app/Activity;)V"
-NATIVE_SMALI_PREFIX = "smali_classes2/com/melodix/nativeui/"
-ONCREATE = ".method public final onCreate(Landroid/os/Bundle;)V"
-
-
-def dex_classes(data):
-    """Class descriptors defined in a dex file (header type_ids / class_defs); raises on a malformed file."""
-    import struct
-    if data[:4] != b"dex\n":
-        raise ValueError("not a dex file")
-    sid_off = struct.unpack_from("<I", data, 0x3C)[0]
-    tid_off = struct.unpack_from("<I", data, 0x44)[0]
-    cdef_size, cdef_off = struct.unpack_from("<2I", data, 0x60)
-    out = []
-    for k in range(cdef_size):
-        t = struct.unpack_from("<I", data, cdef_off + 32 * k)[0]
-        sid = struct.unpack_from("<I", data, tid_off + 4 * t)[0]
-        off = struct.unpack_from("<I", data, sid_off + 4 * sid)[0]
-        while data[off] & 0x80:
-            off += 1
-        off += 1
-        out.append(data[off:data.index(b"\0", off)].decode("utf-8"))
-    return out
-
-
-def native_dex_ok(data):
-    try:
-        names = dex_classes(data)
-    except Exception:
-        return False
-    return bool(names) and all(n.startswith("Lcom/melodix/nativeui/") for n in names)
-
-
-def native_ui(root, repo):
-    import os
-    src = Path(os.environ.get("MELODIX_NATIVE_DEX") or (repo / NATIVE_DEX))
-    if not native_dex_ok(src.read_bytes()):
-        raise SystemExit("native UI dex defines classes outside com/melodix/nativeui")
-    shutil.copyfile(src, root / "classes2.dex")
-    def hook(t):
-        i = t.index(ONCREATE + "\n")
-        j = t.index(".end method", i)
-        k = t.rindex("    return-void\n", i, j)
-        if t.count(ONCREATE) != 1:
-            raise SystemExit("MainActivity: onCreate is not the SpotiDuck 1.2.9 method")
-        return t[:k] + "    " + NATIVE_HOOK + "\n" + t[k:]
-    edit(root / "smali/com/melodix/music/MainActivity.smali", hook)
-
-
 def inject_shell(root, repo):
     bundle = b"\n".join((repo / part).read_bytes() for part in SHELL_PARTS)
     if hashlib.sha256(bundle).hexdigest() != SHELL_SHA256:
@@ -473,7 +421,6 @@ def main():
     inject_shell(root, repo)
     settings_glass(root)
     gear_settings(root)
-    native_ui(root, repo)
     print(f"M0 prepared: {PREVIEW} versionCode {code} from SpotiDuck 1.2.9 ({SOURCE_APK_SHA256[:12]})")
 
 

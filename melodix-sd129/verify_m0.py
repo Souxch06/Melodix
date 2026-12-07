@@ -69,7 +69,7 @@ SMALI = {
         "invoke-direct {p1, v0}, Ljava/lang/Thread;-><init>(Ljava/lang/Runnable;)V",
         "invoke-virtual {p1}, Ljava/lang/Thread;->start()V",
         "if-eqz v3, :cond_6",
-    ], ["const/4 v3, 0x1", "invoke-static {p0}, Lcom/melodix/nativeui/MelodixNativeUi;->attach(Landroid/app/Activity;)V"], 7),
+    ], ["const/4 v3, 0x1"], 7),
     "smali/com/melodix/music/AppSingleton.smali": ([(f'"{SD_HOSTS}"', f'"{MX_HOSTS}"')], [], ["const/4 v5, 0x0"], 2),
     "smali/com/melodix/music/SettingsActivity.smali": ([(f'"{SD_HOSTS}"', f'"{MX_HOSTS}"')], [], [], 1),
     "smali/h21.smali": ([(f'"{SD_HOSTS}"', f'"{MX_HOSTS}"')], [], [], 1),
@@ -163,14 +163,6 @@ def check_smali(rel, ref, cand, errors):
         i = seq.index('const-string v4, "bigwindow"')
         if seq[i + 1:i + 4] != ["invoke-static {v3, v4}, Lxc0;->a(Ljava/lang/Object;Ljava/lang/Object;)Z", "move-result v3", "const/4 v3, 0x1"]:
             errors.append("MainActivity: the Settings button placement edit is not the reviewed forced-true after the bigwindow test")
-    if rel.endswith("MainActivity.smali"):
-        # Native UI: the attach call is the last instruction before onCreate's final return-void.
-        seq = [l for l in lines(cand)]
-        i = seq.index(ONCREATE)
-        j = seq.index(".end method", i)
-        last = max(n for n in range(i, j) if seq[n] == "return-void")
-        if seq[last - 1] != NATIVE_HOOK or seq.count(NATIVE_HOOK) != 1:
-            errors.append("MainActivity: the native UI attach is not the single call before onCreate's final return-void")
     if rel.endswith("AppSingleton.smali"):
         seq = lines(cand)
         i = seq.index("invoke-virtual {v5}, Lcom/melodix/music/AndBridge;->isSignatureValid()Z")
@@ -478,13 +470,6 @@ def verify(mode, ref_root, cand_root, repo):
     errors, identical = [], 0
     ref, cand = files(ref_root), files(cand_root)
     expected_new = {"res/drawable-nodpi/melodix_launcher_foreground.webp", SHELL_ASSET}
-    native_new = {p for p in set(cand) - set(ref) if (mode == "project" and p == "classes2.dex") or
-                  (mode == "apk" and p.startswith(NATIVE_SMALI_PREFIX) and p.endswith(".smali"))}
-    if not native_new:
-        errors.append("native UI: classes2.dex / smali_classes2/com/melodix/nativeui missing")
-    if mode == "project" and "classes2.dex" in cand and not native_dex_ok(cand["classes2.dex"].read_bytes()):
-        errors.append("classes2.dex: not a dex of com/melodix/nativeui classes only")
-    expected_new = expected_new | native_new
     if set(cand) - set(ref) != expected_new or set(ref) - set(cand):
         errors.append(f"file set: unexpected new {sorted(set(cand) - set(ref) - expected_new)[:10]} missing {sorted(set(ref) - set(cand))[:10]}")
     for rel in sorted(set(ref) & set(cand)):
