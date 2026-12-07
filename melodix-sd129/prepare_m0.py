@@ -204,6 +204,23 @@ def branding(root, repo):
 ROUNDTRIP_ATTRS = ("state_dragged", "state_liftable", "state_lifted")
 
 
+# M1b: the only change to the SpotiDuck 1.2.9 engine assets. The Glass block is appended after
+# every original rule of assets/css_hacks.css; no original byte is changed (verify_m0.py checks this).
+GLASS_BLOCK = "melodix-sd129/glass/glass_block.css"
+GLASS_BLOCK_SHA256 = "45ae597365617202000464066614f4d1ffb6be544aeed0a3a80af5b290fdee58"
+
+
+def append_glass(root, repo):
+    block = repo / GLASS_BLOCK
+    if sha(block) != GLASS_BLOCK_SHA256:
+        raise SystemExit("Glass block is not the reviewed version")
+    css = root / "assets/css_hacks.css"
+    original = css.read_bytes()
+    if not original.endswith(b"\n"):
+        original += b"\n"
+    css.write_bytes(original + block.read_bytes())
+
+
 def roundtrip_fix(root):
     def attrs(t):
         if any(f'name="{n}"' in t for n in ROUNDTRIP_ATTRS):
@@ -234,6 +251,7 @@ def main():
     updater_off(root)
     melodix_data_names(root)
     branding(root, repo)
+    append_glass(root, repo)
     print(f"M0 prepared: {PREVIEW} versionCode {code} from SpotiDuck 1.2.9 ({SOURCE_APK_SHA256[:12]})")
 
 

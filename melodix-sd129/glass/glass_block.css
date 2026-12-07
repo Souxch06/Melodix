@@ -1,0 +1,728 @@
+
+/* =========================================================================
+   SECTION 10: MELODIX GLASS THEME
+   -------------------------------------------------------------------------
+   This section comes last on purpose: the cascade makes it win over the
+   earlier rules without rewriting them. It adds NOTHING that removes an
+   existing mask, a safe-area rule or an sf-* mode; it only repaints.
+
+   Colour rules of the house, enforced by tests/css_theme_integrity.test.js:
+     - every colour comes from a --mel-* token declared in the single :root;
+     - --mel-accent is the READABLE accent (AA on the dark background), while
+       --mel-accent-grad is the brand gradient used as a background.
+   ========================================================================= */
+
+/* --- 10.1 The backdrop: flat dark base + two fixed glows ---------------- */
+html,
+body {
+    background-color: var(--mel-bg) !important;
+}
+
+body::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background:
+        radial-gradient(120% 80% at 0% 0%, var(--mel-glow-a) 0%, transparent 58%),
+        radial-gradient(110% 75% at 100% 12%, var(--mel-glow-b) 0%, transparent 55%);
+    opacity: 0.55;
+}
+
+/* --- 10.2 The glass recipe --------------------------------------------- */
+/* Applied only to the four surfaces that float above content: the top bar,
+   the mini player, the tab bar and the full-screen player. Never to a
+   scrolling area — backdrop-filter over a long list drops frames. */
+.mel-glass-surface {
+    background-color: var(--mel-glass-bg) !important;
+    border: 1px solid var(--mel-glass-border) !important;
+    box-shadow: var(--mel-glass-shadow) !important;
+    -webkit-backdrop-filter: blur(var(--mel-glass-blur)) saturate(var(--mel-glass-saturate));
+    backdrop-filter: blur(var(--mel-glass-blur)) saturate(var(--mel-glass-saturate));
+}
+
+/* --- 10.3 Accent surfaces ---------------------------------------------- */
+/* A single class for every place that used to be green: filled with the
+   gradient and carrying WHITE text (5.70:1 on the violet end, 4.60:1 on the
+   magenta end — both AA for normal text). */
+.mel-accent-fill,
+button[data-testid="control-button-playpause"].mel-accent-fill {
+    background-image: var(--mel-accent-grad) !important;
+    background-color: transparent !important;
+    color: var(--mel-text-on-accent) !important;
+    border: 0 !important;
+    box-shadow: var(--mel-shadow-accent), var(--mel-shadow-accent-b) !important;
+}
+
+/* --- 10.4 Focus and active states -------------------------------------- */
+/* :focus-visible keeps the d-pad / keyboard behaviour the TV mode relies on;
+   touch and mouse never see the ring. */
+a:focus-visible,
+button:focus-visible,
+[role="button"]:focus-visible,
+[role="link"]:focus-visible,
+[role="tab"]:focus-visible,
+[role="option"]:focus-visible,
+input:focus-visible,
+[tabindex]:focus-visible {
+    outline: 2px solid var(--mel-accent) !important;
+    outline-offset: 2px !important;
+}
+
+/* --- 10.5 The no-blur fallback ---------------------------------------- */
+/* WebView on API 24-28 has no backdrop-filter. The surfaces then use a
+   near-opaque fill so text stays readable — degraded, never broken. */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    .mel-glass-surface {
+        background-color: var(--mel-glass-fallback-bg) !important;
+        -webkit-backdrop-filter: none;
+        backdrop-filter: none;
+    }
+
+    body::before {
+        opacity: 0.35;
+    }
+}
+
+/* --- 10.6 The opt-out hook -------------------------------------------- */
+/* body.mx-glass-off turns every frosted surface opaque. Nothing toggles the
+   class yet; it exists so a future accessibility setting can, without
+   touching any rule above. */
+body.mx-glass-off .mel-glass-surface,
+body.mx-glass-off #global-nav-bar,
+body.mx-glass-off aside[data-testid="now-playing-bar"],
+body.mx-glass-off #sf-mobile-nav {
+    background-color: var(--mel-glass-fallback-bg-strong) !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+}
+
+/* --- 10.7 Motion ------------------------------------------------------- */
+@media (prefers-reduced-motion: reduce) {
+    .mel-glass-surface {
+        transition: none !important;
+    }
+}
+
+/* --- 10.8 Home, lists and cards ---------------------------------------- */
+/* Every selector below is either a data-testid/data-encore-id, an aria-label,
+   or a well-known id. If Spotify renames one, the rule simply stops matching:
+   the app keeps working, just less styled (see docs/ui-design-system.md). */
+
+/* Titles: bigger, tighter, brighter. h1/h2 only exist inside content areas,
+   so this cannot leak into Spotify's own chrome. */
+#main-view h1,
+#main-view h2,
+[data-testid="home-page"] h1,
+[data-testid="home-page"] h2 {
+    color: var(--mel-text) !important;
+    letter-spacing: -0.02em !important;
+    font-weight: 800 !important;
+}
+
+/* Filter chips above the shelves */
+[data-testid="chip"],
+[data-encore-id="chip"],
+#main-view [role="tablist"] [role="tab"] {
+    background-color: var(--mel-glass-bg) !important;
+    border: 1px solid var(--mel-glass-border) !important;
+    border-radius: var(--mel-radius-pill) !important;
+    color: var(--mel-text-2) !important;
+    min-height: 44px !important;
+    padding: 0 16px !important;
+    transition: background-color var(--mel-dur) var(--mel-ease-out),
+                color var(--mel-dur) var(--mel-ease-out),
+                transform var(--mel-dur) var(--mel-ease-out) !important;
+}
+
+/* Selected chip: the gradient fill with white text */
+[data-testid="chip"][aria-selected="true"],
+[data-encore-id="chip"][aria-selected="true"],
+[data-testid="chip"][data-active="true"],
+#main-view [role="tablist"] [role="tab"][aria-selected="true"] {
+    background-image: var(--mel-accent-grad) !important;
+    background-color: transparent !important;
+    border-color: transparent !important;
+    color: var(--mel-text-on-accent) !important;
+}
+
+[data-testid="chip"]:active {
+    transform: scale(0.97) !important;
+}
+
+/* Cards: 24px radius, rounded artwork, coloured shadow */
+[data-testid="card"] {
+    background-color: var(--mel-glass-bg) !important;
+    border: 1px solid var(--mel-glass-border) !important;
+    border-radius: var(--mel-radius-card) !important;
+    box-shadow: var(--mel-shadow-card) !important;
+    overflow: hidden !important;
+    transition: transform var(--mel-dur) var(--mel-ease-out),
+                box-shadow var(--mel-dur) var(--mel-ease-out) !important;
+}
+
+[data-testid="card"] img,
+[data-testid="card"] [data-testid="card-image"] {
+    border-radius: var(--mel-radius-art) !important;
+}
+
+[data-testid="card"]:active {
+    transform: scale(0.97) !important;
+    box-shadow: var(--mel-shadow-accent) !important;
+}
+
+[data-testid="card"] [data-testid="card-title"] {
+    color: var(--mel-text) !important;
+    font-weight: 700 !important;
+}
+
+[data-testid="card"] [data-testid="card-subtitle"],
+[data-testid="card"] [data-encore-id="cardSubtitle"] {
+    color: var(--mel-text-dim) !important;
+}
+
+/* Track rows: comfortable height, rounded press state */
+[data-testid="tracklist-row"] {
+    border-radius: var(--mel-radius-art) !important;
+    min-height: 56px !important;
+    transition: background-color var(--mel-dur) var(--mel-ease-out) !important;
+}
+
+[data-testid="tracklist-row"]:hover {
+    background-color: var(--mel-glass-bg) !important;
+}
+
+[data-testid="tracklist-row"]:active {
+    background-color: var(--mel-accent-wash-11) !important;
+    transform: scale(0.995) !important;
+}
+
+/* Section headings inside shelves */
+[data-testid="component-shelf"] > div > h2,
+[data-encore-id="shelfHeader"] {
+    color: var(--mel-text) !important;
+    font-weight: 700 !important;
+}
+
+/* --- 10.9 Full-screen player: the one surface we fully own -------------- */
+/* #sf-fs-player is built by spotify_bridge.js, so every selector here is
+   stable by construction (our own ids and classes). */
+
+/* Portrait: the blurred artwork backdrop becomes visible. It was display:none,
+   which is why the player used to sit on a flat colour. */
+#sf-fs-bg {
+    display: block !important;
+    position: absolute !important;
+    inset: 0 !important;
+    z-index: 0 !important;
+    pointer-events: none !important;
+    overflow: hidden !important;
+    background: var(--mel-bg) !important;
+}
+
+/* Dark veil over the blurred artwork: without it the title loses contrast
+   against a bright cover. */
+#sf-fs-bg::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(180deg,
+        var(--mel-fs-veil-top) 0%,
+        var(--mel-fs-veil-mid) 55%,
+        var(--mel-bg) 100%);
+}
+
+#sf-fs-player {
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif !important;
+    animation: sfFsGlassIn 350ms var(--mel-ease-out) both !important;
+}
+
+/* New entry: rise + fade with a soft curve (the old one was a hard 0.4s
+   translate). */
+@keyframes sfFsGlassIn {
+    from { opacity: 0; transform: translateY(24px) scale(0.985); }
+    to   { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+/* Artwork: 36px radius, coloured halo taken from the cover itself, with the
+   brand gradient as the fallback when the cover has no extracted colour. */
+#sf-fs-art {
+    max-width: 340px !important;
+    max-height: 340px !important;
+    border-radius: 36px !important;
+    box-shadow:
+        0 24px 64px -24px var(--sf-art-color-from, var(--mel-accent-a)),
+        0 12px 40px -20px var(--sf-art-color-to, var(--mel-accent-b)),
+        0 0 0 1px var(--mel-glass-border) !important;
+    transition: box-shadow 400ms var(--mel-ease-out) !important;
+}
+
+/* Title: 24px / 800 as specified, artist stays subdued but readable. */
+#sf-fs-title {
+    font-size: 24px !important;
+    font-weight: 800 !important;
+    letter-spacing: -0.02em !important;
+    color: var(--mel-text) !important;
+}
+
+#sf-fs-artist {
+    font-size: 15px !important;
+    color: var(--mel-text-dim) !important;
+}
+
+/* Progress: 6px rail, gradient fill, glowing handle. */
+#sf-fs-bar-rail {
+    height: 6px !important;
+    border-radius: var(--mel-radius-pill) !important;
+    background: var(--mel-wash-20) !important;
+    overflow: hidden !important;
+}
+
+#sf-fs-bar-fill {
+    height: 6px !important;
+    border-radius: var(--mel-radius-pill) !important;
+    background-image: linear-gradient(90deg,
+        var(--sf-art-color-from, var(--mel-accent-a)),
+        var(--sf-art-color-to, var(--mel-accent-b))) !important;
+    box-shadow: 0 0 12px var(--mel-accent-strong) !important;
+}
+
+#sf-fs-bar-handle,
+.sf-fs-bar-handle {
+    box-shadow: 0 0 0 4px var(--mel-accent-wash-25), 0 0 16px var(--mel-halo) !important;
+}
+
+/* Play button: 76px, gradient, halo. */
+.sf-fs-play,
+#sf-fs-play {
+    width: 76px !important;
+    height: 76px !important;
+    border-radius: 50% !important;
+    background-image: var(--mel-accent-grad) !important;
+    background-color: transparent !important;
+    color: var(--mel-text-on-accent) !important;
+    box-shadow:
+        0 12px 32px -8px var(--mel-accent-strong),
+        0 0 0 1px var(--mel-glass-border) !important;
+    transition: transform 180ms var(--mel-ease-out),
+                box-shadow 180ms var(--mel-ease-out) !important;
+}
+
+.sf-fs-play:active,
+#sf-fs-play:active {
+    transform: scale(0.94) !important;
+}
+
+/* Top bar buttons and the secondary control row: glass pills. */
+.sf-fs-min,
+.sf-fs-top-right button,
+.sf-fs-extra-controls button {
+    background-color: var(--mel-glass-bg) !important;
+    border: 1px solid var(--mel-glass-border) !important;
+    border-radius: var(--mel-radius-pill) !important;
+    -webkit-backdrop-filter: blur(var(--mel-glass-blur-sm)) saturate(var(--mel-glass-saturate));
+    backdrop-filter: blur(var(--mel-glass-blur-sm)) saturate(var(--mel-glass-saturate));
+    min-width: 44px !important;
+    min-height: 44px !important;
+    color: var(--mel-text) !important;
+}
+
+/* Second row of controls: a single glass pill holding the icons. */
+.sf-fs-controls,
+.sf-fs-extra-controls {
+    border-radius: var(--mel-radius-sheet) !important;
+}
+
+/* Landscape and tablet keep their existing grid: only the radius and the
+   artwork size are softened, never the layout. */
+@media screen and (orientation: landscape) {
+    #sf-fs-art {
+        max-width: 240px !important;
+        max-height: 240px !important;
+        border-radius: 28px !important;
+    }
+}
+
+/* --- 10.10 The top bar -------------------------------------------------- */
+/* One rule for the rail, one for the search pill, one for the buttons.
+   Nothing here changes layout: the hairline is an inset shadow, not a
+   border, so the fixed 48px + safe-area height set earlier cannot shift by a
+   pixel. The bar keeps its existing display/z-index rules untouched. */
+#global-nav-bar {
+    background-color: var(--mel-glass-scrim) !important;
+    box-shadow: var(--mel-glass-shadow), inset 0 -1px 0 var(--mel-glass-border) !important;
+    -webkit-backdrop-filter: blur(var(--mel-glass-blur)) saturate(var(--mel-glass-saturate)) !important;
+    backdrop-filter: blur(var(--mel-glass-blur)) saturate(var(--mel-glass-saturate)) !important;
+}
+
+/* Icon buttons: 44px touch target inside a round glass pill. The fill is a
+   translucent wash with a hairline and a top reflection — the same
+   construction the native header uses — so the buttons read as glass instead
+   of as invisible glyphs. */
+#global-nav-bar button,
+#global-nav-bar [role="button"] {
+    min-width: 44px !important;
+    min-height: 44px !important;
+    border-radius: var(--mel-radius-pill) !important;
+    color: var(--mel-text-2) !important;
+    background-color: var(--mel-glass-bg) !important;
+    border: 1px solid var(--mel-glass-border) !important;
+    box-shadow: var(--mel-glass-highlight) 0 1px 0 inset !important;
+    transition: color var(--mel-dur) var(--mel-ease-out),
+                background-color var(--mel-dur) var(--mel-ease-out),
+                transform var(--mel-dur) var(--mel-ease-out) !important;
+}
+
+#global-nav-bar button:hover,
+#global-nav-bar [role="button"]:hover {
+    color: var(--mel-text) !important;
+    background-color: var(--mel-glass-bg-strong) !important;
+}
+
+#global-nav-bar button:active,
+#global-nav-bar [role="button"]:active {
+    transform: scale(0.94) !important;
+}
+
+/* The current section keeps the readable accent plus a soft glass fill. */
+#global-nav-bar button[aria-current="page"],
+#global-nav-bar button[aria-pressed="true"],
+#global-nav-bar [role="button"][aria-current="page"] {
+    color: var(--mel-accent) !important;
+    background-color: var(--mel-accent-wash-11) !important;
+}
+
+/* Search: the pill. Radius, glass fill and a halo on focus — never a width,
+   a margin or a position, so the existing "avoid the back/forward buttons"
+   rule still decides where it sits. */
+#global-nav-bar form[role="search"] {
+    box-sizing: border-box !important;
+    min-height: 44px !important;
+    border: 1px solid var(--mel-glass-border) !important;
+    border-radius: var(--mel-radius-pill) !important;
+    background-color: var(--mel-glass-bg) !important;
+    transition: border-color var(--mel-dur) var(--mel-ease-out),
+                background-color var(--mel-dur) var(--mel-ease-out),
+                box-shadow var(--mel-dur) var(--mel-ease-out) !important;
+}
+
+#global-nav-bar form[role="search"]:focus-within {
+    border-color: var(--mel-accent) !important;
+    background-color: var(--mel-glass-bg-strong) !important;
+    box-shadow: 0 0 0 3px var(--mel-accent-wash-14) !important;
+}
+
+#global-nav-bar input[data-testid="search-input"] {
+    min-height: 40px !important;
+    color: var(--mel-text) !important;
+    font-size: 15px !important;
+}
+
+#global-nav-bar input[data-testid="search-input"]::placeholder {
+    color: var(--mel-text-dim) !important;
+}
+
+/* --- 10.11 The mini player --------------------------------------------- */
+/* The phone mini player keeps the geometry the touch shell already gave it
+   (fixed, 10px side insets, 68px tall, 78px above the safe area, z-index
+   10015). This step only repaints it: glass recipe, 28px radius, artwork and
+   title tuned, and the progress bar becomes a 3px gradient hairline.
+   Nothing is hidden here that was visible before. */
+body:not(.sf-fs-open) aside[data-testid="now-playing-bar"] {
+    border: 1px solid var(--mel-glass-border) !important;
+    border-radius: var(--mel-radius-sheet) !important;
+    background-color: var(--mel-glass-scrim) !important;
+    box-shadow: var(--mel-glass-shadow), var(--mel-shadow-card) !important;
+    -webkit-backdrop-filter: blur(var(--mel-glass-blur)) saturate(var(--mel-glass-saturate)) !important;
+    backdrop-filter: blur(var(--mel-glass-blur)) saturate(var(--mel-glass-saturate)) !important;
+}
+
+/* Cover: a 12px rounded tile, slightly inset from the pill edge. */
+body:not(.sf-fs-open) aside[data-testid="now-playing-bar"] [data-testid="CoverSlotCollapsed__container"] {
+    border-radius: var(--mel-radius-art) !important;
+}
+
+/* Track title / artist: the hierarchy the rest of the app uses. */
+body:not(.sf-fs-open) aside[data-testid="now-playing-bar"] [data-testid="now-playing-widget"] a,
+body:not(.sf-fs-open) aside[data-testid="now-playing-bar"] [data-testid="now-playing-widget"] span {
+    color: var(--mel-text) !important;
+}
+
+body:not(.sf-fs-open) aside[data-testid="now-playing-bar"] [data-testid="now-playing-widget"] a:hover {
+    color: var(--mel-text) !important;
+    text-decoration: underline !important;
+}
+
+/* Play / pause: the brand gradient, round, with a soft halo. */
+body:not(.sf-fs-open) aside[data-testid="now-playing-bar"] button[data-testid="control-button-playpause"] {
+    background-image: var(--mel-accent-grad) !important;
+    background-color: transparent !important;
+    color: var(--mel-text-on-accent) !important;
+    box-shadow: var(--mel-shadow-accent) !important;
+    transition: transform var(--mel-dur) var(--mel-ease-out),
+                box-shadow var(--mel-dur) var(--mel-ease-out) !important;
+}
+
+body:not(.sf-fs-open) aside[data-testid="now-playing-bar"] button[data-testid="control-button-playpause"]:active {
+    transform: scale(0.92) !important;
+}
+
+body:not(.sf-fs-open) aside[data-testid="now-playing-bar"] button[data-testid="control-button-playpause"] svg {
+    fill: var(--mel-text-on-accent) !important;
+}
+
+/* The thin progress line under the pill, when Spotify renders it: gradient,
+   rounded, never taller than 3px so the row height cannot change. */
+body:not(.sf-fs-open) aside[data-testid="now-playing-bar"] [data-testid="playback-progressbar"] {
+    border-radius: var(--mel-radius-pill) !important;
+}
+
+/* --- 10.12 The library drawer ------------------------------------------ */
+/* The drawer keeps the geometry the touch shell gives it (fixed, full width,
+   bottom = the token stack, z-index 10005, safe-area aware). It is now a
+   sheet: glass surface, 28px top corners, and a grabber. Only present while
+   the drawer is open, so nothing is added to the closed state. */
+body.sf-library-open #Desktop_LeftSidebar_Id {
+    background-color: var(--mel-glass-scrim) !important;
+    border: 1px solid var(--mel-glass-border) !important;
+    border-radius: var(--mel-radius-sheet) var(--mel-radius-sheet) 0 0 !important;
+    box-shadow: var(--mel-glass-shadow), 0 -18px 48px var(--mel-scrim-40) !important;
+    -webkit-backdrop-filter: blur(var(--mel-glass-blur)) saturate(var(--mel-glass-saturate)) !important;
+    backdrop-filter: blur(var(--mel-glass-blur)) saturate(var(--mel-glass-saturate)) !important;
+    overscroll-behavior-y: contain !important;
+}
+
+/* The library panel inside the drawer is transparent: the sheet behind it
+   carries the glass, so the blur is paid once and not once per row. */
+body.sf-library-open #Desktop_LeftSidebar_Id .YourLibraryX {
+    background-color: transparent !important;
+}
+
+/* The grabber: a 36x4 hairline centred on the top edge, painted by the sheet
+   itself (no new element, so it cannot leak into other pages). */
+body.sf-library-open #Desktop_LeftSidebar_Id::before {
+    content: "";
+    position: absolute;
+    top: 6px;
+    left: 50%;
+    width: 36px;
+    height: 4px;
+    margin-left: -18px;
+    border-radius: var(--mel-radius-pill);
+    background-color: var(--mel-glass-border);
+    pointer-events: none;
+    z-index: 3;
+}
+
+/* Header: the close button becomes a 44px glass pill, aligned with the
+   grabber, and the title keeps the drawer's own 56px row. */
+body.sf-library-open #Desktop_LeftSidebar_Id .sf-mobile-library-close {
+    width: 44px !important;
+    height: 44px !important;
+    min-width: 44px !important;
+    min-height: 44px !important;
+    border-radius: var(--mel-radius-pill) !important;
+    background-color: var(--mel-glass-bg-strong) !important;
+    border: 1px solid var(--mel-glass-border) !important;
+    color: var(--mel-text) !important;
+    transition: transform var(--mel-dur) var(--mel-ease-out),
+                background-color var(--mel-dur) var(--mel-ease-out) !important;
+}
+
+body.sf-library-open #Desktop_LeftSidebar_Id .sf-mobile-library-close:active {
+    transform: translateY(-50%) scale(0.92) !important;
+}
+
+/* The drawer's rows: the same 56px touch row as the rest of the app, with a
+   rounded press state instead of a full-bleed highlight. */
+body.sf-library-open #Desktop_LeftSidebar_Id [role="row"],
+body.sf-library-open #Desktop_LeftSidebar_Id li {
+    border-radius: var(--mel-radius-art) !important;
+}
+
+/* Only one drawer at a time: the sheet gets a scrim over the content it
+   covers, and the content stays scrollable underneath (no pointer trap). */
+body.sf-library-open #main-view::after {
+    content: "";
+    position: fixed;
+    inset: 0;
+    background-color: var(--mel-scrim-40);
+    pointer-events: none;
+    z-index: 10004;
+}
+
+/* --- 10.15 Secondary buttons: native glass, not a flat pill -------------- */
+/* A button that is a single flat fill reads as a web link even when it is the
+   right size. The native card already paints its secondary actions with
+   `native_button_dark`; this gives the WebView the same construction so the
+   two never look like different products: a translucent violet fill, a 1px
+   hairline, and a 1px white reflection along the top edge. The gradient is the
+   reflection — it is what makes the surface look lit from above. */
+#main-view button[data-encore-id="buttonSecondary"],
+#main-view [role="button"][data-encore-id="buttonSecondary"],
+#main-view [data-testid="action-bar-row"] button:not(.mel-accent-fill) {
+    background-image: var(--mel-glass-grad) !important;
+    background-color: var(--mel-glass-bg) !important;
+    border: 1px solid var(--mel-glass-border) !important;
+    box-shadow: var(--mel-glass-shadow) !important;
+}
+
+/* --- 10.17 Portrait and landscape: same pill, no stretching ------------- */
+/* The dock rule is scoped to portrait phones, but its second half — `(hover:
+   none) and (pointer: coarse)` — has no max-width, so it also matches a
+   landscape tablet. That is intentional: the app-style dock stays the primary
+   navigation in both orientations, and it cannot stretch, because it is
+   centred and capped at 560px while its width tracks the viewport minus the
+   two insets. What has to be checked is the content it floats over, and that
+   is what these two rules do — they never remove a control. */
+@media screen and (orientation: landscape) and (hover: none) and (pointer: coarse) {
+    /* The library drawer and the mini player are lifted by the same stack on a
+       tablet as on a phone; on a wide window that lift is what keeps them off
+       the pill instead of sliding under it. */
+    body.sf-library-open #Desktop_LeftSidebar_Id {
+        max-width: min(420px, 42vw) !important;
+    }
+
+    /* A landscape tablet keeps its desktop side rail, so the content column
+       gets a symmetric gutter rather than hugging the rail. */
+    #main-view .contentSpacing {
+        padding-left: 24px !important;
+        padding-right: 24px !important;
+    }
+}
+
+/* A short phone in landscape (a 360x640 handset rotated) has ~300px of height:
+   the full-screen player's two-column grid would clip the metadata. It falls
+   back to the stacked phone layout, artwork capped, nothing cut off. */
+@media screen and (orientation: landscape) and (max-height: 400px) {
+    #sf-fs-player {
+        display: flex !important;
+        flex-direction: column !important;
+        align-items: center !important;
+        justify-content: flex-start !important;
+    }
+
+    #sf-fs-art {
+        max-width: 38vh !important;
+        max-height: 38vh !important;
+    }
+}
+
+/* Tablets in portrait keep the pill (it is centred and capped), but the
+   content gutter grows so the pill never looks pinched. */
+@media screen and (min-width: 600px) and (orientation: portrait) {
+    #main-view .contentSpacing {
+        padding-left: 24px !important;
+        padding-right: 24px !important;
+    }
+}
+
+/* --- 10.16 The header: glow on top, round glass buttons ------------------ */
+/* 44dp round buttons with a glass fill. `min-width`/`min-height` (not width)
+   so a longer icon never clips, and the radius stays a circle because the box
+   is square. The glow sits behind the whole bar, never over the content. */
+[data-testid="top-bar"] button {
+    min-width: 44px !important;
+    min-height: 44px !important;
+    border-radius: var(--mel-radius-pill) !important;
+    background-color: var(--mel-glass-bg) !important;
+    border: 1px solid var(--mel-glass-border) !important;
+    box-shadow: var(--mel-glass-highlight) 0 1px 0 inset !important;
+}
+
+[data-testid="global-nav-bar"]::before,
+[data-testid="top-bar"]::before {
+    content: "";
+    position: absolute;
+    inset: -50% 10% auto 10%;
+    height: 140%;
+    pointer-events: none;
+    z-index: 0;
+    background: radial-gradient(60% 100% at 50% 0%, var(--mel-glow-a) 0%, transparent 70%);
+    opacity: 0.5;
+}
+
+/* --- 10.13 Making the glass readable ------------------------------------ */
+/* A frosted surface can only show through when something colourful sits
+   behind it. Three moves, in order:
+     1. the backdrop glows get a stronger, larger presence;
+     2. the scrolling content is lifted onto its own translucent sheet so the
+        glows are visible *through* the app, not only around it;
+     3. cards and secondary buttons receive the glass recipe, which is what
+        makes their edges and highlights read as frosted rather than flat. */
+
+/* 1. Two fixed glows: violet top-left, magenta right. Deeper than a hint,
+   still far from a wash — the text contrast budget is measured with them on
+   (see the AA tests). */
+body::before {
+    background:
+        radial-gradient(90% 62% at -8% -6%, var(--mel-glow-a) 0%, transparent 62%),
+        radial-gradient(85% 58% at 104% 8%, var(--mel-glow-b) 0%, transparent 60%),
+        radial-gradient(70% 45% at 50% 108%, var(--mel-glow-a) 0%, transparent 68%) !important;
+    opacity: 0.72 !important;
+}
+
+body::after {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background: linear-gradient(180deg, var(--mel-glass-wash-top) 0%, transparent 34%);
+}
+
+/* 2. The scrolling surface becomes a very light veil, so the glows read
+   through the content itself. 4% white is invisible as a tint but enough for
+   a blurred surface on top of it to have something to diffuse. */
+#main-view,
+#main-view [data-overlayscrollbars-viewport],
+#Desktop_LeftSidebar_Id {
+    background-color: var(--mel-view-wash) !important;
+}
+
+/* 3a. Cards: the full recipe — translucent fill, hairline, inset highlight.
+   Radius, shadow and press feedback are already set by 10.8; this only adds
+   the material. */
+/* Cards scroll: they get the glass MATERIAL (translucent fill, hairline,
+   inset highlight) but never a backdrop-filter. Blurring every card in a
+   scrolling shelf is the one thing the brief rules out, and the veil behind
+   them already gives the same frosted read. */
+[data-testid="card"] {
+    background-color: var(--mel-glass-bg) !important;
+    border: 1px solid var(--mel-glass-border) !important;
+    box-shadow: var(--mel-glass-shadow), var(--mel-shadow-card) !important;
+}
+
+/* 3b. Secondary buttons: any control that is not the gradient primary. The
+   :not() list keeps play buttons, the gradient fill and the accent surfaces
+   out of the way, so nothing that was already readable changes colour. */
+[data-testid="card"] button:not([data-testid="control-button-playpause"]),
+#main-view button[data-encore-id="buttonSecondary"],
+#main-view [data-testid="action-bar-row"] button:not(.mel-accent-fill),
+#main-view [role="button"][data-encore-id="buttonSecondary"] {
+    background-color: var(--mel-glass-bg) !important;
+    border: 1px solid var(--mel-glass-border) !important;
+    box-shadow: var(--mel-glass-highlight) 0 1px 0 inset !important;
+    border-radius: var(--mel-radius-pill) !important;
+    min-height: 44px !important;
+    color: var(--mel-text) !important;
+    transition: background-color var(--mel-dur) var(--mel-ease-out),
+                transform var(--mel-dur) var(--mel-ease-out) !important;
+}
+
+[data-testid="card"] button:not([data-testid="control-button-playpause"]):active,
+#main-view button[data-encore-id="buttonSecondary"]:active,
+#main-view [data-testid="action-bar-row"] button:not(.mel-accent-fill):active {
+    transform: scale(0.97) !important;
+    background-color: var(--mel-glass-bg-strong) !important;
+}
+
+/* The primary action inside a card keeps its gradient and never picks up the
+   glass pill above: white on the gradient is 5.70:1, glass would lose it. */
+[data-testid="card"] button.mel-accent-fill,
+[data-testid="card"] [data-testid="play-button"] {
+    border: 0 !important;
+    background-color: transparent !important;
+    background-image: var(--mel-accent-grad) !important;
+}

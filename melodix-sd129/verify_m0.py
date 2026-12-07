@@ -49,8 +49,13 @@ ENGINE = [
     "smali/gf1.smali",  # MediaSession callback (actPlayPause / actSkip* / actSeek)
     "assets/spotify_bridge.js",
     "assets/ad_state_hook.js",
-    "assets/css_hacks.css",
 ]
+# M1b: assets/css_hacks.css may only keep every SpotiDuck 1.2.9 byte and append the reviewed Glass block.
+CSS = "assets/css_hacks.css"
+CSS_ORIGINAL_SHA256 = "80d17ad2aae0895f13eb17ac1b6ee6b061988c5ffa804b2e2242b1a9c4a27fd5"
+GLASS_BLOCK_SHA256 = "45ae597365617202000464066614f4d1ffb6be544aeed0a3a80af5b290fdee58"
+# Declarations that would hide or disable an element; the Glass block must contain none.
+FORBIDDEN_CSS = re.compile(r"display\s*:\s*none|visibility\s*:\s*hidden")
 PIP = [('"com.melodix.music.PIP_', f'"{PREVIEW}.PIP_')]
 # smali file -> (literal substitutions with expected line count, removed lines, added lines)
 SMALI = {
@@ -217,6 +222,22 @@ def check_public(ref, cand, errors):
         errors.append(f"res/values/public.xml: resource IDs moved {moved[:10]} or unexpected new {sorted(extra)[:10]}")
 
 
+def check_css(ref, cand, errors):
+    """The candidate css must be the untouched SpotiDuck 1.2.9 css followed by the reviewed Glass block."""
+    if sha(ref) != CSS_ORIGINAL_SHA256:
+        errors.append(f"{CSS}: reference is not the SpotiDuck 1.2.9 css")
+        return
+    if not cand.startswith(ref):
+        errors.append(f"{CSS}: an original SpotiDuck 1.2.9 byte was changed or removed")
+        return
+    tail = cand[len(ref):]
+    if sha(tail) != GLASS_BLOCK_SHA256:  # the reviewed block file starts with its own separator newline
+        errors.append(f"{CSS}: appended block is not the reviewed Glass block (sha {sha(tail)})")
+    code = re.sub(r"/\*.*?\*/", "", tail.decode("utf-8"), flags=re.S)  # comments may mention what they forbid
+    if FORBIDDEN_CSS.search(code):
+        errors.append(f"{CSS}: the Glass block hides an element (display:none / visibility:hidden)")
+
+
 def verify(mode, ref_root, cand_root, repo):
     errors, identical = [], 0
     ref, cand = files(ref_root), files(cand_root)
@@ -237,6 +258,9 @@ def verify(mode, ref_root, cand_root, repo):
             check_public(r.decode(), c.decode(), errors)
         elif rel in ICON_BYTES or rel in ICON_XML or rel == "assets/adblock_hosts.txt":
             pass  # checked below against the repository / protected digests
+        elif rel == CSS:
+            check_css(r, c, errors)
+            identical += 1
         elif r != c:
             errors.append(f"{rel}: differs from SpotiDuck 1.2.9 (not an authorised M0 edit)")
         else:

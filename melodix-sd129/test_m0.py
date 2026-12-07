@@ -61,6 +61,10 @@ MUTANTS = {
     "extra asset": lambda r: (r / "assets/extra.js").write_text("x"),
     "versionCode not above 1022526": lambda r: edit(r / "apktool.yml", "versionCode: 1030001", "versionCode: 1022526"),
     "wrong signature pin": lambda r: edit(r / "res/values/strings.xml", "E3:CE:B6", "E2:CE:B6"),
+    # M1b: css_hacks.css may only gain the reviewed Glass block at its end.
+    "original SpotiDuck css rule changed": lambda r: edit(r / "assets/css_hacks.css", "display: none !important;", "display: block !important;"),
+    "Glass block altered": lambda r: append(r / "assets/css_hacks.css", b"/* extra */\n"),
+    "Glass block hides an element": lambda r: append(r / "assets/css_hacks.css", b".mel-x{display:none}\n"),
 }
 SKIPPED_STEPS = {
     "Firebase left on": "firebase_off",
