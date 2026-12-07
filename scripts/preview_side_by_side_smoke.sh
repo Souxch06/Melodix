@@ -270,7 +270,7 @@ echo "native home texts: $(grep -oE 'text="[^"]+"' "$out/ui-native-home.xml" | h
 if native_tap "Rechercher"; then sleep 8; adb exec-out screencap -p > "$out/native-search.png"; echo "native tab Rechercher: url $(tour state | grep -oE '"url":"[^"]*"')" >> "$out/result.txt"; fi
 # Native search: type a real query into the native field; results must come from Spotify's own search page.
 dismiss_anr
-adb shell input tap 540 180; sleep 2
+adb shell input tap 540 180; sleep 3; adb shell input tap 540 180; sleep 2  # second tap: focus the field if the first one only opened the layout
 adb shell input text "daft%spunk"; sleep 1; adb shell input keyevent 66; sleep 15
 adb exec-out screencap -p > "$out/native-search-results.png"
 adb exec-out uiautomator dump /dev/tty > "$out/ui-native-search-results.xml" 2>/dev/null || true
