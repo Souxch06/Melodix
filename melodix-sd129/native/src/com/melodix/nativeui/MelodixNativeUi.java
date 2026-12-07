@@ -135,7 +135,7 @@ public final class MelodixNativeUi {
                 return in;
             }
         });
-        root.setVisibility(View.GONE); // shown once the WebView is known to be on open.spotify.com
+        root.setVisibility(View.VISIBLE); // Home shows at once; tick/showWeb decide afterwards
         content.addView(root, new FrameLayout.LayoutParams(-1, -1));
         root.requestApplyInsets();
         renderHome(null);
@@ -347,8 +347,9 @@ public final class MelodixNativeUi {
             @Override public void onReceiveValue(String v) {
                 JSONObject s = parse(v);
                 if (s != null) {
-                    // Login, account and challenge pages (accounts.spotify.com…): the official page alone, no native layer.
-                    root.setVisibility("open.spotify.com".equals(s.optString("host")) ? View.VISIBLE : View.GONE);
+                    // Off open.spotify.com (login, accounts, challenges) the official page alone: the WebView shows,
+                    // the native layer hides. On open.spotify.com, showWeb decides; tick never toggles it back.
+                    if (!"open.spotify.com".equals(s.optString("host"))) showWeb(true);
                     updateMini(s);
                     String path = s.optString("path", "");
                     // Back to Spotify's home (Android back, a link): the native Home comes back.

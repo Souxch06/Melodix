@@ -230,6 +230,8 @@ if native_tap "Paramètres"; then sleep 5; adb exec-out screencap -p > "$out/nat
 # The dump must show the native layer and must NOT show the Spotify web nav; the WebView container must be GONE.
 adb exec-out uiautomator dump /dev/tty > "$out/ui-native-visibility.xml" 2>/dev/null || true
 echo "native layer present: $(grep -c 'melodix-native-ui' "$out/ui-native-visibility.xml")" >> "$out/result.txt"
+# Empty-screen guard: the native Home must show real content (section titles or the greeting), not a blank layer.
+echo "native home has content: $(grep -cE 'text=\"(Bon|Bonjour|Bonsoir)|Trending|Popular|Se connecter' "$out/ui-native-visibility.xml")" >> "$out/result.txt"
 echo "spotify web nav present (should be 0 on native home): $(grep -c 'id/global-nav-bar\|Skip to main content' "$out/ui-native-visibility.xml")" >> "$out/result.txt"
 echo "webViewContainer (native home): $(grep -o 'webViewContainer[^>]*' "$out/ui-native-visibility.xml" | head -1 | cut -c1-160)" >> "$out/result.txt"
 adb shell log -t melodix-smoke "EXPECTED_STOP $pkg"
