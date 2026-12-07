@@ -207,7 +207,7 @@ ROUNDTRIP_ATTRS = ("state_dragged", "state_liftable", "state_lifted")
 # M1b: the only change to the SpotiDuck 1.2.9 engine assets. The Glass block is appended after
 # every original rule of assets/css_hacks.css; no original byte is changed (verify_m0.py checks this).
 GLASS_BLOCK = "melodix-sd129/glass/glass_block.css"
-GLASS_BLOCK_SHA256 = "eea7d10e8ba3a5c74469d29f825d8a2a523dc53d79623b934f2331b69acece4e"
+GLASS_BLOCK_SHA256 = "8bae25e7d163c0d9e92c56c27ddbded2b791ab06003bfc324c01ead66db6b9bd"
 
 
 def append_glass(root, repo):

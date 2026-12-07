@@ -1489,6 +1489,13 @@ body::after {
     color: var(--mel-text-dim);
     font: 400 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
 }
+/* Spotify styles ::-webkit-scrollbar globally; keep the Home's own scrollers without a visible bar. */
+#mel-home::-webkit-scrollbar,
+.mel-section__scroll::-webkit-scrollbar {
+    width: 0;
+    height: 0;
+    background: transparent;
+}
 
 /* =========================================================================
    SECTION 13: FULL-SCREEN PLAYER, GLASS FINISH (SpotiDuck 1.2.9 #sf-fs-player; looks only).

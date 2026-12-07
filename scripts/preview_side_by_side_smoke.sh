@@ -105,6 +105,15 @@ adb exec-out uiautomator dump /dev/tty > "$out/ui-login.xml" 2>/dev/null || true
 # DevTools gives page coordinates; the WebView itself starts lower on screen (its bounds from the UI dump).
 wv=$(grep -oE 'class="android.webkit.WebView"[^>]*bounds="\[[0-9]+,[0-9]+\]' "$out/ui-login.xml" | head -1 | grep -oE '\[[0-9]+,[0-9]+\]$' | tr -d '[]')
 wx=${wv%%,*}; wy=${wv##*,}; echo "webview origin: ${wv:-unknown}" >> "$out/result.txt"
+# Native Settings (shown by SpotiDuck on the login screen), opened by the real btnSettings button (Glass drawable and theme colours). Informative.
+sb=$(grep -oE 'resource-id="[^"]*:id/btnSettings"[^>]*bounds="\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' "$out/ui-login.xml" | grep -oE '\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' | tr '][,' '  ' )
+if [ -n "$sb" ]; then
+  read -r sx1 sy1 sx2 sy2 <<< "$sb"; adb shell input tap $(( (sx1 + sx2) / 2 )) $(( (sy1 + sy2) / 2 )); sleep 5
+  adb exec-out screencap -p > "$out/glass-settings.png"
+  adb shell dumpsys activity activities | grep -m1 -oE 'mResumedActivity[^}]*|topResumedActivity[^}]*' > "$out/glass-settings-activity.txt" || true
+  echo "glass settings: button at $sb, resumed: $(cat "$out/glass-settings-activity.txt")" >> "$out/result.txt"
+  adb shell input keyevent 4; sleep 3
+else echo "glass settings: btnSettings not found in the UI dump" >> "$out/result.txt"; fi
 xy=$(devtools rect 'a.fuckd'); echo "classic link (page px): $xy" >> "$out/result.txt"
 if [ -n "$wv" ] && [ "${xy:-none}" != none ] && [ "$xy" != "no process" ]; then
   adb shell input tap $(( ${xy% *} + wx )) $(( ${xy#* } + wy )); sleep 12
@@ -128,6 +137,7 @@ tour watch 20 https://open.spotify.com/search > "$out/glass-search-direct-watch.
 adb exec-out screencap -p > "$out/glass-search-direct.png"; tour state > "$out/glass-search-direct.json"
 echo "glass search direct: $(cat "$out/glass-search-direct.json") watch: $(head -c 2500 "$out/glass-search-direct-watch.json")" >> "$out/result.txt"
 tour navigate https://open.spotify.com/ > /dev/null; sleep 15
+if adb shell dumpsys input_method | grep -q "mInputShown=true"; then adb shell input keyevent 4; sleep 2; echo "keyboard closed before the dock taps" >> "$out/result.txt"; fi
 for nav in search library home; do
   xy=$(devtools rect "#mel-dock [data-nav=$nav]")
   if [ -n "$wv" ] && [ "${xy:-none}" != none ] && [ "$xy" != "no process" ]; then
@@ -137,16 +147,6 @@ for nav in search library home; do
     echo "glass $nav (dock tap): $(cat "$out/glass-$nav.json") watch: $(head -c 2500 "$out/glass-$nav-watch.json")" >> "$out/result.txt"
   else echo "glass $nav: dock button not found ($xy)" >> "$out/result.txt"; fi
 done
-# Native Settings, opened by the real btnSettings button (Glass drawable and theme colours). Informative.
-adb exec-out uiautomator dump /dev/tty > "$out/ui-home.xml" 2>/dev/null || true
-sb=$(grep -oE 'resource-id="[^"]*:id/btnSettings"[^>]*bounds="\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' "$out/ui-home.xml" | grep -oE '\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' | tr '][,' '  ' )
-if [ -n "$sb" ]; then
-  read -r sx1 sy1 sx2 sy2 <<< "$sb"; adb shell input tap $(( (sx1 + sx2) / 2 )) $(( (sy1 + sy2) / 2 )); sleep 5
-  adb exec-out screencap -p > "$out/glass-settings.png"
-  adb shell dumpsys activity activities | grep -m1 -oE 'mResumedActivity[^}]*|topResumedActivity[^}]*' > "$out/glass-settings-activity.txt" || true
-  echo "glass settings: button at $sb, resumed: $(cat "$out/glass-settings-activity.txt")" >> "$out/result.txt"
-  adb shell input keyevent 4; sleep 3
-else echo "glass settings: btnSettings not found in the UI dump" >> "$out/result.txt"; fi
 adb shell log -t melodix-smoke "EXPECTED_STOP $pkg"
 adb shell am force-stop $pkg; sleep 2
 adb shell am start -W -n "$pkg/com.melodix.music.MainActivity" > "$out/am-start-relaunch.txt"; sleep 20
