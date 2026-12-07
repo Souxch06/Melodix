@@ -8,13 +8,14 @@ const BASE = 'https://open.spotify.com/test';
 const LOGGED_OUT = '<!doctype html><title>login</title><body><input type="password"></body>';
 const LOGGED_IN = `<!doctype html><title>test</title><body>
   <div data-testid="user-widget-link" id="u"></div>
-  <button data-testid="home-button" id="home"></button>
-  <button data-testid="search-icon" id="search"></button>
+  <a href="/" id="home"></a>
+  <button data-testid="search-icon" id="icon"></button>
+  <a href="/search" id="search"></a>
   <a href="/collection" id="lib"></a>
   <button data-testid="control-button-playpause" id="pp"></button>
   <div data-testid="now-playing-bar" id="bar"><div data-testid="now-playing-widget"><div>Titre de test</div><div>Artiste de test</div></div></div>
   <script>window.clicks = {home:0,search:0,lib:0,bar:0,pp:0};
-    home.onclick=()=>clicks.home++; search.onclick=()=>clicks.search++; lib.onclick=e=>{e.preventDefault();clicks.lib++};
+    home.onclick=e=>{e.preventDefault();clicks.home++}; search.onclick=e=>{e.preventDefault();clicks.search++}; icon.onclick=()=>clicks.icon=(clicks.icon||0)+1; lib.onclick=e=>{e.preventDefault();clicks.lib++};
     pp.onclick=()=>clicks.pp++; bar.onclick=()=>clicks.bar++;</script></body>`;
 const HOME = `<!doctype html><meta charset="utf-8"><body><button data-testid="login-button" onclick="window.login=1">Log in</button><input id="q" autofocus><main>
   <section><h2>Écoutés récemment</h2>
@@ -49,6 +50,7 @@ const HOME = `<!doctype html><meta charset="utf-8"><body><button data-testid="lo
     const c = await page.evaluate(() => window.clicks);
     assert.deepEqual([c.home, c.search, c.lib, c.bar], [1, 1, 1, 1], 'taps forward to SpotiDuck navigation');
     assert.equal(c.pp, 0, 'no play/pause click');
+    assert.equal(c.icon || 0, 0, 'the inline search icon is never used for navigation');
     assert.equal(await page.evaluate(() => 'playing' in window), false, 'window.playing is never written');
     console.log('ok   taps forward once to navigation and mini-player; play/pause never clicked; no window.playing');
 

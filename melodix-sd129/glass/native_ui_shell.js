@@ -8,10 +8,12 @@
   if (location.host !== 'open.spotify.com') return;
   var UI = window.MelodixUi;
   if (!UI) return;
+  // Route links only: Spotify's search icon and library button open an inline field or a side panel (seen on
+  // Android: the search icon focused a field, raised the keyboard and left the URL on /).
   var NAV = {
-    home: { sel: '[data-testid="home-button"],a[href="/"]', path: '/' },
-    search: { sel: 'a[href="/search"],[data-testid="search-icon"]', path: '/search' },
-    library: { sel: 'a[href="/collection"],button[aria-label*="Your Library" i]', path: '/collection' }
+    home: { sel: 'a[href="/"]', path: '/' },
+    search: { sel: 'a[href="/search"]', path: '/search' },
+    library: { sel: 'a[href="/collection"]', path: '/collection' }
   };
   var OPEN = ['[data-testid="now-playing-widget"]', '[data-testid="cover-art-image"]', '[data-testid="now-playing-bar"]'];
   var BAR = '[data-testid="now-playing-bar"]';

@@ -139,6 +139,8 @@ echo "glass search direct: $(cat "$out/glass-search-direct.json") watch: $(head 
 tour navigate https://open.spotify.com/ > /dev/null; sleep 15
 # No test-side keyboard closing: the shell itself must keep the dock usable. Record the IME state seen.
 echo "ime before dock taps: $(adb shell dumpsys input_method | grep -oE '(mInputShown|mIsInputViewShown|isInputViewShown|mShowRequested)=[a-z]+' | sort -u | tr '\n' ' ')" >> "$out/result.txt"
+adb exec-out screencap -p > "$out/glass-before-dock.png"
+tour stack '#mel-dock [data-nav=search]' > "$out/glass-dock-stack.json"
 for nav in search library home; do
   xy=$(devtools rect "#mel-dock [data-nav=$nav]")
   if [ -n "$wv" ] && [ "${xy:-none}" != none ] && [ "$xy" != "no process" ]; then

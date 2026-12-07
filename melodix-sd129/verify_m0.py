@@ -246,7 +246,7 @@ def check_css(ref, cand, errors):
 # M1-integration: one injection in i51.onPageFinished, right after playlist_sort.js, and the reviewed shell asset.
 I51 = "smali/i51.smali"
 SHELL_ASSET = "assets/native_ui_shell.js"
-SHELL_SHA256 = "705aa310ab9cc79984dd0e0afa7e75fb4d3e1fa6f1cb4af4dd63a102a259d844"
+SHELL_SHA256 = "3fc52e9718a0da8ee8cb9f6a6443646825fb91795d61a1a90078b2dbfdccbf6d"
 PLAYLIST_LINE = '    const-string v1, "playlist_sort.js"'
 EVAL_LINE = "evaluateJavascript(Ljava/lang/String;Landroid/webkit/ValueCallback;)V"
 SHELL_LOAD = [
