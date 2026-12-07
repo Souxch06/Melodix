@@ -333,6 +333,24 @@ def settings_button_layout_text(t):
     return t[:start] + tag + t[end:]
 
 
+
+def settings_button_layout_same(ref, cand):
+    """APK mode: aapt may reorder a tag's attributes. Outside the btnSettings tag the files must match; the tag must
+    hold the same attributes as 1.2.9 except 48dp size, a 16dp end margin and no start constraint."""
+    def split(t):
+        m = re.search(r'<ImageButton[^>]*@id/btnSettings"[^>]*/>', t)
+        return (None, None) if not m else (t[:m.start()] + t[m.end():], m.group(0))
+    rest_r, tag_r = split(ref)
+    rest_c, tag_c = split(cand)
+    if tag_r is None or tag_c is None or rest_r != rest_c:
+        return False
+    attrs = lambda tag: dict(re.findall(r'([\w:]+)="([^"]*)"', tag))
+    want = attrs(tag_r)
+    want.pop("app:layout_constraintStart_toStartOf", None)
+    want.update({"android:layout_width": "48.0dip", "android:layout_height": "48.0dip", "android:layout_marginEnd": "16.0dip"})
+    return attrs(tag_c) == want
+
+
 def settings_glass_text(t):
     """Apply SETTINGS_GLASS inside the Theme.Spotifuck.Settings style only; None if the style is not as expected."""
     start = t.find(SETTINGS_STYLE)
@@ -375,7 +393,11 @@ def verify(mode, ref_root, cand_root, repo):
                 identical += 1
         elif rel == SETTINGS_LAYOUT:
             expected = settings_button_layout_text(r.decode())
-            if expected is None or c.decode() != expected:
+            if mode == "apk":
+                ok = settings_button_layout_same(r.decode(), c.decode())
+            else:
+                ok = expected is not None and c.decode() == expected
+            if not ok:
                 errors.append(f"{SETTINGS_LAYOUT}: differs from SpotiDuck 1.2.9 by more than the Settings button placement")
             else:
                 identical += 1
