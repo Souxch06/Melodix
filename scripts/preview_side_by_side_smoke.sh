@@ -243,8 +243,19 @@ if [ -n "$gb" ]; then
   adb shell input keyevent 4; sleep 3
 else echo "glass parametres: gear not found in the UI dump" >> "$out/result.txt"; fi
 # ---- Native Melodix UI (claude/native-ui): real taps on native views found by their content description.
+# Emulator launcher ANR ("Pixel Launcher isn't responding") covers the screen and swallows taps: choose Wait, then check Melodix is foreground.
+dismiss_anr() {
+  adb exec-out uiautomator dump /dev/tty > "$out/ui-anr-check.xml" 2>/dev/null || true
+  if grep -q "isn't responding" "$out/ui-anr-check.xml"; then
+    local wb; wb=$(grep -oE 'text="Wait"[^>]*bounds="\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' "$out/ui-anr-check.xml" | grep -oE '\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' | head -1 | tr '][,' '  ')
+    if [ -n "$wb" ]; then read -r x1 y1 x2 y2 <<< "$wb"; adb shell input tap $(( (x1 + x2) / 2 )) $(( (y1 + y2) / 2 )); sleep 3; echo "anr: Wait tapped" >> "$out/result.txt"; fi
+  fi
+  echo "foreground: $(adb shell dumpsys activity activities 2>/dev/null | grep -o 'mResumedActivity.*' | head -1 | cut -c1-120)" >> "$out/result.txt"
+}
+
 native_tap() { # $1 = content-desc; taps the centre of the first native view carrying it
   local b=""; for try in 1 2 3; do
+    dismiss_anr
     adb exec-out uiautomator dump /dev/tty > "$out/ui-native.xml" 2>/dev/null || true
     b=$(grep -oE "content-desc=\"$1\"[^>]*bounds=\"\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]" "$out/ui-native.xml" | head -1 | grep -oE '\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' | tr '][,' '  ')
     [ -n "$b" ] && break; sleep 3
@@ -258,6 +269,7 @@ adb exec-out uiautomator dump /dev/tty > "$out/ui-native-home.xml" 2>/dev/null |
 echo "native home texts: $(grep -oE 'text="[^"]+"' "$out/ui-native-home.xml" | head -40 | tr '\n' ' ')" >> "$out/result.txt"
 if native_tap "Rechercher"; then sleep 8; adb exec-out screencap -p > "$out/native-search.png"; echo "native tab Rechercher: url $(tour state | grep -oE '"url":"[^"]*"')" >> "$out/result.txt"; fi
 # Native search: type a real query into the native field; results must come from Spotify's own search page.
+dismiss_anr
 adb shell input tap 540 180; sleep 2
 adb shell input text "daft%spunk"; sleep 1; adb shell input keyevent 66; sleep 15
 adb exec-out screencap -p > "$out/native-search-results.png"
