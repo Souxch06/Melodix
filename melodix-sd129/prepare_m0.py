@@ -170,6 +170,16 @@ def updater_off(root):
             raise SystemExit(f"updater thread: {n} matches")
         return sub_once(t, f'"{SPOTIDUCK_REPO_URL}"', f'"{MELODIX_REPO_URL}"', "MainActivity repo URL")
     edit(root / "smali/com/melodix/music/MainActivity.smali", main)
+    # Glass gear: SpotiDuck right-aligns btnSettings only in its "bigwindow" mode and centres it otherwise; the
+    # branch test is replaced by a constant (v3 is overwritten right after) so the right-aligned placement always applies (Melodix Preview gear position).
+    def gear(t):
+        anchor = '    const-string v4, "bigwindow"\n'
+        i = t.index(anchor)
+        j = t.index("    if-eqz v3, :cond_6\n", i)
+        if t.count(anchor) != 1 or j - i > 400:
+            raise SystemExit("MainActivity: bigwindow gear branch is not the SpotiDuck 1.2.9 code")
+        return t[:j] + "    const/4 v3, 0x1\n" + t[j + len("    if-eqz v3, :cond_6\n"):]
+    edit(root / "smali/com/melodix/music/MainActivity.smali", gear)
     edit(root / "smali/fs.smali", lambda t: sub_once(t, f'"{SPOTIDUCK_REPO_URL}"', f'"{MELODIX_REPO_URL}"', "fs repo URL"))
     # Remote adblock list refresh pointed at the SpotiDuck repository.
     for f, n in (("com/melodix/music/AppSingleton.smali", 2), ("com/melodix/music/SettingsActivity.smali", 1), ("h21.smali", 1), ("i21.smali", 1)):
@@ -207,7 +217,7 @@ ROUNDTRIP_ATTRS = ("state_dragged", "state_liftable", "state_lifted")
 # M1b: the only change to the SpotiDuck 1.2.9 engine assets. The Glass block is appended after
 # every original rule of assets/css_hacks.css; no original byte is changed (verify_m0.py checks this).
 GLASS_BLOCK = "melodix-sd129/glass/glass_block.css"
-GLASS_BLOCK_SHA256 = "aa67d1b8c04ce0c9f5b722b93d30932eb16b2876622abd7b7dcba8ecb6cdc3c4"
+GLASS_BLOCK_SHA256 = "5c37550b3a68d4a20f75a9a6e3f6d3c1888f9424ccfe15fab2bbe88fe0125b23"
 
 
 def append_glass(root, repo):
@@ -225,7 +235,7 @@ def append_glass(root, repo):
 # playlist_sort.js, with the same g9.e + evaluateJavascript pattern as the existing injections.
 # The asset is components.js followed by native_ui_shell.js (the shell uses window.MelodixUi).
 SHELL_PARTS = ("melodix-sd129/glass/components.js", "melodix-sd129/glass/native_ui_shell.js")
-SHELL_SHA256 = "858419816cd2174b21ecdbe428e93b6ef35017da8d161d140cace450413be814"
+SHELL_SHA256 = "e8638ce3a1a52624d9baa27dd850ae1ded8b3601dc9513a324b52e8bbc72f678"
 SHELL_LOAD = """    const-string v1, "native_ui_shell.js"
     invoke-static {v1}, Lg9;->e(Ljava/lang/String;)Ljava/lang/String;
     move-result-object v1
@@ -315,6 +325,12 @@ def settings_button_layout_text(t):
         tag = tag.replace(old, new)
     return t[:start] + tag + t[end:]
 
+# Glass Settings accent: SpotiDuck's teal_200 (category titles and chevrons, dialogs, progress bar) becomes the
+# light grey of the Melodix Glass identity. One colour value; every use keeps its role.
+COLORS = "res/values/colors.xml"
+TEAL_OLD = '<color name="teal_200">#ff00c8f0</color>'
+TEAL_NEW = '<color name="teal_200">#ffd9d9de</color>'
+
 
 def settings_glass(root):
     (root / SETTINGS_BUTTON).write_text(SETTINGS_BUTTON_XML, encoding="utf-8")
@@ -324,6 +340,7 @@ def settings_glass(root):
             raise SystemExit("activity_main.xml: btnSettings is not the SpotiDuck 1.2.9 tag")
         return out
     edit(root / SETTINGS_LAYOUT, layout)
+    edit(root / COLORS, lambda t: sub_once(t, TEAL_OLD, TEAL_NEW, "colors.xml teal_200"))
     def styles(t):
         out = settings_glass_text(t)
         if out is None:

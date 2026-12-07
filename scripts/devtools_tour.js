@@ -24,6 +24,9 @@ const STATE = `(() => JSON.stringify({
   miniControls: document.querySelectorAll('#mel-mini .mel-mini__btn').length,
   quickTiles: document.querySelectorAll('#mel-home .mel-quick__tile').length,
   logo: !!document.querySelector('#mel-home .mel-logo'),
+  searchPage: !!document.getElementById('mel-search') && document.getElementById('mel-search').getBoundingClientRect().height > 0,
+  searchCats: document.querySelectorAll('#mel-search .mel-search__cat').length,
+  searchEmpty: !!document.querySelector('#mel-search .mel-empty'),
   fsPlayer: !!document.getElementById('sf-fs-player'),
   glassCss: [...document.styleSheets].some(s => { try { return [...s.cssRules].some(r => (r.selectorText || '') === '#mel-dock'); } catch (e) { return false; } })
 }))()`;

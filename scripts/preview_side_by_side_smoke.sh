@@ -150,6 +150,22 @@ for nav in search library home; do
     echo "glass $nav (dock tap): $(cat "$out/glass-$nav.json") watch: $(head -c 2500 "$out/glass-$nav-watch.json")" >> "$out/result.txt"
   else echo "glass $nav: dock button not found ($xy)" >> "$out/result.txt"; fi
 done
+# Glass Search on Android: dock tab, then a real query typed in the Glass field (Spotify's own search route).
+xy=$(devtools rect "#mel-dock [data-nav=search]")
+if [ -n "$wv" ] && [ "${xy:-none}" != none ] && [ "$xy" != "no process" ]; then
+  adb shell input tap $(( ${xy% *} + wx )) $(( ${xy#* } + wy )); sleep 8
+  adb exec-out screencap -p > "$out/glass-search-page.png"; tour state > "$out/glass-search-page.json"
+  echo "glass search page: $(cat "$out/glass-search-page.json")" >> "$out/result.txt"
+  fx=$(devtools rect ".mel-search__input")
+  if [ "${fx:-none}" != none ] && [ "$fx" != "no process" ]; then
+    adb shell input tap $(( ${fx% *} + wx )) $(( ${fx#* } + wy )); sleep 2
+    adb shell input text "daft%spunk"; sleep 1; adb shell input keyevent 66; sleep 10
+    adb exec-out screencap -p > "$out/glass-search-results.png"; tour state > "$out/glass-search-results.json"
+    echo "glass search results: $(cat "$out/glass-search-results.json")" >> "$out/result.txt"
+  else echo "glass search: field not found ($fx)" >> "$out/result.txt"; fi
+  adb exec-out uiautomator dump /dev/tty > "$out/ui-glass.xml" 2>/dev/null || true
+  echo "gear bounds on the Glass pages: $(grep -oE 'btnSettings"[^>]*bounds="[^"]*"' "$out/ui-glass.xml" | grep -oE 'bounds="[^"]*"')" >> "$out/result.txt"
+fi
 adb shell log -t melodix-smoke "EXPECTED_STOP $pkg"
 adb shell am force-stop $pkg; sleep 2
 adb shell am start -W -n "$pkg/com.melodix.music.MainActivity" > "$out/am-start-relaunch.txt"; sleep 20

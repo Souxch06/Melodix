@@ -53,7 +53,7 @@ ENGINE = [
 # M1b: assets/css_hacks.css may only keep every SpotiDuck 1.2.9 byte and append the reviewed Glass block.
 CSS = "assets/css_hacks.css"
 CSS_ORIGINAL_SHA256 = "80d17ad2aae0895f13eb17ac1b6ee6b061988c5ffa804b2e2242b1a9c4a27fd5"
-GLASS_BLOCK_SHA256 = "aa67d1b8c04ce0c9f5b722b93d30932eb16b2876622abd7b7dcba8ecb6cdc3c4"
+GLASS_BLOCK_SHA256 = "5c37550b3a68d4a20f75a9a6e3f6d3c1888f9424ccfe15fab2bbe88fe0125b23"
 # Declarations that would hide or disable an element; the Glass block must contain none.
 FORBIDDEN_CSS = re.compile(r"display\s*:\s*none|visibility\s*:\s*hidden")
 PLAYER_LAYOUT = re.compile(r"(^|[\s;{])(display|flex[a-z-]*|align-items|justify-content|grid[a-z-]*)\s*:")
@@ -68,7 +68,8 @@ SMALI = {
         "invoke-direct {v0, p0, v1}, Lu4;-><init>(Lcom/melodix/music/MainActivity;I)V",
         "invoke-direct {p1, v0}, Ljava/lang/Thread;-><init>(Ljava/lang/Runnable;)V",
         "invoke-virtual {p1}, Ljava/lang/Thread;->start()V",
-    ], [], 7),
+        "if-eqz v3, :cond_6",
+    ], ["const/4 v3, 0x1"], 7),
     "smali/com/melodix/music/AppSingleton.smali": ([(f'"{SD_HOSTS}"', f'"{MX_HOSTS}"')], [], ["const/4 v5, 0x0"], 2),
     "smali/com/melodix/music/SettingsActivity.smali": ([(f'"{SD_HOSTS}"', f'"{MX_HOSTS}"')], [], [], 1),
     "smali/h21.smali": ([(f'"{SD_HOSTS}"', f'"{MX_HOSTS}"')], [], [], 1),
@@ -148,6 +149,13 @@ def check_smali(rel, ref, cand, errors):
     r, c = collections.Counter(lines(ref)), collections.Counter(lines(cand))
     if r - c != exp_removed or c - r != exp_added:
         errors.append(f"{rel}: unexpected change\n  removed {dict(r - c)}\n  added {dict(c - r)}")
+    if rel.endswith("MainActivity.smali"):
+        # Glass gear: the "bigwindow" test that centres btnSettings is replaced by a constant true, so SpotiDuck's right-aligned
+        # placement always applies. Nothing else in that method changes (the counters above check the rest).
+        seq = [l for l in lines(cand) if not l.startswith(".line")]
+        i = seq.index('const-string v4, "bigwindow"')
+        if seq[i + 1:i + 4] != ["invoke-static {v3, v4}, Lxc0;->a(Ljava/lang/Object;Ljava/lang/Object;)Z", "move-result v3", "const/4 v3, 0x1"]:
+            errors.append("MainActivity: the Settings button placement edit is not the reviewed forced-true after the bigwindow test")
     if rel.endswith("AppSingleton.smali"):
         seq = lines(cand)
         i = seq.index("invoke-virtual {v5}, Lcom/melodix/music/AndBridge;->isSignatureValid()Z")
@@ -246,7 +254,7 @@ def check_css(ref, cand, errors):
 # M1-integration: one injection in i51.onPageFinished, right after playlist_sort.js, and the reviewed shell asset.
 I51 = "smali/i51.smali"
 SHELL_ASSET = "assets/native_ui_shell.js"
-SHELL_SHA256 = "858419816cd2174b21ecdbe428e93b6ef35017da8d161d140cace450413be814"
+SHELL_SHA256 = "e8638ce3a1a52624d9baa27dd850ae1ded8b3601dc9513a324b52e8bbc72f678"
 PLAYLIST_LINE = '    const-string v1, "playlist_sort.js"'
 EVAL_LINE = "evaluateJavascript(Ljava/lang/String;Landroid/webkit/ValueCallback;)V"
 SHELL_LOAD = [
@@ -350,6 +358,12 @@ def settings_button_layout_same(ref, cand):
     want.update({"android:layout_width": "48.0dip", "android:layout_height": "48.0dip", "android:layout_marginEnd": "16.0dip"})
     return attrs(tag_c) == want
 
+# Glass Settings accent: SpotiDuck's teal_200 (category titles and chevrons, dialogs, progress bar) becomes the
+# light grey of the Melodix Glass identity. One colour value; every use keeps its role.
+COLORS = "res/values/colors.xml"
+TEAL_OLD = '<color name="teal_200">#ff00c8f0</color>'
+TEAL_NEW = '<color name="teal_200">#ffd9d9de</color>'
+
 
 def settings_glass_text(t):
     """Apply SETTINGS_GLASS inside the Theme.Spotifuck.Settings style only; None if the style is not as expected."""
@@ -389,6 +403,11 @@ def verify(mode, ref_root, cand_root, repo):
             text = c.decode()
             if (text != SETTINGS_BUTTON_XML if mode == "project" else (SETTINGS_GEAR not in text or "m421.6,238.1" in text)):
                 errors.append(f"{SETTINGS_BUTTON}: not the Glass Settings button drawable")
+            else:
+                identical += 1
+        elif rel == COLORS:
+            if r.decode().count(TEAL_OLD) != 1 or c.decode() != r.decode().replace(TEAL_OLD, TEAL_NEW):
+                errors.append(f"{COLORS}: differs from SpotiDuck 1.2.9 by more than the Glass teal_200")
             else:
                 identical += 1
         elif rel == SETTINGS_LAYOUT:

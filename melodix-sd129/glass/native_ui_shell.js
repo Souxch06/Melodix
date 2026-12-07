@@ -20,6 +20,7 @@
   var LINKS = 'a[href*="/playlist/"],a[href*="/album/"],a[href*="/artist/"],a[href*="/show/"],a[href*="/episode/"]';
   var PLAY_ICON = 'M8 5v14l11-7z', PAUSE_ICON = 'M6 19h4V5H6zm8-14v14h4V5z';
   var miniOpen = null, miniPlay = null, miniBar = null, miniFill = null;
+  var search = null, searchInput = null, lastSearchSig = null;
   var dock = null, mini = null, home = null, queued = false, lastText = null, lastHomeSig = null;
 
   function visibleEl(el) { var r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; }
@@ -185,12 +186,92 @@
     home.replaceChildren.apply(home, Array.prototype.slice.call(root.childNodes));
     home.scrollTop = scroll;
   }
+  // Glass Search page on /search: a field that runs Spotify's own search (route /search/<query>, whose results
+  // page Spotify renders, errors included) and Spotify's browse categories read from the page.
+  function onSearchHome() { return location.pathname === '/search' || location.pathname === '/search/'; }
+  function buildSearch() {
+    var root = document.createElement('div');
+    root.id = 'mel-search';
+    root.setAttribute('role', 'region');
+    root.setAttribute('aria-label', 'Recherche Melodix');
+    root.hidden = true;
+    var head = document.createElement('h1');
+    head.className = 'mel-search__title';
+    head.textContent = 'Rechercher';
+    var form = document.createElement('form');
+    form.className = 'mel-search__form';
+    form.setAttribute('role', 'search');
+    searchInput = document.createElement('input');
+    searchInput.type = 'search';
+    searchInput.className = 'mel-search__input';
+    searchInput.placeholder = 'Artistes, titres ou podcasts';
+    searchInput.setAttribute('aria-label', 'Rechercher sur Spotify');
+    searchInput.setAttribute('enterkeyhint', 'search');
+    form.appendChild(svgIcon('M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14'));
+    form.appendChild(searchInput);
+    form.addEventListener('submit', function (e) {
+      e.preventDefault();
+      var q = searchInput.value.trim();
+      if (!q) return;
+      searchInput.blur();
+      navigate('/search/' + encodeURIComponent(q));
+    });
+    var grid = document.createElement('div');
+    grid.className = 'mel-search__body';
+    root.appendChild(head);
+    root.appendChild(form);
+    root.appendChild(grid);
+    return root;
+  }
+  function categories() {
+    var out = [], seen = {};
+    var links = document.querySelectorAll('main a[href^="/genre/"], main a[href^="/section/"]');
+    for (var i = 0; i < links.length && out.length < 40; i++) {
+      var a = links[i], href = a.getAttribute('href');
+      if (seen[href] || (search && search.contains(a))) continue;
+      var name = (a.textContent || a.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim();
+      if (!name) continue;
+      seen[href] = 1;
+      var box = a.closest('[style*="background"]') || a;
+      var bg = getComputedStyle(box).backgroundColor;
+      out.push({ name: name.slice(0, 40), href: href, link: a, color: /rgba?\(0, 0, 0(, 0)?\)|transparent/.test(bg) ? '' : bg });
+    }
+    return out;
+  }
+  function renderSearch(cats) {
+    var body = search.querySelector('.mel-search__body');
+    var nodes = [];
+    if (cats.length) {
+      var h = document.createElement('h2');
+      h.className = 'mel-search__heading';
+      h.textContent = 'Parcourir tout';
+      var grid = document.createElement('div');
+      grid.className = 'mel-search__grid';
+      cats.forEach(function (c) {
+        var b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'mel-search__cat';
+        if (c.color) b.style.backgroundColor = c.color;
+        b.textContent = c.name;
+        b.addEventListener('click', function () { if (c.link.isConnected) c.link.click(); else navigate(c.href); });
+        grid.appendChild(b);
+      });
+      nodes = [h, grid];
+    } else {
+      var e = document.createElement('p');
+      e.className = 'mel-empty';
+      e.textContent = 'Les catégories Spotify ne sont pas encore chargées.';
+      nodes = [e];
+    }
+    body.replaceChildren.apply(body, nodes);
+  }
   function build() {
     if (dock) return;
     home = document.createElement('div');
     home.id = 'mel-home';
     home.setAttribute('role', 'region');
     home.setAttribute('aria-label', 'Accueil Melodix');
+    search = buildSearch();
     dock = document.createElement('nav');
     dock.id = 'mel-dock';
     dock.setAttribute('aria-label', 'Navigation Melodix');
@@ -258,6 +339,7 @@
     mini.appendChild(ctl);
     mini.appendChild(miniBar);
     document.body.appendChild(home);
+    document.body.appendChild(search);
     document.body.appendChild(mini);
     document.body.appendChild(dock);
     dock.addEventListener('pointerdown', releaseKeyboard, true);
@@ -309,6 +391,12 @@
     var now = { home: onHome(), search: path.indexOf('/search') === 0, library: path.indexOf('/collection') === 0 };
     dock.querySelectorAll('button').forEach(function (b) { setAttr(b, 'aria-current', now[b.getAttribute('data-nav')] ? 'page' : null); });
     setAttr(home, 'hidden', onHome() ? null : '');
+    setAttr(search, 'hidden', onSearchHome() ? null : '');
+    if (onSearchHome()) {
+      releaseKeyboard();  // Spotify's own field under the overlay; the Glass field is excluded
+      var cats = categories(), csig = JSON.stringify(cats.map(function (c) { return [c.href, c.name, c.color]; }));
+      if (csig !== lastSearchSig) { lastSearchSig = csig; renderSearch(cats); }
+    }
     placeAboveKeyboard();
     if (onHome()) {
       // A Spotify field focused under the Home overlay cannot be seen, but would raise the keyboard over the dock.
@@ -322,7 +410,7 @@
     // Ignore changes made inside the shell's own nodes.
     for (var i = 0; i < records.length; i++) {
       var t = records[i].target;
-      if (!(home && home.contains(t)) && !(dock && dock.contains(t)) && !(mini && mini.contains(t))) { schedule(); return; }
+      if (!(home && home.contains(t)) && !(search && search.contains(t)) && !(dock && dock.contains(t)) && !(mini && mini.contains(t))) { schedule(); return; }
     }
   }).observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true,
     attributeFilter: ['value', 'max', 'aria-label', 'aria-checked', 'src'] });
@@ -341,7 +429,7 @@
   }
   function releaseKeyboard() {
     var f = document.activeElement;
-    if (!f || f === document.body || !/^(INPUT|TEXTAREA)$/.test(f.tagName) || (home && home.contains(f))) return;
+    if (!f || f === document.body || !/^(INPUT|TEXTAREA)$/.test(f.tagName) || (home && home.contains(f)) || (search && search.contains(f))) return;
     // Android WebView can keep the keyboard up after a plain blur; a field that is briefly read-only makes the
     // IME close. The field's own read-only state is restored on the next frame.
     var was = f.readOnly;
@@ -351,6 +439,6 @@
   }
   window.addEventListener('popstate', schedule);
   window.addEventListener('resize', schedule);
-  window.__melShell = { version: 4, refresh: refresh, openPlayer: openPlayer, navigate: navigate };
+  window.__melShell = { version: 5, refresh: refresh, openPlayer: openPlayer, navigate: navigate };
   refresh();
 })();

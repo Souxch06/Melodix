@@ -46,6 +46,14 @@ def append(path, data):
     path.write_bytes(path.read_bytes() + data)
 
 
+def gear_mutant(root):
+    p = root / "smali/com/melodix/music/MainActivity.smali"
+    t = p.read_text(encoding="utf-8")
+    i = t.index('const-string v4, "bigwindow"')
+    j = t.index("    const/4 v3, 0x1\n", i)
+    p.write_text(t[:j] + "    const/4 v3, 0x0\n" + t[j + len("    const/4 v3, 0x1\n"):], encoding="utf-8")
+
+
 MUTANTS = {
     "engine WebService.smali": lambda r: edit(r / "smali/com/melodix/music/WebService.smali", "const/4 v0, 0x0", "const/4 v0, 0x1"),
     "engine MediaSession gf1.smali": lambda r: edit(r / "smali/gf1.smali", '"actPlayPause(true);"', '"actPlayPause(false);"'),
@@ -73,6 +81,8 @@ MUTANTS = {
     "Settings style changed beyond the Glass colours": lambda r: edit(r / "res/values/styles.xml", '<item name="android:windowLightStatusBar">false</item>', '<item name="android:windowLightStatusBar">true</item>'),
     "Settings button drawable changed": lambda r: edit(r / "res/drawable/waves_white_bg.xml", "#cc1a1730", "#cc1a1731"),
     "main layout changed beyond the Settings button": lambda r: edit(r / "res/layout/activity_main.xml", 'android:layout_marginEnd="16.0dip"', 'android:layout_marginEnd="17.0dip"'),
+    "gear placement edit altered": lambda r: gear_mutant(r),
+    "another colour changed": lambda r: edit(r / "res/values/colors.xml", '<color name="teal_200">#ffd9d9de</color>', '<color name="teal_200">#ff00ff00</color>'),
     "player layout rule re-added": lambda r: append(r / "assets/css_hacks.css", b"\n#sf-fs-player{display:flex !important;flex-direction:column !important}\n"),
 }
 SKIPPED_STEPS = {

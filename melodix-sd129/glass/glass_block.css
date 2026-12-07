@@ -1832,3 +1832,145 @@ body::after {
 #mel-mini {
     bottom: calc(env(safe-area-inset-bottom, 0px) + 92px);
 }
+/* Glass Search page (/search): title, Glass field, Spotify's categories in their own colours. */
+#mel-search {
+    position: fixed;
+    inset: 0;
+    z-index: 10003;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
+    padding: calc(env(safe-area-inset-top, 0px) + 16px) 0 calc(env(safe-area-inset-bottom, 0px) + 190px);
+    background: linear-gradient(180deg, #525253 0%, #312f39 42%, #161629 78%, #13183b 100%);
+    color: var(--mel-text);
+}
+#mel-search::-webkit-scrollbar {
+    width: 0;
+    height: 0;
+}
+.mel-search__title {
+    margin: 8px 16px 14px;
+    font: 700 30px/1.15 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+.mel-search__form {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 0 16px 20px;
+    min-height: 52px;
+    padding: 0 16px;
+    border: 1px solid var(--mel-glass-border);
+    border-radius: 16px;
+    background: rgba(255, 255, 255, 0.92);
+    color: #121214;
+}
+.mel-search__form svg {
+    flex: 0 0 24px;
+    width: 24px;
+    height: 24px;
+    fill: #121214;
+}
+.mel-search__input {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 44px;
+    border: 0;
+    outline: 0;
+    background: transparent;
+    color: #121214;
+    font: 500 16px/1.2 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+.mel-search__heading {
+    margin: 4px 16px 12px;
+    font: 700 22px/1.2 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+.mel-search__grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+    margin: 0 16px;
+}
+.mel-search__cat {
+    min-height: 92px;
+    padding: 12px;
+    border: 0;
+    border-radius: 12px;
+    background-color: #3a3a40;
+    color: #ffffff;
+    text-align: left;
+    vertical-align: top;
+    font: 700 16px/1.2 system-ui, -apple-system, "Segoe UI", sans-serif;
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+    overflow: hidden;
+    overflow-wrap: anywhere;
+}
+/* Transitions: pages fade up when shown, the mini-player slides in, dock tabs ease. */
+@keyframes melPageIn {
+    from { opacity: 0.0001; transform: translateY(10px); }
+    to { opacity: 1; transform: none; }
+}
+@keyframes melMiniIn {
+    from { opacity: 0.0001; transform: translateY(16px); }
+    to { opacity: 1; transform: none; }
+}
+#mel-home:not([hidden]),
+#mel-search:not([hidden]) {
+    animation: melPageIn 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+#mel-mini:not([hidden]) {
+    animation: melMiniIn 240ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+#mel-dock button {
+    transition: background-color 180ms ease, color 180ms ease;
+}
+@media (prefers-reduced-motion: reduce) {
+    #mel-home:not([hidden]),
+    #mel-search:not([hidden]),
+    #mel-mini:not([hidden]) {
+        animation: none;
+    }
+}
+/* Full-screen player, Melodix Preview identity: grey Glass gradient, "LECTURE EN COURS" label, white controls. */
+#sf-fs-player {
+    background: linear-gradient(180deg, #7a7a7d 0%, #3d3d42 38%, #18181c 72%, #0c0c0e 100%) !important;
+}
+#sf-fs-player .sf-fs-top {
+    position: relative;
+}
+#sf-fs-player .sf-fs-top::after {
+    content: "LECTURE EN COURS";
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    color: rgba(255, 255, 255, 0.72);
+    font: 700 13px/1 system-ui, -apple-system, "Segoe UI", sans-serif;
+    letter-spacing: 0.22em;
+    white-space: nowrap;
+    pointer-events: none;
+}
+#sf-fs-player #sf-fs-art {
+    border-radius: 28px !important;
+    box-shadow: 0 30px 60px -28px rgba(0, 0, 0, 0.8) !important;
+}
+#sf-fs-player .sf-fs-player-card {
+    background-color: transparent;
+    border-color: transparent;
+    box-shadow: none;
+}
+#sf-fs-player #sf-fs-title {
+    text-align: left;
+}
+#sf-fs-player .sf-fs-info {
+    text-align: left !important;
+}
+#sf-fs-player #sf-fs-bar-fill,
+#sf-fs-player #sf-fs-bar-handle {
+    background-image: none !important;
+    background-color: #ffffff !important;
+}
+#sf-fs-player .sf-fs-controls button,
+#sf-fs-player .sf-fs-play svg {
+    color: #ffffff !important;
+    fill: #ffffff !important;
+}
