@@ -39,7 +39,7 @@ const HOME = `<!doctype html><meta charset="utf-8"><body><button data-testid="lo
 
     const page = await open(LOGGED_IN);
     assert.equal(await page.evaluate(() => document.querySelectorAll('#mel-dock button').length), 3, 'three nav buttons');
-    assert.equal(await page.evaluate(() => document.getElementById('mel-mini').textContent), 'Titre de test · Artiste de test');
+    assert.deepEqual(await page.evaluate(() => [document.querySelector('#mel-mini .mel-mini__title').textContent, document.querySelector('#mel-mini .mel-mini__artist').textContent]), ['Titre de test', 'Artiste de test']);
     console.log('ok   logged-in test page: dock with 3 buttons, mini-player shows title and artist');
 
     await page.click('#mel-dock button:nth-child(1)');
@@ -58,17 +58,22 @@ const HOME = `<!doctype html><meta charset="utf-8"><body><button data-testid="lo
       sections: [...document.querySelectorAll('#mel-home .mel-section h2')].map(e => e.textContent),
       cards: document.querySelectorAll('#mel-home .mel-card').length,
       rows: document.querySelectorAll('#mel-home .mel-row').length,
+      tiles: [...document.querySelectorAll('#mel-home .mel-quick__tile')].map(e => e.textContent),
+      overline: !!document.querySelector('#mel-home .mel-overline'),
+      logo: !!document.querySelector('#mel-home .mel-logo'),
       login: !!document.querySelector('#mel-home .mel-login') }));
     assert.equal(h.visible, true, 'Home visible on /');
-    assert.deepEqual(h.sections.filter(t => t !== 'Accueil'), ['Écoutés récemment', 'Vos playlists'], 'sections from page and mediaLib');
+    assert.deepEqual(h.sections, ['Écoutés récemment'], 'section from the page');
+    assert.deepEqual(h.tiles, ['Ma playlist'], 'mediaLib playlist as a quick tile (no Liked Songs tile when logged out)');
+    assert.ok(h.overline && h.logo, 'overline and Melodix logo');
     assert.equal(h.cards, 2, 'two page cards');
-    assert.equal(h.rows, 1, 'one playlist row (the invalid id is skipped)');
+    assert.equal(h.rows, 0, 'no list rows (the invalid id is skipped, the valid one is a tile)');
     assert.equal(h.login, true, 'login shortcut forwards to the page button');
     assert.notEqual(await home.evaluate(() => document.activeElement && document.activeElement.id), 'q', 'hidden Spotify field is not left focused under the Home');
     await home.click('#mel-home .mel-card');
     assert.equal(await home.evaluate(() => window.hits), 'a1', 'card tap clicks the Spotify link');
-    await home.click('#mel-home .mel-row');
-    assert.equal(await home.evaluate(() => location.pathname), '/playlist/P1', 'row tap navigates to the playlist');
+    await home.click('#mel-home .mel-quick__tile');
+    assert.equal(await home.evaluate(() => location.pathname), '/playlist/P1', 'tile tap navigates to the playlist');
     await home.waitForFunction(() => document.getElementById('mel-home').hidden, null, { timeout: 2000 });
     console.log('ok   Home on /: page shelf and mediaLib playlists rendered, taps forward, hidden on other paths');
     const empty = await open('<!doctype html><body><main></main></body>', 'https://open.spotify.com/');

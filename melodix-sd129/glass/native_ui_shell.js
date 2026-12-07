@@ -93,7 +93,10 @@
     var user = document.querySelector('[data-testid="user-widget-link"],[data-testid="user-widget-avatar"]');
     var name = user ? (user.getAttribute('aria-label') || '').trim() : '';
     var root = document.createElement('div');
-    root.appendChild(UI.header({ title: 'Accueil', sub: name || null, initial: name || 'M' }));
+    var head = UI.header({ title: 'Accueil', sub: null, initial: 'M' });
+    var avatar = head.querySelector('.mel-header__avatar');
+    if (avatar) { avatar.textContent = ''; avatar.classList.add('mel-logo'); avatar.setAttribute('aria-label', 'Melodix'); }
+    root.appendChild(head);
     var hour = new Date().getHours(), greet = document.createElement('h2');
     greet.className = 'mel-greeting';
     greet.textContent = hour >= 5 && hour < 12 ? 'Bonjour' : hour >= 12 && hour < 18 ? 'Bon après-midi' : 'Bonsoir';
@@ -107,6 +110,35 @@
       b.addEventListener('click', function () { login.click(); });
       root.appendChild(b);
     }
+    // Quick tiles: Liked Songs and the first playlists SpotiDuck already loaded (window.mediaLib); none when logged out.
+    var pls = (lib[0] && lib[0].title === 'Vos playlists') ? lib[0].items : [];
+    if (user || pls.length) {
+      var quick = document.createElement('div');
+      quick.className = 'mel-quick';
+      var tiles = (user ? [{ name: 'Titres likés', liked: true, path: '/collection/tracks' }] : [])
+        .concat(pls.slice(0, user ? 5 : 6).map(function (x) { return { name: x.name, image: x.image, path: uriToPath(x.id) }; }));
+      tiles.forEach(function (t) {
+        var q = document.createElement('button');
+        q.type = 'button';
+        q.className = 'mel-quick__tile';
+        var art = document.createElement('span');
+        art.className = 'mel-quick__art' + (t.liked ? ' mel-quick__art--liked' : '');
+        if (t.image) art.style.backgroundImage = 'url("' + String(t.image).replace(/"/g, '') + '")';
+        var label = document.createElement('span');
+        label.className = 'mel-quick__name';
+        label.textContent = t.name;
+        q.appendChild(art); q.appendChild(label);
+        q.addEventListener('click', function () { navigate(t.path); });
+        quick.appendChild(q);
+      });
+      root.appendChild(quick);
+    }
+    if (sh.length) {
+      var over = document.createElement('p');
+      over.className = 'mel-overline';
+      over.textContent = 'À découvrir sur Spotify';
+      root.appendChild(over);
+    }
     sh.forEach(function (s) {
       root.appendChild(UI.section({ title: s.title }, s.items.map(function (it) {
         return UI.card({ title: it.title || subtitleOf(it), sub: it.title ? subtitleOf(it) : '', art: it.art,
@@ -114,6 +146,8 @@
       })));
     });
     lib.forEach(function (g) {
+      if (g.title === 'Vos playlists') g = { title: g.title, items: g.items.slice(user ? 5 : 6) };
+      if (!g.items.length) return;
       root.appendChild(UI.section({ title: g.title, list: g.title === 'Vos playlists' }, g.items.map(function (x) {
         var make = g.title === 'Vos playlists' ? UI.row : UI.card;
         return make({ title: x.name, sub: (x.artists || []).join(', '), art: x.image,
@@ -180,8 +214,21 @@
     // Only a real current track (Spotify's now-playing widget) feeds the mini-player; the logged-out bar is a promo.
     var bar = document.querySelector(BAR), track = bar && bar.querySelector('[data-testid="now-playing-widget"]');
     var lines = track ? track.innerText.split('\n').map(function (s) { return s.trim(); }).filter(Boolean) : [];
-    var text = lines.length ? lines.slice(0, 2).join(' · ') : '';
-    if (text !== lastText) { mini.textContent = text; lastText = text; }
+    var img = track && track.querySelector('img');
+    var cover = img ? (img.currentSrc || img.src || '') : '';
+    var text = lines.length ? lines.slice(0, 2).join(' · ') + '|' + cover : '';
+    if (text !== lastText) {
+      lastText = text;
+      var art = document.createElement('span');
+      art.className = 'mel-mini__art';
+      if (cover) art.style.backgroundImage = 'url("' + cover.replace(/"/g, '') + '")';
+      var t = document.createElement('span');
+      t.className = 'mel-mini__text';
+      var ti = document.createElement('span'); ti.className = 'mel-mini__title'; ti.textContent = lines[0] || '';
+      var ar = document.createElement('span'); ar.className = 'mel-mini__artist'; ar.textContent = lines[1] || '';
+      t.appendChild(ti); t.appendChild(ar);
+      mini.replaceChildren(art, t);
+    }
     setAttr(mini, 'hidden', lines.length ? null : '');
     var path = location.pathname;
     var now = { home: onHome(), search: path.indexOf('/search') === 0, library: path.indexOf('/collection') === 0 };
