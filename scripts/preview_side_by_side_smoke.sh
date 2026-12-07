@@ -215,6 +215,11 @@ if [ -n "$gb" ]; then
     sleep 2; adb shell input tap $(( (c1 + c2) / 2 )) $(( (d1 + d2) / 2 )); sleep 3
     adb exec-out uiautomator dump /dev/tty > "$out/ui-parametres-canvas-retry.xml" 2>/dev/null || true
     echo "canvas retry: state after retry=$(grep -oE 'text="Visuels Canvas[^"]*"' "$out/ui-parametres-canvas-retry.xml" | grep -oE 'OFF"|ON"' | head -1)" >> "$out/result.txt"
+    # Persistence: leave the page and come back to Paramètres after a delay; the state must still be the one set.
+    adb shell input keyevent 4; sleep 4
+    adb shell am start -W -n "$pkg/com.melodix.music.SettingsActivity" > "$out/am-reopen-settings.txt" 2>&1 || true; sleep 8
+    adb exec-out uiautomator dump /dev/tty > "$out/ui-parametres-reopened.xml" 2>/dev/null || true
+    echo "canvas persisted after leaving and reopening: $(grep -oE 'text="Visuels Canvas[^"]*"' "$out/ui-parametres-reopened.xml" | grep -oE 'OFF"|ON"' | head -1)" >> "$out/result.txt"
   else echo "canvas row: not found on the Paramètres page" >> "$out/result.txt"; fi
   # Second real toggle: autoplay after a track (Lecture automatique). Same method: state read before and after.
   ab=$(grep -oE 'text="Lecture automatique[^"]*"[^>]*bounds="\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' "$out/ui-parametres-scrolled.xml" | head -1 | grep -oE '\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' | tr '][,' '  ')
