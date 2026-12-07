@@ -221,6 +221,31 @@ def append_glass(root, repo):
     css.write_bytes(original + block.read_bytes())
 
 
+# M1-integration: the Glass shell is loaded by one extra injection in i51.onPageFinished, right after
+# playlist_sort.js, with the same g9.e + evaluateJavascript pattern as the existing injections.
+SHELL = "melodix-sd129/glass/native_ui_shell.js"
+SHELL_SHA256 = "1bbcb85ee67220109161939107e4daab227cb103c99dfda05d96d4d6368ecfdb"
+SHELL_LOAD = """    const-string v1, "native_ui_shell.js"
+    invoke-static {v1}, Lg9;->e(Ljava/lang/String;)Ljava/lang/String;
+    move-result-object v1
+    invoke-virtual {v0, v1, v9}, Landroid/webkit/WebView;->evaluateJavascript(Ljava/lang/String;Landroid/webkit/ValueCallback;)V
+"""
+
+
+def inject_shell(root, repo):
+    src = repo / SHELL
+    if sha(src) != SHELL_SHA256:
+        raise SystemExit("Glass shell is not the reviewed version")
+    shutil.copyfile(src, root / "assets/native_ui_shell.js")
+    path = root / "smali/i51.smali"
+    text = path.read_text(encoding="utf-8")
+    lines = text.splitlines(keepends=True)
+    start = lines.index('    const-string v1, "playlist_sort.js"\n')
+    end = next(i for i in range(start, len(lines)) if "evaluateJavascript(Ljava/lang/String;Landroid/webkit/ValueCallback;)V" in lines[i])
+    lines.insert(end + 1, SHELL_LOAD)
+    path.write_text("".join(lines), encoding="utf-8")
+
+
 def roundtrip_fix(root):
     def attrs(t):
         if any(f'name="{n}"' in t for n in ROUNDTRIP_ATTRS):
@@ -252,6 +277,7 @@ def main():
     melodix_data_names(root)
     branding(root, repo)
     append_glass(root, repo)
+    inject_shell(root, repo)
     print(f"M0 prepared: {PREVIEW} versionCode {code} from SpotiDuck 1.2.9 ({SOURCE_APK_SHA256[:12]})")
 
 

@@ -243,10 +243,43 @@ def check_css(ref, cand, errors):
             errors.append(f"{CSS}: the Glass block changes the player layout ({' '.join(sel.split())[:60]})")
 
 
+# M1-integration: one injection in i51.onPageFinished, right after playlist_sort.js, and the reviewed shell asset.
+I51 = "smali/i51.smali"
+SHELL_ASSET = "assets/native_ui_shell.js"
+SHELL_SHA256 = "1bbcb85ee67220109161939107e4daab227cb103c99dfda05d96d4d6368ecfdb"
+PLAYLIST_LINE = '    const-string v1, "playlist_sort.js"'
+EVAL_LINE = "evaluateJavascript(Ljava/lang/String;Landroid/webkit/ValueCallback;)V"
+SHELL_LOAD = [
+    '    const-string v1, "native_ui_shell.js"',
+    "    invoke-static {v1}, Lg9;->e(Ljava/lang/String;)Ljava/lang/String;",
+    "    move-result-object v1",
+    "    invoke-virtual {v0, v1, v9}, Landroid/webkit/WebView;->evaluateJavascript(Ljava/lang/String;Landroid/webkit/ValueCallback;)V",
+]
+SHELL_FORBIDDEN = re.compile(r"actPlayPause|__sfTogglePlayback|actSeek|actSkip|control-button-playpause|window\.playing\s*=")
+
+
+def check_i51(ref, cand, errors):
+    """cand must be ref with SHELL_LOAD inserted right after the evaluateJavascript that follows playlist_sort.js."""
+    r, c = lines(ref), lines(cand)
+    start = r.index(PLAYLIST_LINE.strip())
+    end = next(i for i in range(start, len(r)) if EVAL_LINE in r[i])
+    load = [l.strip() for l in SHELL_LOAD]
+    if c != r[:end + 1] + load + r[end + 1:]:
+        errors.append("smali/i51.smali: differs from SpotiDuck 1.2.9 by more than the reviewed shell injection")
+
+
+def check_shell(data, errors):
+    if sha(data) != SHELL_SHA256:
+        errors.append(f"{SHELL_ASSET}: not the reviewed Glass shell (sha {sha(data)})")
+    code = re.sub(r"//[^\n]*", "", data.decode("utf-8"))
+    if SHELL_FORBIDDEN.search(code):
+        errors.append(f"{SHELL_ASSET}: the shell touches playback or window.playing")
+
+
 def verify(mode, ref_root, cand_root, repo):
     errors, identical = [], 0
     ref, cand = files(ref_root), files(cand_root)
-    expected_new = {"res/drawable-nodpi/melodix_launcher_foreground.webp"}
+    expected_new = {"res/drawable-nodpi/melodix_launcher_foreground.webp", SHELL_ASSET}
     if set(cand) - set(ref) != expected_new or set(ref) - set(cand):
         errors.append(f"file set: unexpected new {sorted(set(cand) - set(ref) - expected_new)[:10]} missing {sorted(set(ref) - set(cand))[:10]}")
     for rel in sorted(set(ref) & set(cand)):
@@ -263,6 +296,9 @@ def verify(mode, ref_root, cand_root, repo):
             check_public(r.decode(), c.decode(), errors)
         elif rel in ICON_BYTES or rel in ICON_XML or rel == "assets/adblock_hosts.txt":
             pass  # checked below against the repository / protected digests
+        elif rel == I51:
+            check_i51(r.decode(), c.decode(), errors)
+            identical += 1
         elif rel == CSS:
             check_css(r, c, errors)
             identical += 1
@@ -283,6 +319,8 @@ def verify(mode, ref_root, cand_root, repo):
     for rel in ENGINE:
         if rel not in cand or norm(rel, ref[rel].read_bytes()) != strip_defaults(rel, cand[rel].read_bytes()):
             errors.append(f"ENGINE {rel}: not identical to SpotiDuck 1.2.9")
+    if SHELL_ASSET in cand:
+        check_shell(cand[SHELL_ASSET].read_bytes(), errors)
     if b'"actPlayPause(true);"' not in cand.get("smali/gf1.smali", Path("/dev/null")).read_bytes():
         errors.append("smali/gf1.smali is not the MediaSession callback any more")
     yml = (cand_root / "apktool.yml").read_text(encoding="utf-8")

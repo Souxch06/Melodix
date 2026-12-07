@@ -65,6 +65,10 @@ MUTANTS = {
     "original SpotiDuck css rule changed": lambda r: edit(r / "assets/css_hacks.css", "display: none !important;", "display: block !important;"),
     "Glass block altered": lambda r: append(r / "assets/css_hacks.css", b"/* extra */\n"),
     "Glass block hides an element": lambda r: append(r / "assets/css_hacks.css", b".mel-x{display:none}\n"),
+    # M1-integration: the i51 injection and the shell asset, nothing else.
+    "shell injection asset name changed": lambda r: edit(r / "smali/i51.smali", '"native_ui_shell.js"', '"native_ui_shel.js"'),
+    "extra instruction in i51": lambda r: edit(r / "smali/i51.smali", "sput-boolean v8, Lcom/melodix/music/AppSingleton;->D:Z", "sput-boolean v7, Lcom/melodix/music/AppSingleton;->D:Z"),
+    "shell with a playback command": lambda r: append(r / "assets/native_ui_shell.js", b"\nactPlayPause(true);\n"),
     "player layout rule re-added": lambda r: append(r / "assets/css_hacks.css", b"\n#sf-fs-player{display:flex !important;flex-direction:column !important}\n"),
 }
 SKIPPED_STEPS = {
