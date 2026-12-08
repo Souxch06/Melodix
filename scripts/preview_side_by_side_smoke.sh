@@ -267,6 +267,13 @@ tour navigate https://open.spotify.com/ > /dev/null; sleep 25
 adb exec-out screencap -p > "$out/native-home.png"
 adb exec-out uiautomator dump /dev/tty > "$out/ui-native-home.xml" 2>/dev/null || true
 echo "native home texts: $(grep -oE 'text="[^"]+"' "$out/ui-native-home.xml" | head -40 | tr '\n' ' ')" >> "$out/result.txt"
+# Wait for the native home to load Spotify's content before leaving it (a tab opened on a home that has not loaded
+# shows an empty page and the search check then has nothing to read).
+for try in $(seq 1 12); do
+  adb exec-out uiautomator dump /dev/tty > "$out/ui-home-wait.xml" 2>/dev/null || true
+  grep -q 'pas encore charg' "$out/ui-home-wait.xml" 2>/dev/null || break
+  sleep 5
+done
 if native_tap "Rechercher"; then sleep 8; adb exec-out screencap -p > "$out/native-search.png"; echo "native tab Rechercher: url $(tour state | grep -oE '"url":"[^"]*"')" >> "$out/result.txt"; fi
 # Native search: type a real query into the native field; results must come from Spotify's own search page.
 dismiss_anr
