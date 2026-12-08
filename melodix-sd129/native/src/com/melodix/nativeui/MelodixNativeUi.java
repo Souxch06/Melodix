@@ -78,6 +78,9 @@ public final class MelodixNativeUi {
     private TextView libraryStatus;
     private int libToken;
     private boolean detailOpen;
+    // True only after the user asks to log in: until then a WebView left on the login domain (after a restart) goes back to Spotify home, and the native home shows.
+    private boolean loginRequested;
+    private boolean homeRequested;
     private String detailHref = "";
     private boolean detailFromSearch;
     private boolean detailFromHome;
@@ -927,7 +930,21 @@ public final class MelodixNativeUi {
                 if (s != null) {
                     // Off open.spotify.com (login, accounts, challenges) the official page alone: the WebView shows,
                     // the native layer hides. On open.spotify.com, showWeb decides; tick never toggles it back.
-                    if (!"open.spotify.com".equals(s.optString("host"))) showWeb(true);
+                    String host = s.optString("host");
+                    if (!"open.spotify.com".equals(host)) {
+                        if (loginRequested) {
+                            showWeb(true);
+                        } else {
+                            // Restarted on the login domain without a login asked: the native home stays, and the hidden
+                            // WebView loads Spotify home once, where a saved session signs in by itself.
+                            showWeb(false);
+                            WebView wv = web();
+                            if (wv != null && !homeRequested) { homeRequested = true; wv.loadUrl("https://open.spotify.com/"); }
+                        }
+                    } else {
+                        homeRequested = false;
+                        loginRequested = false;
+                    }
                     updateMini(s);
                     String path = s.optString("path", "");
                     // Back to Spotify's home (Android back, a link): the native Home comes back.
@@ -982,6 +999,7 @@ public final class MelodixNativeUi {
             b.setPadding(dp(28), dp(14), dp(28), dp(14));
             b.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
+                    loginRequested = true;
                     showWeb(true); // the official Spotify login page, in the WebView
                     js("(function(){var b=document.querySelector('[data-testid=\"login-button\"]');if(b)b.click();})()", null);
                 }
