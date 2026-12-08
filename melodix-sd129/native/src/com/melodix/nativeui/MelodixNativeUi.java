@@ -513,8 +513,19 @@ public final class MelodixNativeUi {
         return row;
     }
 
+    // The full player slides up from the mini-player and back down, as in Spotify Android.
     private void showFull(boolean show) {
-        fullPane.setVisibility(show ? View.VISIBLE : View.GONE);
+        float h = root.getHeight() > 0 ? root.getHeight() : dp(800);
+        fullPane.animate().cancel();
+        if (show) {
+            fullPane.setTranslationY(h);
+            fullPane.setVisibility(View.VISIBLE);
+            fullPane.animate().translationY(0f).setDuration(250).start();
+        } else if (fullPane.getVisibility() == View.VISIBLE) {
+            fullPane.animate().translationY(h).setDuration(200).withEndAction(new Runnable() {
+                @Override public void run() { fullPane.setVisibility(View.GONE); fullPane.setTranslationY(0f); }
+            }).start();
+        }
     }
 
     // Full-screen player: cover, title, artist, progress, play/pause, previous and next through SpotiDuck's own commands.
