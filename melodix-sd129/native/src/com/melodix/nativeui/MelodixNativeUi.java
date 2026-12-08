@@ -119,6 +119,7 @@ public final class MelodixNativeUi {
                     @Override public Object invoke(Object proxy, java.lang.reflect.Method m, Object[] args) throws Throwable {
                         if ("dispatchKeyEvent".equals(m.getName()) && args != null && args[0] instanceof KeyEvent) {
                             KeyEvent e = (KeyEvent) args[0];
+                            if (e.getKeyCode() == KeyEvent.KEYCODE_BACK) android.util.Log.i("MelodixNativeUi", "back action=" + e.getAction() + " detailOpen=" + detailOpen + " fullPane=" + (fullPane != null));
                             if (e.getKeyCode() == KeyEvent.KEYCODE_BACK && e.getAction() == KeyEvent.ACTION_UP && fullPane != null && handleBack()) return Boolean.TRUE;
                         }
                         try { return m.invoke(original, args); }
@@ -788,6 +789,7 @@ public final class MelodixNativeUi {
 
     // Playlist / album detail, native: Spotify's own page is loaded in the hidden WebView and its real tracks are read.
     private boolean handleBack() {
+        android.util.Log.i("MelodixNativeUi", "handleBack detailOpen=" + detailOpen);
         if (fullPane.getVisibility() == View.VISIBLE) { showFull(false); return true; }
         if (settingsPane.getVisibility() == View.VISIBLE) { showSettings(false); return true; }
         if (detailOpen) {
