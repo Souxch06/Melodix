@@ -581,6 +581,18 @@ public final class MelodixNativeUi {
                     back.setClickable(true);
                     back.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View x) { loadLibrary(); } });
                     libraryRows.addView(back, 0);
+                    // Play the open playlist or album with Spotify's own play button in the hidden page (real playback, same engine).
+                    TextView play = text("\u25B6  Lire", 15, 0xff121212, true);
+                    play.setGravity(Gravity.CENTER);
+                    play.setPadding(dp(24), dp(10), dp(24), dp(10));
+                    play.setBackground(round(0xff1ed760, 24));
+                    play.setClickable(true);
+                    play.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View x) {
+                        js("(function(){var b=document.querySelector('[data-testid=play-button]');if(b){b.click();return 'ok';}return 'no-play-button';})()", null);
+                    } });
+                    LinearLayout.LayoutParams pp = new LinearLayout.LayoutParams(-2, -2);
+                    pp.leftMargin = dp(16); pp.bottomMargin = dp(12);
+                    libraryRows.addView(play, 1, pp);
                     libraryStatus.setText("");
                     return;
                 }
