@@ -76,6 +76,7 @@ public final class MelodixNativeUi {
     private TextView libraryStatus;
     private int libToken;
     private boolean detailOpen;
+    private String detailHref = "";
     private LinearLayout settingsPane;
     private LinearLayout fullPane;
     private ImageView fullArt;
@@ -668,9 +669,19 @@ public final class MelodixNativeUi {
         LinearLayout p = new LinearLayout(activity);
         p.setOrientation(LinearLayout.VERTICAL);
         p.setBackgroundColor(BG);
+        LinearLayout head = new LinearLayout(activity);
+        head.setGravity(Gravity.CENTER_VERTICAL);
         TextView title = text("Biblioth\u00e8que", 22, TEXT, true);
         title.setPadding(0, dp(8), 0, dp(12));
-        p.addView(title);
+        head.addView(title, new LinearLayout.LayoutParams(0, -2, 1f));
+        TextView refresh = text("Actualiser", 14, TEXT, true);
+        refresh.setPadding(dp(12), dp(8), dp(4), dp(8));
+        refresh.setClickable(true);
+        refresh.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
+            if (detailOpen && !detailHref.isEmpty()) openDetail(detailHref); else loadLibrary();
+        } });
+        head.addView(refresh);
+        p.addView(head);
         libraryStatus = text("", 14, SUBDUED, false);
         libraryStatus.setSingleLine(false);
         p.addView(libraryStatus);
@@ -718,6 +729,7 @@ public final class MelodixNativeUi {
 
     private void openDetail(final String href) {
         detailOpen = true;
+        detailHref = href;
         final int tok = ++libToken;
         libraryRows.removeAllViews();
         libraryStatus.setText("Chargement\u2026");
