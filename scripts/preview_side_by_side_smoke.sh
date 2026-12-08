@@ -321,6 +321,7 @@ adb exec-out uiautomator dump /dev/tty > "$out/ui-canvas-after-tap.xml" 2>/dev/n
 echo "canvas state after tap: $(grep -oE 'text="(Activé|Désactivé)[^"]*"' "$out/ui-canvas-after-tap.xml" | head -1)" >> "$out/result.txt"
 # Restart: the switch must come back with the state set before the app is killed (read from the real preference).
 before_restart=$(grep -oE 'text="(Activé|Désactivé)[^"]*"' "$out/ui-canvas-after-tap.xml" | head -1)
+adb shell log -t melodix-smoke "EXPECTED_STOP $pkg"
 adb shell am force-stop "$pkg"; sleep 2
 adb shell monkey -p "$pkg" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; sleep 20
 if native_tap "Paramètres"; then sleep 4; adb exec-out uiautomator dump /dev/tty > "$out/ui-canvas-after-restart.xml" 2>/dev/null || true; fi
