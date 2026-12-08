@@ -75,6 +75,7 @@ public final class MelodixNativeUi {
     private LinearLayout libraryPane, libraryRows;
     private TextView libraryStatus;
     private int libToken;
+    private LinearLayout settingsPane;
     private LinearLayout fullPane;
     private ImageView fullArt;
     private TextView fullTitle, fullArtist;
@@ -156,6 +157,9 @@ public final class MelodixNativeUi {
         fullPane.setVisibility(View.GONE);
         root.addView(fullPane, new FrameLayout.LayoutParams(-1, -1)); // above the bar: the full player covers the screen
         mini.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { showFull(true); } });
+        settingsPane = buildSettingsPane();
+        settingsPane.setVisibility(View.GONE);
+        root.addView(settingsPane, new FrameLayout.LayoutParams(-1, -1));
         final View bottomView = bottom;
         root.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
             @Override public WindowInsets onApplyWindowInsets(View v, WindowInsets in) {
@@ -270,13 +274,6 @@ public final class MelodixNativeUi {
         LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(-1, dp(2));
         tp.leftMargin = dp(8); tp.rightMargin = dp(8);
         mini.addView(track, tp);
-        mini.setOnClickListener(new View.OnClickListener() {
-            // Opens SpotiDuck's own full-screen player (its now-playing widget), until the native player exists.
-            @Override public void onClick(View v) {
-                showWeb(true);
-                js("(function(){var e=document.querySelector('[data-testid=\"now-playing-widget\"],[data-testid=\"cover-art-image\"]');if(e)e.click();})()", null);
-            }
-        });
         FrameLayout wrap = new FrameLayout(activity);
         wrap.setPadding(dp(8), 0, dp(8), 0);
         wrap.addView(mini, new FrameLayout.LayoutParams(-1, -2));
@@ -364,6 +361,52 @@ public final class MelodixNativeUi {
      * show=false : écran natif Melodix → WebView réellement masquée (GONE, pas recouverte), couche native affichée.
      * The WebView itself is never destroyed or paused: playback keeps running underneath.
      */
+    private void showSettings(boolean show) {
+        settingsPane.setVisibility(show ? View.VISIBLE : View.GONE);
+    }
+
+    // Native settings: only what is real here (app identity read from the system) and the existing SpotiDuck preferences screen.
+    private LinearLayout buildSettingsPane() {
+        LinearLayout p = new LinearLayout(activity);
+        p.setOrientation(LinearLayout.VERTICAL);
+        p.setBackgroundColor(BG);
+        p.setPadding(dp(16), dp(8), dp(16), dp(24));
+        TextView back = text("\u2039  Retour", 15, TEXT, true);
+        back.setPadding(0, dp(8), 0, dp(12));
+        back.setClickable(true);
+        back.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { showSettings(false); } });
+        p.addView(back);
+        TextView title = text("R\u00e9glages", 22, TEXT, true);
+        title.setPadding(0, 0, 0, dp(16));
+        p.addView(title);
+        String version;
+        try {
+            version = activity.getPackageManager().getPackageInfo(activity.getPackageName(), 0).versionName;
+        } catch (android.content.pm.PackageManager.NameNotFoundException e) {
+            version = "inconnue";
+        }
+        p.addView(settingsRow("Version", version, null));
+        p.addView(settingsRow("Application", activity.getPackageName(), null));
+        p.addView(settingsRow("Pr\u00e9f\u00e9rences du moteur", "Proxy, bloqueur de publicit\u00e9s, lecture, veille", new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                activity.startActivity(new Intent().setClassName(activity, "com.melodix.music.SettingsActivity"));
+            }
+        }));
+        return p;
+    }
+
+    private LinearLayout settingsRow(String label, String value, View.OnClickListener onClick) {
+        LinearLayout row = new LinearLayout(activity);
+        row.setOrientation(LinearLayout.VERTICAL);
+        row.setPadding(0, dp(14), 0, dp(14));
+        row.addView(text(label, 16, TEXT, false));
+        TextView v = text(value, 13, SUBDUED, false);
+        v.setSingleLine(false);
+        row.addView(v);
+        if (onClick != null) { row.setClickable(true); row.setOnClickListener(onClick); }
+        return row;
+    }
+
     private void showFull(boolean show) {
         fullPane.setVisibility(show ? View.VISIBLE : View.GONE);
     }
@@ -763,7 +806,7 @@ public final class MelodixNativeUi {
         gear.setContentDescription("Paramètres");
         gear.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
-                activity.startActivity(new Intent().setClassName(activity, "com.melodix.music.SettingsActivity"));
+                showSettings(true);
             }
         });
         head.addView(gear, new LinearLayout.LayoutParams(dp(48), dp(48)));
