@@ -410,12 +410,38 @@ public final class MelodixNativeUi {
         }
         p.addView(settingsRow("Version", version, null));
         p.addView(settingsRow("Application", activity.getPackageName(), null));
+        // Canvas (SpotiDuck 1.2.9, DisableCanvas): the real switch is AndBridge.setCanvasDisabled, which sets the engine
+        // flag (AppSingleton.S) and persists the preference; its state is read from that same flag.
+        final TextView canvas = text("", 13, SUBDUED, false);
+        final LinearLayout canvasRow = (LinearLayout) settingsRow("Canvas", "", null);
+        canvasRow.setClickable(true);
+        canvasRow.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
+            boolean on = canvasDisabled();
+            js("window.AndBridge&&window.AndBridge.setCanvasDisabled(" + (!on) + ")", null);
+            main.postDelayed(new Runnable() { @Override public void run() { canvas.setText(canvasLabel()); } }, 600);
+        } });
+        canvas.setText(canvasLabel());
+        canvasRow.addView(canvas);
+        p.addView(canvasRow);
         p.addView(settingsRow("Pr\u00e9f\u00e9rences du moteur", "Proxy, bloqueur de publicit\u00e9s, lecture, veille", new View.OnClickListener() {
             @Override public void onClick(View v) {
                 activity.startActivity(new Intent().setClassName(activity, "com.melodix.music.SettingsActivity"));
             }
         }));
         return p;
+    }
+
+    // Reads the engine's own canvas flag (AppSingleton.S, public static in SpotiDuck 1.2.9). A missing field is a failure, not a default.
+    private static boolean canvasDisabled() {
+        try {
+            return Class.forName("com.melodix.music.AppSingleton").getField("S").getBoolean(null);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException("AppSingleton.S not readable: the engine changed", e);
+        }
+    }
+
+    private String canvasLabel() {
+        return canvasDisabled() ? "D\u00e9sactiv\u00e9 (moteur SpotiDuck)" : "Activ\u00e9 (moteur SpotiDuck)";
     }
 
     private LinearLayout settingsRow(String label, String value, View.OnClickListener onClick) {
