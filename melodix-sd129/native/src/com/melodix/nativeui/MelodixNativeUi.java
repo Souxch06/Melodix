@@ -369,6 +369,9 @@ public final class MelodixNativeUi {
 
     private void selectTab(String t) {
         tab = t;
+        detailOpen = false; // a tab change leaves any open detail: back must not return to it
+        detailFromSearch = false;
+        detailFromHome = false;
         paintNav();
         if (TAB_HOME.equals(t)) { navigate("/"); showWeb(false); }
         else if (TAB_SEARCH.equals(t)) { showWeb(false); logSearchLayout("tab"); }
