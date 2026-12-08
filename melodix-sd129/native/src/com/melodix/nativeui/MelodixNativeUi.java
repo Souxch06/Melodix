@@ -78,6 +78,7 @@ public final class MelodixNativeUi {
     private boolean detailOpen;
     private String detailHref = "";
     private boolean detailFromSearch;
+    private boolean detailFromHome;
     private double fullDur;
     private LinearLayout settingsPane;
     private LinearLayout fullPane;
@@ -746,6 +747,10 @@ public final class MelodixNativeUi {
                 detailFromSearch = false;
                 libraryPane.setVisibility(View.GONE);
                 searchPane.setVisibility(View.VISIBLE);
+            } else if (detailFromHome) { // back to the home page the user came from
+                detailFromHome = false;
+                libraryPane.setVisibility(View.GONE);
+                pageArea.setVisibility(View.VISIBLE);
             } else loadLibrary();
             return true;
         }
@@ -757,6 +762,8 @@ public final class MelodixNativeUi {
         detailOpen = true;
         detailHref = href;
         detailFromSearch = TAB_SEARCH.equals(tab) && searchPane.getVisibility() == View.VISIBLE;
+        detailFromHome = TAB_HOME.equals(tab) && pageArea.getVisibility() == View.VISIBLE;
+        pageArea.setVisibility(View.GONE);
         // The detail is shown in the library pane; from the search, it covers the results.
         searchPane.setVisibility(View.GONE);
         libraryPane.setVisibility(View.VISIBLE);
@@ -967,7 +974,7 @@ public final class MelodixNativeUi {
             t.setPadding(dp(8), 0, dp(8), 0);
             tile.addView(t, new LinearLayout.LayoutParams(0, -2, 1f));
             load(art, p.optString("i"), 56);
-            tile.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { open(p.optString("h")); } });
+            tile.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { openNative(p.optString("h")); } });
             LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(0, -1, 1f);
             if (i % 2 == 0) tp.rightMargin = dp(8);
             line.addView(tile, tp);
@@ -1012,7 +1019,7 @@ public final class MelodixNativeUi {
                 card.addView(st, sp);
             }
             load(art, it.optString("i"), 150);
-            card.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { open(it.optString("h")); } });
+            card.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { openNative(it.optString("h")); } });
             LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(-2, -2);
             cp.rightMargin = dp(12);
             row.addView(card, cp);
@@ -1023,6 +1030,13 @@ public final class MelodixNativeUi {
     }
 
     /** Pages not migrated yet: Spotify's page through its own link, shown under the native bars. */
+    // Albums, playlists and artists open in the native detail; a track page has no native detail yet, so it stays on Spotify's page.
+    private void openNative(String href) {
+        if (href == null || href.isEmpty()) return;
+        if (href.startsWith("/track/")) { open(href); return; }
+        openDetail(href);
+    }
+
     private void open(String href) {
         if (href == null || href.isEmpty()) return;
         navigate(href);
