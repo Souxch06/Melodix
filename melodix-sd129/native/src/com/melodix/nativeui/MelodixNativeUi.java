@@ -234,6 +234,14 @@ public final class MelodixNativeUi {
         miniPlay.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { js("window.actPlayPause&&window.actPlayPause(null)", null); }
         });
+        // Previous track: the real SpotiDuck command (window.actSkipBack); same glyph as next, turned 180 degrees.
+        NextIcon prev = new NextIcon(activity);
+        prev.setRotation(180f);
+        prev.setContentDescription("Pr\u00e9c\u00e9dent");
+        prev.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { js("window.actSkipBack&&window.actSkipBack()", null); }
+        });
+        row.addView(prev, new LinearLayout.LayoutParams(dp(48), dp(48)));
         // Touch target 48dp around a 40dp play glyph (mini_primary_button_size 40dp [res]).
         row.addView(miniPlay, new LinearLayout.LayoutParams(dp(48), dp(48)));
         // Next track: the real SpotiDuck command (window.actSkipForward), 24dp glyph (mini_secondary_button_size [res]).
