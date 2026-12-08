@@ -390,6 +390,7 @@ public final class MelodixNativeUi {
 
     private void selectTab(String t) {
         tab = t;
+        android.util.Log.i("MelodixNativeUi", "selectTab resets detailOpen t=" + t);
         detailOpen = false; // a tab change leaves any open detail: back must not return to it
         detailFromSearch = false;
         detailFromHome = false;
@@ -765,6 +766,7 @@ public final class MelodixNativeUi {
     }
 
     private void loadLibrary() {
+        android.util.Log.i("MelodixNativeUi", "loadLibrary resets detailOpen");
         detailOpen = false;
         final int tok = ++libToken;
         libraryRows.removeAllViews();
@@ -780,6 +782,7 @@ public final class MelodixNativeUi {
                 JSONObject o = parse(v);
                 JSONArray a = o == null ? null : o.optJSONArray("items");
                 if (a != null && a.length() > 0) { renderRows(libraryRows, a); libraryStatus.setText(""); return; }
+                android.util.Log.i("MelodixNativeUi", "pollLibrary empty resets detailOpen n=" + n);
                 detailOpen = false;
                 if (n < 12) main.postDelayed(new Runnable() { @Override public void run() { pollLibrary(tok, n + 1); } }, 1000);
                 else libraryStatus.setText("Aucun contenu de biblioth\u00e8que lu depuis Spotify (d\u00e9lai d\u00e9pass\u00e9).");
@@ -812,6 +815,7 @@ public final class MelodixNativeUi {
     private void openDetail(final String href) {
         root.requestFocus(); // the Android back key reaches the native layer only while it holds the focus
         detailOpen = true;
+        android.util.Log.i("MelodixNativeUi", "openDetail set true href=" + href);
         detailHref = href;
         detailFromSearch = TAB_SEARCH.equals(tab) && searchPane.getVisibility() == View.VISIBLE;
         detailFromHome = TAB_HOME.equals(tab) && pageArea.getVisibility() == View.VISIBLE;
