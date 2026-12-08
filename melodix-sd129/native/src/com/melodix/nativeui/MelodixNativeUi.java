@@ -734,6 +734,15 @@ public final class MelodixNativeUi {
                     LinearLayout.LayoutParams pp = new LinearLayout.LayoutParams(-2, -2);
                     pp.leftMargin = dp(16); pp.bottomMargin = dp(12);
                     libraryRows.addView(play, 1, pp);
+                    String head = o.optString("image", "");
+                    if (!head.isEmpty()) {
+                        ImageView hero = new ImageView(activity);
+                        hero.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                        load(hero, head, 200);
+                        LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(dp(200), dp(200));
+                        hp.leftMargin = dp(16); hp.bottomMargin = dp(8);
+                        libraryRows.addView(hero, 1, hp); // under Retour, above the play button
+                    }
                     libraryStatus.setText("");
                     return;
                 }
@@ -755,7 +764,8 @@ public final class MelodixNativeUi {
             + "var card=a.closest('[data-encore-id=card]')||a.closest('[role=row]')||a.parentElement;"
             + "var lines=card?card.innerText.split('\\n').map(function(x){return x.trim()}).filter(Boolean):[];"
             + "var img=card&&card.querySelector('img');al.push({h:h,t:lines[0]||a.textContent.trim(),s:lines[1]||'',i:img?img.src:''});});"
-            + "var h1=document.querySelector('main h1');return JSON.stringify({path:location.pathname,name:h1?h1.textContent.trim():'',items:out,albums:al});})()";
+            + "var h1=document.querySelector('main h1');var hi=document.querySelector('main img[src^=\"https://\"]');"
+            + "return JSON.stringify({path:location.pathname,name:h1?h1.textContent.trim():'',image:hi?hi.src:'',items:out,albums:al});})()";
 
     // Playlists, albums and artists listed on Spotify's library page (link, title, subtitle, cover); nothing invented.
     private static final String LIBRARY_JS = "(function(){var seen={},out=[];document.querySelectorAll('main a[href]').forEach(function(a){"
