@@ -72,6 +72,9 @@ public final class MelodixNativeUi {
     private EditText searchInput;
     private TextView searchStatus;
     private int searchToken;
+    private LinearLayout libraryPane, libraryRows;
+    private TextView libraryStatus;
+    private int libToken;
     private LinearLayout mini;
     private ImageView miniArt;
     private TextView miniTitle, miniArtist;
@@ -127,6 +130,9 @@ public final class MelodixNativeUi {
         searchPane = buildSearchPane();
         searchPane.setVisibility(View.GONE);
         root.addView(searchPane, new FrameLayout.LayoutParams(-1, -1));
+        libraryPane = buildLibraryPane();
+        libraryPane.setVisibility(View.GONE);
+        root.addView(libraryPane, new FrameLayout.LayoutParams(-1, -1));
 
         // Bottom gradient under the mini-player and the bar (Spotify MainLayout bottom_gradient).
         View fade = new View(activity);
@@ -170,6 +176,7 @@ public final class MelodixNativeUi {
     private void pageAreaTop(int top) {
         if (homeContent != null) homeContent.setPadding(0, top + dp(8), 0, dp(170));
         if (searchPane != null) searchPane.setPadding(dp(16), top + dp(8), dp(16), 0);
+        if (libraryPane != null) libraryPane.setPadding(dp(16), top + dp(8), dp(16), 0);
     }
 
     private TextView text(String s, float sp, int color, boolean bold) {
@@ -320,7 +327,8 @@ public final class MelodixNativeUi {
         paintNav();
         if (TAB_HOME.equals(t)) { navigate("/"); showWeb(false); }
         else if (TAB_SEARCH.equals(t)) { showWeb(false); logSearchLayout("tab"); }
-        else { navigate("/collection"); showWeb(true); } // not migrated yet: Spotify page
+        else if (TAB_LIBRARY.equals(t)) { showWeb(false); loadLibrary(); }
+        else { showWeb(true); }
     }
 
     /**
@@ -344,6 +352,7 @@ public final class MelodixNativeUi {
         // SpotiDuck's own top-right button (btnSettings) sits outside the WebView container: hide it under the native layer.
         View bs = activity.findViewById(activity.getResources().getIdentifier("btnSettings", "id", activity.getPackageName()));
         if (bs != null) bs.setVisibility(show ? View.VISIBLE : View.GONE);
+        if (libraryPane != null) libraryPane.setVisibility(!show && TAB_LIBRARY.equals(tab) ? View.VISIBLE : View.GONE);
         if (searchPane != null) {
             searchPane.setVisibility(!show && TAB_SEARCH.equals(tab) ? View.VISIBLE : View.GONE);
             searchPane.requestLayout(); // a pane that was GONE measures 0x0 until a layout pass runs
@@ -480,8 +489,10 @@ public final class MelodixNativeUi {
         } catch (Exception e) { return null; }
     }
 
-    private void renderSearch(JSONArray a) {
-        searchResults.removeAllViews();
+    private void renderSearch(JSONArray a) { renderRows(searchResults, a); }
+
+    private void renderRows(LinearLayout box, JSONArray a) {
+        box.removeAllViews();
         for (int i = 0; i < a.length(); i++) {
             JSONObject r = a.optJSONObject(i);
             if (r == null) continue;
@@ -502,9 +513,60 @@ public final class MelodixNativeUi {
             row.addView(col, cp);
             row.setClickable(true);
             row.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { open(href); } });
-            searchResults.addView(row, new LinearLayout.LayoutParams(-1, -2));
+            box.addView(row, new LinearLayout.LayoutParams(-1, -2));
         }
     }
+
+    // ---------------------------------------------------------------- Library (Spotify's own /collection page, read from the hidden WebView)
+    private LinearLayout buildLibraryPane() {
+        LinearLayout p = new LinearLayout(activity);
+        p.setOrientation(LinearLayout.VERTICAL);
+        p.setBackgroundColor(BG);
+        TextView title = text("Biblioth\u00e8que", 22, TEXT, true);
+        title.setPadding(0, dp(8), 0, dp(12));
+        p.addView(title);
+        libraryStatus = text("", 14, SUBDUED, false);
+        libraryStatus.setSingleLine(false);
+        p.addView(libraryStatus);
+        libraryRows = new LinearLayout(activity);
+        libraryRows.setOrientation(LinearLayout.VERTICAL);
+        libraryRows.setPadding(0, 0, 0, dp(170));
+        ScrollView sc = new ScrollView(activity);
+        sc.setVerticalScrollBarEnabled(false);
+        sc.addView(libraryRows, new ScrollView.LayoutParams(-1, -2));
+        p.addView(sc, new LinearLayout.LayoutParams(-1, 0, 1f));
+        return p;
+    }
+
+    private void loadLibrary() {
+        final int tok = ++libToken;
+        libraryRows.removeAllViews();
+        libraryStatus.setText("Chargement de la biblioth\u00e8que\u2026");
+        navigate("/collection");
+        main.postDelayed(new Runnable() { @Override public void run() { pollLibrary(tok, 0); } }, 2500);
+    }
+
+    private void pollLibrary(final int tok, final int n) {
+        js(LIBRARY_JS, new ValueCallback<String>() {
+            @Override public void onReceiveValue(String v) {
+                if (tok != libToken) return;
+                JSONObject o = parse(v);
+                JSONArray a = o == null ? null : o.optJSONArray("items");
+                if (a != null && a.length() > 0) { renderRows(libraryRows, a); libraryStatus.setText(""); return; }
+                if (n < 12) main.postDelayed(new Runnable() { @Override public void run() { pollLibrary(tok, n + 1); } }, 1000);
+                else libraryStatus.setText("Aucun contenu de biblioth\u00e8que lu depuis Spotify (d\u00e9lai d\u00e9pass\u00e9).");
+            }
+        });
+    }
+
+    // Playlists, albums and artists listed on Spotify's library page (link, title, subtitle, cover); nothing invented.
+    private static final String LIBRARY_JS = "(function(){var seen={},out=[];document.querySelectorAll('main a[href]').forEach(function(a){"
+            + "var h=(a.getAttribute('href')||'').split('?')[0];if(!/^\\/(playlist|album|artist)\\//.test(h)||seen[h]||out.length>=60)return;seen[h]=1;"
+            + "var card=a.closest('[data-encore-id=card]')||a.closest('[role=row]')||a.parentElement;"
+            + "var lines=card?card.innerText.split('\\n').map(function(x){return x.trim()}).filter(Boolean):[];"
+            + "var img=card&&card.querySelector('img');var t=lines[0]||a.textContent.trim();var k=t+'|'+(lines[1]||'');if(seen[k])return;seen[k]=1;"
+            + "out.push({h:h,t:t,s:lines[1]||'',i:img?img.src:''});});"
+            + "return JSON.stringify({path:location.pathname,items:out});})()";
 
     // Spotify's own search page: result cards with their link, title, subtitle and cover (read only, nothing invented).
     private static final String SEARCH_JS = "(function(){var seen={},out=[];document.querySelectorAll('main a[href]').forEach(function(a){"
