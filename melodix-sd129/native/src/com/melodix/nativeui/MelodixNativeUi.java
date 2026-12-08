@@ -762,6 +762,7 @@ public final class MelodixNativeUi {
     }
 
     private void openDetail(final String href) {
+        root.requestFocus(); // the Android back key reaches the native layer only while it holds the focus
         detailOpen = true;
         detailHref = href;
         detailFromSearch = TAB_SEARCH.equals(tab) && searchPane.getVisibility() == View.VISIBLE;
