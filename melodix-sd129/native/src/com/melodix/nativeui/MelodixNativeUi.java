@@ -953,6 +953,11 @@ public final class MelodixNativeUi {
                 }
             }
         });
+        // SpotiDuck's own top button (the waves logo, btnSettings) sits above the native home: hide it while the native layer shows.
+        if (root != null && root.getVisibility() == View.VISIBLE) {
+            View bs = activity.findViewById(activity.getResources().getIdentifier("btnSettings", "id", activity.getPackageName()));
+            if (bs != null) bs.setVisibility(View.GONE);
+        }
         if (pageArea != null && pageArea.getVisibility() == View.VISIBLE) {
             js(HOME_JS, new ValueCallback<String>() {
                 @Override public void onReceiveValue(String v) {
