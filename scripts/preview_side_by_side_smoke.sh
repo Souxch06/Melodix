@@ -331,9 +331,11 @@ for try in 1 2 3; do
   if native_tap "Paramètres"; then sleep 4; adb exec-out uiautomator dump /dev/tty > "$out/ui-canvas-after-restart.xml" 2>/dev/null || true; break; fi
   sleep 10
 done
+# The persisted engine flag is the proof: read it as root after the relaunch (the switch screen may not be reachable yet).
+restart_pref=$(adb shell "cat /data/data/com.melodix.music.preview/shared_prefs/*.xml 2>/dev/null" | tr -d '\r' | grep -o 'name="DisableCanvas"[^/]*' | head -1)
 after_restart=$(grep -oE 'text="(Activé|Désactivé)[^"]*"' "$out/ui-canvas-after-restart.xml" 2>/dev/null | head -1)
-echo "canvas after restart: before=${before_restart:-none} after=${after_restart:-none}" >> "$out/result.txt"
-if [ -z "$after_restart" ] || [ "$after_restart" != "$before_restart" ]; then restart_failed=1; echo "FAIL: Canvas state not kept across an app restart" >> "$out/result.txt"; fi
+echo "canvas after restart: switch=${after_restart:-none} pref=${restart_pref:-NOT FOUND} (before tap: ${before_restart:-none})" >> "$out/result.txt"
+if [ -z "$restart_pref" ] || ! echo "$restart_pref" | grep -q 'value="false"'; then restart_failed=1; echo "FAIL: DisableCanvas not kept across an app restart" >> "$out/result.txt"; fi
 back=$(grep -oE 'text="‹  Retour"[^>]*bounds="\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' "$out/ui-native-settings.xml" | grep -oE '\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' | head -1 | tr '][,' '  ')
 if [ -n "$back" ]; then read -r b1 c1 b2 c2 <<< "$back"; adb shell input tap $(( (b1 + b2) / 2 )) $(( (c1 + c2) / 2 )); sleep 3; fi
 adb exec-out uiautomator dump /dev/tty > "$out/ui-after-settings-back.xml" 2>/dev/null || true
