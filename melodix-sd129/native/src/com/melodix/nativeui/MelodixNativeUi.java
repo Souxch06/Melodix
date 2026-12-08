@@ -191,6 +191,7 @@ public final class MelodixNativeUi {
         if (homeContent != null) homeContent.setPadding(0, top + dp(8), 0, dp(170));
         if (searchPane != null) searchPane.setPadding(dp(16), top + dp(8), dp(16), 0);
         if (libraryPane != null) libraryPane.setPadding(dp(16), top + dp(8), dp(16), 0);
+        if (settingsPane != null) settingsPane.setPadding(dp(16), top + dp(8), dp(16), dp(24));
     }
 
     private TextView text(String s, float sp, int color, boolean bold) {
