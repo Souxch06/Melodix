@@ -35,6 +35,7 @@ import android.net.Uri;
 import android.view.KeyEvent;
 import android.view.Window;
 import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputMethodManager;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -814,6 +815,9 @@ public final class MelodixNativeUi {
 
     private void openDetail(final String href) {
         root.requestFocus(); // the Android back key reaches the native layer only while it holds the focus
+        // A search leaves the soft keyboard open: close it, so the first Back goes to the detail instead of the keyboard.
+        InputMethodManager imm = (InputMethodManager) activity.getSystemService(Context.INPUT_METHOD_SERVICE);
+        if (imm != null) imm.hideSoftInputFromWindow(root.getWindowToken(), 0);
         detailOpen = true;
         android.util.Log.i("MelodixNativeUi", "openDetail set true href=" + href);
         detailHref = href;
