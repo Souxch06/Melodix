@@ -297,7 +297,7 @@ echo "native detail texts: $(grep -oE 'text="[^"]{3,}"' "$out/ui-native-detail.x
 # Settings: the gear opens the native Réglages pane; it must show the system info and the link to SpotiDuck's preferences, and go back.
 dismiss_anr
 # Back to the native home first (no Android back here: it would leave the app from the home screen).
-adb shell input tap 540 2200; sleep 2
+native_tap "Accueil"; sleep 6
 gear=$(adb exec-out uiautomator dump /dev/tty 2>/dev/null | grep -oE 'content-desc="Paramètres"[^>]*bounds="\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' | grep -oE '\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' | head -1 | tr '][,' '  ')
 if [ -n "$gear" ]; then read -r g1 h1 g2 h2 <<< "$gear"; adb shell input tap $(( (g1 + g2) / 2 )) $(( (h1 + h2) / 2 )); sleep 4; else echo "settings: gear content-desc not found on home" >> "$out/result.txt"; fi
 adb exec-out screencap -p > "$out/native-settings.png"; adb exec-out uiautomator dump /dev/tty > "$out/ui-native-settings.xml" 2>/dev/null || true
