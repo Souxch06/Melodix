@@ -78,6 +78,7 @@ public final class MelodixNativeUi {
     private boolean detailOpen;
     private String detailHref = "";
     private boolean detailFromSearch;
+    private double fullDur;
     private LinearLayout settingsPane;
     private LinearLayout fullPane;
     private ImageView fullArt;
@@ -307,6 +308,7 @@ public final class MelodixNativeUi {
         miniPlay.setPlaying(playing);
         miniPlay.setContentDescription(playing ? "Pause" : "Lecture");
         double pos = s.optDouble("pos", 0), dur = s.optDouble("dur", 0);
+        fullDur = dur;
         View track = (View) miniProgress.getParent();
         int w = track.getWidth();
         ViewGroup.LayoutParams lp = miniProgress.getLayoutParams();
@@ -457,9 +459,20 @@ public final class MelodixNativeUi {
         fullProgress = new View(activity);
         fullProgress.setBackgroundColor(TEXT);
         track.addView(fullProgress, new FrameLayout.LayoutParams(0, -1));
-        LinearLayout.LayoutParams trl = new LinearLayout.LayoutParams(-1, dp(4));
-        trl.topMargin = dp(28);
-        p.addView(track, trl);
+        // Seek: a touch on the bar moves SpotiDuck's own progress control (window.actSeek) to that point of the track.
+        FrameLayout hit = new FrameLayout(activity); // 24dp touch area around the 4dp visible bar
+        hit.addView(track, new FrameLayout.LayoutParams(-1, dp(4), Gravity.CENTER_VERTICAL));
+        hit.setOnTouchListener(new View.OnTouchListener() {
+            @Override public boolean onTouch(View v, android.view.MotionEvent e) {
+                if (e.getAction() != android.view.MotionEvent.ACTION_UP || fullDur <= 0 || v.getWidth() <= 0) return true;
+                double f = Math.max(0, Math.min(1, e.getX() / v.getWidth()));
+                js("window.actSeek&&window.actSeek(" + (f * fullDur) + ")", null);
+                return true;
+            }
+        });
+        LinearLayout.LayoutParams trl = new LinearLayout.LayoutParams(-1, dp(24));
+        trl.topMargin = dp(16);
+        p.addView(hit, trl);
         LinearLayout controls = new LinearLayout(activity);
         controls.setGravity(Gravity.CENTER);
         controls.setPadding(0, dp(24), 0, 0);
