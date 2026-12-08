@@ -33,6 +33,7 @@ import android.widget.TextView;
 import android.widget.EditText;
 import android.net.Uri;
 import android.view.KeyEvent;
+import android.view.Window;
 import android.view.inputmethod.EditorInfo;
 
 import org.json.JSONArray;
@@ -105,6 +106,25 @@ public final class MelodixNativeUi {
         android.util.Log.i("MelodixNativeUi", "attach");
         final MelodixNativeUi ui = new MelodixNativeUi(a);
         a.getWindow().getDecorView().post(new Runnable() { @Override public void run() { ui.build(); ui.tick(); } });
+        ui.interceptBack();
+    }
+
+    // The Android back key reaches the window before any view, so the native back handling no longer depends on which view holds the focus.
+    private void interceptBack() {
+        final Window window = activity.getWindow();
+        final Window.Callback original = window.getCallback();
+        window.setCallback((Window.Callback) java.lang.reflect.Proxy.newProxyInstance(
+                Window.Callback.class.getClassLoader(), new Class<?>[] { Window.Callback.class },
+                new java.lang.reflect.InvocationHandler() {
+                    @Override public Object invoke(Object proxy, java.lang.reflect.Method m, Object[] args) throws Throwable {
+                        if ("dispatchKeyEvent".equals(m.getName()) && args != null && args[0] instanceof KeyEvent) {
+                            KeyEvent e = (KeyEvent) args[0];
+                            if (e.getKeyCode() == KeyEvent.KEYCODE_BACK && e.getAction() == KeyEvent.ACTION_UP && fullPane != null && handleBack()) return Boolean.TRUE;
+                        }
+                        try { return m.invoke(original, args); }
+                        catch (java.lang.reflect.InvocationTargetException ex) { throw ex.getCause(); }
+                    }
+                }));
     }
 
     private int dp(float v) { return Math.round(v * activity.getResources().getDisplayMetrics().density); }
