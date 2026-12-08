@@ -636,7 +636,7 @@ public final class MelodixNativeUi {
             }
         });
         p.addView(searchInput, new LinearLayout.LayoutParams(-1, dp(48)));
-        searchStatus = text("", 14, SUBDUED, false);
+        searchStatus = text("Recherchez un titre, un artiste, un album ou une playlist.", 14, SUBDUED, false);
         searchStatus.setSingleLine(false);
         searchStatus.setPadding(0, dp(16), 0, dp(8));
         p.addView(searchStatus);
@@ -786,10 +786,8 @@ public final class MelodixNativeUi {
                 JSONObject o = parse(v);
                 JSONArray a = o == null ? null : o.optJSONArray("items");
                 if (a != null && a.length() > 0) { renderRows(libraryRows, a); libraryStatus.setText(""); return; }
-                android.util.Log.i("MelodixNativeUi", "pollLibrary empty resets detailOpen n=" + n);
-                detailOpen = false;
                 if (n < 12) main.postDelayed(new Runnable() { @Override public void run() { pollLibrary(tok, n + 1); } }, 1000);
-                else libraryStatus.setText("Aucun contenu de biblioth\u00e8que lu depuis Spotify (d\u00e9lai d\u00e9pass\u00e9).");
+                else libraryStatus.setText("Votre biblioth\u00e8que est vide ou n\u2019est pas encore charg\u00e9e. Connectez-vous \u00e0 Spotify (\u00ab Se connecter \u00bb sur l\u2019accueil), puis actualisez.");
             }
         });
     }
