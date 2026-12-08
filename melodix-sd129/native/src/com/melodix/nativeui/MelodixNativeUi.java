@@ -449,12 +449,43 @@ public final class MelodixNativeUi {
         canvas.setText(canvasLabel());
         canvasRow.addView(canvas);
         p.addView(canvasRow);
-        p.addView(settingsRow("Pr\u00e9f\u00e9rences du moteur", "Proxy, bloqueur de publicit\u00e9s, lecture, veille", new View.OnClickListener() {
+        p.addView(settingsRow("Pr\u00e9f\u00e9rences du moteur", "Proxy, bloqueur de publicit\u00e9s, lecture automatique, veille, langue", new View.OnClickListener() {
             @Override public void onClick(View v) {
                 activity.startActivity(new Intent().setClassName(activity, "com.melodix.music.SettingsActivity"));
             }
         }));
+        // Spotify-style sections. Only the rows above are real. The others have no engine function behind them in this
+        // build, so they are shown as unavailable: no switch, no fake value.
+        p.addView(settingsSection("Lecture"));
+        p.addView(unavailableRow("Qualit\u00e9 audio"));
+        p.addView(unavailableRow("Lecture automatique"));
+        p.addView(settingsSection("Donn\u00e9es et stockage"));
+        p.addView(unavailableRow("\u00c9conomie de donn\u00e9es"));
+        p.addView(unavailableRow("Stockage"));
+        p.addView(settingsSection("Notifications et confidentialit\u00e9"));
+        p.addView(unavailableRow("Notifications"));
+        p.addView(unavailableRow("Confidentialit\u00e9"));
+        p.addView(settingsSection("Compte et appareils"));
+        p.addView(unavailableRow("Compte"));
+        p.addView(unavailableRow("Appareils"));
         return p;
+    }
+
+    private TextView settingsSection(String title) {
+        TextView t = text(title, 13, SUBDUED, true);
+        t.setPadding(0, dp(20), 0, dp(4));
+        return t;
+    }
+
+    // A row with no working function behind it: greyed out, explicitly unavailable, never a fake control.
+    private LinearLayout unavailableRow(String label) {
+        LinearLayout row = new LinearLayout(activity);
+        row.setOrientation(LinearLayout.VERTICAL);
+        row.setPadding(0, dp(14), 0, dp(14));
+        row.addView(text(label, 16, SUBDUED, false));
+        TextView v = text("Indisponible dans cette version", 13, SUBDUED, false);
+        row.addView(v);
+        return row;
     }
 
     // Reads the engine's own canvas flag (AppSingleton.S, public static in SpotiDuck 1.2.9). A missing field is a failure, not a default.
