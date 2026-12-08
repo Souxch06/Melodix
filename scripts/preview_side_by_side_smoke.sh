@@ -295,6 +295,8 @@ adb shell input tap 540 420; sleep 16
 adb exec-out screencap -p > "$out/native-detail.png"; adb exec-out uiautomator dump /dev/tty > "$out/ui-native-detail.xml" 2>/dev/null || true
 echo "native detail texts: $(grep -oE 'text="[^"]{3,}"' "$out/ui-native-detail.xml" | head -6 | tr '\n' ' ')" >> "$out/result.txt"
 # Android back from the detail must return to the library list (not leave the app).
+# A search typed earlier can leave the soft keyboard open: the first Back then only closes it, so hide it first.
+if adb shell dumpsys input_method 2>/dev/null | grep -q 'mInputShown=true'; then adb shell input keyevent 4; sleep 2; echo "back: soft keyboard was open, closed it first" >> "$out/result.txt"; fi
 adb shell input keyevent 4; sleep 4
 adb exec-out uiautomator dump /dev/tty > "$out/ui-after-detail-back.xml" 2>/dev/null || true
 echo "after detail back: library back row gone=$([ "$(grep -c 'text="‹  Bibliothèque"' "$out/ui-after-detail-back.xml")" = 0 ] && echo yes || echo no) library title=$(grep -c 'text="Bibliothèque"' "$out/ui-after-detail-back.xml") foreground=$(adb shell dumpsys window 2>/dev/null | grep -m1 -o 'com.melodix.music.preview/[^ ]*')" >> "$out/result.txt"
