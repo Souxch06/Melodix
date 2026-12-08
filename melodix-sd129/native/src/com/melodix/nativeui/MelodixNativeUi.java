@@ -77,6 +77,7 @@ public final class MelodixNativeUi {
     private int libToken;
     private boolean detailOpen;
     private String detailHref = "";
+    private boolean detailFromSearch;
     private LinearLayout settingsPane;
     private LinearLayout fullPane;
     private ImageView fullArt;
@@ -726,7 +727,15 @@ public final class MelodixNativeUi {
     private boolean handleBack() {
         if (fullPane.getVisibility() == View.VISIBLE) { showFull(false); return true; }
         if (settingsPane.getVisibility() == View.VISIBLE) { showSettings(false); return true; }
-        if (detailOpen) { detailOpen = false; loadLibrary(); return true; }
+        if (detailOpen) {
+            detailOpen = false;
+            if (detailFromSearch) { // back to the results the user came from
+                detailFromSearch = false;
+                libraryPane.setVisibility(View.GONE);
+                searchPane.setVisibility(View.VISIBLE);
+            } else loadLibrary();
+            return true;
+        }
         if (!TAB_HOME.equals(tab)) { selectTab(TAB_HOME); return true; }
         return false;
     }
@@ -734,6 +743,10 @@ public final class MelodixNativeUi {
     private void openDetail(final String href) {
         detailOpen = true;
         detailHref = href;
+        detailFromSearch = TAB_SEARCH.equals(tab) && searchPane.getVisibility() == View.VISIBLE;
+        // The detail is shown in the library pane; from the search, it covers the results.
+        searchPane.setVisibility(View.GONE);
+        libraryPane.setVisibility(View.VISIBLE);
         final int tok = ++libToken;
         libraryRows.removeAllViews();
         libraryStatus.setText("Chargement\u2026");
