@@ -707,6 +707,16 @@ public final class MelodixNativeUi {
                 JSONArray a = o == null ? null : o.optJSONArray("items");
                 if (a != null && a.length() > 0) {
                     renderRows(libraryRows, a);
+                    JSONArray albums = o.optJSONArray("albums");
+                    if (albums != null && albums.length() > 0) {
+                        TextView disco = text("Discographie", 20, TEXT, true);
+                        disco.setPadding(dp(16), dp(20), dp(16), dp(8));
+                        libraryRows.addView(disco);
+                        LinearLayout albumBox = new LinearLayout(activity);
+                        albumBox.setOrientation(LinearLayout.VERTICAL);
+                        renderRows(albumBox, albums);
+                        libraryRows.addView(albumBox, new LinearLayout.LayoutParams(-1, -2));
+                    }
                     TextView back = text("\u2039  Biblioth\u00e8que", 15, TEXT, true);
                     back.setPadding(0, dp(8), 0, dp(12));
                     back.setClickable(true);
@@ -740,7 +750,12 @@ public final class MelodixNativeUi {
             + "var lines=row?row.innerText.split('\\n').map(function(x){return x.trim()}).filter(Boolean):[];"
             + "var img=row&&row.querySelector('img');"
             + "out.push({h:h,t:lines[0]||a.textContent.trim(),s:lines[1]||'',i:img?img.src:''});});"
-            + "var h1=document.querySelector('main h1');return JSON.stringify({path:location.pathname,name:h1?h1.textContent.trim():'',items:out});})()";
+            + "var al=[],as={};document.querySelectorAll('main a[href^=\"/album/\"]').forEach(function(a){"
+            + "var h=(a.getAttribute('href')||'').split('?')[0];if(as[h]||al.length>=60)return;as[h]=1;"
+            + "var card=a.closest('[data-encore-id=card]')||a.closest('[role=row]')||a.parentElement;"
+            + "var lines=card?card.innerText.split('\\n').map(function(x){return x.trim()}).filter(Boolean):[];"
+            + "var img=card&&card.querySelector('img');al.push({h:h,t:lines[0]||a.textContent.trim(),s:lines[1]||'',i:img?img.src:''});});"
+            + "var h1=document.querySelector('main h1');return JSON.stringify({path:location.pathname,name:h1?h1.textContent.trim():'',items:out,albums:al});})()";
 
     // Playlists, albums and artists listed on Spotify's library page (link, title, subtitle, cover); nothing invented.
     private static final String LIBRARY_JS = "(function(){var seen={},out=[];document.querySelectorAll('main a[href]').forEach(function(a){"
