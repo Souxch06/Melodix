@@ -324,7 +324,11 @@ before_restart=$(grep -oE 'text="(Activé|Désactivé)[^"]*"' "$out/ui-canvas-af
 adb shell log -t melodix-smoke "EXPECTED_STOP $pkg"
 adb shell am force-stop "$pkg"; sleep 2
 adb shell monkey -p "$pkg" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; sleep 20
-if native_tap "Paramètres"; then sleep 4; adb exec-out uiautomator dump /dev/tty > "$out/ui-canvas-after-restart.xml" 2>/dev/null || true; fi
+# The relaunched app may take a while to show its native home: retry the gear a few times before reading the switch.
+for try in 1 2 3; do
+  if native_tap "Paramètres"; then sleep 4; adb exec-out uiautomator dump /dev/tty > "$out/ui-canvas-after-restart.xml" 2>/dev/null || true; break; fi
+  sleep 10
+done
 after_restart=$(grep -oE 'text="(Activé|Désactivé)[^"]*"' "$out/ui-canvas-after-restart.xml" 2>/dev/null | head -1)
 echo "canvas after restart: before=${before_restart:-none} after=${after_restart:-none}" >> "$out/result.txt"
 if [ -z "$after_restart" ] || [ "$after_restart" != "$before_restart" ]; then restart_failed=1; echo "FAIL: Canvas state not kept across an app restart" >> "$out/result.txt"; fi
