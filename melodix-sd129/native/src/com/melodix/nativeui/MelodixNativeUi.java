@@ -839,6 +839,7 @@ public final class MelodixNativeUi {
                     LinearLayout.LayoutParams pp = new LinearLayout.LayoutParams(-2, -2);
                     pp.leftMargin = dp(16); pp.bottomMargin = dp(12);
                     libraryRows.addView(play, 1, pp);
+                    root.requestFocus(); // rows added after the tap take no focus: the Android back key needs the root to hold it
                     String head = o.optString("image", "");
                     if (!head.isEmpty()) {
                         ImageView hero = new ImageView(activity);

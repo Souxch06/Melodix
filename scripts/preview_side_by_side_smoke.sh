@@ -298,6 +298,8 @@ echo "native detail texts: $(grep -oE 'text="[^"]{3,}"' "$out/ui-native-detail.x
 adb shell input keyevent 4; sleep 4
 adb exec-out uiautomator dump /dev/tty > "$out/ui-after-detail-back.xml" 2>/dev/null || true
 echo "after detail back: library back row gone=$([ "$(grep -c 'text="‹  Bibliothèque"' "$out/ui-after-detail-back.xml")" = 0 ] && echo yes || echo no) library title=$(grep -c 'text="Bibliothèque"' "$out/ui-after-detail-back.xml") foreground=$(adb shell dumpsys window 2>/dev/null | grep -m1 -o 'com.melodix.music.preview/[^ ]*')" >> "$out/result.txt"
+# A regression gate, not a report: the detail's own back row must be gone after Android back.
+back_failed=0; if grep -q 'text="‹  Bibliothèque"' "$out/ui-after-detail-back.xml"; then back_failed=1; echo "FAIL: Android back from a detail did not leave it (detail still shown)" >> "$out/result.txt"; fi
 # Settings: the gear opens the native Réglages pane; it must show the system info and the link to SpotiDuck's preferences, and go back.
 dismiss_anr
 # Back to the native home first (no Android back here: it would leave the app from the home screen).
@@ -364,3 +366,5 @@ if [ -n "${MELODIX_PREVIEW_KEYSTORE_B64:-}" ]; then
   fi
   adb logcat -d -b crash > "$out/tour/crash-after-tour.txt" || true
 fi
+# Gate at the very end, so every other check still runs and records its evidence first.
+[ "$back_failed" = 0 ] || fail "Android back from a detail did not leave it"
