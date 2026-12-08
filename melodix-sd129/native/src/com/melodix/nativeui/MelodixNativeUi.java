@@ -75,6 +75,12 @@ public final class MelodixNativeUi {
     private LinearLayout libraryPane, libraryRows;
     private TextView libraryStatus;
     private int libToken;
+    private LinearLayout fullPane;
+    private ImageView fullArt;
+    private TextView fullTitle, fullArtist;
+    private View fullProgress;
+    private PlayIcon fullPlay;
+    private String lastFullCover = "";
     private LinearLayout mini;
     private ImageView miniArt;
     private TextView miniTitle, miniArtist;
@@ -146,6 +152,10 @@ public final class MelodixNativeUi {
         bottom.addView(buildMini(), new LinearLayout.LayoutParams(-1, -2));
         bottom.addView(buildNav(), new LinearLayout.LayoutParams(-1, -2));
         root.addView(bottom, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
+        fullPane = buildFullPane();
+        fullPane.setVisibility(View.GONE);
+        root.addView(fullPane, new FrameLayout.LayoutParams(-1, -1)); // above the bar: the full player covers the screen
+        mini.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { showFull(true); } });
         final View bottomView = bottom;
         root.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
             @Override public WindowInsets onApplyWindowInsets(View v, WindowInsets in) {
@@ -290,6 +300,16 @@ public final class MelodixNativeUi {
         miniProgress.setLayoutParams(lp);
         String cover = s.optString("cover", "");
         if (!cover.equals(lastMiniCover)) { lastMiniCover = cover; load(miniArt, cover, 40); }
+        // Full player: the same real SpotiDuck state as the mini-player.
+        fullTitle.setText(title);
+        fullArtist.setText(s.optString("artist", ""));
+        fullPlay.setPlaying(playing);
+        fullPlay.setContentDescription(playing ? "Pause" : "Lecture");
+        View ft = (View) fullProgress.getParent();
+        ViewGroup.LayoutParams flp = fullProgress.getLayoutParams();
+        flp.width = dur > 0 ? (int) Math.max(0, Math.min(ft.getWidth(), ft.getWidth() * pos / dur)) : 0;
+        fullProgress.setLayoutParams(flp);
+        if (!cover.equals(lastFullCover)) { lastFullCover = cover; load(fullArt, cover, 320); }
     }
 
     // ---------------------------------------------------------------- bottom bar
@@ -344,6 +364,65 @@ public final class MelodixNativeUi {
      * show=false : écran natif Melodix → WebView réellement masquée (GONE, pas recouverte), couche native affichée.
      * The WebView itself is never destroyed or paused: playback keeps running underneath.
      */
+    private void showFull(boolean show) {
+        fullPane.setVisibility(show ? View.VISIBLE : View.GONE);
+    }
+
+    // Full-screen player: cover, title, artist, progress, play/pause, previous and next through SpotiDuck's own commands.
+    private LinearLayout buildFullPane() {
+        LinearLayout p = new LinearLayout(activity);
+        p.setOrientation(LinearLayout.VERTICAL);
+        p.setBackgroundColor(BG);
+        p.setPadding(dp(16), dp(8), dp(16), dp(24));
+        TextView down = text("\u2304", 30, TEXT, true);
+        down.setContentDescription("R\u00e9duire le lecteur");
+        down.setClickable(true);
+        down.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { showFull(false); } });
+        p.addView(down, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        fullArt = new ImageView(activity);
+        fullArt.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        fullArt.setBackground(round(SURFACE, 8));
+        clip(fullArt, 8);
+        LinearLayout.LayoutParams al = new LinearLayout.LayoutParams(-1, dp(320));
+        al.topMargin = dp(16);
+        p.addView(fullArt, al);
+        fullTitle = text("", 22, TEXT, true);
+        LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(-1, -2);
+        tl.topMargin = dp(24);
+        p.addView(fullTitle, tl);
+        fullArtist = text("", 15, SUBDUED, false);
+        p.addView(fullArtist);
+        FrameLayout track = new FrameLayout(activity);
+        track.setBackgroundColor(0x4dffffff);
+        fullProgress = new View(activity);
+        fullProgress.setBackgroundColor(TEXT);
+        track.addView(fullProgress, new FrameLayout.LayoutParams(0, -1));
+        LinearLayout.LayoutParams trl = new LinearLayout.LayoutParams(-1, dp(4));
+        trl.topMargin = dp(28);
+        p.addView(track, trl);
+        LinearLayout controls = new LinearLayout(activity);
+        controls.setGravity(Gravity.CENTER);
+        controls.setPadding(0, dp(24), 0, 0);
+        NextIcon prev = new NextIcon(activity);
+        prev.setRotation(180f);
+        prev.setContentDescription("Pr\u00e9c\u00e9dent");
+        prev.setClickable(true);
+        prev.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { js("window.actSkipBack&&window.actSkipBack()", null); } });
+        controls.addView(prev, new LinearLayout.LayoutParams(dp(64), dp(64)));
+        fullPlay = new PlayIcon(activity);
+        fullPlay.setContentDescription("Lecture");
+        fullPlay.setClickable(true);
+        fullPlay.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { js("window.actPlayPause&&window.actPlayPause(null)", null); } });
+        controls.addView(fullPlay, new LinearLayout.LayoutParams(dp(72), dp(72)));
+        NextIcon next = new NextIcon(activity);
+        next.setContentDescription("Suivant");
+        next.setClickable(true);
+        next.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { js("window.actSkipForward&&window.actSkipForward()", null); } });
+        controls.addView(next, new LinearLayout.LayoutParams(dp(64), dp(64)));
+        p.addView(controls, new LinearLayout.LayoutParams(-1, -2));
+        return p;
+    }
+
     private void showWeb(boolean show) {
         // The native root lives INSIDE webViewContainer: hiding the container would hide the native layer too (0x0 layout).
         // So the container stays VISIBLE and only its web children (WebView, web navigation) are hidden.
