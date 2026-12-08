@@ -311,7 +311,9 @@ echo "native settings canvas row: $(grep -c 'text="Canvas"' "$out/ui-native-sett
 # Canvas switch: tap the row, then the engine's own preference must be persisted (DisableCanvas in the app's shared_prefs).
 cb=$(grep -oE 'text="Canvas"[^>]*bounds="\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' "$out/ui-native-settings.xml" | grep -oE '\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' | head -1 | tr '][,' '  ')
 if [ -n "$cb" ]; then read -r c1 d1 c2 d2 <<< "$cb"; adb shell input tap $(( (c1 + c2) / 2 )) $(( (d1 + d2) / 2 )); sleep 3; fi
-prefs=$(adb shell run-as com.melodix.music.preview grep -rho 'name="DisableCanvas"[^/]*' shared_prefs 2>/dev/null | head -1)
+# The preview build is not debuggable, so run-as cannot read its prefs: read them as root (google_apis emulator image).
+adb root >/dev/null 2>&1 || true; adb wait-for-device
+prefs=$(adb shell "cat /data/data/com.melodix.music.preview/shared_prefs/*.xml 2>/dev/null" | tr -d '\r' | grep -o 'name="DisableCanvas"[^/]*' | head -1)
 echo "canvas persisted after tap: ${prefs:-NOT FOUND}" >> "$out/result.txt"
 adb exec-out uiautomator dump /dev/tty > "$out/ui-canvas-after-tap.xml" 2>/dev/null || true
 echo "canvas state after tap: $(grep -oE 'text="(Activé|Désactivé)[^"]*"' "$out/ui-canvas-after-tap.xml" | head -1)" >> "$out/result.txt"
