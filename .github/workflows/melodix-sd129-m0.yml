@@ -194,6 +194,7 @@ jobs:
           arch: x86_64
           profile: pixel_6
           disable-animations: true
+          emulator-boot-timeout: 1200
           emulator-options: '-no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot'
           script: bash scripts/preview_side_by_side_smoke.sh "$NORMAL_APK" "$PREVIOUS_APK" "$NEW_APK"
       - if: always()
