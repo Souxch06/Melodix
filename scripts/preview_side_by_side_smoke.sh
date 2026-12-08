@@ -395,6 +395,18 @@ if [ -n "${MELODIX_PREVIEW_KEYSTORE_B64:-}" ]; then
   fi
   adb logcat -d -b crash > "$out/tour/crash-after-tour.txt" || true
 fi
+# Blocking content checks (recorded, then failed at the end): real search results, the Paramètres sections, a detail page.
+search_failed=0; settings_failed=0; detail_failed=0
+q_hits=$(grep -c 'text="Queen"' "$out/ui-native-search-queen.xml" 2>/dev/null); q_hits=${q_hits:-0}
+if [ "$q_hits" -lt 1 ]; then search_failed=1; echo "FAIL: search for Queen shows no result" >> "$out/result.txt"; else echo "search results: Queen rows=$q_hits" >> "$out/result.txt"; fi
+s_hits=$(grep -c 'Indisponible dans cette version' "$out/ui-native-settings.xml" 2>/dev/null); s_hits=${s_hits:-0}
+s_pref=$(grep -c 'Préférences du moteur' "$out/ui-native-settings.xml" 2>/dev/null); s_pref=${s_pref:-0}
+if [ "$s_hits" -lt 1 ] || [ "$s_pref" -lt 1 ]; then settings_failed=1; echo "FAIL: Paramètres sections missing (unavailable rows=$s_hits, engine link=$s_pref)" >> "$out/result.txt"; else echo "settings sections: unavailable rows=$s_hits engine link=$s_pref" >> "$out/result.txt"; fi
+d_lire=$(grep -c 'Lire' "$out/ui-native-detail.xml" 2>/dev/null); d_lire=${d_lire:-0}
+if [ "$d_lire" -lt 1 ]; then detail_failed=1; echo "FAIL: detail page shows no Lire button" >> "$out/result.txt"; else echo "detail page: Lire button present" >> "$out/result.txt"; fi
+[ "${search_failed:-0}" = 0 ] || fail "native search shows no result"
+[ "${settings_failed:-0}" = 0 ] || fail "native Paramètres sections missing"
+[ "${detail_failed:-0}" = 0 ] || fail "native detail page missing its Lire button"
 # Gate at the very end, so every other check still runs and records its evidence first.
 [ "$back_failed" = 0 ] || fail "Android back from a detail did not leave it"
 [ "$restart_failed" = 0 ] || fail "Canvas state not kept across an app restart"
