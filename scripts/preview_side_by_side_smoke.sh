@@ -331,6 +331,11 @@ for try in 1 2 3; do
   if native_tap "Paramètres"; then sleep 4; adb exec-out uiautomator dump /dev/tty > "$out/ui-canvas-after-restart.xml" 2>/dev/null || true; break; fi
   sleep 10
 done
+# After the relaunch the native home must be on screen (the WebView stays under it while logged out).
+adb exec-out uiautomator dump /dev/tty > "$out/ui-after-restart-home.xml" 2>/dev/null || true
+restart_home=$(grep -c 'text="Accueil"' "$out/ui-after-restart-home.xml" 2>/dev/null)
+echo "native home after restart: accueil tab=${restart_home:-0}" >> "$out/result.txt"
+if [ "${restart_home:-0}" -lt 1 ]; then restart_failed=1; echo "FAIL: native home not visible after an app restart" >> "$out/result.txt"; fi
 # The persisted engine flag is the proof: read it as root after the relaunch (the switch screen may not be reachable yet).
 restart_pref=$(adb shell "cat /data/data/com.melodix.music.preview/shared_prefs/*.xml 2>/dev/null" | tr -d '\r' | grep -o 'name="DisableCanvas"[^/]*' | head -1)
 after_restart=$(grep -oE 'text="(Activé|Désactivé)[^"]*"' "$out/ui-canvas-after-restart.xml" 2>/dev/null | head -1)
