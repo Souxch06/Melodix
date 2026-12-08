@@ -294,7 +294,11 @@ public final class MelodixNativeUi {
 
     private void updateMini(JSONObject s) {
         String title = s.optString("track", "");
-        if (title.isEmpty()) { mini.setVisibility(View.GONE); return; } // nothing playing: no mini-player, as Spotify
+        if (title.isEmpty()) { // nothing playing: no mini-player, and no full player showing a track that is gone
+            mini.setVisibility(View.GONE);
+            if (fullPane.getVisibility() == View.VISIBLE) showFull(false);
+            return;
+        }
         mini.setVisibility(View.VISIBLE);
         miniTitle.setText(title);
         miniArtist.setText(s.optString("artist", ""));
