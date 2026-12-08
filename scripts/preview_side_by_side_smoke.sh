@@ -294,6 +294,19 @@ dismiss_anr
 adb shell input tap 540 420; sleep 16
 adb exec-out screencap -p > "$out/native-detail.png"; adb exec-out uiautomator dump /dev/tty > "$out/ui-native-detail.xml" 2>/dev/null || true
 echo "native detail texts: $(grep -oE 'text="[^"]{3,}"' "$out/ui-native-detail.xml" | head -6 | tr '\n' ' ')" >> "$out/result.txt"
+# Settings: the gear opens the native Réglages pane; it must show the system info and the link to SpotiDuck's preferences, and go back.
+dismiss_anr
+adb shell input keyevent 4; sleep 2
+gear=$(adb exec-out uiautomator dump /dev/tty 2>/dev/null | grep -oE 'content-desc="Paramètres"[^>]*bounds="\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' | grep -oE '\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' | head -1 | tr '][,' '  ')
+if [ -n "$gear" ]; then read -r g1 h1 g2 h2 <<< "$gear"; adb shell input tap $(( (g1 + g2) / 2 )) $(( (h1 + h2) / 2 )); sleep 4; fi
+adb exec-out screencap -p > "$out/native-settings.png"; adb exec-out uiautomator dump /dev/tty > "$out/ui-native-settings.xml" 2>/dev/null || true
+echo "native settings texts: $(grep -oE 'text="[^"]{3,}"' "$out/ui-native-settings.xml" | head -8 | tr '\n' ' ')" >> "$out/result.txt"
+echo "native settings has version row: $(grep -c 'text="Version"' "$out/ui-native-settings.xml") prefs link: $(grep -c 'Préférences du moteur' "$out/ui-native-settings.xml")" >> "$out/result.txt"
+back=$(grep -oE 'text="‹  Retour"[^>]*bounds="\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' "$out/ui-native-settings.xml" | grep -oE '\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' | head -1 | tr '][,' '  ')
+if [ -n "$back" ]; then read -r b1 c1 b2 c2 <<< "$back"; adb shell input tap $(( (b1 + b2) / 2 )) $(( (c1 + c2) / 2 )); sleep 3; fi
+adb exec-out uiautomator dump /dev/tty > "$out/ui-after-settings-back.xml" 2>/dev/null || true
+echo "after settings back: pane closed=$([ "$(grep -c 'text="Préférences du moteur"' "$out/ui-after-settings-back.xml")" = 0 ] && echo yes || echo no) native home tab present=$(grep -c 'text="Accueil"' "$out/ui-after-settings-back.xml")" >> "$out/result.txt"
+echo "legacy web listener removed: $(grep -c 'now-playing-widget' melodix-sd129/native/src/com/melodix/nativeui/MelodixNativeUi.java)" >> "$out/result.txt"
 if native_tap "Bibliothèque"; then sleep 8; adb exec-out screencap -p > "$out/native-library.png"; echo "native tab Bibliothèque: url $(tour state | grep -oE '"url":"[^"]*"')" >> "$out/result.txt"; fi
 if native_tap "Accueil"; then sleep 8; adb exec-out screencap -p > "$out/native-home-again.png"; echo "native tab Accueil: url $(tour state | grep -oE '"url":"[^"]*"')" >> "$out/result.txt"; fi
 if native_tap "Paramètres"; then sleep 5; adb exec-out screencap -p > "$out/native-settings.png"
