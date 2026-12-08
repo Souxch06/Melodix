@@ -44,3 +44,11 @@ version 1.2.9 les confirme.
 - Lire et écrire la même clé, dans le même stockage (`MelodixPrefs` tel que renommé par `prepare_m0.py`).
 - Une clé « à vérifier » reste dans l'écran SpotiDuck existant tant que son effet n'est pas tracé.
 - Aucune option sans effet réel.
+
+## Preuves 1.2.9 (décodage de l'APK Preview 1030083, apktool, smali)
+
+- Clés lues/écrites par `SettingsActivity` 1.2.9 : `APlayMode`, `AaButtonOrder`, `AdBlockListUrl`, `AdBlockMode`, `Amoled`, `AndAuto`, `AutoShut`, `AutoSleep`, `AutoSleepPersistent`, `BTAP`, `BTAS`, `BlockServiceWorker`, `CloseNowPlay`, `DisableCanvas`, `DockLeftSidebar`, `ExpandedFullScreen`, `ForceEn`, `ForcePortrait`, `GuiMode`, `HPAP`, `HPAS`, `HideStatusBar`, `KeepScreenOn`, `PrioritizeLocalAssets`, `ProxyHost`, `ProxyPort`, `ProxyType`, `ServiceOn`, `SmoothMotion`, `SwipeStop`, `TakeControl`.
+- Le pont natif 1.2.9 (`AndBridge`) n'expose que trois setters : `setCanvasDisabled(Z)`, `setExpanded(Z)`, `setSearchActive(Z)`.
+- `setCanvasDisabled(Z)` met à jour le drapeau moteur `AppSingleton.S` (public static) **et** persiste `DisableCanvas` : c'est la seule préférence moteur avec un effet confirmé et réglable depuis le natif. Implémentée dans les Réglages natifs (commit `c393eac2`).
+- Les autres clés n'ont pas de setter natif : leur effet reste à tracer dans 1.2.9 avant toute bascule. Elles restent dans l'écran SpotiDuck existant.
+- `window.position` / `window.duration` (bridge 1.2.9) sont les valeurs brutes de la barre de progression, sans conversion : l'unité (ms ou s) n'est pas prouvée ; le temps écoulé et la durée ne sont donc pas affichés.
