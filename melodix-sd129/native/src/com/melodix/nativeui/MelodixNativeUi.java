@@ -695,7 +695,7 @@ public final class MelodixNativeUi {
             + "var row=a.closest('[data-testid=tracklist-row]')||a.closest('[role=row]')||a.parentElement;"
             + "var lines=row?row.innerText.split('\\n').map(function(x){return x.trim()}).filter(Boolean):[];"
             + "out.push({h:h,t:lines[0]||a.textContent.trim(),s:lines[1]||'',i:''});});"
-            + "return JSON.stringify({path:location.pathname,items:out});})()";
+            + "var h1=document.querySelector('main h1');return JSON.stringify({path:location.pathname,name:h1?h1.textContent.trim():'',items:out});})()";
 
     // Playlists, albums and artists listed on Spotify's library page (link, title, subtitle, cover); nothing invented.
     private static final String LIBRARY_JS = "(function(){var seen={},out=[];document.querySelectorAll('main a[href]').forEach(function(a){"
