@@ -311,7 +311,7 @@ echo "legacy web listener removed: $(grep -c 'now-playing-widget' melodix-sd129/
 if native_tap "Bibliothèque"; then sleep 8; adb exec-out screencap -p > "$out/native-library.png"; echo "native tab Bibliothèque: url $(tour state | grep -oE '"url":"[^"]*"')" >> "$out/result.txt"; fi
 if native_tap "Accueil"; then sleep 8; adb exec-out screencap -p > "$out/native-home-again.png"; echo "native tab Accueil: url $(tour state | grep -oE '"url":"[^"]*"')" >> "$out/result.txt"; fi
 if native_tap "Paramètres"; then sleep 5; adb exec-out screencap -p > "$out/native-settings.png"
-  echo "native gear: $(adb shell dumpsys activity activities | grep -m1 -oE 'topResumedActivity[^}]*|mResumedActivity[^}]*')" >> "$out/result.txt"; adb shell input keyevent 4; sleep 3; fi
+  echo "native gear: $(adb shell dumpsys activity activities | grep -m1 -oE 'topResumedActivity[^}]*|mResumedActivity[^}]*')" >> "$out/result.txt"; fi
 # ---- Native layer vs web layer: is the SpotiDuck WebView really hidden on native screens? (claude/native-ui)
 # The dump must show the native layer and must NOT show the Spotify web nav; the WebView container must be GONE.
 adb exec-out uiautomator dump /dev/tty > "$out/ui-native-visibility.xml" 2>/dev/null || true
