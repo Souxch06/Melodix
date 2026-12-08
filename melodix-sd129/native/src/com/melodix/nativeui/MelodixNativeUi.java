@@ -648,7 +648,12 @@ public final class MelodixNativeUi {
             LinearLayout col = new LinearLayout(activity);
             col.setOrientation(LinearLayout.VERTICAL);
             col.addView(text(r.optString("t"), 16, TEXT, false));
-            col.addView(text(r.optString("s"), 13, SUBDUED, false));
+            // The type comes from the real Spotify link (/artist/, /album/, /playlist/, /track/), not from the text.
+            String kind = href.startsWith("/artist/") ? "Artiste" : href.startsWith("/album/") ? "Album"
+                    : href.startsWith("/playlist/") ? "Playlist" : href.startsWith("/track/") ? "Titre" : "";
+            String sub = r.optString("s");
+            if (!kind.isEmpty()) sub = sub.isEmpty() ? kind : sub + " \u00b7 " + kind;
+            col.addView(text(sub, 13, SUBDUED, false));
             LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(0, -2, 1f);
             cp.leftMargin = dp(12);
             row.addView(col, cp);
