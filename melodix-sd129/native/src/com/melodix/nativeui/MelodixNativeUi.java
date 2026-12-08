@@ -75,6 +75,7 @@ public final class MelodixNativeUi {
     private LinearLayout libraryPane, libraryRows;
     private TextView libraryStatus;
     private int libToken;
+    private boolean detailOpen;
     private LinearLayout settingsPane;
     private LinearLayout fullPane;
     private ImageView fullArt;
@@ -176,6 +177,15 @@ public final class MelodixNativeUi {
         else content.addView(root, new FrameLayout.LayoutParams(-1, -1));
         android.util.Log.i("MelodixNativeUi", "root added to content: " + (content != null));
         root.requestApplyInsets();
+        // Android back: close the native pane on top (full player, Réglages, detail), then go back to Accueil; only then leave the app.
+        root.setFocusable(true);
+        root.setFocusableInTouchMode(true);
+        root.setOnKeyListener(new View.OnKeyListener() {
+            @Override public boolean onKey(View v, int keyCode, KeyEvent e) {
+                if (keyCode != KeyEvent.KEYCODE_BACK || e.getAction() != KeyEvent.ACTION_UP) return false;
+                return handleBack();
+            }
+        });
         renderHome(null);
         // Diagnostic: real sizes after layout (logged for the CI evidence).
         root.post(new Runnable() { @Override public void run() {
@@ -670,6 +680,7 @@ public final class MelodixNativeUi {
     }
 
     private void loadLibrary() {
+        detailOpen = false;
         final int tok = ++libToken;
         libraryRows.removeAllViews();
         libraryStatus.setText("Chargement de la biblioth\u00e8que\u2026");
@@ -684,6 +695,7 @@ public final class MelodixNativeUi {
                 JSONObject o = parse(v);
                 JSONArray a = o == null ? null : o.optJSONArray("items");
                 if (a != null && a.length() > 0) { renderRows(libraryRows, a); libraryStatus.setText(""); return; }
+                detailOpen = false;
                 if (n < 12) main.postDelayed(new Runnable() { @Override public void run() { pollLibrary(tok, n + 1); } }, 1000);
                 else libraryStatus.setText("Aucun contenu de biblioth\u00e8que lu depuis Spotify (d\u00e9lai d\u00e9pass\u00e9).");
             }
@@ -691,7 +703,16 @@ public final class MelodixNativeUi {
     }
 
     // Playlist / album detail, native: Spotify's own page is loaded in the hidden WebView and its real tracks are read.
+    private boolean handleBack() {
+        if (fullPane.getVisibility() == View.VISIBLE) { showFull(false); return true; }
+        if (settingsPane.getVisibility() == View.VISIBLE) { showSettings(false); return true; }
+        if (detailOpen) { detailOpen = false; loadLibrary(); return true; }
+        if (!TAB_HOME.equals(tab)) { selectTab(TAB_HOME); return true; }
+        return false;
+    }
+
     private void openDetail(final String href) {
+        detailOpen = true;
         final int tok = ++libToken;
         libraryRows.removeAllViews();
         libraryStatus.setText("Chargement\u2026");
