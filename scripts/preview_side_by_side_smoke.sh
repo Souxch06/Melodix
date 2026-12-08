@@ -289,6 +289,11 @@ echo "native search queen log: $(grep -h 'MelodixNativeUi: search poll' "$out/lo
 dismiss_anr
 if native_tap "Bibliothèque"; then sleep 16; adb exec-out screencap -p > "$out/native-library.png"; adb exec-out uiautomator dump /dev/tty > "$out/ui-native-library.xml" 2>/dev/null || true; echo "native library texts: $(grep -oE 'text="[^"]{3,}"' "$out/ui-native-library.xml" | head -6 | tr '\n' ' ')" >> "$out/result.txt"; fi
 echo "native library log: $(grep -h 'MelodixNativeUi' "$out/logcat-all.txt" 2>/dev/null | grep -i 'collection\|library' | tail -2 | tr '\n' ' ')" >> "$out/result.txt"
+# Detail: tap the first library row (playlist or album) and check its real tracks are listed natively.
+dismiss_anr
+adb shell input tap 540 420; sleep 16
+adb exec-out screencap -p > "$out/native-detail.png"; adb exec-out uiautomator dump /dev/tty > "$out/ui-native-detail.xml" 2>/dev/null || true
+echo "native detail texts: $(grep -oE 'text="[^"]{3,}"' "$out/ui-native-detail.xml" | head -6 | tr '\n' ' ')" >> "$out/result.txt"
 if native_tap "Bibliothèque"; then sleep 8; adb exec-out screencap -p > "$out/native-library.png"; echo "native tab Bibliothèque: url $(tour state | grep -oE '"url":"[^"]*"')" >> "$out/result.txt"; fi
 if native_tap "Accueil"; then sleep 8; adb exec-out screencap -p > "$out/native-home-again.png"; echo "native tab Accueil: url $(tour state | grep -oE '"url":"[^"]*"')" >> "$out/result.txt"; fi
 if native_tap "Paramètres"; then sleep 5; adb exec-out screencap -p > "$out/native-settings.png"

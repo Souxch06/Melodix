@@ -512,7 +512,7 @@ public final class MelodixNativeUi {
             cp.leftMargin = dp(12);
             row.addView(col, cp);
             row.setClickable(true);
-            row.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { open(href); } });
+            row.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { openDetail(href); } });
             box.addView(row, new LinearLayout.LayoutParams(-1, -2));
         }
     }
@@ -558,6 +558,45 @@ public final class MelodixNativeUi {
             }
         });
     }
+
+    // Playlist / album detail, native: Spotify's own page is loaded in the hidden WebView and its real tracks are read.
+    private void openDetail(final String href) {
+        final int tok = ++libToken;
+        libraryRows.removeAllViews();
+        libraryStatus.setText("Chargement\u2026");
+        navigate(href);
+        main.postDelayed(new Runnable() { @Override public void run() { pollDetail(tok, href, 0); } }, 2500);
+    }
+
+    private void pollDetail(final int tok, final String href, final int n) {
+        js(DETAIL_JS, new ValueCallback<String>() {
+            @Override public void onReceiveValue(String v) {
+                if (tok != libToken) return;
+                JSONObject o = parse(v);
+                JSONArray a = o == null ? null : o.optJSONArray("items");
+                if (a != null && a.length() > 0) {
+                    renderRows(libraryRows, a);
+                    TextView back = text("\u2039  Biblioth\u00e8que", 15, TEXT, true);
+                    back.setPadding(0, dp(8), 0, dp(12));
+                    back.setClickable(true);
+                    back.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View x) { loadLibrary(); } });
+                    libraryRows.addView(back, 0);
+                    libraryStatus.setText("");
+                    return;
+                }
+                if (n < 12) main.postDelayed(new Runnable() { @Override public void run() { pollDetail(tok, href, n + 1); } }, 1000);
+                else libraryStatus.setText("Contenu non lu depuis Spotify (d\u00e9lai d\u00e9pass\u00e9).");
+            }
+        });
+    }
+
+    // Tracks of the open playlist or album, read from Spotify's own page (title, subtitle, link).
+    private static final String DETAIL_JS = "(function(){var seen={},out=[];document.querySelectorAll('main a[href^=\"/track/\"]').forEach(function(a){"
+            + "var h=(a.getAttribute('href')||'').split('?')[0];if(seen[h]||out.length>=100)return;seen[h]=1;"
+            + "var row=a.closest('[data-testid=tracklist-row]')||a.closest('[role=row]')||a.parentElement;"
+            + "var lines=row?row.innerText.split('\\n').map(function(x){return x.trim()}).filter(Boolean):[];"
+            + "out.push({h:h,t:lines[0]||a.textContent.trim(),s:lines[1]||'',i:''});});"
+            + "return JSON.stringify({path:location.pathname,items:out});})()";
 
     // Playlists, albums and artists listed on Spotify's library page (link, title, subtitle, cover); nothing invented.
     private static final String LIBRARY_JS = "(function(){var seen={},out=[];document.querySelectorAll('main a[href]').forEach(function(a){"
