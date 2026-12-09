@@ -519,6 +519,11 @@ native_tap "Retour"; sleep 2
 echo "legacy web listener removed: $(grep -c 'now-playing-widget' melodix-sd129/native/src/com/melodix/nativeui/MelodixNativeUi.java)" >> "$out/result.txt"
 if native_tap "Bibliothèque"; then sleep 8; adb exec-out screencap -p > "$out/native-library.png"; echo "native tab Bibliothèque: url $(tour state | grep -oE '"url":"[^"]*"')" >> "$out/result.txt"; fi
 if native_tap "Accueil"; then sleep 8; adb exec-out screencap -p > "$out/native-home-again.png"; echo "native tab Accueil: url $(tour state | grep -oE '"url":"[^"]*"')" >> "$out/result.txt"; fi
+# The detail pages opened above (real albums/playlists) must now appear in the home's own "Consultés récemment" shelf.
+adb exec-out uiautomator dump /dev/tty > "$out/ui-home-viewed.xml" 2>/dev/null || true
+viewed_hits=$(grep -c 'text="Consultés récemment"' "$out/ui-home-viewed.xml" 2>/dev/null); viewed_hits=${viewed_hits:-0}
+echo "home viewed shelf: $viewed_hits" >> "$out/result.txt"
+[ "$viewed_hits" -ge 1 ] || { home_viewed_failed=1; echo "FAIL: home lacks the Consultés récemment shelf after opening detail pages" >> "$out/result.txt"; }
 if native_tap "Paramètres"; then sleep 5; adb exec-out screencap -p > "$out/native-settings.png"
   echo "native gear: $(adb shell dumpsys activity activities | grep -m1 -oE 'topResumedActivity[^}]*|mResumedActivity[^}]*')" >> "$out/result.txt"; fi
 # ---- Native layer vs web layer: is the SpotiDuck WebView really hidden on native screens? (claude/native-ui)
@@ -636,6 +641,7 @@ if [ "$d_lire" -lt 1 ]; then detail_failed=1; echo "FAIL: detail page shows no L
 [ "${search_home_failed:-0}" = 0 ] || fail "native search page without a query is empty"
 [ "${search_history_failed:-0}" = 0 ] || fail "native search history is missing"
 [ "${search_cache_failed:-0}" = 0 ] || fail "native search does not reopen a recent search from its saved results"
+[ "${home_viewed_failed:-0}" = 0 ] || fail "home viewed history missing"
 [ "${sheet_failed:-0}" = 0 ] || fail "native context menu does not work"
 [ "${account_failed:-0}" = 0 ] || fail "native Paramètres account card is wrong"
 [ "${playlist_failed:-0}" = 0 ] || fail "a playlist page did not open from the search results"

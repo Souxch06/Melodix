@@ -192,6 +192,20 @@ public final class MelodixNativeUi {
         return out;
     }
 
+    /** A history of items, newest first, one entry per key (the link, or the title when there is none), at most max. */
+    static JSONArray pushHistory(JSONArray hist, JSONObject item, int max) {
+        JSONArray out = new JSONArray();
+        if (item == null || item.optString("t").isEmpty()) return hist == null ? out : hist;
+        String key = histKey(item);
+        out.put(item);
+        for (int i = 0; hist != null && i < hist.length() && out.length() < max; i++) {
+            JSONObject r = hist.optJSONObject(i);
+            if (r != null && !histKey(r).equals(key)) out.put(r);
+        }
+        return out;
+    }
+    private static String histKey(JSONObject o) { return o.optString("h").isEmpty() ? "t:" + o.optString("t") + "|" + o.optString("s") : o.optString("h"); }
+
     /** The public Spotify link of an item, from its page path; empty when the path is not an item page. */
     static String shareLink(String href) {
         if (href == null) return "";
@@ -554,6 +568,7 @@ public final class MelodixNativeUi {
         }
         miniTitle.setText(title);
         miniArtist.setText(s.optString("artist", ""));
+        if (s.optBoolean("playing", false)) recordPlayed(title, s.optString("artist", ""), s.optString("cover", ""));
         boolean playing = s.optBoolean("playing", false);
         miniPlay.setPlaying(playing);
         miniPlay.setContentDescription(playing ? "Pause" : "Lecture");
@@ -692,6 +707,23 @@ public final class MelodixNativeUi {
 
     private JSONArray history(String key) {
         try { String v = uiCache().getString(key, null); return v == null ? new JSONArray() : new JSONArray(v); } catch (Exception e) { return new JSONArray(); }
+    }
+    private void record(String key, JSONObject item) {
+        saveCache(key, pushHistory(history(key), item, 20).toString());
+    }
+    private String lastPlayedKey = "";
+    private void recordPlayed(String title, String artist, String cover) {
+        String k = title + "|" + artist;
+        if (k.equals(lastPlayedKey)) return;
+        lastPlayedKey = k;
+        try { record("played", new JSONObject().put("t", title).put("s", artist).put("i", cover)); } catch (Exception ignored) { }
+    }
+    /** Opens the native search on a title and artist: the real way to reach a song played before (no link is read for it). */
+    private void searchFor(String q) {
+        selectTab(TAB_SEARCH);
+        searchInput.setText(q);
+        searchInput.setSelection(q.length());
+        runSearch(q);
     }
     private JSONArray playedHistory() { return history("played"); }
     private JSONArray viewedHistory() { return history("viewed"); }
@@ -2187,6 +2219,10 @@ public final class MelodixNativeUi {
                         header.addView(hero, hp);
                     }
                     String name = o.optString("name", "");
+                    if (!name.isEmpty() && detailHref != null && detailHref.matches("/(album|artist|playlist)/.*")) {
+                        try { record("viewed", new JSONObject().put("t", name).put("s", detailHref.startsWith("/album/") ? "Album" : detailHref.startsWith("/artist/") ? "Artiste" : "Playlist")
+                                .put("i", head).put("h", detailHref).put("round", detailHref.startsWith("/artist/"))); } catch (Exception ignored) { }
+                    }
                     if (!name.isEmpty()) {
                         TextView nt = text(name, 24, TEXT, true);
                         nt.setSingleLine(false);
@@ -2422,12 +2458,64 @@ public final class MelodixNativeUi {
             return;
         }
         homeContent.addView(homeChips(), 1);
+        int at = 2;
+        if (pref("home_resume", true) && homeFilter.isEmpty()) {
+            JSONArray pl = playedHistory();
+            JSONObject last = pl.optJSONObject(0);
+            if (last != null) { homeContent.addView(resumeCard(last), at++); }
+            if (pref("home_recent", true) && pl.length() > 1) homeContent.addView(historyShelf("Écoutés récemment", pl, 1), at++);
+        }
+        if (pref("home_viewed", true) && homeFilter.isEmpty() && viewedHistory().length() > 0) homeContent.addView(historyShelf("Consultés récemment", viewedHistory(), 0), at++);
         int shown = 0;
         for (int i = 0; i < shelves.length(); i++) {
             JSONObject s = filterShelf(shelves.optJSONObject(i));
             if (s != null) { homeContent.addView(shelf(s)); shown++; }
         }
         if (shown == 0) homeContent.addView(empty("Rien de ce type sur l’accueil Spotify pour le moment."));
+    }
+
+    /** "Reprendre la lecture": the last song actually played here (title, artist, cover as the engine reported them). */
+    private View resumeCard(final JSONObject it) {
+        LinearLayout row = new LinearLayout(activity);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setBackground(round(SURFACE, 8));
+        row.setPadding(0, 0, dp(12), 0);
+        ImageView art = new ImageView(activity);
+        art.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        clip(art, 8);
+        load(art, it.optString("i"), 64);
+        row.addView(art, new LinearLayout.LayoutParams(dp(64), dp(64)));
+        LinearLayout col = new LinearLayout(activity);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(dp(12), 0, dp(8), 0);
+        col.addView(text("Reprendre la lecture", 12, GREEN, true));
+        col.addView(text(it.optString("t"), 15, TEXT, true));
+        col.addView(text(it.optString("s"), 13, SUBDUED, false));
+        row.addView(col, new LinearLayout.LayoutParams(0, -2, 1f));
+        row.setContentDescription("Reprendre la lecture " + it.optString("t"));
+        row.setClickable(true);
+        row.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
+            buzz(v); searchFor((it.optString("t") + " " + it.optString("s")).trim());
+        } });
+        pressFx(row);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(64));
+        lp.leftMargin = dp(16); lp.rightMargin = dp(16); lp.topMargin = dp(8);
+        FrameLayout w = new FrameLayout(activity);
+        w.addView(row, new FrameLayout.LayoutParams(-1, dp(64)));
+        w.setLayoutParams(lp);
+        return w;
+    }
+
+    /** A shelf built from a saved history (songs played or pages viewed); items with a link open natively, the others search. */
+    private View historyShelf(String title, JSONArray hist, int from) {
+        JSONArray items = new JSONArray();
+        for (int i = from; i < hist.length() && items.length() < 12; i++) {
+            JSONObject o = hist.optJSONObject(i);
+            if (o != null) items.put(o);
+        }
+        try {
+            return shelf(new JSONObject().put("t", title).put("items", items));
+        } catch (Exception e) { return new View(activity); }
     }
 
     private View homeChips() {
@@ -2554,7 +2642,9 @@ public final class MelodixNativeUi {
                 card.addView(st, sp);
             }
             load(art, it.optString("i"), 150);
-            card.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { openNative(it.optString("h")); } });
+            card.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
+                if (it.optString("h").isEmpty()) searchFor((it.optString("t") + " " + it.optString("s")).trim()); else openNative(it.optString("h"));
+            } });
             String hk = it.optString("h");
             card.setContentDescription("Ouvrir " + (hk.startsWith("/album/") ? "album" : hk.startsWith("/playlist/") ? "playlist" : hk.startsWith("/artist/") ? "artiste"
                     : hk.startsWith("/track/") ? "titre" : "contenu") + " " + it.optString("t"));

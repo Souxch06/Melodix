@@ -37,6 +37,16 @@ public final class FilterTest {
         JSONArray h = new JSONArray().put("daft punk").put("queen").put("Abba");
         JSONArray h2 = MelodixNativeUi.pushRecent(h, "Queen", 8);
         check(h2.length() == 3 && h2.getString(0).equals("Queen") && h2.getString(1).equals("daft punk") && h2.getString(2).equals("Abba"), "a repeated query (any case) moves to the front without a duplicate");
+        JSONArray ph = new JSONArray();
+        ph = MelodixNativeUi.pushHistory(ph, new JSONObject().put("t", "A").put("h", "/album/1"), 3);
+        ph = MelodixNativeUi.pushHistory(ph, new JSONObject().put("t", "B").put("s", "x"), 3);
+        ph = MelodixNativeUi.pushHistory(ph, new JSONObject().put("t", "A2").put("h", "/album/1"), 3);
+        check(ph.length() == 2 && ph.getJSONObject(0).getString("t").equals("A2"), "history: same link moves to the front, no duplicate");
+        ph = MelodixNativeUi.pushHistory(ph, new JSONObject().put("t", "B").put("s", "x"), 3);
+        check(ph.length() == 2 && ph.getJSONObject(0).getString("t").equals("B"), "history: a link-less item is keyed by title and artist");
+        ph = MelodixNativeUi.pushHistory(ph, new JSONObject().put("t", "C"), 2);
+        check(ph.length() == 2, "history: capped at max");
+        check(MelodixNativeUi.pushHistory(ph, new JSONObject().put("t", ""), 2) == ph, "history: an item without a title is ignored");
         check(MelodixNativeUi.pushRecent(h, "  ", 8) == h, "a blank query leaves the history untouched");
         JSONArray full = new JSONArray();
         for (int i = 0; i < 10; i++) full.put("q" + i);
