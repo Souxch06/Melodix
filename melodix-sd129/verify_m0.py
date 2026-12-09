@@ -457,6 +457,10 @@ SETTINGS_BTN_NEW = ('android:layout_width="48.0dip" android:layout_height="48.0d
                     '')
 
 
+SPLASH_OLD = 'android:id="@id/imgSplashLogo" android:layout_width="fill_parent" android:layout_height="fill_parent" android:src="@drawable/logo_duck"'
+SPLASH_NEW = SPLASH_OLD.replace("logo_duck", "melodix_launcher_foreground")
+
+
 def settings_button_layout_text(t):
     """Move btnSettings top right; None if the 1.2.9 tag is not exactly as expected."""
     start = t.find('<ImageButton android:id="@id/btnSettings"')
@@ -468,7 +472,11 @@ def settings_button_layout_text(t):
         if tag.count(old) != 1:
             return None
         tag = tag.replace(old, new)
-    return t[:start] + tag + t[end:]
+    t = t[:start] + tag + t[end:]
+    # Launch splash shows the Melodix logo instead of SpotiDuck's duck.
+    if t.count(SPLASH_OLD) != 1:
+        return None
+    return t.replace(SPLASH_OLD, SPLASH_NEW)
 
 
 
@@ -478,7 +486,7 @@ def settings_button_layout_same(ref, cand):
     def split(t):
         m = re.search(r'<ImageButton[^>]*@id/btnSettings"[^>]*/>', t)
         return (None, None) if not m else (t[:m.start()] + t[m.end():], m.group(0))
-    rest_r, tag_r = split(ref)
+    rest_r, tag_r = split(re.sub(r'(@id/imgSplashLogo"[^>]*android:src=")@drawable/logo_duck"', r'\1@drawable/melodix_launcher_foreground"', ref))
     rest_c, tag_c = split(cand)
     if tag_r is None or tag_c is None or rest_r != rest_c:
         return False
