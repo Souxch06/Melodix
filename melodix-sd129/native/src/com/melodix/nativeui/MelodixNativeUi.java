@@ -807,7 +807,7 @@ public final class MelodixNativeUi {
         clear.setVisibility(View.GONE);
         clear.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
             searchInput.setText("");
-            searchResults.removeAllViews();
+            clearBox(searchResults);
             searchStatus.setText("Recherchez un titre, un artiste, un album ou une playlist.");
         } });
         field.addView(clear, new LinearLayout.LayoutParams(dp(44), -1));
@@ -857,7 +857,7 @@ public final class MelodixNativeUi {
         lastQuery = q;
         logSearchLayout("submit");
         final int tok = ++searchToken;
-        searchResults.removeAllViews();
+        clearBox(searchResults);
         searchStatus.setText("Recherche \u00ab " + q + " \u00bb\u2026");
         // Spotify's own search box: open /search, type the query with the page's input events, press Enter.
         // (Changing the URL alone did not re-render Spotify's results.)
@@ -917,7 +917,7 @@ public final class MelodixNativeUi {
     private void renderRows(LinearLayout box, JSONArray a) { renderRows(box, a, true); }
 
     private void renderRows(LinearLayout box, JSONArray a, boolean showKind) {
-        box.removeAllViews();
+        clearBox(box);
         for (int i = 0; i < a.length(); i++) {
             JSONObject r = a.optJSONObject(i);
             if (r == null) continue;
@@ -1012,7 +1012,7 @@ public final class MelodixNativeUi {
     }
 
     private void renderGrid(LinearLayout box, JSONArray a) {
-        box.removeAllViews();
+        clearBox(box);
         LinearLayout line = null;
         for (int i = 0; i < a.length(); i++) {
             final JSONObject r = a.optJSONObject(i);
@@ -1052,8 +1052,15 @@ public final class MelodixNativeUi {
         if (a.length() % 2 == 1 && line != null) line.addView(new View(activity), new LinearLayout.LayoutParams(0, 1, 1f));
     }
 
-    private void skeleton(LinearLayout box) {
+    // A removed view that still runs an animation stays on screen until it ends: the pulsing skeleton rows never end,
+    // so their animation is stopped before they are removed.
+    private static void clearBox(ViewGroup box) {
+        for (int i = 0; i < box.getChildCount(); i++) box.getChildAt(i).clearAnimation();
         box.removeAllViews();
+    }
+
+    private void skeleton(LinearLayout box) {
+        clearBox(box);
         for (int i = 0; i < 7; i++) {
             LinearLayout row = new LinearLayout(activity);
             row.setGravity(Gravity.CENTER_VERTICAL);
@@ -1131,7 +1138,7 @@ public final class MelodixNativeUi {
         android.util.Log.i("MelodixNativeUi", "loadLibrary resets detailOpen");
         detailOpen = false;
         final int tok = ++libToken;
-        libraryRows.removeAllViews();
+        clearBox(libraryRows);
         libraryChips.setVisibility(View.VISIBLE);
         libraryHead.setVisibility(View.VISIBLE);
         libraryPane.setBackgroundColor(BG);
@@ -1194,7 +1201,7 @@ public final class MelodixNativeUi {
         libraryChips.setVisibility(View.GONE); // the filters and the list's title belong to the list, not to an album or playlist page
         libraryHead.setVisibility(View.GONE);
         final int tok = ++libToken;
-        libraryRows.removeAllViews();
+        clearBox(libraryRows);
         libraryStatus.setText("");
         openedAt = android.os.SystemClock.uptimeMillis();
         JSONObject cached = detailCache.get(href);
@@ -1329,7 +1336,7 @@ public final class MelodixNativeUi {
             + "var te=document.getElementById('listrow-title-'+m[1]),se=document.getElementById('listrow-subtitle-'+m[1]);"
             + "var img=r.querySelector('img');var t=te?te.textContent.trim():'';if(!t)return;"
             + "out.push({h:h,t:t,s:se?xt(se).replace(/\\s+/g,' ').trim():'',i:img?img.src:''});});"
-            + "document.querySelectorAll('main a[href]').forEach(function(a){"
+            + "if(/^\\/collection/.test(location.pathname))document.querySelectorAll('main a[href]').forEach(function(a){"
             + "var h=(a.getAttribute('href')||'').split('?')[0];if(!/^\\/(playlist|album|artist)\\//.test(h)||seen[h]||out.length>=60)return;seen[h]=1;"
             + "var card=a.closest('[data-encore-id=card]')||a.closest('[role=row]')||a.parentElement;"
             + "var lines=card?xt(card).split('\\n').map(function(x){return x.trim()}).filter(Boolean):[];"
