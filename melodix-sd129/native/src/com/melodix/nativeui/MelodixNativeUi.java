@@ -228,8 +228,8 @@ public final class MelodixNativeUi {
         // Bottom gradient under the mini-player and the bar (Spotify MainLayout bottom_gradient).
         View fade = new View(activity);
         fade.setBackground(new GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP,
-                new int[]{0xff000000, 0xe6000000, 0x00000000}));
-        FrameLayout.LayoutParams fp = new FrameLayout.LayoutParams(-1, dp(150), Gravity.BOTTOM);
+                new int[]{0xff000000, 0xf5000000, 0x00000000}));
+        FrameLayout.LayoutParams fp = new FrameLayout.LayoutParams(-1, dp(230), Gravity.BOTTOM);
         root.addView(fade, fp);
 
         LinearLayout bottom = new LinearLayout(activity);
@@ -366,6 +366,7 @@ public final class MelodixNativeUi {
         miniArt = new ImageView(activity);
         miniArt.setScaleType(ImageView.ScaleType.CENTER_CROP);
         miniArt.setBackground(round(SURFACE, 4));
+        miniArt.setContentDescription("Pochette du titre");
         clip(miniArt, 4);
         row.addView(miniArt, new LinearLayout.LayoutParams(dp(48), dp(48))); // cover_art_max_size 54 dp [res]
         LinearLayout info = new LinearLayout(activity);
@@ -497,7 +498,7 @@ public final class MelodixNativeUi {
         ViewGroup.LayoutParams flp = fullProgress.getLayoutParams();
         flp.width = (int) (w * f);
         fullProgress.setLayoutParams(flp);
-        fullThumb.setTranslationX((float) (w * f) - dp(6));
+        fullThumb.setTranslationX((float) (w * f)); // the thumb's left edge sits at the track's left edge: its centre is 6 dp in
         fullElapsed.setText(clock(pos));
         fullRemaining.setText("-" + clock(Math.max(0, dur - pos)));
     }
@@ -800,10 +801,8 @@ public final class MelodixNativeUi {
         });
         LinearLayout header = new LinearLayout(activity);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        TextView down = text("\u2304", 28, TEXT, true);
-        down.setGravity(Gravity.CENTER);
+        ToolIcon down = new ToolIcon(activity, "chevron");
         down.setContentDescription("R\u00e9duire le lecteur");
-        down.setClickable(true);
         down.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { showFull(false); } });
         header.addView(down, new LinearLayout.LayoutParams(dp(48), dp(48)));
         TextView caption = text("LECTURE EN COURS", 11, TEXT, true);
@@ -817,22 +816,27 @@ public final class MelodixNativeUi {
         fullArt.setBackground(round(SURFACE, 8));
         clip(fullArt, 8);
         fullArt.setElevation(dp(16));
-        LinearLayout.LayoutParams al = new LinearLayout.LayoutParams(-1, dp(320));
-        al.topMargin = dp(32);
-        p.addView(fullArt, al);
-        // Square cover, as wide as the player.
-        fullArt.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+        fullArt.setContentDescription("Pochette");
+        // The cover takes the room left between the header and the title: square, as large as fits, centred. A short or narrow
+        // screen shrinks it instead of pushing the controls off screen.
+        final FrameLayout coverBox = new FrameLayout(activity);
+        coverBox.setClipChildren(false);
+        coverBox.setClipToPadding(false);
+        coverBox.setPadding(0, dp(12), 0, dp(12));
+        coverBox.addView(fullArt, new FrameLayout.LayoutParams(dp(200), dp(200), Gravity.CENTER));
+        coverBox.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
             @Override public void onLayoutChange(View v, int l, int t, int r, int b, int ol, int ot, int or, int ob) {
-                int w = r - l;
-                ViewGroup.LayoutParams lp = v.getLayoutParams();
-                if (w > 0 && lp.height != w) { lp.height = w; v.post(new Runnable() { @Override public void run() { fullArt.requestLayout(); } }); }
+                int side = Math.min(r - l, b - t - dp(24));
+                ViewGroup.LayoutParams lp = fullArt.getLayoutParams();
+                if (side > 0 && lp.width != side) { lp.width = side; lp.height = side; fullArt.post(new Runnable() { @Override public void run() { fullArt.requestLayout(); } }); }
             }
         });
+        p.addView(coverBox, new LinearLayout.LayoutParams(-1, 0, 1f));
         fullTitle = text("", 22, TEXT, true);
         fullTitle.setSingleLine(true);
         fullTitle.setEllipsize(TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(-1, -2);
-        tl.topMargin = dp(28);
+        tl.topMargin = dp(16);
         p.addView(fullTitle, tl);
         fullArtist = text("", 16, SUBDUED, false);
         fullArtist.setSingleLine(true);
@@ -847,15 +851,17 @@ public final class MelodixNativeUi {
         fullProgress.setBackgroundColor(TEXT);
         track.addView(fullProgress, new FrameLayout.LayoutParams(0, -1));
         FrameLayout hit = new FrameLayout(activity); // 32dp touch area around the 4dp visible bar and its thumb
-        hit.addView(track, new FrameLayout.LayoutParams(-1, dp(4), Gravity.CENTER_VERTICAL));
+        FrameLayout.LayoutParams tkl = new FrameLayout.LayoutParams(-1, dp(4), Gravity.CENTER_VERTICAL);
+        tkl.leftMargin = dp(6); tkl.rightMargin = dp(6); // room for the thumb at both ends: it is never cut
+        hit.addView(track, tkl);
         fullThumb = new View(activity);
         fullThumb.setBackground(round(TEXT, 6));
-        hit.addView(fullThumb, new FrameLayout.LayoutParams(dp(12), dp(12), Gravity.CENTER_VERTICAL));
+        hit.addView(fullThumb, new FrameLayout.LayoutParams(dp(12), dp(12), Gravity.CENTER_VERTICAL | Gravity.START));
         // Seek: drag the thumb; on release SpotiDuck's own progress control (window.actSeek) moves to that point of the track.
         hit.setOnTouchListener(new View.OnTouchListener() {
             @Override public boolean onTouch(View v, MotionEvent e) {
                 if (fullDur <= 0 || v.getWidth() <= 0) return true;
-                double f = Math.max(0, Math.min(1, e.getX() / v.getWidth()));
+                double f = Math.max(0, Math.min(1, (e.getX() - dp(6)) / Math.max(1, v.getWidth() - dp(12))));
                 int a = e.getActionMasked();
                 if (a == MotionEvent.ACTION_DOWN) { seeking = true; v.getParent().requestDisallowInterceptTouchEvent(true); }
                 if (seeking) paintProgress(f * fullDur, fullDur);
@@ -873,10 +879,11 @@ public final class MelodixNativeUi {
         fullRemaining.setGravity(Gravity.END);
         times.addView(fullElapsed, new LinearLayout.LayoutParams(0, -2, 1f));
         times.addView(fullRemaining, new LinearLayout.LayoutParams(0, -2, 1f));
+        times.setPadding(dp(6), 0, dp(6), 0);
         p.addView(times, new LinearLayout.LayoutParams(-1, -2));
         LinearLayout controls = new LinearLayout(activity);
         controls.setGravity(Gravity.CENTER);
-        controls.setPadding(0, dp(12), 0, 0);
+        controls.setPadding(0, dp(16), 0, dp(24));
         NextIcon prev = new NextIcon(activity);
         prev.setRotation(180f);
         prev.setContentDescription("Pr\u00e9c\u00e9dent");
@@ -1128,7 +1135,7 @@ public final class MelodixNativeUi {
                     searchStatus.setText("");
                     return;
                 }
-                if (n < 64) main.postDelayed(new Runnable() { @Override public void run() { pollSearch(tok, q, n + 1); } }, 250);
+                if (n < 120) main.postDelayed(new Runnable() { @Override public void run() { pollSearch(tok, q, n + 1); } }, 250);
                 else if (!searchFromCache) { searchFailed = true; searchStatus.setText("Aucun r\u00e9sultat Spotify pour \u00ab " + q + " \u00bb (d\u00e9lai d\u00e9pass\u00e9)."); }
             }
         });
@@ -2272,7 +2279,10 @@ public final class MelodixNativeUi {
         @Override protected void onDraw(Canvas c) {
             float w = getWidth(), h = getHeight(), s = Math.min(w, h) * 0.5f, cx = w / 2f, cy = h / 2f;
             p.setStrokeWidth(s * 0.16f);
-            if ("history".equals(kind)) {
+            if ("chevron".equals(kind)) {
+                c.drawLine(cx - s * 0.55f, cy - s * 0.25f, cx, cy + s * 0.3f, p);
+                c.drawLine(cx, cy + s * 0.3f, cx + s * 0.55f, cy - s * 0.25f, p);
+            } else if ("history".equals(kind)) {
                 c.drawCircle(cx, cy, s * 0.6f, p);
                 c.drawLine(cx, cy, cx, cy - s * 0.35f, p);
                 c.drawLine(cx, cy, cx + s * 0.28f, cy + s * 0.18f, p);

@@ -306,7 +306,10 @@ if grep -q 'Recherchez un titre\|Recherches récentes' "$out/ui-native-search-ho
 # Native search: type a real query into the native field; results must come from Spotify's own search page.
 dismiss_anr
 field_tap; sleep 3; field_tap; sleep 2  # second tap: focus the field if the first one only opened the layout
-adb shell input text "daft%spunk"; sleep 1; adb shell input keyevent 66; sleep 15
+wait_for_text() { # $1 = text, $2 = dump file, $3 = max seconds: polls the real screen until the text is there
+  local i; for i in $(seq 1 $(( $3 / 3 ))); do adb exec-out uiautomator dump /dev/tty > "$2" 2>/dev/null || true; grep -q "text=\"$1\"" "$2" && return 0; sleep 3; done; return 1
+}
+adb shell input text "daft%spunk"; sleep 1; adb shell input keyevent 66; wait_for_text "Daft Punk" "$out/ui-native-search-results.xml" 45
 adb exec-out screencap -p > "$out/native-search-results.png"
 adb exec-out uiautomator dump /dev/tty > "$out/ui-native-search-results.xml" 2>/dev/null || true
 echo "native search results texts (Daft Punk): $(grep -c 'Daft Punk' "$out/ui-native-search-results.xml")" >> "$out/result.txt"
@@ -315,7 +318,7 @@ echo "native search log: $(grep -h 'MelodixNativeUi: search' "$out/logcat-all.tx
 # Second query: the results must change with the query (decides whether the list really comes from the search).
 field_tap; sleep 2
 for i in $(seq 14); do adb shell input keyevent 67; done
-adb shell input text "queen"; sleep 1; adb shell input keyevent 66; sleep 15
+adb shell input text "queen"; sleep 1; adb shell input keyevent 66; wait_for_text "Queen" "$out/ui-native-search-queen.xml" 45
 adb exec-out uiautomator dump /dev/tty > "$out/ui-native-search-queen.xml" 2>/dev/null || true
 echo "native search queen texts (Queen): $(grep -c 'Queen' "$out/ui-native-search-queen.xml")" >> "$out/result.txt"
 echo "native search queen first texts: $(grep -oE 'text="[^"]{3,}"' "$out/ui-native-search-queen.xml" | head -4 | tr '\n' ' ')" >> "$out/result.txt"
@@ -372,6 +375,7 @@ if [ -n "$rb" ]; then read -r a1 b1 a2 b2 <<< "$rb"; lx=$(( (a1 + a2) / 2 )); ly
   adb exec-out uiautomator dump /dev/tty > "$out/ui-native-copied.xml" 2>/dev/null || true
   echo "copy link: toast shown=$(grep -c 'Lien copié' "$out/ui-native-copied.xml") menu closed=$([ "$(grep -c 'content-desc="Copier le lien"' "$out/ui-native-copied.xml")" = 0 ] && echo yes || echo no)" >> "$out/result.txt"
   native_tap "Rechercher"; sleep 2
+  native_tap "Effacer la recherche"; sleep 1   # an empty field: what is pasted is the copied link and nothing else
   field_tap; sleep 1; adb shell input keyevent 279; sleep 1
   adb exec-out uiautomator dump /dev/tty > "$out/ui-native-pasted.xml" 2>/dev/null || true
   pasted=$(grep -oE 'text="https://open.spotify.com/(album|playlist|artist|track)/[A-Za-z0-9]+"' "$out/ui-native-pasted.xml" | head -1)
@@ -487,31 +491,44 @@ adb shell am force-stop $pkg; sleep 2
 adb shell am start -W -n "$pkg/com.melodix.music.MainActivity" > "$out/am-start-relaunch.txt"; sleep 20
 adb exec-out screencap -p > "$out/preview-relaunch-20s.png"; probe relaunch-20s
 # Layout check of the two player panes, in their honest empty state (no track, nothing played, nothing simulated): the app is started
-# with an intent extra that keeps them on screen. This proves geometry and controls, NOT a playing track.
-H=$(adb shell wm size | grep -oE '[0-9]+x[0-9]+$' | tail -1 | cut -dx -f2)
-for pane in full mini; do
-  adb shell log -t melodix-smoke "EXPECTED_STOP $pkg"
-  adb shell am force-stop $pkg; sleep 2
-  adb shell am start -W -n "$pkg/com.melodix.music.MainActivity" --es melodix_layout_check $pane > /dev/null; sleep 14
-  adb exec-out screencap -p > "$out/native-layout-$pane.png"
-  adb exec-out uiautomator dump /dev/tty > "$out/ui-native-layout-$pane.xml" 2>/dev/null || true
-done
+# with an intent extra that keeps them on screen. This proves geometry and controls, NOT a playing track. It runs on two real screen
+# configurations (the emulator's own, then a small 720x1280 at 240 dpi) to catch overflow and overlap.
 bounds_of() { # file, attribute selector -> "top bottom" of the first match
   grep -oE "$2[^>]*bounds=\"\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]" "$1" | head -1 | grep -oE '\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' | tr '][,' '  ' | awk '{ print $2, $4 }'
 }
-lf="$out/ui-native-layout-full.xml"; lm="$out/ui-native-layout-mini.xml"
-chev=$(bounds_of "$lf" 'content-desc="Réduire le lecteur"'); play=$(bounds_of "$lf" 'content-desc="Lecture"')
-prev=$(bounds_of "$lf" 'content-desc="Précédent"'); next=$(bounds_of "$lf" 'content-desc="Suivant"')
-chev_top=${chev%% *}; play_bottom=${play##* }
-echo "layout full: chevron top=${chev_top:-none} play bottom=${play_bottom:-none} screen height=${H:-?} previous=${prev:-none} next=${next:-none} times=$(grep -c 'text="0:00"' "$lf")/$(grep -c 'text="-0:00"' "$lf") caption=$(grep -c 'LECTURE EN COURS' "$lf")" >> "$out/result.txt"
-if [ -z "$chev_top" ] || [ -z "$play_bottom" ] || [ -z "$prev" ] || [ -z "$next" ] || [ "$(grep -c 'text="0:00"' "$lf")" -lt 1 ] || [ "$(grep -c 'LECTURE EN COURS' "$lf")" -lt 1 ]; then
-  layout_full_failed=1; echo "FAIL: full player is missing a control or its text" >> "$out/result.txt"
-elif [ "$chev_top" -lt 120 ] || [ "$play_bottom" -gt "${H:-2400}" ]; then
-  layout_full_failed=1; echo "FAIL: full player geometry (chevron under the status bar or controls off screen)" >> "$out/result.txt"; fi
-mplay=$(bounds_of "$lm" 'content-desc="Lecture"'); mnext=$(bounds_of "$lm" 'content-desc="Suivant"'); nav=$(bounds_of "$lm" 'text="Accueil"')
-echo "layout mini: play=${mplay:-none} next=${mnext:-none} nav tab=${nav:-none}" >> "$out/result.txt"
-if [ -z "$mplay" ] || [ -z "$mnext" ] || [ -z "$nav" ]; then layout_mini_failed=1; echo "FAIL: mini player is missing a control" >> "$out/result.txt"
-elif [ "${mplay##* }" -gt "${nav%% *}" ]; then layout_mini_failed=1; echo "FAIL: mini player overlaps the bottom bar" >> "$out/result.txt"; fi
+layout_pass() { # $1 = label of the screen configuration
+  local lab=$1 H D pane lf lm chev play prev next cover times mplay mnext nav mart
+  H=$(adb shell wm size | grep -oE '[0-9]+x[0-9]+$' | tail -1 | cut -dx -f2)
+  D=$(adb shell wm density | grep -oE '[0-9]+$' | tail -1)
+  for pane in full mini; do
+    adb shell log -t melodix-smoke "EXPECTED_STOP $pkg"
+    adb shell am force-stop $pkg; sleep 2
+    adb shell am start -W -n "$pkg/com.melodix.music.MainActivity" --es melodix_layout_check $pane > /dev/null; sleep 14
+    adb exec-out screencap -p > "$out/native-layout-$lab-$pane.png"
+    adb exec-out uiautomator dump /dev/tty > "$out/ui-native-layout-$lab-$pane.xml" 2>/dev/null || true
+  done
+  lf="$out/ui-native-layout-$lab-full.xml"; lm="$out/ui-native-layout-$lab-mini.xml"
+  chev=$(bounds_of "$lf" 'content-desc="Réduire le lecteur"'); play=$(bounds_of "$lf" 'content-desc="Lecture"')
+  prev=$(bounds_of "$lf" 'content-desc="Précédent"'); next=$(bounds_of "$lf" 'content-desc="Suivant"')
+  cover=$(bounds_of "$lf" 'content-desc="Pochette"'); times=$(bounds_of "$lf" 'text="0:00"')
+  echo "layout $lab full: screen ${H}px at ${D}dpi chevron=${chev:-none} cover=${cover:-none} times=${times:-none} previous=${prev:-none} play=${play:-none} next=${next:-none}" >> "$out/result.txt"
+  if [ -z "$chev" ] || [ -z "$cover" ] || [ -z "$times" ] || [ -z "$prev" ] || [ -z "$play" ] || [ -z "$next" ] || [ "$(grep -c 'LECTURE EN COURS' "$lf")" -lt 1 ]; then
+    layout_full_failed=1; echo "FAIL: full player ($lab) is missing a control, its cover or its text" >> "$out/result.txt"
+  else
+    # status bar: the chevron starts at least 36 dp from the top; cover below the header; times below the cover; controls below the times and on screen
+    local min_top=$(( 36 * D / 160 ))
+    if [ "${chev%% *}" -lt "$min_top" ] || [ "${cover%% *}" -lt "${chev##* }" ] || [ "${cover##* }" -gt "${times%% *}" ] || [ "${times##* }" -gt "${prev%% *}" ] || [ "${play##* }" -gt "$H" ]; then
+      layout_full_failed=1; echo "FAIL: full player ($lab) geometry: overlap, overflow or chevron under the status bar" >> "$out/result.txt"; fi
+  fi
+  mplay=$(bounds_of "$lm" 'content-desc="Lecture"'); mnext=$(bounds_of "$lm" 'content-desc="Suivant"'); mart=$(bounds_of "$lm" 'content-desc="Pochette du titre"'); nav=$(bounds_of "$lm" 'text="Accueil"')
+  echo "layout $lab mini: cover=${mart:-none} play=${mplay:-none} next=${mnext:-none} nav tab=${nav:-none}" >> "$out/result.txt"
+  if [ -z "$mplay" ] || [ -z "$mnext" ] || [ -z "$mart" ] || [ -z "$nav" ]; then layout_mini_failed=1; echo "FAIL: mini player ($lab) is missing a control" >> "$out/result.txt"
+  elif [ "${mplay##* }" -gt "${nav%% *}" ]; then layout_mini_failed=1; echo "FAIL: mini player ($lab) overlaps the bottom bar" >> "$out/result.txt"; fi
+}
+layout_pass default
+adb shell wm size 720x1280; adb shell wm density 240; sleep 4
+layout_pass small
+adb shell wm size reset; adb shell wm density reset; sleep 4
 # The normal app still starts beside it.
 adb shell monkey -p com.melodix.music -c android.intent.category.LAUNCHER 1 > /dev/null 2>&1; sleep 15
 adb exec-out screencap -p > "$out/normal-app-15s.png"
