@@ -868,7 +868,8 @@ public final class MelodixNativeUi {
             row.setPadding(0, dp(8), 0, dp(8));
             ImageView img = new ImageView(activity);
             img.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            load(img, r.optString("i"), 56);
+            if (r.optString("i").isEmpty()) img.setVisibility(View.GONE);
+            else load(img, r.optString("i"), 56);
             if (href.startsWith("/artist/")) clip(img, 28); else clip(img, 4);
             row.addView(img, new LinearLayout.LayoutParams(dp(56), dp(56)));
             LinearLayout col = new LinearLayout(activity);
@@ -883,7 +884,7 @@ public final class MelodixNativeUi {
             if (!kind.isEmpty()) sub = sub.isEmpty() ? kind : sub + " \u00b7 " + kind;
             col.addView(text(sub, 13, SUBDUED, false));
             LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(0, -2, 1f);
-            cp.leftMargin = dp(12);
+            cp.leftMargin = r.optString("i").isEmpty() ? 0 : dp(12);
             row.addView(col, cp);
             row.setClickable(true);
             row.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { openDetail(href); } });
@@ -969,6 +970,7 @@ public final class MelodixNativeUi {
         detailOpen = false;
         final int tok = ++libToken;
         libraryRows.removeAllViews();
+        libraryChips.setVisibility(View.VISIBLE);
         libraryStatus.setText("Chargement de la biblioth\u00e8que\u2026");
         navigate("/collection");
         main.postDelayed(new Runnable() { @Override public void run() { pollLibrary(tok, 0); } }, 2500);
@@ -1023,6 +1025,7 @@ public final class MelodixNativeUi {
         // The detail is shown in the library pane; from the search, it covers the results.
         searchPane.setVisibility(View.GONE);
         libraryPane.setVisibility(View.VISIBLE);
+        libraryChips.setVisibility(View.GONE); // the filters belong to the list, not to an album or playlist page
         final int tok = ++libToken;
         libraryRows.removeAllViews();
         libraryStatus.setText("Chargement\u2026");
@@ -1107,7 +1110,7 @@ public final class MelodixNativeUi {
             + "var seen={},out=[];document.querySelectorAll('main a[href^=\"/track/\"]').forEach(function(a){"
             + "var h=(a.getAttribute('href')||'').split('?')[0];if(seen[h]||out.length>=100)return;seen[h]=1;"
             + "var row=a.closest('[data-testid=tracklist-row]')||a.closest('[role=row]')||a.parentElement;"
-            + "var lines=row?xt(row).split('\\n').map(function(x){return x.trim()}).filter(Boolean):[];"
+            + "var lines=row?xt(row).split('\\n').map(function(x){return x.trim()}).filter(function(x){return x&&x!=='E';}):[];"
             + "var img=row&&row.querySelector('img');"
             + "out.push({h:h,t:lines[0]||a.textContent.trim(),s:lines[1]||'',i:img?img.src:''});});"
             + "var al=[],as={};document.querySelectorAll('main a[href^=\"/album/\"]').forEach(function(a){"
