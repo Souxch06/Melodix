@@ -67,6 +67,8 @@ public final class FilterTest {
         check(MelodixNativeUi.subtitleWithKind("Playlist \u00b7 Alice", "Playlist").equals("Playlist \u00b7 Alice"), "subtitle: a kind already stated is not repeated");
         check(MelodixNativeUi.subtitleWithKind("Alice", "Playlist").equals("Alice \u00b7 Playlist") && MelodixNativeUi.subtitleWithKind("", "Album").equals("Album"), "subtitle: the kind is added when missing");
         check(MelodixNativeUi.subtitleWithKind("Artiste", "Artiste").equals("Artiste") && MelodixNativeUi.subtitleWithKind("x", "").equals("x"), "subtitle: same word or no kind leaves it alone");
+        check(MelodixNativeUi.clockMs(146820).equals("2:27") && MelodixNativeUi.clockMs(0).equals("0:00"), "player time: the engine's milliseconds read as m:ss (a real 2:27 track)");
+        check(MelodixNativeUi.clockMs(87781000).equals("1463:01"), "player time: the value seen on a real device before the fix was this one, read as seconds");
         JSONArray ph = new JSONArray();
         ph = MelodixNativeUi.pushHistory(ph, new JSONObject().put("t", "A").put("h", "/album/1"), 3);
         ph = MelodixNativeUi.pushHistory(ph, new JSONObject().put("t", "B").put("s", "x"), 3);

@@ -100,7 +100,7 @@ public final class MelodixNativeUi {
     private final Runnable progressTick = new Runnable() { @Override public void run() {
         if (!basePlaying || activity.isFinishing() || activity.isDestroyed()) return; // also ends with the activity
         // Without a known duration the position is shown as the engine reported it: it is not advanced on a guess.
-        double pos = baseDur > 0 ? Math.min(basePos + (android.os.SystemClock.uptimeMillis() - baseAt) / 1000.0, baseDur) : basePos;
+        double pos = baseDur > 0 ? Math.min(basePos + (android.os.SystemClock.uptimeMillis() - baseAt), baseDur) : basePos; // milliseconds, as the engine reports them
         paintMini(pos, baseDur);
         if (!seeking && fullPane.getVisibility() == View.VISIBLE) paintProgress(pos, baseDur);
         main.postDelayed(this, 100);
@@ -236,6 +236,9 @@ public final class MelodixNativeUi {
                 : href.startsWith("/track/") ? "titre" : (href.startsWith("/show/") || href.startsWith("/episode/")) ? "podcast" : "";
     }
 
+    /** A position or duration as the engine reports it (milliseconds, as read from a real device) shown as m:ss. */
+    static String clockMs(double ms) { return clock(ms / 1000.0); }
+
     private static String clock(double sec) {
         int t = (int) Math.max(0, Math.round(sec));
         return (t / 60) + ":" + (t % 60 < 10 ? "0" : "") + (t % 60);
@@ -283,7 +286,7 @@ public final class MelodixNativeUi {
             // SpotiDuck's own top button is hidden again the moment its code shows it, not at the next one-second tick (no flash over the gear).
             bs.getViewTreeObserver().addOnGlobalLayoutListener(new android.view.ViewTreeObserver.OnGlobalLayoutListener() {
                 @Override public void onGlobalLayout() {
-                    if (bs.getVisibility() == View.VISIBLE && ui.root != null && ui.root.getVisibility() == View.VISIBLE) bs.setVisibility(View.GONE);
+                    if (bs.getVisibility() == View.VISIBLE && (ui.root == null || ui.root.getVisibility() == View.VISIBLE)) bs.setVisibility(View.GONE); // also before the native layer is built
                 }
             });
         }
@@ -522,15 +525,12 @@ public final class MelodixNativeUi {
         miniHeart = new ToolIcon(activity, "heart");
         miniHeart.setScale(0.6f);
         miniHeart.setContentDescription("J\u2019aime");
-        miniHeart.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
-            buzz(v);
-            act("window.actAddToFav&&window.actAddToFav()");
-        } });
+        miniHeart.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { toggleFav(v); } });
         row.addView(miniHeart, new LinearLayout.LayoutParams(dp(44), dp(48)));
         miniPlay = new PlayIcon(activity);
         miniPlay.setContentDescription("Lecture");
         miniPlay.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { buzz(v); act("window.actPlayPause&&window.actPlayPause(null)"); }
+            @Override public void onClick(View v) { togglePlay(v); }
         });
         // Touch target 48dp around a 40dp play glyph (mini_primary_button_size 40dp [res]).
         row.addView(miniPlay, new LinearLayout.LayoutParams(dp(48), dp(48)));
@@ -584,6 +584,71 @@ public final class MelodixNativeUi {
         return wrap;
     }
 
+    /** The end of an optimistic display: the engine either confirmed it or did not (then the control goes back). Logged for the tests. */
+    private static void settled(String what, Object shown, Object engine) {
+        android.util.Log.i("MelodixNativeUi", "settled " + what + " shown=" + shown + " engine=" + engine + (String.valueOf(shown).equals(String.valueOf(engine)) ? " confirmed" : " reverted"));
+    }
+
+    private void paintPlaying(boolean playing) {
+        miniPlay.setPlaying(playing);
+        miniPlay.setContentDescription(playing ? "Pause" : "Lecture");
+        fullPlay.setPlaying(playing);
+        fullPlay.setContentDescription(playing ? "Pause" : "Lecture");
+    }
+    private void paintShuffle(boolean on) { fullShuffle.setTint(on ? GREEN : TEXT); setOn(fullShuffle, on); }
+    private void paintRepeat(int rp) {
+        fullRepeat.setKind(rp == 2 ? "repeat_one" : "repeat");
+        fullRepeat.setTint(rp > 0 ? GREEN : TEXT);
+        setOn(fullRepeat, rp > 0);
+    }
+    private void paintFav(boolean fav) {
+        fullHeart.setKind(fav ? "heart_on" : "heart");
+        fullHeart.setTint(fav ? GREEN : TEXT);
+        setOn(fullHeart, fav); setOn(miniHeart, fav);
+        fullHeart.setContentDescription(fav ? "Retirer des titres aim\u00e9s" : "J\u2019aime");
+        miniHeart.setKind(fav ? "heart_on" : "heart");
+        miniHeart.setTint(fav ? GREEN : TEXT);
+        miniHeart.setContentDescription(fav ? "Retirer des titres aim\u00e9s" : "J\u2019aime");
+    }
+    /** A small pop on the control that was pressed, so a press is never visually inert. */
+    private void pop(View v) {
+        if (!animations) return;
+        v.animate().cancel();
+        v.setScaleX(0.8f); v.setScaleY(0.8f);
+        v.animate().scaleX(1f).scaleY(1f).setDuration(220).setInterpolator(new android.view.animation.OvershootInterpolator(2.2f)).start();
+    }
+    private void togglePlay(View v) {
+        buzz(v);
+        curPlaying = !curPlaying; holdPlay = android.os.SystemClock.uptimeMillis() + 1500;
+        android.util.Log.i("MelodixNativeUi", "press play shown=" + curPlaying);
+        paintPlaying(curPlaying); pop(v);
+        main.removeCallbacks(progressTick);
+        basePlaying = curPlaying; baseAt = android.os.SystemClock.uptimeMillis();
+        if (basePlaying) main.postDelayed(progressTick, 100);
+        act("window.actPlayPause&&window.actPlayPause(null)");
+    }
+    private void toggleShuffle(View v) {
+        buzz(v);
+        curShuffle = !curShuffle; holdShuffle = android.os.SystemClock.uptimeMillis() + 1500;
+        android.util.Log.i("MelodixNativeUi", "press shuffle shown=" + curShuffle);
+        paintShuffle(curShuffle); pop(v);
+        act("window.actShuffle&&window.actShuffle()");
+    }
+    private void toggleRepeat(View v) {
+        buzz(v);
+        curRepeat = (curRepeat + 1) % 3; holdRepeat = android.os.SystemClock.uptimeMillis() + 1500; // the engine's own order: off, all, one
+        android.util.Log.i("MelodixNativeUi", "press repeat shown=" + curRepeat);
+        paintRepeat(curRepeat); pop(v);
+        act("window.actRepeat&&window.actRepeat()");
+    }
+    private void toggleFav(View v) {
+        buzz(v);
+        curFav = !curFav; holdFav = android.os.SystemClock.uptimeMillis() + 1500;
+        android.util.Log.i("MelodixNativeUi", "press fav shown=" + curFav);
+        paintFav(curFav); pop(v);
+        act("window.actAddToFav&&window.actAddToFav()");
+    }
+
     private void updateMini(JSONObject s) {
         String title = s.optString("track", "");
         if (title.isEmpty() && !layoutCheck.isEmpty()) {
@@ -607,9 +672,11 @@ public final class MelodixNativeUi {
         miniArtist.setText(s.optString("artist", ""));
         if (!title.equals(lastLoggedTrack)) { lastLoggedTrack = title; android.util.Log.i("MelodixNativeUi", "state " + s); } // what the engine reported for this track
         if (s.optBoolean("playing", false)) recordPlayed(title, s.optString("artist", ""), s.optString("cover", ""));
-        boolean playing = s.optBoolean("playing", false);
-        miniPlay.setPlaying(playing);
-        miniPlay.setContentDescription(playing ? "Pause" : "Lecture");
+        long now = android.os.SystemClock.uptimeMillis();
+        boolean ep = s.optBoolean("playing", false);
+        if (now >= holdPlay || ep == curPlaying) { if (holdPlay != 0) settled("play", curPlaying, ep); holdPlay = 0; curPlaying = ep; }
+        boolean playing = curPlaying;
+        paintPlaying(playing);
         double pos = s.optDouble("pos", 0), dur = s.optDouble("dur", 0);
         fullDur = dur;
         lastPos = pos;
@@ -627,32 +694,29 @@ public final class MelodixNativeUi {
                     small.getPixels(px, 0, 16, 0, 0, 16, 16);
                     int c = dominantColor(px);
                     mini.setBackground(round(tone(c, 0.34f), 8));
-                    fullPane.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[] { tone(c, 0.5f), BG }));
+                    fullPane.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[] { tone(c, 0.55f), tone(c, 0.22f), BG }));
                 }
             }, true);
         }
         // Full player: the same real SpotiDuck state as the mini-player.
+        if (animations && !title.equals(String.valueOf(fullTitle.getText())) && fullPane.getVisibility() == View.VISIBLE) {
+            fullTitle.setAlpha(0f); fullArtist.setAlpha(0f);
+            fullTitle.animate().alpha(1f).setDuration(220).start(); fullArtist.animate().alpha(1f).setDuration(220).start();
+        }
         fullTitle.setText(title);
         fullArtist.setText(s.optString("artist", ""));
-        fullPlay.setPlaying(playing);
-        fullPlay.setContentDescription(playing ? "Pause" : "Lecture");
         if (!seeking) paintProgress(pos, dur);
         if (!cover.equals(lastFullCover)) { lastFullCover = cover; load(fullArt, cover, 360, null, true); }
-        // The three toggles show the real state read from the player (green = on); their commands are the engine's own.
-        fullShuffle.setTint(s.optBoolean("shuffle") ? GREEN : TEXT);
-        setOn(fullShuffle, s.optBoolean("shuffle"));
-        int rp = s.optInt("repeat", 0);
-        fullRepeat.setKind(rp == 2 ? "repeat_one" : "repeat");
-        fullRepeat.setTint(rp > 0 ? GREEN : TEXT);
-        setOn(fullRepeat, rp > 0);
-        boolean fav = s.optBoolean("fav");
-        fullHeart.setKind(fav ? "heart_on" : "heart");
-        fullHeart.setTint(fav ? GREEN : TEXT);
-        setOn(fullHeart, fav); setOn(miniHeart, fav);
-        fullHeart.setContentDescription(fav ? "Retirer des titres aim\u00e9s" : "J\u2019aime");
-        miniHeart.setKind(fav ? "heart_on" : "heart");
-        miniHeart.setTint(fav ? GREEN : TEXT);
-        miniHeart.setContentDescription(fav ? "Retirer des titres aim\u00e9s" : "J\u2019aime");
+        // The toggles show the state read from the player (green = on); a press is shown at once and the engine's answer settles it.
+        boolean es = s.optBoolean("shuffle");
+        if (now >= holdShuffle || es == curShuffle) { if (holdShuffle != 0) settled("shuffle", curShuffle, es); holdShuffle = 0; curShuffle = es; }
+        paintShuffle(curShuffle);
+        int er = s.optInt("repeat", 0);
+        if (now >= holdRepeat || er == curRepeat) { if (holdRepeat != 0) settled("repeat", curRepeat, er); holdRepeat = 0; curRepeat = er; }
+        paintRepeat(curRepeat);
+        boolean ef = s.optBoolean("fav");
+        if (now >= holdFav || ef == curFav) { if (holdFav != 0) settled("fav", curFav, ef); holdFav = 0; curFav = ef; }
+        paintFav(curFav);
         // The cover shrinks a little while paused and grows back when playing, as in Spotify.
         float coverScale = playing || !pref("player_shrink", true) ? 1f : 0.88f;
         if (Math.abs(fullArt.getScaleX() - coverScale) > 0.001f && fullPane.getVisibility() == View.VISIBLE) fullArt.animate().scaleX(coverScale).scaleY(coverScale).setDuration(260).start();
@@ -668,8 +732,8 @@ public final class MelodixNativeUi {
         flp.width = (int) (w * f);
         fullProgress.setLayoutParams(flp);
         fullThumb.setTranslationX((float) (w * f)); // the thumb's left edge sits at the track's left edge: its centre is 6 dp in
-        fullElapsed.setText(clock(pos));
-        fullRemaining.setText("-" + clock(Math.max(0, dur - pos)));
+        fullElapsed.setText(clockMs(pos));
+        fullRemaining.setText("-" + clockMs(Math.max(0, dur - pos)));
     }
 
     // ---------------------------------------------------------------- bottom bar
@@ -753,6 +817,11 @@ public final class MelodixNativeUi {
         saveCache(key, pushHistory(history(key), item, 20).toString());
     }
     private String lastPlayedKey = "", lastLoggedTrack = "", searchRetried = "";
+    // What the controls show. A press changes the display at once; the engine's own answer is read right after and, from then on, wins:
+    // a refused command is shown reverting within a second, never as done. hold* = until when the shown state is kept against a stale read.
+    private boolean curPlaying, curShuffle, curFav;
+    private int curRepeat;
+    private long holdPlay, holdShuffle, holdRepeat, holdFav;
     private void recordPlayed(String title, String artist, String cover) {
         String k = title + "|" + artist;
         if (k.equals(lastPlayedKey)) return;
@@ -1339,9 +1408,13 @@ public final class MelodixNativeUi {
         coverBox.addView(fullArt, new FrameLayout.LayoutParams(dp(200), dp(200), Gravity.CENTER));
         coverBox.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
             @Override public void onLayoutChange(View v, int l, int t, int r, int b, int ol, int ot, int or, int ob) {
-                int side = Math.min(r - l, b - t - dp(24));
-                ViewGroup.LayoutParams lp = fullArt.getLayoutParams();
-                if (side > 0 && lp.width != side) { lp.width = side; lp.height = side; fullArt.post(new Runnable() { @Override public void run() { fullArt.requestLayout(); } }); }
+                int side = Math.min(r - l, b - t - dp(16));
+                FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) fullArt.getLayoutParams();
+                int top = side > 0 ? (int) ((b - t - dp(24) - side) * 0.3f) : 0; // the spare height sits mostly under the cover, as in Spotify
+                if (side > 0 && (lp.width != side || lp.topMargin != top)) {
+                    lp.width = side; lp.height = side; lp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL; lp.topMargin = Math.max(0, top);
+                    fullArt.post(new Runnable() { @Override public void run() { fullArt.requestLayout(); } });
+                }
             }
         });
         fullCoverBox = coverBox;
@@ -1350,7 +1423,7 @@ public final class MelodixNativeUi {
         titleRow.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout titleCol = new LinearLayout(activity);
         titleCol.setOrientation(LinearLayout.VERTICAL);
-        fullTitle = text("", 22, TEXT, true);
+        fullTitle = text("", 24, TEXT, true);
         marquee(fullTitle);
         titleCol.addView(fullTitle);
         fullArtist = text("", 16, SUBDUED, false);
@@ -1362,10 +1435,7 @@ public final class MelodixNativeUi {
         fullHeart = new ToolIcon(activity, "heart");
         fullHeart.setScale(0.8f);
         fullHeart.setContentDescription("J\u2019aime");
-        fullHeart.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
-            buzz(v);
-            act("window.actAddToFav&&window.actAddToFav()");
-        } });
+        fullHeart.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { toggleFav(v); } });
         titleRow.addView(fullHeart, new LinearLayout.LayoutParams(dp(48), dp(48)));
         LinearLayout.LayoutParams trw = new LinearLayout.LayoutParams(-1, -2);
         trw.topMargin = dp(16);
@@ -1414,10 +1484,7 @@ public final class MelodixNativeUi {
         controls.setPadding(0, dp(16), 0, dp(24));
         fullShuffle = new ToolIcon(activity, "shuffle");
         fullShuffle.setContentDescription("Al\u00e9atoire");
-        fullShuffle.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
-            buzz(v);
-            act("window.actShuffle&&window.actShuffle()");
-        } });
+        fullShuffle.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { toggleShuffle(v); } });
         NextIcon prev = new NextIcon(activity);
         prev.setRotation(180f);
         prev.setContentDescription("Pr\u00e9c\u00e9dent");
@@ -1428,17 +1495,15 @@ public final class MelodixNativeUi {
         fullPlay.setBackground(round(TEXT, 32));
         fullPlay.setContentDescription("Lecture");
         fullPlay.setClickable(true);
-        fullPlay.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { buzz(v); act("window.actPlayPause&&window.actPlayPause(null)"); } });
+        fullPlay.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { togglePlay(v); } });
         NextIcon next = new NextIcon(activity);
         next.setContentDescription("Suivant");
         next.setClickable(true);
         next.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { act("window.actSkipForward&&window.actSkipForward()"); } });
         fullRepeat = new ToolIcon(activity, "repeat");
         fullRepeat.setContentDescription("R\u00e9p\u00e9ter");
-        fullRepeat.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
-            buzz(v);
-            act("window.actRepeat&&window.actRepeat()");
-        } });
+        fullRepeat.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { toggleRepeat(v); } });
+        for (View c : new View[] { fullShuffle, prev, fullPlay, next, fullRepeat, fullHeart, miniHeart, miniPlay }) pressFx(c);
         View[] row = { fullShuffle, prev, fullPlay, next, fullRepeat };
         int[] side = { 48, 56, 64, 56, 48 };
         for (int k = 0; k < row.length; k++) {
@@ -2050,6 +2115,7 @@ public final class MelodixNativeUi {
 
     /** Long press on an item: its menu (open, play, copy the link, share). Only items with a real Spotify page get one. */
     private void attachMenu(View v, final String title, final String sub, final String cover, final String href) {
+        rememberHint(href, title, sub, cover);
         if (shareLink(href).isEmpty()) return;
         v.setOnLongClickListener(new View.OnLongClickListener() { @Override public boolean onLongClick(View l) {
             buzz(l, android.view.HapticFeedbackConstants.LONG_PRESS);
@@ -2498,6 +2564,7 @@ public final class MelodixNativeUi {
         if (settingsScroll.getVisibility() == View.VISIBLE) { settingsBack(); return true; }
         if (detailOpen) {
             detailOpen = false;
+            playAfterRender = false; // a play asked before the page was read does not follow the user to another screen
             if (detailFromSearch) { // back to the results the user came from
                 detailFromSearch = false;
                 exit(libraryPane, new Runnable() { @Override public void run() { libraryPane.setVisibility(View.GONE); rest(libraryPane); } });
@@ -2538,7 +2605,13 @@ public final class MelodixNativeUi {
         libraryStatus.setText("");
         openedAt = android.os.SystemClock.uptimeMillis();
         JSONObject cached = detailCache.get(href);
-        if (cached != null) renderDetail(cached, cached.optJSONArray("items")); else skeleton(libraryRows);
+        JSONObject hint = hints.get(href);
+        if (cached != null) renderDetail(cached, cached.optJSONArray("items"));
+        else if (hint != null) { // the page's own header at once (from the card), its tracks follow
+            renderDetail(hint, new JSONArray());
+            android.util.Log.i("MelodixNativeUi", "detail provisional ms=" + (android.os.SystemClock.uptimeMillis() - openedAt) + " href=" + href);
+        }
+        else skeleton(libraryRows);
         // The page shown before this one is not this detail: remember its content, and reject it while the URL already changed
         // but the content did not (JS calls run in order: this read happens before the navigation).
         detailStaleReady = false;
@@ -2572,7 +2645,21 @@ public final class MelodixNativeUi {
                     return;
                 }
                 if (n < 64) main.postDelayed(new Runnable() { @Override public void run() { pollDetail(tok, href, n + 1); } }, 250);
-                else if (libraryRows.getChildCount() == 0 || !detailCache.containsKey(href)) libraryStatus.setText("Contenu non lu depuis Spotify (d\u00e9lai d\u00e9pass\u00e9).");
+                else if (libraryRows.getChildCount() == 0 || !detailCache.containsKey(href)) {
+                    libraryStatus.setText("Contenu non lu depuis Spotify (d\u00e9lai d\u00e9pass\u00e9).");
+                    if (detailTrackBox != null && detailOpen) { // no placeholder rows pulsing for ever: a clear state and a way to try again
+                        clearBox(detailTrackBox);
+                        TextView retry = text("R\u00e9essayer", 14, 0xff000000, true);
+                        retry.setGravity(Gravity.CENTER);
+                        retry.setBackground(round(TEXT, 20));
+                        retry.setPadding(dp(24), dp(10), dp(24), dp(10));
+                        retry.setContentDescription("R\u00e9essayer la lecture de la page");
+                        retry.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View x) { openDetail(href); } });
+                        LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(-2, -2);
+                        rl.topMargin = dp(16);
+                        detailTrackBox.addView(retry, rl);
+                    }
+                }
             }
         });
     }
@@ -2599,6 +2686,14 @@ public final class MelodixNativeUi {
     private void shown(String what) { android.util.Log.i("MelodixNativeUi", "shown " + what + " ms=" + (android.os.SystemClock.uptimeMillis() - openedAt)); }
 
     /** Pages read so far, newest used last; at most 40 are kept (memory and the saved copy stay bounded). */
+    /** What a card already tells about the page it opens (title, subtitle, cover): shown at once while the page itself is read. */
+    private final java.util.HashMap<String, JSONObject> hints = new java.util.HashMap<String, JSONObject>();
+    private LinearLayout detailTrackBox;
+    private void rememberHint(String href, String title, String sub, String cover) {
+        if (href == null || !href.matches("/(album|artist|playlist)/.*") || title == null || title.isEmpty() || hints.size() > 400) return;
+        try { hints.put(href, new JSONObject().put("name", title).put("sub", sub == null ? "" : sub).put("image", cover == null ? "" : cover).put("provisional", true)); } catch (Exception ignored) { }
+    }
+
     private final java.util.LinkedHashMap<String, JSONObject> detailCache = new java.util.LinkedHashMap<String, JSONObject>(16, 0.75f, true) {
         @Override protected boolean removeEldestEntry(java.util.Map.Entry<String, JSONObject> eldest) { return size() > 40; }
     };
@@ -2615,8 +2710,11 @@ public final class MelodixNativeUi {
                     trackBox.setOrientation(LinearLayout.VERTICAL);
                     libraryRows.addView(trackBox, new LinearLayout.LayoutParams(-1, -2));
                     final JSONArray allTracks = a;
+                    final boolean provisional = o.optBoolean("provisional");
+                    detailTrackBox = trackBox;
                     renderRows(trackBox, a, false, true);
-                    if (a.length() == 0) trackBox.addView(empty("Aucun titre lisible sur cette page pour le moment."));
+                    if (provisional) skeleton(trackBox);
+                    else if (a.length() == 0) trackBox.addView(empty("Aucun titre lisible sur cette page pour le moment."));
                     shown("detail");
                     JSONArray albums = o.optJSONArray("albums");
                     if (albums != null && albums.length() > 0) {
@@ -2654,7 +2752,7 @@ public final class MelodixNativeUi {
                         header.addView(hero, hp);
                     }
                     String name = o.optString("name", "");
-                    if (!name.isEmpty() && detailHref != null && detailHref.matches("/(album|artist|playlist)/.*")) {
+                    if (!name.isEmpty() && !provisional && detailHref != null && detailHref.matches("/(album|artist|playlist)/.*")) {
                         try { record("viewed", new JSONObject().put("t", name).put("s", detailHref.startsWith("/album/") ? "Album" : detailHref.startsWith("/artist/") ? "Artiste" : "Playlist")
                                 .put("i", head).put("h", detailHref).put("round", detailHref.startsWith("/artist/"))); } catch (Exception ignored) { }
                     }
@@ -2665,7 +2763,7 @@ public final class MelodixNativeUi {
                         header.addView(nt);
                     }
                     // Spotify's own one-line description of the page (artist listeners, album artist and year, playlist owner).
-                    String desc = o.optString("desc", "").trim();
+                    String desc = provisional ? o.optString("sub", "").trim() : o.optString("desc", "").trim();
                     // Only when it names this very page: the meta tag of a page left behind must never describe the new one.
                     if (!desc.isEmpty() && !name.isEmpty() && norm(desc).contains(norm(name))) {
                         TextView dt = text(desc, 13, SUBDUED, false);
@@ -2679,7 +2777,9 @@ public final class MelodixNativeUi {
                     bar.setGravity(Gravity.CENTER_VERTICAL);
                     String hk = detailHref == null ? "" : detailHref;
                     String kindLabel = hk.startsWith("/album/") ? "Album" : hk.startsWith("/playlist/") ? "Playlist" : hk.startsWith("/artist/") ? "Artiste" : hk.startsWith("/queue") ? "File d\u2019attente" : "";
-                    bar.addView(text((kindLabel.isEmpty() ? "" : kindLabel + " \u00b7 ") + a.length() + (a.length() > 1 ? " titres" : " titre"), 13, SUBDUED, false), new LinearLayout.LayoutParams(0, -2, 1f));
+                    String countText = provisional ? (kindLabel.isEmpty() ? "Chargement\u2026" : kindLabel + " \u00b7 chargement\u2026")
+                            : (kindLabel.isEmpty() ? "" : kindLabel + " \u00b7 ") + a.length() + (a.length() > 1 ? " titres" : " titre");
+                    bar.addView(text(countText, 13, SUBDUED, false), new LinearLayout.LayoutParams(0, -2, 1f));
                     // Play the open playlist or album with Spotify's own play button in the hidden page (real playback, same engine).
                     PlayIcon play = new PlayIcon(activity);
                     play.setIconColor(0xff000000);
@@ -2688,6 +2788,7 @@ public final class MelodixNativeUi {
                     play.setClickable(true);
                     play.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View x) {
                         buzz(x);
+                        if (provisional) { playAfterRender = true; toast("Lecture d\u00e8s que la page est lue"); return; }
                         js("(function(){var b=document.querySelector('[data-testid=play-button]');if(b){b.click();return 'ok';}return 'no-play-button';})()", null);
                     } });
                     pressFx(play);
@@ -2816,6 +2917,12 @@ public final class MelodixNativeUi {
                 if (st != null && "open.spotify.com".equals(st.optString("host"))) updateMini(st);
             } });
         } }, 350);
+        main.postDelayed(new Runnable() { @Override public void run() { // after the hold: the engine's state is what stays on screen
+            js(STATE_JS, new ValueCallback<String>() { @Override public void onReceiveValue(String v) {
+                JSONObject st = parse(v);
+                if (st != null && "open.spotify.com".equals(st.optString("host"))) updateMini(st);
+            } });
+        } }, 1700);
     }
 
     private void tick() {
@@ -3293,6 +3400,15 @@ public final class MelodixNativeUi {
             setClickable(true);
         }
         @Override protected void onDraw(Canvas c) {
+            paintGlyph(c);
+            if (isSelected() && kind != null && (kind.startsWith("shuffle") || kind.startsWith("repeat"))) { // Spotify's "on" dot under the glyph
+                float w = getWidth(), h = getHeight(), s = Math.min(w, h) * 0.5f * scale;
+                Paint.Style st = p.getStyle(); p.setStyle(Paint.Style.FILL);
+                c.drawCircle(w / 2f, h / 2f + s * 1.02f, s * 0.085f, p);
+                p.setStyle(st);
+            }
+        }
+        private void paintGlyph(Canvas c) {
             float w = getWidth(), h = getHeight(), s = Math.min(w, h) * 0.5f * scale, cx = w / 2f, cy = h / 2f;
             p.setStrokeWidth(s * 0.16f);
             if ("shuffle".equals(kind)) {

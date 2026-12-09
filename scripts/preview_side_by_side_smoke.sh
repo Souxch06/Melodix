@@ -360,8 +360,13 @@ if tap_text "Daft Punk"; then
   adb shell input keyevent 4; sleep 2
 else artist_failed=1; echo "FAIL: no Daft Punk artist row to open" >> "$out/result.txt"; fi
 if tap_re '([^"]* · )?Playlist'; then
-  for i in $(seq 1 14); do adb exec-out uiautomator dump /dev/tty > "$out/ui-native-playlist.xml" 2>/dev/null || true; grep -q 'content-desc="Lire"' "$out/ui-native-playlist.xml" && break; sleep 3; done
-  sleep 3
+  for i in $(seq 1 20); do adb exec-out uiautomator dump /dev/tty > "$out/ui-native-playlist.xml" 2>/dev/null || true; grep -q 'content-desc="Lire"' "$out/ui-native-playlist.xml" && break; sleep 2; done
+  # the header comes from the card at once (no waiting on Spotify's page); then the tracks are read: wait for them
+  prov=$(adb logcat -d -s MelodixNativeUi:I 2>/dev/null | grep -oE 'detail provisional ms=[0-9]+ href=/playlist/' | tail -1 | grep -oE 'ms=[0-9]+' | cut -d= -f2)
+  echo "playlist page: provisional header shown ${prov:-none} ms after the tap" >> "$out/result.txt"
+  { [ -n "$prov" ] && [ "$prov" -le 500 ]; } || { playlist_failed=1; echo "FAIL: the playlist header was not shown at once from its card (provisional ms=${prov:-none})" >> "$out/result.txt"; }
+  for i in $(seq 1 20); do adb logcat -d -s MelodixNativeUi:I 2>/dev/null | grep 'detail covers' | grep '/playlist/' | grep -qE 'rows=[1-9]' && break; sleep 3; done
+  sleep 2
   adb exec-out screencap -p > "$out/native-playlist.png"
   adb exec-out uiautomator dump /dev/tty > "$out/ui-native-playlist.xml" 2>/dev/null || true
   pl=$(adb logcat -d -s MelodixNativeUi:I 2>/dev/null | grep 'detail covers' | grep '/playlist/' | tail -1 | grep -oE 'rows=[0-9]+ withCover=[0-9]+')
@@ -645,7 +650,7 @@ ptap() { pdump; local b q1 q2 q3 q4; b=$(pbox "$out/ui-player.xml" "$1"); [ -n "
 pcalls() { tour eval 'JSON.stringify(window.__mp.calls)'; }
 player_failed=0
 pfail() { player_failed=1; echo "FAIL: player (MOCK engine): $*" >> "$out/result.txt"; }
-MOCK_PLAYER='(()=>{const d=(k)=>Object.defineProperty(window,k,{configurable:true,get:()=>window.__mp[k],set:()=>{}});window.__mp={track:"Mock Track",artist:"Mock Artist",cover:"",playing:true,calls:[]};["track","artist","cover","playing"].forEach(d);const box=document.createElement("div");box.id="__mockplayer";box.innerHTML="<div data-testid=\"playback-progressbar\"><input type=\"range\" value=\"30000\" max=\"100000\"></div><button data-testid=\"control-button-shuffle\" aria-checked=\"false\"></button><button data-testid=\"control-button-repeat\" aria-checked=\"false\"></button><div data-testid=\"now-playing-widget\"><div></div><div><button aria-checked=\"false\"></button></div></div>";document.body.prepend(box);const q=(s)=>document.querySelector(s);const rec=(c)=>window.__mp.calls.push(c);window.actPlayPause=()=>{rec("playpause");window.__mp.playing=!window.__mp.playing};window.actSkipForward=()=>rec("next");window.actSkipBack=()=>rec("prev");window.actSeek=(p)=>{rec("seek:"+Math.round(p));q("input[type=range]").setAttribute("value",String(p))};window.actShuffle=()=>{rec("shuffle");const b=q("[data-testid=control-button-shuffle]");b.setAttribute("aria-checked",b.getAttribute("aria-checked")==="true"?"false":"true")};window.actRepeat=()=>{rec("repeat");const b=q("[data-testid=control-button-repeat]");const v=b.getAttribute("aria-checked");b.setAttribute("aria-checked",v==="false"?"true":v==="true"?"mixed":"false")};window.actAddToFav=()=>{rec("fav");const b=q("[data-testid=now-playing-widget] > div:last-child > button");b.setAttribute("aria-checked",b.getAttribute("aria-checked")==="true"?"false":"true")};return 1})()'
+MOCK_PLAYER='(()=>{const d=(k)=>Object.defineProperty(window,k,{configurable:true,get:()=>window.__mp[k],set:()=>{}});window.__mp={track:"Mock Track",artist:"Mock Artist",cover:"",playing:true,calls:[]};["track","artist","cover","playing"].forEach(d);const box=document.createElement("div");box.id="__mockplayer";box.innerHTML="<div data-testid=\"playback-progressbar\"><input type=\"range\" value=\"30000000\" max=\"100000000\"></div><button data-testid=\"control-button-shuffle\" aria-checked=\"false\"></button><button data-testid=\"control-button-repeat\" aria-checked=\"false\"></button><div data-testid=\"now-playing-widget\"><div></div><div><button aria-checked=\"false\"></button></div></div>";document.body.prepend(box);const q=(s)=>document.querySelector(s);const rec=(c)=>window.__mp.calls.push(c);window.actPlayPause=()=>{rec("playpause");window.__mp.playing=!window.__mp.playing};window.actSkipForward=()=>rec("next");window.actSkipBack=()=>rec("prev");window.actSeek=(p)=>{rec("seek:"+Math.round(p));q("input[type=range]").setAttribute("value",String(p))};window.actShuffle=()=>{rec("shuffle");const b=q("[data-testid=control-button-shuffle]");b.setAttribute("aria-checked",b.getAttribute("aria-checked")==="true"?"false":"true")};window.actRepeat=()=>{rec("repeat");const b=q("[data-testid=control-button-repeat]");const v=b.getAttribute("aria-checked");b.setAttribute("aria-checked",v==="false"?"true":v==="true"?"mixed":"false")};window.actAddToFav=()=>{rec("fav");const b=q("[data-testid=now-playing-widget] > div:last-child > button");b.setAttribute("aria-checked",b.getAttribute("aria-checked")==="true"?"false":"true")};return 1})()'
 dismiss_anr
 tour eval "$MOCK_PLAYER" > "$out/mock-player-install.txt"; sleep 4
 pdump
@@ -661,6 +666,8 @@ if ptap 'text="Mock Track"'; then sleep 3; pdump; adb exec-out screencap -p > "$
   for need in 'LECTURE EN COURS' 'content-desc="Progression"' 'content-desc="Aléatoire"' 'content-desc="Répéter"' 'content-desc="File d’attente"'; do
     grep -q "$need" "$out/ui-player.xml" || pfail "full player lacks $need"
   done
+  # the engine reports milliseconds: 30 000 000 ms is 500:00 (an earlier build read them as seconds: "1463:01" for a 2:27 track on a real phone)
+  grep -q 'text="500:00"' "$out/ui-player.xml" || pfail "elapsed time is not shown in minutes from the engine's milliseconds (expected 500:00)"
   # shuffle: command called, toggle shows the engine's state (selected)
   ptap 'content-desc="Aléatoire"'; sleep 3; pdump
   pcalls | grep -q '"shuffle"' || pfail "shuffle did not call actShuffle"
@@ -680,8 +687,8 @@ if ptap 'text="Mock Track"'; then sleep 3; pdump; adb exec-out screencap -p > "$
   pdump; pb=$(pbox "$out/ui-player.xml" 'content-desc="Progression"')
   if [ -n "$pb" ]; then read -r s1 s2 s3 s4 <<< "$pb"; sy=$(( (s2 + s4) / 2 )); sw=$(( s3 - s1 ))
     adb shell input swipe $(( s1 + sw / 10 )) $sy $(( s1 + sw / 2 )) $sy 400; sleep 3
-    seekv=$(pcalls | grep -oE 'seek:[0-9]+' | tail -1 | cut -d: -f2); echo "player mock: seek to the middle of the bar -> ${seekv:-none} s of 100000" >> "$out/result.txt"
-    { [ -n "$seekv" ] && [ "$seekv" -ge 42500 ] && [ "$seekv" -le 57500 ]; } || pfail "seek position ${seekv:-none} is not near the middle of the bar"
+    seekv=$(pcalls | grep -oE 'seek:[0-9]+' | tail -1 | cut -d: -f2); echo "player mock: seek to the middle of the bar -> ${seekv:-none} ms of 100000000" >> "$out/result.txt"
+    { [ -n "$seekv" ] && [ "$seekv" -ge 42500000 ] && [ "$seekv" -le 57500000 ]; } || pfail "seek position ${seekv:-none} is not near the middle of the bar"
   else pfail "no progress bar to drag"; fi
   # swipes on the cover: left = next, right = previous
   pdump; cb=$(pbox "$out/ui-player.xml" 'content-desc="Pochette"')
@@ -693,6 +700,23 @@ if ptap 'text="Mock Track"'; then sleep 3; pdump; adb exec-out screencap -p > "$
   else pfail "no cover to swipe"; fi
   adb exec-out screencap -p > "$out/native-player-mock-full-after.png"
   echo "player mock: calls seen by the mock engine: $(pcalls)" >> "$out/result.txt"
+  # a press is shown at once; the engine's answer then settles it. Slow engine: the answer confirms; refusing engine: the control goes back.
+  adb logcat -c
+  tour eval 'window.actShuffle=()=>{window.__mp.calls.push("shuffle-slow");setTimeout(()=>{const b=document.querySelector("[data-testid=control-button-shuffle]");b.setAttribute("aria-checked",b.getAttribute("aria-checked")==="true"?"false":"true")},700)};1' > /dev/null
+  ptap 'content-desc="Aléatoire"'; sleep 4
+  lg=$(adb logcat -d -s MelodixNativeUi:I | grep -E 'press shuffle|settled shuffle')
+  echo "player mock: slow engine -> $(echo "$lg" | sed 's/.*MelodixNativeUi: //' | tr '\n' ';')" >> "$out/result.txt"
+  echo "$lg" | grep -q 'press shuffle' || pfail "a shuffle press was not shown at once (no press log)"
+  echo "$lg" | grep -q 'settled shuffle.*confirmed' || pfail "a slow engine's answer did not settle the shuffle display as confirmed"
+  adb logcat -c
+  tour eval 'window.actShuffle=()=>{window.__mp.calls.push("shuffle-ignored")};1' > /dev/null
+  pdump; before_sel=$(grep -oE 'content-desc="Aléatoire"[^>]*selected="(true|false)"' "$out/ui-player.xml" | grep -oE 'selected="(true|false)"')
+  ptap 'content-desc="Aléatoire"'; sleep 4; pdump
+  lg=$(adb logcat -d -s MelodixNativeUi:I | grep -E 'press shuffle|settled shuffle')
+  after_sel=$(grep -oE 'content-desc="Aléatoire"[^>]*selected="(true|false)"' "$out/ui-player.xml" | grep -oE 'selected="(true|false)"')
+  echo "player mock: refusing engine -> before=$before_sel after=$after_sel $(echo "$lg" | sed 's/.*MelodixNativeUi: //' | tr '\n' ';')" >> "$out/result.txt"
+  echo "$lg" | grep -q 'settled shuffle.*reverted' || pfail "a refused shuffle was not reverted on screen"
+  [ "$before_sel" = "$after_sel" ] || pfail "a refused shuffle left the control in the wrong state ($before_sel -> $after_sel)"
   # queue button: closes the player and opens Spotify's /queue page natively
   if ptap 'content-desc="File d’attente"'; then sleep 5; pdump
     grep -q 'LECTURE EN COURS' "$out/ui-player.xml" && pfail "the queue button left the full player open"
