@@ -75,7 +75,7 @@ public final class MelodixNativeUi {
     private EditText searchInput;
     private TextView searchStatus;
     private int searchToken;
-    private LinearLayout libraryPane, libraryRows, libraryChips;
+    private LinearLayout libraryPane, libraryRows, libraryChips, libraryHead;
     private JSONArray libItems;
     private String libFilter = "";
     private TextView libraryStatus;
@@ -867,7 +867,9 @@ public final class MelodixNativeUi {
 
     private void renderSearch(JSONArray a) { renderRows(searchResults, a); }
 
-    private void renderRows(LinearLayout box, JSONArray a) {
+    private void renderRows(LinearLayout box, JSONArray a) { renderRows(box, a, true); }
+
+    private void renderRows(LinearLayout box, JSONArray a, boolean showKind) {
         box.removeAllViews();
         for (int i = 0; i < a.length(); i++) {
             JSONObject r = a.optJSONObject(i);
@@ -891,7 +893,7 @@ public final class MelodixNativeUi {
             String sub = r.optString("s");
             // Spotify's own English type label ("Artist", "Song"…) would repeat the French kind.
             if (sub.matches("(?i)artist|song|album|playlist|single|ep|podcast")) sub = "";
-            if (!kind.isEmpty()) sub = sub.isEmpty() ? kind : sub + " \u00b7 " + kind;
+            if (showKind && !kind.isEmpty()) sub = sub.isEmpty() ? kind : sub + " \u00b7 " + kind;
             col.addView(text(sub, 13, SUBDUED, false));
             LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(0, -2, 1f);
             cp.leftMargin = r.optString("i").isEmpty() ? 0 : dp(12);
@@ -908,7 +910,7 @@ public final class MelodixNativeUi {
         LinearLayout p = new LinearLayout(activity);
         p.setOrientation(LinearLayout.VERTICAL);
         p.setBackgroundColor(BG);
-        LinearLayout head = new LinearLayout(activity);
+        LinearLayout head = libraryHead = new LinearLayout(activity);
         head.setGravity(Gravity.CENTER_VERTICAL);
         TextView title = text("Biblioth\u00e8que", 22, TEXT, true);
         title.setPadding(0, dp(8), 0, dp(12));
@@ -980,6 +982,7 @@ public final class MelodixNativeUi {
         final int tok = ++libToken;
         libraryRows.removeAllViews();
         libraryChips.setVisibility(View.VISIBLE);
+        libraryHead.setVisibility(View.VISIBLE);
         libraryPane.setBackgroundColor(BG);
         libraryStatus.setText("Chargement de la biblioth\u00e8que\u2026");
         navigate("/collection");
@@ -1035,7 +1038,8 @@ public final class MelodixNativeUi {
         // The detail is shown in the library pane; from the search, it covers the results.
         searchPane.setVisibility(View.GONE);
         libraryPane.setVisibility(View.VISIBLE);
-        libraryChips.setVisibility(View.GONE); // the filters belong to the list, not to an album or playlist page
+        libraryChips.setVisibility(View.GONE); // the filters and the list's title belong to the list, not to an album or playlist page
+        libraryHead.setVisibility(View.GONE);
         final int tok = ++libToken;
         libraryRows.removeAllViews();
         libraryStatus.setText("Chargement\u2026");
@@ -1050,7 +1054,7 @@ public final class MelodixNativeUi {
                 JSONObject o = parse(v);
                 JSONArray a = o == null ? null : o.optJSONArray("items");
                 if (a != null && a.length() > 0) {
-                    renderRows(libraryRows, a);
+                    renderRows(libraryRows, a, false);
                     JSONArray albums = o.optJSONArray("albums");
                     if (albums != null && albums.length() > 0) {
                         TextView disco = text("Discographie", 20, TEXT, true);
