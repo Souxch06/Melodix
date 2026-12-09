@@ -3428,7 +3428,7 @@ public final class MelodixNativeUi {
             if (isSelected() && kind != null && (kind.startsWith("shuffle") || kind.startsWith("repeat"))) { // Spotify's "on" dot under the glyph
                 float w = getWidth(), h = getHeight(), s = Math.min(w, h) * 0.5f * scale;
                 Paint.Style st = p.getStyle(); p.setStyle(Paint.Style.FILL);
-                c.drawCircle(w / 2f, h / 2f + s * 1.02f, s * 0.085f, p);
+                c.drawCircle(w / 2f, h / 2f + s * 0.86f, s * 0.075f, p); // inside the view: the glyph's lowest point is at 0.62 s
                 p.setStyle(st);
             }
         }
