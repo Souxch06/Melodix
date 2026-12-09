@@ -86,6 +86,7 @@ public final class MelodixNativeUi {
     private boolean detailFromHome;
     private double fullDur;
     private LinearLayout settingsPane;
+    private ScrollView settingsScroll; // the Paramètres page is taller than the screen: it scrolls
     private LinearLayout fullPane;
     private ImageView fullArt;
     private TextView fullTitle, fullArtist;
@@ -188,8 +189,11 @@ public final class MelodixNativeUi {
         root.addView(fullPane, new FrameLayout.LayoutParams(-1, -1)); // above the bar: the full player covers the screen
         mini.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { showFull(true); } });
         settingsPane = buildSettingsPane();
-        settingsPane.setVisibility(View.GONE);
-        root.addView(settingsPane, new FrameLayout.LayoutParams(-1, -1));
+        settingsScroll = new ScrollView(activity);
+        settingsScroll.setBackgroundColor(BG);
+        settingsScroll.addView(settingsPane, new ScrollView.LayoutParams(-1, -2));
+        settingsScroll.setVisibility(View.GONE);
+        root.addView(settingsScroll, new FrameLayout.LayoutParams(-1, -1));
         final View bottomView = bottom;
         root.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
             @Override public WindowInsets onApplyWindowInsets(View v, WindowInsets in) {
@@ -411,7 +415,8 @@ public final class MelodixNativeUi {
      * The WebView itself is never destroyed or paused: playback keeps running underneath.
      */
     private void showSettings(boolean show) {
-        settingsPane.setVisibility(show ? View.VISIBLE : View.GONE);
+        if (show) settingsScroll.scrollTo(0, 0);
+        settingsScroll.setVisibility(show ? View.VISIBLE : View.GONE);
     }
 
     // Native settings: only what is real here (app identity read from the system) and the existing SpotiDuck preferences screen.
@@ -838,7 +843,7 @@ public final class MelodixNativeUi {
     private boolean handleBack() {
         android.util.Log.i("MelodixNativeUi", "handleBack detailOpen=" + detailOpen);
         if (fullPane.getVisibility() == View.VISIBLE) { showFull(false); return true; }
-        if (settingsPane.getVisibility() == View.VISIBLE) { showSettings(false); return true; }
+        if (settingsScroll.getVisibility() == View.VISIBLE) { showSettings(false); return true; }
         if (detailOpen) {
             detailOpen = false;
             if (detailFromSearch) { // back to the results the user came from

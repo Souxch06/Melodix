@@ -316,6 +316,15 @@ native_tap "Accueil"; sleep 6
 gear=$(adb exec-out uiautomator dump /dev/tty 2>/dev/null | grep -oE 'content-desc="Paramètres"[^>]*bounds="\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' | grep -oE '\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' | head -1 | tr '][,' '  ')
 if [ -n "$gear" ]; then read -r g1 h1 g2 h2 <<< "$gear"; adb shell input tap $(( (g1 + g2) / 2 )) $(( (h1 + h2) / 2 )); sleep 4; else echo "settings: gear content-desc not found on home" >> "$out/result.txt"; fi
 adb exec-out screencap -p > "$out/native-settings.png"; adb exec-out uiautomator dump /dev/tty > "$out/ui-native-settings.xml" 2>/dev/null || true
+# The Paramètres page is taller than the screen: it must scroll down to its last row, then back to the top
+# (the taps below use the bounds read from the first, unscrolled dump).
+adb shell input swipe 540 1800 540 500 300; sleep 1; adb shell input swipe 540 1800 540 500 300; sleep 2
+adb exec-out uiautomator dump /dev/tty > "$out/ui-native-settings-scrolled.xml" 2>/dev/null || true
+adb exec-out screencap -p > "$out/native-settings-scrolled.png"
+s_last=$(grep -c 'text="Appareils"' "$out/ui-native-settings-scrolled.xml" 2>/dev/null); s_last=${s_last:-0}
+echo "settings scrolled: last row Appareils=$s_last" >> "$out/result.txt"
+[ "$s_last" -ge 1 ] || { settings_scroll_failed=1; echo "FAIL: Paramètres does not scroll to its last row" >> "$out/result.txt"; }
+adb shell input swipe 540 500 540 1800 300; sleep 1; adb shell input swipe 540 500 540 1800 300; sleep 2
 echo "native settings texts: $(grep -oE 'text="[^"]{3,}"' "$out/ui-native-settings.xml" | head -8 | tr '\n' ' ')" >> "$out/result.txt"
 echo "native settings has version row: $(grep -c 'text="Version"' "$out/ui-native-settings.xml") prefs link: $(grep -c 'Préférences du moteur' "$out/ui-native-settings.xml")" >> "$out/result.txt"
 echo "native settings canvas row: $(grep -c 'text="Canvas"' "$out/ui-native-settings.xml") state: $(grep -oE 'text="(Activé|Désactivé)[^"]*"' "$out/ui-native-settings.xml" | head -1)" >> "$out/result.txt"
@@ -407,6 +416,7 @@ if [ "$d_lire" -lt 1 ]; then detail_failed=1; echo "FAIL: detail page shows no L
 [ "${search_failed:-0}" = 0 ] || fail "native search shows no result"
 [ "${settings_failed:-0}" = 0 ] || fail "native Paramètres sections missing"
 [ "${detail_failed:-0}" = 0 ] || fail "native detail page missing its Lire button"
+[ "${settings_scroll_failed:-0}" = 0 ] || fail "native Paramètres does not scroll to its last row"
 # Gate at the very end, so every other check still runs and records its evidence first.
 [ "$back_failed" = 0 ] || fail "Android back from a detail did not leave it"
 [ "$restart_failed" = 0 ] || fail "Canvas state not kept across an app restart"
