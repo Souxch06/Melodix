@@ -839,7 +839,7 @@ done
 cat "$out/perf.txt" >> "$out/result.txt"
 # ---- Icon and splash evidence: the captures of this run must show the GREEN Melodix art (no pink). Pixel counts, recorded.
 python3 -c "import PIL" 2>/dev/null || python3 -m pip install --quiet pillow >/dev/null 2>&1 || true
-python3 - "$out" <<'PY' >> "$out/result.txt" 2>&1 || true
+python3 - "$out" <<'PY' >> "$out/result.txt" 2>&1 || echo "icon/splash pixel check did NOT run (see the error above)" >> "$out/result.txt"
 import glob, os, sys
 from PIL import Image
 out = sys.argv[1]

@@ -2716,9 +2716,13 @@ public final class MelodixNativeUi {
                 {
                     clearBox(libraryRows);
                     if (detailHref != null && detailHref.startsWith("/artist/")) {
+                        // Same left edge as the page title: the heading sits in a row with the page margin only (no second inset).
                         TextView popular = text("Titres populaires", 20, TEXT, true);
-                        popular.setPadding(dp(16), dp(12), dp(16), dp(4));
-                        libraryRows.addView(popular);
+                        popular.setPadding(0, dp(12), 0, dp(4));
+                        LinearLayout popRow = new LinearLayout(activity);
+                        popRow.setPadding(dp(16), 0, dp(16), 0);
+                        popRow.addView(popular, new LinearLayout.LayoutParams(-1, -2));
+                        libraryRows.addView(popRow);
                     }
                     final LinearLayout trackBox = new LinearLayout(activity);
                     trackBox.setOrientation(LinearLayout.VERTICAL);
