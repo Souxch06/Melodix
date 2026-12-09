@@ -2558,7 +2558,10 @@ public final class MelodixNativeUi {
     }
     private void shown(String what) { android.util.Log.i("MelodixNativeUi", "shown " + what + " ms=" + (android.os.SystemClock.uptimeMillis() - openedAt)); }
 
-    private final java.util.HashMap<String, JSONObject> detailCache = new java.util.HashMap<String, JSONObject>();
+    /** Pages read so far, newest used last; at most 40 are kept (memory and the saved copy stay bounded). */
+    private final java.util.LinkedHashMap<String, JSONObject> detailCache = new java.util.LinkedHashMap<String, JSONObject>(16, 0.75f, true) {
+        @Override protected boolean removeEldestEntry(java.util.Map.Entry<String, JSONObject> eldest) { return size() > 40; }
+    };
 
     private void renderDetail(JSONObject o, JSONArray a) {
         int withCover = 0;
