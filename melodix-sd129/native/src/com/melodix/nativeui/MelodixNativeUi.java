@@ -2431,6 +2431,15 @@ public final class MelodixNativeUi {
         return out;
     }
 
+    /** The picture of an artist page: the page's own og:image when its description shows it belongs to this page, else the card's picture. */
+    static String artistImage(JSONObject o, JSONObject hint) {
+        String name = o.optString("name"), desc = o.optString("desc"), og = o.optString("ogimg");
+        if (!og.isEmpty() && !name.isEmpty() && norm(desc).contains(norm(name))) return og;
+        String img = o.optString("provisional").equals("true") ? o.optString("image") : "";
+        if (!img.isEmpty()) return img;
+        return hint == null ? "" : hint.optString("image");
+    }
+
     /** The subtitle with the item's kind added, unless the subtitle already says it ("Playlist · Alice" + Playlist stays as it is). */
     static String subtitleWithKind(String sub, String kind) {
         if (kind == null || kind.isEmpty()) return sub;
@@ -2706,6 +2715,11 @@ public final class MelodixNativeUi {
             {
                 {
                     clearBox(libraryRows);
+                    if (detailHref != null && detailHref.startsWith("/artist/")) {
+                        TextView popular = text("Titres populaires", 20, TEXT, true);
+                        popular.setPadding(dp(16), dp(12), dp(16), dp(4));
+                        libraryRows.addView(popular);
+                    }
                     final LinearLayout trackBox = new LinearLayout(activity);
                     trackBox.setOrientation(LinearLayout.VERTICAL);
                     libraryRows.addView(trackBox, new LinearLayout.LayoutParams(-1, -2));
@@ -2733,12 +2747,22 @@ public final class MelodixNativeUi {
                     back.setContentDescription("Retour");
                     back.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View x) { handleBack(); } });
                     header.addView(back, new LinearLayout.LayoutParams(dp(44), dp(44)));
-                    String head = o.optString("image", "");
+                    final boolean artistPage = detailHref != null && detailHref.startsWith("/artist/");
+                    String head = artistPage ? artistImage(o, hints.get(detailHref)) : o.optString("image", ""); // never an album cover as an artist's picture
                     android.util.Log.i("MelodixNativeUi", "detail hero href=" + detailHref + " image=" + head);
+                    if (artistPage && head.isEmpty() && !o.optString("name", "").isEmpty()) { // no picture on the page: the initial on a round tile, like the search rows
+                        TextView tile = text(o.optString("name").substring(0, 1).toUpperCase(), 72, TEXT, true);
+                        tile.setGravity(Gravity.CENTER);
+                        tile.setBackground(round(SURFACE, 200));
+                        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(dp(200), dp(200));
+                        tp.gravity = Gravity.CENTER_HORIZONTAL; tp.topMargin = dp(8); tp.bottomMargin = dp(20);
+                        header.addView(tile, tp);
+                    }
                     if (!head.isEmpty()) {
                         ImageView hero = new ImageView(activity);
                         hero.setScaleType(ImageView.ScaleType.CENTER_CROP);
                         hero.setElevation(dp(12));
+                        if (artistPage) clip(hero, 200); // a round picture, as Spotify draws artists
                         load(hero, head, 240, new ValueCallback<Bitmap>() {
                             @Override public void onReceiveValue(Bitmap b) {
                                 if (!detailOpen) return;
@@ -2747,7 +2771,7 @@ public final class MelodixNativeUi {
                                 libraryPane.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[] { dark, BG, BG }));
                             }
                         });
-                        LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(dp(240), dp(240));
+                        LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(dp(artistPage ? 200 : 240), dp(artistPage ? 200 : 240));
                         hp.gravity = Gravity.CENTER_HORIZONTAL; hp.topMargin = dp(8); hp.bottomMargin = dp(20);
                         header.addView(hero, hp);
                     }
@@ -2875,8 +2899,8 @@ public final class MelodixNativeUi {
             + "var img=card&&card.querySelector('img');al.push({h:h,t:lines[0]||a.textContent.trim(),s:lines[1]||'',i:img?img.src:''});});"
             + "var h1=document.querySelector('main h1');var hi=null,cdn=/scdn\\.co\\/image\\/|mosaic\\.scdn\\.co/;"
             + "document.querySelectorAll('main img[src^=\"https://\"]').forEach(function(im){var u=im.currentSrc||im.src||'';if(!hi&&cdn.test(u))hi=im;});"
-            + "var md=document.querySelector('meta[property=\"og:description\"]');"
-            + "return JSON.stringify({path:location.pathname,desc:md?(md.getAttribute('content')||''):'',name:h1?h1.textContent.trim():'',image:hi?(hi.currentSrc||hi.src):'',items:out,albums:al});})()";
+            + "var md=document.querySelector('meta[property=\"og:description\"]'),oi=document.querySelector('meta[property=\"og:image\"]');"
+            + "return JSON.stringify({path:location.pathname,desc:md?(md.getAttribute('content')||''):'',ogimg:oi?(oi.getAttribute('content')||''):'',name:h1?h1.textContent.trim():'',image:hi?(hi.currentSrc||hi.src):'',items:out,albums:al});})()";
 
     // Playlists, albums and artists listed on Spotify's library page (link, title, subtitle, cover); nothing invented.
     // Signed in, Spotify lists the library in "Your Library" rows (aria-labelledby="listrow-title-spotify:playlist:ID"),

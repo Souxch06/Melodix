@@ -356,6 +356,7 @@ if tap_text "Daft Punk"; then
   echo "artist page: back=$(grep -c 'content-desc="Retour"' "$out/ui-native-artist.xml") kind=$(grep -oE 'text="Artiste · [0-9]+ titres?"' "$out/ui-native-artist.xml" | head -1) title=$(grep -c 'text="Daft Punk"' "$out/ui-native-artist.xml")" >> "$out/result.txt"
   grep -q 'content-desc="Retour"' "$out/ui-native-artist.xml" || { artist_failed=1; echo "FAIL: the artist page has no back button" >> "$out/result.txt"; }
   grep -q 'text="Daft Punk"' "$out/ui-native-artist.xml" || { artist_failed=1; echo "FAIL: the artist page does not show the artist's name" >> "$out/result.txt"; }
+  grep -q 'text="Titres populaires"' "$out/ui-native-artist.xml" || { artist_failed=1; echo "FAIL: the artist page has no Titres populaires section" >> "$out/result.txt"; }
   grep -qE 'text="Artiste · [0-9]+ titres?"' "$out/ui-native-artist.xml" || { artist_failed=1; echo "FAIL: the artist page does not say it is an artist page with its track count" >> "$out/result.txt"; }
   adb shell input keyevent 4; sleep 2
 else artist_failed=1; echo "FAIL: no Daft Punk artist row to open" >> "$out/result.txt"; fi
@@ -782,10 +783,28 @@ if [ -n "$rc" ]; then read -r r1 r2 r3 r4 <<< "$rc"; adb shell input swipe $(( (
   adb shell input keyevent 4; sleep 1
 else lfail "row Zeta Mix not found for the menu"; fi
 # persistence: the sort (A-Z) survives a restart of the app
+adb shell log -t melodix-perf "COLD_START"
 adb shell log -t melodix-smoke "EXPECTED_STOP $pkg"; adb shell am force-stop "$pkg"; sleep 2
 adb shell monkey -p "$pkg" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; sleep 25; dismiss_anr
 native_tap "Bibliothèque"; sleep 3; pdump
 grep -q 'text="Tri : A-Z"' "$out/ui-player.xml" || lfail "the chosen sort did not survive a restart"
+# ---- Opening times, measured by the app itself on this emulator (tap to the next frame drawn). Cold = the first opening after the process
+# start above (data from the saved copy, nothing in memory); warm = the following openings. The limits below are test thresholds, NOT
+# the observed performance: the observed P50/P95 are written beside them.
+for n in 1 2 3 4 5 6 7 8; do native_tap "Rechercher"; sleep 1; native_tap "Bibliothèque"; sleep 1; native_tap "Accueil"; sleep 1; native_tap "Paramètres"; sleep 1; native_tap "Retour"; sleep 1; done
+adb logcat -d -s MelodixNativeUi:I melodix-perf:I 2>/dev/null | awk '/melodix-perf.*COLD_START/{f=1; next} f' > "$out/perf-raw.txt"
+perf_failed=0; : > "$out/perf.txt"
+pct() { sort -n | awk '{a[NR]=$1} END{ if (NR==0) { print "none"; exit } i50=int(0.5*(NR-1))+1; i95=int(0.95*(NR-1))+1; print "n=" NR " p50=" a[i50] "ms p95=" a[i95] "ms max=" a[NR] "ms" }'; }
+for pn in tab-search tab-library tab-home settings; do
+  vals=$(grep -oE "panel $pn ms=[0-9]+" "$out/perf-raw.txt" | grep -oE '[0-9]+$')
+  cold=$(echo "$vals" | head -1); warm=$(echo "$vals" | tail -n +2)
+  echo "perf $pn: cold(first opening after a restart)=${cold:-none}ms; warm $(echo "$warm" | pct)" >> "$out/perf.txt"
+  p95=$(echo "$warm" | pct | grep -oE 'p95=[0-9]+' | cut -d= -f2)
+  { [ -n "$p95" ] && [ "$p95" -le 250 ]; } || { perf_failed=1; echo "FAIL: panel $pn warm openings: P95 ${p95:-none} ms (test threshold 250 ms)" >> "$out/result.txt"; }
+  { [ -n "$cold" ] && [ "$cold" -le 500 ]; } || { perf_failed=1; echo "FAIL: panel $pn cold opening ${cold:-none} ms (test threshold 500 ms)" >> "$out/result.txt"; }
+done
+cat "$out/perf.txt" >> "$out/result.txt"
+echo "perf thresholds are test limits (warm P95 250 ms, cold 500 ms); the observed values are the lines above. Pages never seen before depend on Spotify's own answer and are not in this table." >> "$out/result.txt"
 echo "library (MOCK rows) checks: $([ "$lib_mock_failed" = 0 ] && echo passed || echo FAILED). Real library data: NOT TESTABLE here." >> "$out/result.txt"
 if native_tap "Paramètres"; then sleep 5; adb exec-out screencap -p > "$out/native-settings.png"
   echo "native gear: $(adb shell dumpsys activity activities | grep -m1 -oE 'topResumedActivity[^}]*|mResumedActivity[^}]*')" >> "$out/result.txt"; fi
@@ -910,6 +929,7 @@ if [ "$d_lire" -lt 1 ]; then detail_failed=1; echo "FAIL: detail page shows no L
 [ "${search_home_failed:-0}" = 0 ] || fail "native search page without a query is empty"
 [ "${search_history_failed:-0}" = 0 ] || fail "native search history is missing"
 [ "${search_cache_failed:-0}" = 0 ] || fail "native search does not reopen a recent search from its saved results"
+[ "${perf_failed:-0}" = 0 ] || fail "opening times above the test thresholds (see perf.txt)"
 [ "${artist_failed:-0}" = 0 ] || fail "native artist page failed"
 [ "${lib_mock_failed:-0}" = 0 ] || fail "native library against mock rows failed"
 [ "${player_failed:-0}" = 0 ] || fail "native player wiring against the mock engine failed"
