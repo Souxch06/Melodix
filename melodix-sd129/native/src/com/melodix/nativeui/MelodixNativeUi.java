@@ -157,6 +157,8 @@ public final class MelodixNativeUi {
         android.util.Log.i("MelodixNativeUi", "attach");
         final MelodixNativeUi ui = new MelodixNativeUi(a);
         ui.attachAt = android.os.SystemClock.uptimeMillis();
+        String lc = a.getIntent() == null ? null : a.getIntent().getStringExtra("melodix_layout_check");
+        if ("full".equals(lc) || "mini".equals(lc)) ui.layoutCheck = lc;
         a.getWindow().getDecorView().post(new Runnable() { @Override public void run() { ui.build(); ui.tick(); } });
         ui.interceptBack();
         // The native layer replaces SpotiDuck's top button from the first frame (it flashed before the first tick).
@@ -435,6 +437,13 @@ public final class MelodixNativeUi {
 
     private void updateMini(JSONObject s) {
         String title = s.optString("track", "");
+        if (title.isEmpty() && !layoutCheck.isEmpty()) {
+            // Layout check (test launch only): the player panes stay on screen in their honest empty state, with no track and no
+            // data, so their geometry and controls can be captured. Nothing is played or simulated.
+            mini.setVisibility(View.VISIBLE);
+            if ("full".equals(layoutCheck) && fullPane.getVisibility() != View.VISIBLE) showFull(true);
+            return;
+        }
         if (title.isEmpty()) { // nothing playing: no mini-player, and no full player showing a track that is gone
             mini.setVisibility(View.GONE);
             if (fullPane.getVisibility() == View.VISIBLE) showFull(false);
@@ -1747,6 +1756,8 @@ public final class MelodixNativeUi {
     private boolean detailStaleReady;
     private long openedAt;
     private long attachAt;
+    /** "full" or "mini" when the app was started by the layout check (intent extra melodix_layout_check), else empty. */
+    private String layoutCheck = "";
     private boolean homeLiveLogged;
 
     /** Logs the time from t0 to the next frame drawn after a panel was opened (what the user perceives of the opening itself). */

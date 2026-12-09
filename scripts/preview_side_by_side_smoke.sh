@@ -367,6 +367,31 @@ if [ -n "$rb" ]; then read -r a1 b1 a2 b2 <<< "$rb"; lx=$(( (a1 + a2) / 2 )); ly
   m_open=$(grep -c 'content-desc="Ouvrir"' "$out/ui-native-sheet.xml"); m_copy=$(grep -c 'content-desc="Copier le lien"' "$out/ui-native-sheet.xml"); m_share=$(grep -c 'content-desc="Partager"' "$out/ui-native-sheet.xml")
   echo "context menu: open=$m_open copy=$m_copy share=$m_share" >> "$out/result.txt"
   if [ "$m_open" -lt 1 ] || [ "$m_copy" -lt 1 ] || [ "$m_share" -lt 1 ]; then sheet_failed=1; echo "FAIL: long press on a card did not open its menu" >> "$out/result.txt"; fi
+  # Copy the link for real: the menu closes, then pasting into the search field gives the item's public Spotify link.
+  native_tap "Copier le lien"; sleep 1
+  adb exec-out uiautomator dump /dev/tty > "$out/ui-native-copied.xml" 2>/dev/null || true
+  echo "copy link: toast shown=$(grep -c 'Lien copié' "$out/ui-native-copied.xml") menu closed=$([ "$(grep -c 'content-desc="Copier le lien"' "$out/ui-native-copied.xml")" = 0 ] && echo yes || echo no)" >> "$out/result.txt"
+  native_tap "Rechercher"; sleep 2
+  field_tap; sleep 1; adb shell input keyevent 279; sleep 1
+  adb exec-out uiautomator dump /dev/tty > "$out/ui-native-pasted.xml" 2>/dev/null || true
+  pasted=$(grep -oE 'text="https://open.spotify.com/(album|playlist|artist|track)/[A-Za-z0-9]+"' "$out/ui-native-pasted.xml" | head -1)
+  if [ -z "$pasted" ]; then adb shell input keycombination 113 50; sleep 1; adb exec-out uiautomator dump /dev/tty > "$out/ui-native-pasted.xml" 2>/dev/null || true
+    pasted=$(grep -oE 'text="https://open.spotify.com/(album|playlist|artist|track)/[A-Za-z0-9]+"' "$out/ui-native-pasted.xml" | head -1); fi
+  echo "copy link, pasted into the search field: ${pasted:-none}" >> "$out/result.txt"
+  [ -n "$pasted" ] || { sheet_failed=1; echo "FAIL: the copied link is not a Spotify item link" >> "$out/result.txt"; }
+  native_tap "Effacer la recherche"; sleep 1
+  native_tap "Accueil"; sleep 3
+  # Share for real: the system share sheet opens (another window has the focus) and carries the link.
+  adb shell input swipe $lx $ly $lx $ly 900; sleep 2
+  native_tap "Partager"; sleep 3
+  adb exec-out screencap -p > "$out/native-share.png"
+  adb exec-out uiautomator dump /dev/tty > "$out/ui-native-share.xml" 2>/dev/null || true
+  share_focus=$(adb shell dumpsys window 2>/dev/null | grep -m1 'mCurrentFocus' | cut -c1-200)
+  echo "share: focus=${share_focus} link-visible=$(grep -c 'open.spotify.com' "$out/ui-native-share.xml")" >> "$out/result.txt"
+  if echo "$share_focus" | grep -q 'com.melodix.music.preview'; then sheet_failed=1; echo "FAIL: Partager did not open the system share sheet" >> "$out/result.txt"; fi
+  adb shell input keyevent 4; sleep 2
+  # Back closes the menu.
+  adb shell input swipe $lx $ly $lx $ly 900; sleep 2
   adb shell input keyevent 4; sleep 2
   adb exec-out uiautomator dump /dev/tty > "$out/ui-native-sheet-closed.xml" 2>/dev/null || true
   if [ "$(grep -c 'content-desc="Copier le lien"' "$out/ui-native-sheet-closed.xml")" != 0 ]; then sheet_failed=1; echo "FAIL: Back did not close the context menu" >> "$out/result.txt"; fi
@@ -461,6 +486,32 @@ adb shell log -t melodix-smoke "EXPECTED_STOP $pkg"
 adb shell am force-stop $pkg; sleep 2
 adb shell am start -W -n "$pkg/com.melodix.music.MainActivity" > "$out/am-start-relaunch.txt"; sleep 20
 adb exec-out screencap -p > "$out/preview-relaunch-20s.png"; probe relaunch-20s
+# Layout check of the two player panes, in their honest empty state (no track, nothing played, nothing simulated): the app is started
+# with an intent extra that keeps them on screen. This proves geometry and controls, NOT a playing track.
+H=$(adb shell wm size | grep -oE '[0-9]+x[0-9]+$' | tail -1 | cut -dx -f2)
+for pane in full mini; do
+  adb shell log -t melodix-smoke "EXPECTED_STOP $pkg"
+  adb shell am force-stop $pkg; sleep 2
+  adb shell am start -W -n "$pkg/com.melodix.music.MainActivity" --es melodix_layout_check $pane > /dev/null; sleep 14
+  adb exec-out screencap -p > "$out/native-layout-$pane.png"
+  adb exec-out uiautomator dump /dev/tty > "$out/ui-native-layout-$pane.xml" 2>/dev/null || true
+done
+bounds_of() { # file, attribute selector -> "top bottom" of the first match
+  grep -oE "$2[^>]*bounds=\"\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]" "$1" | head -1 | grep -oE '\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' | tr '][,' '  ' | awk '{ print $2, $4 }'
+}
+lf="$out/ui-native-layout-full.xml"; lm="$out/ui-native-layout-mini.xml"
+chev=$(bounds_of "$lf" 'content-desc="Réduire le lecteur"'); play=$(bounds_of "$lf" 'content-desc="Lecture"')
+prev=$(bounds_of "$lf" 'content-desc="Précédent"'); next=$(bounds_of "$lf" 'content-desc="Suivant"')
+chev_top=${chev%% *}; play_bottom=${play##* }
+echo "layout full: chevron top=${chev_top:-none} play bottom=${play_bottom:-none} screen height=${H:-?} previous=${prev:-none} next=${next:-none} times=$(grep -c 'text="0:00"' "$lf")/$(grep -c 'text="-0:00"' "$lf") caption=$(grep -c 'LECTURE EN COURS' "$lf")" >> "$out/result.txt"
+if [ -z "$chev_top" ] || [ -z "$play_bottom" ] || [ -z "$prev" ] || [ -z "$next" ] || [ "$(grep -c 'text="0:00"' "$lf")" -lt 1 ] || [ "$(grep -c 'LECTURE EN COURS' "$lf")" -lt 1 ]; then
+  layout_full_failed=1; echo "FAIL: full player is missing a control or its text" >> "$out/result.txt"
+elif [ "$chev_top" -lt 120 ] || [ "$play_bottom" -gt "${H:-2400}" ]; then
+  layout_full_failed=1; echo "FAIL: full player geometry (chevron under the status bar or controls off screen)" >> "$out/result.txt"; fi
+mplay=$(bounds_of "$lm" 'content-desc="Lecture"'); mnext=$(bounds_of "$lm" 'content-desc="Suivant"'); nav=$(bounds_of "$lm" 'text="Accueil"')
+echo "layout mini: play=${mplay:-none} next=${mnext:-none} nav tab=${nav:-none}" >> "$out/result.txt"
+if [ -z "$mplay" ] || [ -z "$mnext" ] || [ -z "$nav" ]; then layout_mini_failed=1; echo "FAIL: mini player is missing a control" >> "$out/result.txt"
+elif [ "${mplay##* }" -gt "${nav%% *}" ]; then layout_mini_failed=1; echo "FAIL: mini player overlaps the bottom bar" >> "$out/result.txt"; fi
 # The normal app still starts beside it.
 adb shell monkey -p com.melodix.music -c android.intent.category.LAUNCHER 1 > /dev/null 2>&1; sleep 15
 adb exec-out screencap -p > "$out/normal-app-15s.png"
@@ -512,6 +563,8 @@ if [ "$d_lire" -lt 1 ]; then detail_failed=1; echo "FAIL: detail page shows no L
 [ "${search_cache_failed:-0}" = 0 ] || fail "native search does not reopen a recent search from its saved results"
 [ "${sheet_failed:-0}" = 0 ] || fail "native context menu does not work"
 [ "${account_failed:-0}" = 0 ] || fail "native Paramètres account card is wrong"
+[ "${layout_full_failed:-0}" = 0 ] || fail "full player layout check failed"
+[ "${layout_mini_failed:-0}" = 0 ] || fail "mini player layout check failed"
 [ "${panel_failed:-0}" = 0 ] || fail "a native panel was not measured or opens too slowly"
 [ "${settings_failed:-0}" = 0 ] || fail "native Paramètres sections missing"
 [ "${detail_failed:-0}" = 0 ] || fail "native detail page missing its Lire button"
