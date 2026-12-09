@@ -12,6 +12,10 @@ pkg=com.melodix.music.preview
 out=smoke-evidence; mkdir -p "$out"
 fail() { echo "FAIL: $*" | tee -a "$out/result.txt"; exit 1; }
 ok() { echo "OK: $*" | tee -a "$out/result.txt"; }
+# The API 34 emulator image raises "Pixel Launcher isn't responding" dialogs that cover the app and break unrelated UI steps (seen at
+# 6d46c38c, 3a89407e and 103b1172 on search). They are an emulator-image issue, not the Preview's: hide system error dialogs.
+# This does not hide the Preview's own failures: crashes and ANRs of $pkg are still read from the crash buffer and logcat below.
+adb shell settings put global hide_error_dialogs 1 >/dev/null 2>&1 || true
 vc() { adb shell dumpsys package "$1" | grep -m1 -oE 'versionCode=[0-9]+' | cut -d= -f2; }
 # --- liveness:begin ---
 # alive PKG LABEL: the process and its MainActivity must both be present; prints the pid.
