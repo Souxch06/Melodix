@@ -60,6 +60,10 @@ public final class FilterTest {
         check(MelodixNativeUi.gridColumns(360) == 2 && MelodixNativeUi.gridColumns(411) == 2, "grid: two columns on a phone");
         check(MelodixNativeUi.gridColumns(600) == 3 && MelodixNativeUi.gridColumns(840) == 4, "grid: more columns as the screen widens");
         check(MelodixNativeUi.gridColumns(1600) == 5 && MelodixNativeUi.gridColumns(100) == 2, "grid: bounded between 2 and 5 columns");
+        check(MelodixNativeUi.creatorOf("Playlist \u00b7 Alice").equals("Alice") && MelodixNativeUi.creatorOf("Album \u00b7 Bob").equals("Bob"), "creator: the name after the kind");
+        check(MelodixNativeUi.creatorOf("Artiste").equals("Artiste") && MelodixNativeUi.creatorOf(null).isEmpty(), "creator: whole text when there is no separator");
+        JSONArray kinds = new JSONArray().put(new JSONObject().put("t", "Z").put("s", "Playlist \u00b7 Alice")).put(new JSONObject().put("t", "A").put("s", "Album \u00b7 Bob"));
+        check(MelodixNativeUi.sortLibraryItems(kinds, "creator").getJSONObject(0).getString("t").equals("Z"), "library sort by creator ignores the kind prefix");
         JSONArray ph = new JSONArray();
         ph = MelodixNativeUi.pushHistory(ph, new JSONObject().put("t", "A").put("h", "/album/1"), 3);
         ph = MelodixNativeUi.pushHistory(ph, new JSONObject().put("t", "B").put("s", "x"), 3);

@@ -99,8 +99,8 @@ public final class MelodixNativeUi {
     /** While playing, the bars move 10 times a second from the last real position instead of jumping once a second. */
     private final Runnable progressTick = new Runnable() { @Override public void run() {
         if (!basePlaying || activity.isFinishing() || activity.isDestroyed()) return; // also ends with the activity
-        double pos = basePos + (android.os.SystemClock.uptimeMillis() - baseAt) / 1000.0;
-        if (baseDur > 0) pos = Math.min(pos, baseDur);
+        // Without a known duration the position is shown as the engine reported it: it is not advanced on a guess.
+        double pos = baseDur > 0 ? Math.min(basePos + (android.os.SystemClock.uptimeMillis() - baseAt) / 1000.0, baseDur) : basePos;
         paintMini(pos, baseDur);
         if (!seeking && fullPane.getVisibility() == View.VISIBLE) paintProgress(pos, baseDur);
         main.postDelayed(this, 100);
@@ -605,6 +605,7 @@ public final class MelodixNativeUi {
         }
         miniTitle.setText(title);
         miniArtist.setText(s.optString("artist", ""));
+        if (!title.equals(lastLoggedTrack)) { lastLoggedTrack = title; android.util.Log.i("MelodixNativeUi", "state " + s); } // what the engine reported for this track
         if (s.optBoolean("playing", false)) recordPlayed(title, s.optString("artist", ""), s.optString("cover", ""));
         boolean playing = s.optBoolean("playing", false);
         miniPlay.setPlaying(playing);
@@ -751,7 +752,7 @@ public final class MelodixNativeUi {
     private void record(String key, JSONObject item) {
         saveCache(key, pushHistory(history(key), item, 20).toString());
     }
-    private String lastPlayedKey = "";
+    private String lastPlayedKey = "", lastLoggedTrack = "";
     private void recordPlayed(String title, String artist, String cover) {
         String k = title + "|" + artist;
         if (k.equals(lastPlayedKey)) return;
@@ -2357,6 +2358,13 @@ public final class MelodixNativeUi {
         return out;
     }
 
+    /** The creator in a library subtitle such as "Playlist · Alice" or "Album · Bob": what follows the last "·" (the whole text when none). */
+    static String creatorOf(String sub) {
+        if (sub == null) return "";
+        int i = sub.lastIndexOf('\u00b7');
+        return (i < 0 ? sub : sub.substring(i + 1)).trim();
+    }
+
     /** "recent" keeps Spotify's own order; "alpha" sorts by title; "creator" by the subtitle (creator, artist) then title. */
     static JSONArray sortLibraryItems(JSONArray items, final String mode) {
         if (items == null || "recent".equals(mode) || items.length() < 2) return items;
@@ -2364,7 +2372,7 @@ public final class MelodixNativeUi {
         for (int i = 0; i < items.length(); i++) { JSONObject r = items.optJSONObject(i); if (r != null) l.add(r); }
         java.util.Collections.sort(l, new java.util.Comparator<JSONObject>() {
             @Override public int compare(JSONObject a, JSONObject b) {
-                int c = "creator".equals(mode) ? norm(a.optString("s")).compareTo(norm(b.optString("s"))) : 0;
+                int c = "creator".equals(mode) ? norm(creatorOf(a.optString("s"))).compareTo(norm(creatorOf(b.optString("s")))) : 0;
                 return c != 0 ? c : norm(a.optString("t")).compareTo(norm(b.optString("t")));
             }
         });
