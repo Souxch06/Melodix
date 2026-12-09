@@ -315,7 +315,11 @@ else library_filter_failed=1; fi
 echo "native library log: $(grep -h 'MelodixNativeUi' "$out/logcat-all.txt" 2>/dev/null | grep -i 'collection\|library' | tail -2 | tr '\n' ' ')" >> "$out/result.txt"
 # Detail: tap the first library row (playlist or album) and check its real tracks are listed natively.
 dismiss_anr
-adb shell input tap 540 420; sleep 16
+# Tap the first real row (its subtitle carries the kind), wherever the filter chips push it.
+adb exec-out uiautomator dump /dev/tty > "$out/ui-native.xml" 2>/dev/null || true
+rb=$(grep -oE 'text="[^"]*· (Album|Playlist)"[^>]*bounds="\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' "$out/ui-native.xml" | head -1 | grep -oE '\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' | tr '][,' '  ')
+if [ -n "$rb" ]; then read -r a1 b1 a2 b2 <<< "$rb"; adb shell input tap $(( (a1 + a2) / 2 )) $(( (b1 + b2) / 2 )); else echo "detail: no library row found to tap" >> "$out/result.txt"; fi
+sleep 16
 adb exec-out screencap -p > "$out/native-detail.png"; adb exec-out uiautomator dump /dev/tty > "$out/ui-native-detail.xml" 2>/dev/null || true
 echo "native detail texts: $(grep -oE 'text="[^"]{3,}"' "$out/ui-native-detail.xml" | head -6 | tr '\n' ' ')" >> "$out/result.txt"
 # Android back from the detail must return to the library list (not leave the app).
