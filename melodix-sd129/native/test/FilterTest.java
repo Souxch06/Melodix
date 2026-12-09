@@ -52,6 +52,16 @@ public final class FilterTest {
         check(MelodixNativeUi.shareLink("/album/x\"><script>").isEmpty(), "a malformed path gives no link");
         check(MelodixNativeUi.kindOf("/playlist/1").equals("playlist") && MelodixNativeUi.kindOf("/artist/1").equals("artiste") && MelodixNativeUi.kindOf("/track/1").equals("titre")
                 && MelodixNativeUi.kindOf("/show/1").equals("podcast") && MelodixNativeUi.kindOf("/x/1").isEmpty(), "kinds come from the Spotify path");
+
+        // larger cover copies
+        String base = "https://i.scdn.co/image/ab67616d0000";
+        check(MelodixNativeUi.sharperCover(base + "4851abcdef", 600).equals(base + "b273abcdef"), "a 64 px cover asked at 600 px becomes the 640 px copy");
+        check(MelodixNativeUi.sharperCover(base + "4851abcdef", 200).equals(base + "1e02abcdef"), "a 64 px cover asked at 200 px becomes the 300 px copy");
+        check(MelodixNativeUi.sharperCover(base + "1e02abcdef", 600).equals(base + "b273abcdef"), "a 300 px cover asked at 600 px becomes the 640 px copy");
+        check(MelodixNativeUi.sharperCover(base + "1e02abcdef", 150).equals(base + "1e02abcdef"), "a 300 px cover asked at 150 px stays as it is");
+        check(MelodixNativeUi.sharperCover(base + "b273abcdef", 900).equals(base + "b273abcdef"), "a 640 px cover is never replaced");
+        check(MelodixNativeUi.sharperCover("https://i.scdn.co/image/ab6761610000f178abc", 600).equals("https://i.scdn.co/image/ab6761610000f178abc"), "an artist picture keeps its address");
+        check(MelodixNativeUi.sharperCover("https://example.com/x.jpg", 600).equals("https://example.com/x.jpg") && MelodixNativeUi.sharperCover(null, 600).isEmpty(), "other addresses and null are left alone");
         System.exit(failures == 0 ? 0 : 1);
     }
 }

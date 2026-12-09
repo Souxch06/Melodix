@@ -93,6 +93,17 @@ public final class MelodixNativeUi {
     private double lastPos;
     private View fullThumb;
     private TextView fullElapsed, fullRemaining;
+    private ToolIcon fullHeart, fullShuffle, fullRepeat;
+    private static final int GREEN = 0xff1ed760;
+
+    /** Long titles scroll (Spotify does the same) instead of being cut. */
+    private static void marquee(TextView t) {
+        t.setSingleLine(true);
+        t.setEllipsize(TextUtils.TruncateAt.MARQUEE);
+        t.setMarqueeRepeatLimit(-1);
+        t.setHorizontallyScrolling(true);
+        t.setSelected(true);
+    }
 
     /** The query moved to the front of the history (case-insensitive, no duplicate), cut to max entries; blank queries are ignored. */
     static JSONArray pushRecent(JSONArray recents, String q, int max) {
@@ -373,7 +384,9 @@ public final class MelodixNativeUi {
         info.setOrientation(LinearLayout.VERTICAL);
         info.setPadding(dp(10), 0, dp(8), 0);
         miniTitle = text("", 14, TEXT, true);
+        marquee(miniTitle);
         miniArtist = text("", 13, 0xffd0d0d0, false);
+        marquee(miniArtist);
         info.addView(miniTitle);
         LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(-2, -2);
         ap.topMargin = dp(3);
@@ -471,7 +484,7 @@ public final class MelodixNativeUi {
         String cover = s.optString("cover", "");
         if (!cover.equals(lastMiniCover)) {
             lastMiniCover = cover;
-            load(miniArt, cover, 40, new ValueCallback<Bitmap>() {
+            load(miniArt, cover, 48, new ValueCallback<Bitmap>() {
                 @Override public void onReceiveValue(Bitmap b) {
                     int c = Bitmap.createScaledBitmap(b, 1, 1, true).getPixel(0, 0); // average colour of the cover
                     int dark = Color.rgb(Color.red(c) * 45 / 100, Color.green(c) * 45 / 100, Color.blue(c) * 45 / 100);
@@ -479,7 +492,7 @@ public final class MelodixNativeUi {
                     fullPane.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
                             new int[] { Color.rgb(Color.red(c) * 6 / 10, Color.green(c) * 6 / 10, Color.blue(c) * 6 / 10), BG }));
                 }
-            });
+            }, true);
         }
         // Full player: the same real SpotiDuck state as the mini-player.
         fullTitle.setText(title);
@@ -487,7 +500,16 @@ public final class MelodixNativeUi {
         fullPlay.setPlaying(playing);
         fullPlay.setContentDescription(playing ? "Pause" : "Lecture");
         if (!seeking) paintProgress(pos, dur);
-        if (!cover.equals(lastFullCover)) { lastFullCover = cover; load(fullArt, cover, 320); }
+        if (!cover.equals(lastFullCover)) { lastFullCover = cover; load(fullArt, cover, 360, null, true); }
+        // The three toggles show the real state read from the player (green = on); their commands are the engine's own.
+        fullShuffle.setTint(s.optBoolean("shuffle") ? GREEN : TEXT);
+        int rp = s.optInt("repeat", 0);
+        fullRepeat.setKind(rp == 2 ? "repeat_one" : "repeat");
+        fullRepeat.setTint(rp > 0 ? GREEN : TEXT);
+        boolean fav = s.optBoolean("fav");
+        fullHeart.setKind(fav ? "heart_on" : "heart");
+        fullHeart.setTint(fav ? GREEN : TEXT);
+        fullHeart.setContentDescription(fav ? "Retirer des titres aim\u00e9s" : "J\u2019aime");
     }
 
     /** Progress bar, thumb and the two times of the full player, for a position inside a track of dur seconds. */
@@ -832,18 +854,29 @@ public final class MelodixNativeUi {
             }
         });
         p.addView(coverBox, new LinearLayout.LayoutParams(-1, 0, 1f));
+        LinearLayout titleRow = new LinearLayout(activity);
+        titleRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout titleCol = new LinearLayout(activity);
+        titleCol.setOrientation(LinearLayout.VERTICAL);
         fullTitle = text("", 22, TEXT, true);
-        fullTitle.setSingleLine(true);
-        fullTitle.setEllipsize(TextUtils.TruncateAt.END);
-        LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(-1, -2);
-        tl.topMargin = dp(16);
-        p.addView(fullTitle, tl);
+        marquee(fullTitle);
+        titleCol.addView(fullTitle);
         fullArtist = text("", 16, SUBDUED, false);
-        fullArtist.setSingleLine(true);
-        fullArtist.setEllipsize(TextUtils.TruncateAt.END);
+        marquee(fullArtist);
         LinearLayout.LayoutParams arl = new LinearLayout.LayoutParams(-1, -2);
         arl.topMargin = dp(4);
-        p.addView(fullArtist, arl);
+        titleCol.addView(fullArtist, arl);
+        titleRow.addView(titleCol, new LinearLayout.LayoutParams(0, -2, 1f));
+        fullHeart = new ToolIcon(activity, "heart");
+        fullHeart.setContentDescription("J\u2019aime");
+        fullHeart.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
+            v.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY);
+            js("window.actAddToFav&&window.actAddToFav()", null);
+        } });
+        titleRow.addView(fullHeart, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        LinearLayout.LayoutParams trw = new LinearLayout.LayoutParams(-1, -2);
+        trw.topMargin = dp(16);
+        p.addView(titleRow, trw);
         FrameLayout track = new FrameLayout(activity);
         track.setBackground(round(0x4dffffff, 2));
         clip(track, 2);
@@ -884,26 +917,40 @@ public final class MelodixNativeUi {
         LinearLayout controls = new LinearLayout(activity);
         controls.setGravity(Gravity.CENTER);
         controls.setPadding(0, dp(16), 0, dp(24));
+        fullShuffle = new ToolIcon(activity, "shuffle");
+        fullShuffle.setContentDescription("Al\u00e9atoire");
+        fullShuffle.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
+            v.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY);
+            js("window.actShuffle&&window.actShuffle()", null);
+        } });
         NextIcon prev = new NextIcon(activity);
         prev.setRotation(180f);
         prev.setContentDescription("Pr\u00e9c\u00e9dent");
         prev.setClickable(true);
         prev.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { js("window.actSkipBack&&window.actSkipBack()", null); } });
-        controls.addView(prev, new LinearLayout.LayoutParams(dp(64), dp(64)));
         fullPlay = new PlayIcon(activity);
         fullPlay.setIconColor(0xff000000);
         fullPlay.setBackground(round(TEXT, 32));
         fullPlay.setContentDescription("Lecture");
         fullPlay.setClickable(true);
         fullPlay.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { v.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY); js("window.actPlayPause&&window.actPlayPause(null)", null); } });
-        LinearLayout.LayoutParams fpl = new LinearLayout.LayoutParams(dp(64), dp(64));
-        fpl.leftMargin = dp(28); fpl.rightMargin = dp(28);
-        controls.addView(fullPlay, fpl);
         NextIcon next = new NextIcon(activity);
         next.setContentDescription("Suivant");
         next.setClickable(true);
         next.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { js("window.actSkipForward&&window.actSkipForward()", null); } });
-        controls.addView(next, new LinearLayout.LayoutParams(dp(64), dp(64)));
+        fullRepeat = new ToolIcon(activity, "repeat");
+        fullRepeat.setContentDescription("R\u00e9p\u00e9ter");
+        fullRepeat.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
+            v.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY);
+            js("window.actRepeat&&window.actRepeat()", null);
+        } });
+        View[] row = { fullShuffle, prev, fullPlay, next, fullRepeat };
+        int[] side = { 48, 56, 64, 56, 48 };
+        for (int k = 0; k < row.length; k++) {
+            FrameLayout cell = new FrameLayout(activity);
+            cell.addView(row[k], new FrameLayout.LayoutParams(dp(side[k]), dp(side[k]), Gravity.CENTER));
+            controls.addView(cell, new LinearLayout.LayoutParams(0, dp(64), 1f));
+        }
         p.addView(controls, new LinearLayout.LayoutParams(-1, -2));
         return p;
     }
@@ -949,9 +996,13 @@ public final class MelodixNativeUi {
     // ---------------------------------------------------------------- data from Spotify's page and SpotiDuck
     private static final String STATE_JS = "(function(){window.__melNativeUi=1;"
             + "var r=document.querySelector('div[data-testid=playback-progressbar] input[type=range]');"
+            + "var sh=document.querySelector('button[data-testid=\"control-button-shuffle\"]'),rp=document.querySelector('button[data-testid=\"control-button-repeat\"]'),"
+            + "fv=document.querySelector('div[data-testid=\"now-playing-widget\"] > div:last-child > button');"
+            + "var rc=rp?rp.getAttribute('aria-checked'):'false',fc=fv?fv.getAttribute('aria-checked'):'false';"
             + "return JSON.stringify({host:location.host,path:location.pathname,track:typeof window.track==='string'?window.track:'',"
             + "artist:typeof window.artist==='string'?window.artist:'',cover:typeof window.cover==='string'?window.cover:'',"
-            + "playing:window.playing===true,pos:r?+r.getAttribute('value')||0:0,dur:r?+r.getAttribute('max')||0:0});})()";
+            + "playing:window.playing===true,pos:r?+r.getAttribute('value')||0:0,dur:r?+r.getAttribute('max')||0:0,"
+            + "shuffle:!!sh&&sh.getAttribute('aria-checked')==='true',repeat:rc==='mixed'?2:rc==='true'?1:0,fav:fc==='true'});})()";
 
     private static final String HOME_JS = "(function(){"
             + "function xt(e){var t=e.innerText,b=e.querySelector('[aria-label=\"Explicit\"],[aria-label=\"Explicite\"],[title=\"Explicit\"],[title=\"Explicite\"]');if(!b)return t;var x=(b.textContent||'').trim(),L=t.split('\\n');if(!x)return t;for(var i=1;i<L.length;i++){var y=L[i].trim();if(y.indexOf(x)===0&&y.length>x.length){L[i]=y.slice(x.length).trim();break;}}return L.join('\\n');}"
@@ -1783,6 +1834,9 @@ public final class MelodixNativeUi {
     private final java.util.HashMap<String, JSONObject> detailCache = new java.util.HashMap<String, JSONObject>();
 
     private void renderDetail(JSONObject o, JSONArray a) {
+        int withCover = 0;
+        for (int k = 0; k < a.length(); k++) { JSONObject r = a.optJSONObject(k); if (r != null && !r.optString("i").isEmpty()) withCover++; }
+        android.util.Log.i("MelodixNativeUi", "detail covers rows=" + a.length() + " withCover=" + withCover + " href=" + detailHref);
         {
             {
                 {
@@ -2227,43 +2281,73 @@ public final class MelodixNativeUi {
         return new java.io.File(dir, Integer.toHexString(url.hashCode()) + "-" + url.length() + ".jpg");
     }
 
-    private void load(final ImageView view, final String url, final int sizeDp, final ValueCallback<Bitmap> done) {
-        view.setImageDrawable(null);
+    /** Spotify album covers carry their size in the address (ab67616d + 00004851 = 64 px, 00001e02 = 300 px, 0000b273 = 640 px):
+     *  a larger copy of the same cover is asked for when the view needs more pixels than the page's own thumbnail has. */
+    static String sharperCover(String url, int wantPx) {
+        if (url == null) return "";
+        String stem = "/image/ab67616d0000";
+        int i = url.indexOf(stem);
+        if (i < 0 || url.length() < i + stem.length() + 4) return url;
+        int at = i + stem.length();
+        String code = url.substring(at, at + 4);
+        int have = "4851".equals(code) ? 64 : "1e02".equals(code) ? 300 : "b273".equals(code) ? 640 : -1;
+        if (have < 0 || wantPx <= have) return url;
+        String better = wantPx > 300 || have == 300 ? "b273" : "1e02";
+        if (have >= (wantPx > 300 ? 640 : 300)) return url;
+        return url.substring(0, at) + better + url.substring(at + 4);
+    }
+
+    private void load(final ImageView view, final String url, final int sizeDp, final ValueCallback<Bitmap> done) { load(view, url, sizeDp, done, false); }
+
+    /** keep=true: the previous picture stays until the new one is ready, then fades to it (the player's cover on a track change). */
+    private void load(final ImageView view, final String url, final int sizeDp, final ValueCallback<Bitmap> done, final boolean keep) {
+        if (!keep) view.setImageDrawable(null);
         view.setTag(url);
         if (url == null || !url.startsWith("https://")) return;
-        Bitmap cached = images.get(url);
+        final int px = dp(sizeDp);
+        final String src = sharperCover(url, px);
+        final String key = src + "@" + px;
+        Bitmap cached = images.get(key);
         if (cached == null) {
             // shortcut: synchronous read of a small JPEG from the app's cache dir on the UI thread is ~1 ms; move to io if covers grow
-            java.io.File f = imageFile(url);
-            if (f.isFile()) { cached = BitmapFactory.decodeFile(f.getPath()); if (cached != null) images.put(url, cached); }
+            java.io.File f = imageFile(key);
+            if (f.isFile()) { cached = BitmapFactory.decodeFile(f.getPath()); if (cached != null) images.put(key, cached); }
         }
         if (cached != null) { view.setImageBitmap(cached); if (done != null) done.onReceiveValue(cached); return; }
-        final int px = dp(sizeDp);
         io.execute(new Runnable() {
             @Override public void run() {
-                Bitmap b = null;
-                try {
-                    HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
-                    c.setConnectTimeout(8000);
-                    c.setReadTimeout(8000);
-                    InputStream in = c.getInputStream();
-                    Bitmap full = BitmapFactory.decodeStream(in);
-                    in.close();
-                    if (full != null) b = Bitmap.createScaledBitmap(full, px, px, true);
-                } catch (Exception e) { b = null; } // image unavailable: the placeholder colour stays
+                Bitmap b = fetch(src, px);
+                if (b == null && !src.equals(url)) b = fetch(url, px); // the larger copy does not exist: the page's own picture
                 final Bitmap fb = b;
                 if (fb != null) {
-                    images.put(url, fb);
-                    try (java.io.FileOutputStream out = new java.io.FileOutputStream(imageFile(url))) { fb.compress(Bitmap.CompressFormat.JPEG, 88, out); }
+                    images.put(key, fb);
+                    try (java.io.FileOutputStream out = new java.io.FileOutputStream(imageFile(key))) { fb.compress(Bitmap.CompressFormat.JPEG, 90, out); }
                     catch (Exception e) { /* not cached on disk: downloaded again next time */ }
                 }
                 main.post(new Runnable() {
                     @Override public void run() {
-                        if (fb != null && url.equals(view.getTag())) { view.setImageBitmap(fb); if (done != null) done.onReceiveValue(fb); }
+                        if (fb != null && url.equals(view.getTag())) {
+                            view.setImageBitmap(fb);
+                            if (keep) { view.setAlpha(0.35f); view.animate().alpha(1f).setDuration(220).start(); }
+                            if (done != null) done.onReceiveValue(fb);
+                        }
                     }
                 });
             }
         });
+    }
+
+    private static Bitmap fetch(String address, int px) {
+        try {
+            HttpURLConnection c = (HttpURLConnection) new URL(address).openConnection();
+            c.setConnectTimeout(8000);
+            c.setReadTimeout(8000);
+            if (c.getResponseCode() != 200) return null;
+            InputStream in = c.getInputStream();
+            Bitmap full = BitmapFactory.decodeStream(in);
+            in.close();
+            return full == null ? null : Bitmap.createScaledBitmap(full, px, px, true);
+        } catch (Exception e) { return null; } // image unavailable: the placeholder colour stays
     }
 
     // ---------------------------------------------------------------- icons (original drawings, no icon font)
@@ -2271,6 +2355,7 @@ public final class MelodixNativeUi {
         private String kind;
         void setKind(String k) { kind = k; invalidate(); }
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        void setTint(int color) { p.setColor(color); invalidate(); }
         ToolIcon(Context c, String kind) {
             super(c); this.kind = kind;
             p.setColor(TEXT); p.setStyle(Paint.Style.STROKE); p.setStrokeCap(Paint.Cap.ROUND); p.setStrokeJoin(Paint.Join.ROUND);
@@ -2279,7 +2364,34 @@ public final class MelodixNativeUi {
         @Override protected void onDraw(Canvas c) {
             float w = getWidth(), h = getHeight(), s = Math.min(w, h) * 0.5f, cx = w / 2f, cy = h / 2f;
             p.setStrokeWidth(s * 0.16f);
-            if ("chevron".equals(kind)) {
+            if ("shuffle".equals(kind)) {
+                float a = s * 0.75f;
+                Path up = new Path(), down = new Path();
+                down.moveTo(cx - a, cy - a * 0.55f); down.lineTo(cx - a * 0.25f, cy - a * 0.55f); down.cubicTo(cx + a * 0.1f, cy - a * 0.55f, cx + a * 0.2f, cy + a * 0.55f, cx + a * 0.55f, cy + a * 0.55f); down.lineTo(cx + a * 0.85f, cy + a * 0.55f);
+                up.moveTo(cx - a, cy + a * 0.55f); up.lineTo(cx - a * 0.25f, cy + a * 0.55f); up.cubicTo(cx + a * 0.1f, cy + a * 0.55f, cx + a * 0.2f, cy - a * 0.55f, cx + a * 0.55f, cy - a * 0.55f); up.lineTo(cx + a * 0.85f, cy - a * 0.55f);
+                c.drawPath(down, p); c.drawPath(up, p);
+                c.drawLine(cx + a * 0.85f, cy + a * 0.55f, cx + a * 0.6f, cy + a * 0.82f, p); c.drawLine(cx + a * 0.85f, cy + a * 0.55f, cx + a * 0.6f, cy + a * 0.28f, p);
+                c.drawLine(cx + a * 0.85f, cy - a * 0.55f, cx + a * 0.6f, cy - a * 0.82f, p); c.drawLine(cx + a * 0.85f, cy - a * 0.55f, cx + a * 0.6f, cy - a * 0.28f, p);
+            } else if ("repeat".equals(kind) || "repeat_one".equals(kind)) {
+                float a = s * 0.78f, hh = s * 0.42f;
+                c.drawLine(cx - a * 0.55f, cy - hh, cx + a * 0.75f, cy - hh, p);
+                c.drawLine(cx + a * 0.75f, cy - hh, cx + a * 0.75f, cy - hh * 0.1f, p);
+                c.drawLine(cx + a * 0.75f, cy - hh, cx + a * 0.5f, cy - hh - a * 0.28f, p);
+                c.drawLine(cx + a * 0.75f, cy - hh, cx + a * 0.5f, cy - hh + a * 0.28f, p);
+                c.drawLine(cx + a * 0.55f, cy + hh, cx - a * 0.75f, cy + hh, p);
+                c.drawLine(cx - a * 0.75f, cy + hh, cx - a * 0.75f, cy + hh * 0.1f, p);
+                c.drawLine(cx - a * 0.75f, cy + hh, cx - a * 0.5f, cy + hh - a * 0.28f, p);
+                c.drawLine(cx - a * 0.75f, cy + hh, cx - a * 0.5f, cy + hh + a * 0.28f, p);
+                if ("repeat_one".equals(kind)) c.drawLine(cx - a * 0.12f, cy - a * 0.2f, cx - a * 0.12f, cy + a * 0.2f, p);
+            } else if ("heart".equals(kind) || "heart_on".equals(kind)) {
+                Path hp = new Path();
+                hp.moveTo(cx, cy + s * 0.72f);
+                hp.cubicTo(cx - s * 1.25f, cy - s * 0.1f, cx - s * 0.7f, cy - s * 0.95f, cx, cy - s * 0.32f);
+                hp.cubicTo(cx + s * 0.7f, cy - s * 0.95f, cx + s * 1.25f, cy - s * 0.1f, cx, cy + s * 0.72f);
+                if ("heart_on".equals(kind)) p.setStyle(Paint.Style.FILL_AND_STROKE);
+                c.drawPath(hp, p);
+                p.setStyle(Paint.Style.STROKE);
+            } else if ("chevron".equals(kind)) {
                 c.drawLine(cx - s * 0.55f, cy - s * 0.25f, cx, cy + s * 0.3f, p);
                 c.drawLine(cx, cy + s * 0.3f, cx + s * 0.55f, cy - s * 0.25f, p);
             } else if ("history".equals(kind)) {

@@ -337,6 +337,24 @@ if tap_text "daft punk"; then sleep 2; adb exec-out uiautomator dump /dev/tty > 
   echo "search reopened from the saved results 2 s after the tap: Daft Punk rows=$c_hits" >> "$out/result.txt"
   [ "$c_hits" -ge 1 ] || { search_cache_failed=1; echo "FAIL: a recent search did not reopen its saved results within 2 s" >> "$out/result.txt"; }
 else search_cache_failed=1; fi
+# Playlist page: open a real playlist from the search results; its tracks (and their covers, when the page gives them) are read natively.
+tap_re() { # taps the centre of the first native view whose text matches the extended regex $1
+  adb exec-out uiautomator dump /dev/tty > "$out/ui-native.xml" 2>/dev/null || true
+  local b; b=$(grep -oE "text=\"($1)\"[^>]*bounds=\"\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]" "$out/ui-native.xml" | head -1 | grep -oE '\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' | tr '][,' '  ')
+  [ -n "$b" ] || return 1
+  read -r a1 b1 a2 b2 <<< "$b"; adb shell input tap $(( (a1 + a2) / 2 )) $(( (b1 + b2) / 2 ))
+}
+if tap_re '([^"]* · )?Playlist'; then
+  for i in $(seq 1 14); do adb exec-out uiautomator dump /dev/tty > "$out/ui-native-playlist.xml" 2>/dev/null || true; grep -q 'content-desc="Lire"' "$out/ui-native-playlist.xml" && break; sleep 3; done
+  sleep 3
+  adb exec-out screencap -p > "$out/native-playlist.png"
+  adb exec-out uiautomator dump /dev/tty > "$out/ui-native-playlist.xml" 2>/dev/null || true
+  pl=$(adb logcat -d -s MelodixNativeUi:I 2>/dev/null | grep 'detail covers' | grep '/playlist/' | tail -1 | grep -oE 'rows=[0-9]+ withCover=[0-9]+')
+  echo "playlist page: ${pl:-no playlist read} lire=$(grep -c 'content-desc="Lire"' "$out/ui-native-playlist.xml")" >> "$out/result.txt"
+  [ "$(grep -c 'content-desc="Lire"' "$out/ui-native-playlist.xml")" -ge 1 ] || { playlist_failed=1; echo "FAIL: a playlist opened from the search results shows no play button" >> "$out/result.txt"; }
+  if adb shell dumpsys input_method 2>/dev/null | grep -q 'mInputShown=true'; then adb shell input keyevent 4; sleep 1; fi
+  adb shell input keyevent 4; sleep 2
+else echo "playlist page: no playlist among the search results" >> "$out/result.txt"; playlist_failed=1; fi
 # Library: open the native Bibliothèque tab; rows must be Spotify's own library items (playlists, albums, artists).
 dismiss_anr
 if native_tap "Bibliothèque"; then rec_panel tab-library; sleep 16; adb exec-out screencap -p > "$out/native-library.png"; adb exec-out uiautomator dump /dev/tty > "$out/ui-native-library.xml" 2>/dev/null || true; echo "native library texts: $(grep -oE 'text="[^"]{3,}"' "$out/ui-native-library.xml" | head -6 | tr '\n' ' ')" >> "$out/result.txt"; fi
@@ -511,12 +529,19 @@ layout_pass() { # $1 = label of the screen configuration
   chev=$(bounds_of "$lf" 'content-desc="Réduire le lecteur"'); play=$(bounds_of "$lf" 'content-desc="Lecture"')
   prev=$(bounds_of "$lf" 'content-desc="Précédent"'); next=$(bounds_of "$lf" 'content-desc="Suivant"')
   cover=$(bounds_of "$lf" 'content-desc="Pochette"'); times=$(bounds_of "$lf" 'text="0:00"')
+  local shuf rept heart
+  shuf=$(bounds_of "$lf" 'content-desc="Aléatoire"'); rept=$(bounds_of "$lf" 'content-desc="Répéter"'); heart=$(bounds_of "$lf" 'content-desc="J’aime"')
   echo "layout $lab full: screen ${H}px at ${D}dpi chevron=${chev:-none} cover=${cover:-none} times=${times:-none} previous=${prev:-none} play=${play:-none} next=${next:-none}" >> "$out/result.txt"
-  if [ -z "$chev" ] || [ -z "$cover" ] || [ -z "$times" ] || [ -z "$prev" ] || [ -z "$play" ] || [ -z "$next" ] || [ "$(grep -c 'LECTURE EN COURS' "$lf")" -lt 1 ]; then
+  echo "layout $lab full toggles: shuffle=${shuf:-none} repeat=${rept:-none} heart=${heart:-none}" >> "$out/result.txt"
+  if [ -z "$chev" ] || [ -z "$cover" ] || [ -z "$times" ] || [ -z "$prev" ] || [ -z "$play" ] || [ -z "$next" ] || [ -z "$shuf" ] || [ -z "$rept" ] || [ -z "$heart" ] || [ "$(grep -c 'LECTURE EN COURS' "$lf")" -lt 1 ]; then
     layout_full_failed=1; echo "FAIL: full player ($lab) is missing a control, its cover or its text" >> "$out/result.txt"
   else
     # status bar: the chevron starts at least 36 dp from the top; cover below the header; times below the cover; controls below the times and on screen
     local min_top=$(( 36 * D / 160 ))
+    # the five controls share one centre line (within 6 dp), all on screen
+    local cy_play=$(( (${play%% *} + ${play##* }) / 2 )) tol=$(( 6 * D / 160 )) bad=0 b cy
+    for b in "$shuf" "$prev" "$next" "$rept"; do cy=$(( (${b%% *} + ${b##* }) / 2 )); [ "${cy#-}" -ge 0 ] && [ $(( cy - cy_play )) -ge -"$tol" ] && [ $(( cy - cy_play )) -le "$tol" ] || bad=1; done
+    [ "$bad" = 0 ] || { layout_full_failed=1; echo "FAIL: full player ($lab) controls are not aligned on one centre line" >> "$out/result.txt"; }
     if [ "${chev%% *}" -lt "$min_top" ] || [ "${cover%% *}" -lt "${chev##* }" ] || [ "${cover##* }" -gt "${times%% *}" ] || [ "${times##* }" -gt "${prev%% *}" ] || [ "${play##* }" -gt "$H" ]; then
       layout_full_failed=1; echo "FAIL: full player ($lab) geometry: overlap, overflow or chevron under the status bar" >> "$out/result.txt"; fi
   fi
@@ -580,6 +605,7 @@ if [ "$d_lire" -lt 1 ]; then detail_failed=1; echo "FAIL: detail page shows no L
 [ "${search_cache_failed:-0}" = 0 ] || fail "native search does not reopen a recent search from its saved results"
 [ "${sheet_failed:-0}" = 0 ] || fail "native context menu does not work"
 [ "${account_failed:-0}" = 0 ] || fail "native Paramètres account card is wrong"
+[ "${playlist_failed:-0}" = 0 ] || fail "a playlist page did not open from the search results"
 [ "${layout_full_failed:-0}" = 0 ] || fail "full player layout check failed"
 [ "${layout_mini_failed:-0}" = 0 ] || fail "mini player layout check failed"
 [ "${panel_failed:-0}" = 0 ] || fail "a native panel was not measured or opens too slowly"
