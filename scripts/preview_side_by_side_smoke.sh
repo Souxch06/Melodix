@@ -619,6 +619,73 @@ if press_card; then
   mock_set 'delete window.Melodix;delete window.__mc;1'
 else mgmt_failed=1; echo "FAIL: no card on the home to test management actions" >> "$out/result.txt"; fi
 echo "management C (REAL Spotify API with an account): NOT TESTABLE here, no Spotify account in CI" >> "$out/result.txt"
+# ---- Player wiring against a TEST-ONLY MOCK ENGINE (clearly not Spotify, not SpotiDuck's audio):
+# a stand-in for what the engine exposes to the page (window.track/artist/cover/playing, the progress input, the shuffle/repeat/favourite
+# controls and the window.act* commands) is injected, so the NATIVE mini-player and full player are driven through their real code:
+# what they read, what they show and which engine command each control calls. No audio plays; it proves nothing about real playback.
+pbox() { grep -oE "$2[^>]*bounds=\"\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]" "$1" | head -1 | grep -oE '\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' | tr '][,' '  '; }
+pdump() { adb exec-out uiautomator dump /dev/tty > "$out/ui-player.xml" 2>/dev/null || true; }
+ptap() { pdump; local b q1 q2 q3 q4; b=$(pbox "$out/ui-player.xml" "$1"); [ -n "$b" ] || return 1
+  read -r q1 q2 q3 q4 <<< "$b"; adb shell input tap $(( (q1 + q3) / 2 )) $(( (q2 + q4) / 2 )); }
+pcalls() { tour eval 'JSON.stringify(window.__mp.calls)'; }
+player_failed=0
+pfail() { player_failed=1; echo "FAIL: player (MOCK engine): $*" >> "$out/result.txt"; }
+MOCK_PLAYER='(()=>{const d=(k)=>Object.defineProperty(window,k,{configurable:true,get:()=>window.__mp[k],set:()=>{}});window.__mp={track:"Mock Track",artist:"Mock Artist",cover:"",playing:true,calls:[]};["track","artist","cover","playing"].forEach(d);const box=document.createElement("div");box.id="__mockplayer";box.innerHTML="<div data-testid=\"playback-progressbar\"><input type=\"range\" value=\"30\" max=\"200\"></div><button data-testid=\"control-button-shuffle\" aria-checked=\"false\"></button><button data-testid=\"control-button-repeat\" aria-checked=\"false\"></button><div data-testid=\"now-playing-widget\"><div></div><div><button aria-checked=\"false\"></button></div></div>";document.body.appendChild(box);const q=(s)=>document.querySelector(s);const rec=(c)=>window.__mp.calls.push(c);window.actPlayPause=()=>{rec("playpause");window.__mp.playing=!window.__mp.playing};window.actSkipForward=()=>rec("next");window.actSkipBack=()=>rec("prev");window.actSeek=(p)=>{rec("seek:"+Math.round(p));q("input[type=range]").setAttribute("value",String(p))};window.actShuffle=()=>{rec("shuffle");const b=q("[data-testid=control-button-shuffle]");b.setAttribute("aria-checked",b.getAttribute("aria-checked")==="true"?"false":"true")};window.actRepeat=()=>{rec("repeat");const b=q("[data-testid=control-button-repeat]");const v=b.getAttribute("aria-checked");b.setAttribute("aria-checked",v==="false"?"true":v==="true"?"mixed":"false")};window.actAddToFav=()=>{rec("fav");const b=q("[data-testid=now-playing-widget] > div:last-child > button");b.setAttribute("aria-checked",b.getAttribute("aria-checked")==="true"?"false":"true")};return 1})()'
+dismiss_anr
+tour eval "$MOCK_PLAYER" > "$out/mock-player-install.txt"; sleep 4
+pdump
+grep -q 'text="Mock Track"' "$out/ui-player.xml" && grep -q 'text="Mock Artist"' "$out/ui-player.xml" || pfail "the mini-player does not show the title and artist the engine reports"
+adb exec-out screencap -p > "$out/native-player-mock-mini.png"
+# Play/pause from the mini-player: the engine command is called, and the button follows the engine's new state.
+if ptap 'content-desc="Pause"'; then sleep 3; pdump
+  pcalls | grep -q '"playpause"' || pfail "mini play/pause did not call actPlayPause"
+  grep -q 'content-desc="Lecture"' "$out/ui-player.xml" || pfail "the mini-player button did not follow the engine's paused state"
+else pfail "no Pause button on the mini-player while the engine reports playing"; fi
+# Open the full player from the mini-player, then each control.
+if ptap 'text="Mock Track"'; then sleep 3; pdump; adb exec-out screencap -p > "$out/native-player-mock-full.png"
+  for need in 'LECTURE EN COURS' 'content-desc="Progression"' 'content-desc="Aléatoire"' 'content-desc="Répéter"' 'content-desc="File d’attente"'; do
+    grep -q "$need" "$out/ui-player.xml" || pfail "full player lacks $need"
+  done
+  # shuffle: command called, toggle shows the engine's state (selected)
+  ptap 'content-desc="Aléatoire"'; sleep 3; pdump
+  pcalls | grep -q '"shuffle"' || pfail "shuffle did not call actShuffle"
+  grep -qE 'content-desc="Aléatoire"[^>]*selected="true"' "$out/ui-player.xml" || pfail "shuffle toggle does not show the engine's state (selected)"
+  # repeat: off -> all (selected) -> one (selected) -> off (not selected)
+  ptap 'content-desc="Répéter"'; sleep 3; pdump
+  grep -qE 'content-desc="Répéter"[^>]*selected="true"' "$out/ui-player.xml" || pfail "repeat (all) not shown as on"
+  ptap 'content-desc="Répéter"'; sleep 3; ptap 'content-desc="Répéter"'; sleep 3; pdump
+  grep -qE 'content-desc="Répéter"[^>]*selected="false"' "$out/ui-player.xml" || pfail "repeat did not return to off after the third press"
+  [ "$(pcalls | grep -o '"repeat"' | wc -l | tr -d ' ')" = 3 ] || pfail "repeat was not called exactly three times"
+  # favourite: the label follows the engine's state both ways
+  ptap 'content-desc="J’aime"'; sleep 3; pdump
+  grep -q 'content-desc="Retirer des titres aimés"' "$out/ui-player.xml" || pfail "the heart did not follow the engine's liked state"
+  ptap 'content-desc="Retirer des titres aimés"'; sleep 3; pdump
+  grep -q 'content-desc="J’aime"' "$out/ui-player.xml" || pfail "the heart did not follow the engine's unliked state"
+  # seek: dragging to the middle of the bar calls actSeek near half of the 200 s duration
+  pdump; pb=$(pbox "$out/ui-player.xml" 'content-desc="Progression"')
+  if [ -n "$pb" ]; then read -r s1 s2 s3 s4 <<< "$pb"; sy=$(( (s2 + s4) / 2 )); sw=$(( s3 - s1 ))
+    adb shell input swipe $(( s1 + sw / 10 )) $sy $(( s1 + sw / 2 )) $sy 400; sleep 3
+    seekv=$(pcalls | grep -oE 'seek:[0-9]+' | tail -1 | cut -d: -f2); echo "player mock: seek to the middle of the bar -> ${seekv:-none} s of 200" >> "$out/result.txt"
+    { [ -n "$seekv" ] && [ "$seekv" -ge 85 ] && [ "$seekv" -le 115 ]; } || pfail "seek position ${seekv:-none} is not near the middle of the bar"
+  else pfail "no progress bar to drag"; fi
+  # swipes on the cover: left = next, right = previous
+  pdump; cb=$(pbox "$out/ui-player.xml" 'content-desc="Pochette"')
+  if [ -n "$cb" ]; then read -r c1 c2 c3 c4 <<< "$cb"; cy=$(( (c2 + c4) / 2 )); cw=$(( c3 - c1 ))
+    adb shell input swipe $(( c1 + cw * 7 / 10 )) $cy $(( c1 + cw * 2 / 10 )) $cy 250; sleep 2
+    adb shell input swipe $(( c1 + cw * 2 / 10 )) $cy $(( c1 + cw * 7 / 10 )) $cy 250; sleep 2
+    cl=$(pcalls); echo "$cl" | grep -q '"next"' || pfail "swipe left on the cover did not call actSkipForward"
+    echo "$cl" | grep -q '"prev"' || pfail "swipe right on the cover did not call actSkipBack"
+  else pfail "no cover to swipe"; fi
+  adb exec-out screencap -p > "$out/native-player-mock-full-after.png"
+  echo "player mock: calls seen by the mock engine: $(pcalls)" >> "$out/result.txt"
+  # queue button: closes the player and opens Spotify's /queue page natively
+  if ptap 'content-desc="File d’attente"'; then sleep 5; pdump
+    grep -q 'LECTURE EN COURS' "$out/ui-player.xml" && pfail "the queue button left the full player open"
+    tour state | grep -qE '"url":"[^"]*/queue' || pfail "the queue button did not navigate to /queue"
+  else pfail "queue button not tappable"; fi
+else pfail "tapping the mini-player did not open the full player"; fi
+tour navigate https://open.spotify.com/ > /dev/null; sleep 12
+echo "player (MOCK engine) interactions: $([ "$player_failed" = 0 ] && echo passed || echo FAILED). Real audio and real engine state: NOT TESTABLE here." >> "$out/result.txt"
 if native_tap "Paramètres"; then sleep 5; adb exec-out screencap -p > "$out/native-settings.png"
   echo "native gear: $(adb shell dumpsys activity activities | grep -m1 -oE 'topResumedActivity[^}]*|mResumedActivity[^}]*')" >> "$out/result.txt"; fi
 # ---- Native layer vs web layer: is the SpotiDuck WebView really hidden on native screens? (claude/native-ui)
@@ -736,6 +803,7 @@ if [ "$d_lire" -lt 1 ]; then detail_failed=1; echo "FAIL: detail page shows no L
 [ "${search_home_failed:-0}" = 0 ] || fail "native search page without a query is empty"
 [ "${search_history_failed:-0}" = 0 ] || fail "native search history is missing"
 [ "${search_cache_failed:-0}" = 0 ] || fail "native search does not reopen a recent search from its saved results"
+[ "${player_failed:-0}" = 0 ] || fail "native player wiring against the mock engine failed"
 [ "${mgmt_failed:-0}" = 0 ] || fail "management actions wrapper validation failed"
 [ "${library_tools_failed:-0}" = 0 ] || fail "library search/sort controls missing"
 [ "${home_viewed_failed:-0}" = 0 ] || fail "home viewed history missing"

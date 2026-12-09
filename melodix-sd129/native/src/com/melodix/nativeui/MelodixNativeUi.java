@@ -98,13 +98,18 @@ public final class MelodixNativeUi {
     private boolean basePlaying;
     /** While playing, the bars move 10 times a second from the last real position instead of jumping once a second. */
     private final Runnable progressTick = new Runnable() { @Override public void run() {
-        if (!basePlaying) return;
+        if (!basePlaying || activity.isFinishing() || activity.isDestroyed()) return; // also ends with the activity
         double pos = basePos + (android.os.SystemClock.uptimeMillis() - baseAt) / 1000.0;
         if (baseDur > 0) pos = Math.min(pos, baseDur);
         paintMini(pos, baseDur);
         if (!seeking && fullPane.getVisibility() == View.VISIBLE) paintProgress(pos, baseDur);
         main.postDelayed(this, 100);
     } };
+
+    /** A toggle's real state as the view's selected state (read by accessibility services and by the smoke test). */
+    private static void setOn(View v, boolean on) {
+        v.setSelected(on);
+    }
 
     private void paintMini(double pos, double dur) {
         View track = (View) miniProgress.getParent();
@@ -626,12 +631,15 @@ public final class MelodixNativeUi {
         if (!cover.equals(lastFullCover)) { lastFullCover = cover; load(fullArt, cover, 360, null, true); }
         // The three toggles show the real state read from the player (green = on); their commands are the engine's own.
         fullShuffle.setTint(s.optBoolean("shuffle") ? GREEN : TEXT);
+        setOn(fullShuffle, s.optBoolean("shuffle"));
         int rp = s.optInt("repeat", 0);
         fullRepeat.setKind(rp == 2 ? "repeat_one" : "repeat");
         fullRepeat.setTint(rp > 0 ? GREEN : TEXT);
+        setOn(fullRepeat, rp > 0);
         boolean fav = s.optBoolean("fav");
         fullHeart.setKind(fav ? "heart_on" : "heart");
         fullHeart.setTint(fav ? GREEN : TEXT);
+        setOn(fullHeart, fav); setOn(miniHeart, fav);
         fullHeart.setContentDescription(fav ? "Retirer des titres aim\u00e9s" : "J\u2019aime");
         miniHeart.setKind(fav ? "heart_on" : "heart");
         miniHeart.setTint(fav ? GREEN : TEXT);
@@ -1363,6 +1371,7 @@ public final class MelodixNativeUi {
         FrameLayout.LayoutParams tkl = new FrameLayout.LayoutParams(-1, dp(4), Gravity.CENTER_VERTICAL);
         tkl.leftMargin = dp(6); tkl.rightMargin = dp(6); // room for the thumb at both ends: it is never cut
         hit.addView(track, tkl);
+        hit.setContentDescription("Progression");
         fullThumb = new View(activity);
         fullThumb.setBackground(round(TEXT, 6));
         hit.addView(fullThumb, new FrameLayout.LayoutParams(dp(12), dp(12), Gravity.CENTER_VERTICAL | Gravity.START));
