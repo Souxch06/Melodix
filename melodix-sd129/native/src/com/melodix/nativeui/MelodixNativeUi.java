@@ -1849,9 +1849,13 @@ public final class MelodixNativeUi {
         sortChip.setContentDescription("Trier la bibliothèque");
         sortChip.setClickable(true);
         sortChip.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
-            libSort = "recent".equals(libSort) ? "alpha" : "alpha".equals(libSort) ? "creator" : "recent";
-            settingsPrefs().edit().putString("lib_sort", libSort).apply();
-            renderLibrary();
+            final String[] modes = { "recent", "alpha", "creator" };
+            int cur = "alpha".equals(libSort) ? 1 : "creator".equals(libSort) ? 2 : 0;
+            showChoiceSheet("Trier la bibliothèque", new String[] { "Récent", "Alphabétique", "Créateur" }, cur, new IntAction() { @Override public void run(int i) {
+                libSort = modes[i];
+                settingsPrefs().edit().putString("lib_sort", libSort).apply();
+                renderLibrary();
+            } });
         } });
         LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(-2, dp(34));
         sl.leftMargin = dp(8);
@@ -2384,7 +2388,13 @@ public final class MelodixNativeUi {
         {
             {
                 {
-                    renderRows(libraryRows, a, false, true);
+                    clearBox(libraryRows);
+                    final LinearLayout trackBox = new LinearLayout(activity);
+                    trackBox.setOrientation(LinearLayout.VERTICAL);
+                    libraryRows.addView(trackBox, new LinearLayout.LayoutParams(-1, -2));
+                    final JSONArray allTracks = a;
+                    renderRows(trackBox, a, false, true);
+                    if (a.length() == 0) trackBox.addView(empty("Aucun titre lisible sur cette page pour le moment."));
                     shown("detail");
                     JSONArray albums = o.optJSONArray("albums");
                     if (albums != null && albums.length() > 0) {
@@ -2463,6 +2473,61 @@ public final class MelodixNativeUi {
                     LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(-1, -2);
                     bl.topMargin = dp(8); bl.bottomMargin = dp(12);
                     header.addView(bar, bl);
+                    // Real actions on the open page: its public Spotify link, copied or shared.
+                    final String pageLink = shareLink(hk);
+                    if (!pageLink.isEmpty()) {
+                        LinearLayout acts = new LinearLayout(activity);
+                        String[] names = { "Partager", "Copier le lien" };
+                        for (int ai = 0; ai < 2; ai++) {
+                            final boolean share = ai == 0;
+                            TextView ch = text(names[ai], 13, TEXT, false);
+                            ch.setGravity(Gravity.CENTER);
+                            ch.setPadding(dp(14), 0, dp(14), 0);
+                            ch.setBackground(round(0xff2a2a2a, 16));
+                            ch.setContentDescription(names[ai]);
+                            ch.setClickable(true);
+                            final String pageName = name;
+                            ch.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
+                                buzz(v);
+                                if (share) activity.startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, pageLink).putExtra(Intent.EXTRA_SUBJECT, pageName), "Partager"));
+                                else {
+                                    android.content.ClipboardManager cm = (android.content.ClipboardManager) activity.getSystemService(Context.CLIPBOARD_SERVICE);
+                                    if (cm != null) cm.setPrimaryClip(android.content.ClipData.newPlainText(pageName, pageLink));
+                                    toast("Lien copié");
+                                }
+                            } });
+                            pressFx(ch);
+                            LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(-2, dp(32));
+                            cl.rightMargin = dp(8);
+                            acts.addView(ch, cl);
+                        }
+                        header.addView(acts, new LinearLayout.LayoutParams(-2, -2));
+                    }
+                    // Search inside this page's tracks (already loaded: nothing is fetched).
+                    if (a.length() >= 8) {
+                        EditText inner = new EditText(activity);
+                        inner.setSingleLine(true);
+                        inner.setHint("Rechercher dans cette page");
+                        inner.setContentDescription("Rechercher dans cette page");
+                        inner.setHintTextColor(0xffa0a0a0);
+                        inner.setTextColor(TEXT);
+                        inner.setTextSize(14);
+                        inner.setPadding(dp(12), 0, dp(12), 0);
+                        inner.setBackground(round(0xff2a2a2a, 6));
+                        inner.addTextChangedListener(new android.text.TextWatcher() {
+                            @Override public void beforeTextChanged(CharSequence c, int x, int y, int z) { }
+                            @Override public void onTextChanged(CharSequence c, int x, int y, int z) { }
+                            @Override public void afterTextChanged(android.text.Editable e) {
+                                String q = e.toString();
+                                JSONArray hit = searchLibraryItems(allTracks, q);
+                                renderRows(trackBox, hit, false, true);
+                                if (hit.length() == 0) trackBox.addView(empty("Aucun titre ne correspond à « " + q.trim() + " »."));
+                            }
+                        });
+                        LinearLayout.LayoutParams il = new LinearLayout.LayoutParams(-1, dp(40));
+                        il.topMargin = dp(12);
+                        header.addView(inner, il);
+                    }
                     libraryRows.addView(header, 0);
                     root.requestFocus(); // rows added after the tap take no focus: the Android back key needs the root to hold it
                     libraryStatus.setText("");

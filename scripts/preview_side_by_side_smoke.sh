@@ -354,6 +354,9 @@ if tap_re '([^"]* · )?Playlist'; then
   hero=$(adb logcat -d -s MelodixNativeUi:I 2>/dev/null | grep 'detail hero' | grep '/playlist/' | tail -1 | grep -oE 'image=.*')
   echo "playlist hero cover: ${hero:-none}" >> "$out/result.txt"
   echo "$hero" | grep -q 'scdn.co' || { playlist_failed=1; echo "FAIL: the playlist's large cover is not a Spotify cover image (a page logo was taken)" >> "$out/result.txt"; }
+  pl_acts=$(grep -oE 'content-desc="(Partager|Copier le lien|Rechercher dans cette page)"' "$out/ui-native-playlist.xml" | sort -u | wc -l | tr -d ' ')
+  echo "playlist page actions (share, copy link, in-page search): $pl_acts" >> "$out/result.txt"
+  [ "$pl_acts" -ge 2 ] || { playlist_failed=1; echo "FAIL: playlist header lacks its Partager / Copier le lien actions" >> "$out/result.txt"; }
   [ "$(grep -c 'content-desc="Lire"' "$out/ui-native-playlist.xml")" -ge 1 ] || { playlist_failed=1; echo "FAIL: a playlist opened from the search results shows no play button" >> "$out/result.txt"; }
   if adb shell dumpsys input_method 2>/dev/null | grep -q 'mInputShown=true'; then adb shell input keyevent 4; sleep 1; fi
   adb shell input keyevent 4; sleep 2
@@ -523,7 +526,16 @@ adb exec-out uiautomator dump /dev/tty > "$out/ui-library-tools.xml" 2>/dev/null
 lib_tools=$(grep -oE 'content-desc="(Trier la bibliothèque|Rechercher dans la bibliothèque)"' "$out/ui-library-tools.xml" 2>/dev/null | wc -l | tr -d ' ') # the dump is one line: count matches, not lines
 echo "library search+sort controls: $lib_tools" >> "$out/result.txt"
 [ "$lib_tools" -ge 2 ] || { library_tools_failed=1; echo "FAIL: library search field or sort control missing" >> "$out/result.txt"; }
-if [ "$lib_tools" -ge 1 ] && native_tap "Trier la bibliothèque"; then sleep 1; adb exec-out uiautomator dump /dev/tty > "$out/ui-library-sorted.xml" 2>/dev/null || true; echo "library sort after tap: $(grep -oE 'text="Tri : [^"]*"' "$out/ui-library-sorted.xml" | head -1)" >> "$out/result.txt"; fi
+if [ "$lib_tools" -ge 1 ] && native_tap "Trier la bibliothèque"; then
+  sleep 1; adb exec-out uiautomator dump /dev/tty > "$out/ui-library-sort-sheet.xml" 2>/dev/null || true
+  sort_opts=$(grep -oE 'text="(Récent|Alphabétique|Créateur)"' "$out/ui-library-sort-sheet.xml" | wc -l | tr -d ' ')
+  echo "library sort sheet options: $sort_opts" >> "$out/result.txt"
+  [ "$sort_opts" -ge 3 ] || { library_tools_failed=1; echo "FAIL: library sort sheet does not list its three orders" >> "$out/result.txt"; }
+  tap_text "Alphabétique" || true; sleep 1
+  adb exec-out uiautomator dump /dev/tty > "$out/ui-library-sorted.xml" 2>/dev/null || true
+  echo "library sort after choice: $(grep -oE 'text="Tri : [^"]*"' "$out/ui-library-sorted.xml" | head -1)" >> "$out/result.txt"
+  grep -q 'text="Tri : A-Z"' "$out/ui-library-sorted.xml" || { library_tools_failed=1; echo "FAIL: chosen sort order not shown on the chip" >> "$out/result.txt"; }
+fi
 if native_tap "Accueil"; then sleep 8; adb exec-out screencap -p > "$out/native-home-again.png"; echo "native tab Accueil: url $(tour state | grep -oE '"url":"[^"]*"')" >> "$out/result.txt"; fi
 # The detail pages opened above (real albums/playlists) must now appear in the home's own "Consultés récemment" shelf.
 adb exec-out uiautomator dump /dev/tty > "$out/ui-home-viewed.xml" 2>/dev/null || true
