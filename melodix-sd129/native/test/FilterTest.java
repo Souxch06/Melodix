@@ -54,6 +54,9 @@ public final class FilterTest {
         java.util.List<String> av = java.util.Arrays.asList("a", "b", "c", "d");
         check(MelodixNativeUi.orderKeys(av, new JSONArray().put("c").put("zz").put("a")).toString().equals("[c, a, b, d]"), "home order: saved order first, unknown dropped, new at the end");
         check(MelodixNativeUi.orderKeys(av, null).toString().equals("[a, b, c, d]"), "home order: default without a saved order");
+        check(MelodixNativeUi.uriOf("/album/4aawyAB9vmqN3uQ7FjRGTy?si=x").equals("spotify:album:4aawyAB9vmqN3uQ7FjRGTy"), "uri: album path becomes a Spotify URI");
+        check(MelodixNativeUi.uriOf("/track/abc123").equals("spotify:track:abc123"), "uri: track");
+        check(MelodixNativeUi.uriOf("/collection/tracks").isEmpty() && MelodixNativeUi.uriOf("/queue").isEmpty() && MelodixNativeUi.uriOf(null).isEmpty(), "uri: pages that are not items give none");
         JSONArray ph = new JSONArray();
         ph = MelodixNativeUi.pushHistory(ph, new JSONObject().put("t", "A").put("h", "/album/1"), 3);
         ph = MelodixNativeUi.pushHistory(ph, new JSONObject().put("t", "B").put("s", "x"), 3);

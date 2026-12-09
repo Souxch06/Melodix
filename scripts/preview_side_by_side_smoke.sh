@@ -464,6 +464,10 @@ tap_text "Moteur SpotiDuck" || echo "settings: Moteur SpotiDuck row not tapped" 
 adb exec-out uiautomator dump /dev/tty > "$out/ui-native-settings.xml" 2>/dev/null || true
 adb exec-out screencap -p > "$out/native-settings-engine.png"
 echo "native settings texts: $(grep -oE 'text="[^"]{3,}"' "$out/ui-native-settings.xml" | head -8 | tr '\n' ' ')" >> "$out/result.txt"
+# The audit of the page's own management functions, as the engine reports it (signed out: the Platform is not there, said so honestly).
+cap_txt=$(grep -oE 'text="(Détectées dans la page Spotify|L’interface interne de Spotify)[^"]*"' "$out/ui-native-settings.xml" | head -1 | cut -c1-260)
+echo "engine management capabilities: ${cap_txt:-NOT SHOWN}" >> "$out/result.txt"
+[ -n "$cap_txt" ] || { settings_failed=1; echo "FAIL: Moteur SpotiDuck page shows no management capabilities line" >> "$out/result.txt"; }
 echo "native settings engine page prefs link: $(grep -c 'Préférences du moteur' "$out/ui-native-settings.xml")" >> "$out/result.txt"
 echo "native settings canvas row: $(grep -c 'text="Canvas"' "$out/ui-native-settings.xml") state: $(grep -oE 'text="(Activé|Désactivé)[^"]*"' "$out/ui-native-settings.xml" | head -1)" >> "$out/result.txt"
 # Canvas switch: tap the row, then the engine's own preference must be persisted (DisableCanvas in the app's shared_prefs).

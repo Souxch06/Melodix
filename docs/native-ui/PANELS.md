@@ -42,3 +42,5 @@ fois » et « en direct » sont ceux de la page Spotify cachée sur un émulateu
 6. Réglages « Indisponible » : Qualité audio, Lecture automatique, Économie de données, Stockage, Notifications, Confidentialité, Compte,
    Appareils n'ont aucune fonction dans le moteur 1.2.9 ; ils sont signalés comme tels, sans faux contrôle.
 7. Polices Spotify propriétaires non copiées (police système utilisée).
+
+See also: [ENGINE_CAPABILITIES.md](ENGINE_CAPABILITIES.md) (what the engine and the Spotify Platform really expose, and the guarded management actions).

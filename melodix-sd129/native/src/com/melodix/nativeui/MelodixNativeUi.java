@@ -78,7 +78,8 @@ public final class MelodixNativeUi {
     private LinearLayout libraryPane, libraryRows, libraryChips, libraryHead;
     private JSONArray libItems;
     private String libFilter = "", libQuery = "";
-    private TextView sortChip;
+    private TextView sortChip, newPlaylistChip;
+    private long capsProbedAt;
     private LinearLayout libraryTools;
     private boolean libGrid;
     private TextView libraryStatus;
@@ -208,6 +209,13 @@ public final class MelodixNativeUi {
         return out;
     }
     private static String histKey(JSONObject o) { return o.optString("h").isEmpty() ? "t:" + o.optString("t") + "|" + o.optString("s") : o.optString("h"); }
+
+    /** The Spotify URI of an item from its page path ("/album/ID" gives "spotify:album:ID"); empty when the path is not an item page. */
+    static String uriOf(String href) {
+        if (href == null) return "";
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("^/(track|album|artist|playlist)/([A-Za-z0-9]+)").matcher(href.split("\\?")[0]);
+        return m.find() ? "spotify:" + m.group(1) + ":" + m.group(2) : "";
+    }
 
     /** The public Spotify link of an item, from its page path; empty when the path is not an item page. */
     static String shareLink(String href) {
@@ -962,6 +970,18 @@ public final class MelodixNativeUi {
                 activity.startActivity(new Intent().setClassName(activity, "com.melodix.music.SettingsActivity"));
             }
         }));
+        p.addView(settingsSection("Gestion de la musique"));
+        final TextView caps = (TextView) note("Détection des fonctions du moteur…");
+        p.addView(caps);
+        js(CAPS_JS, new ValueCallback<String>() { @Override public void onReceiveValue(String v) {
+            JSONObject c = parse(v);
+            if (c == null || !c.optBoolean("platform")) { caps.setText("L’interface interne de Spotify n’est pas encore chargée (ouvrez l’accueil connecté), aucune action de gestion n’est proposée."); return; }
+            caps.setText("Détectées dans la page Spotify : bibliothèque (ajouter, retirer, état) " + (c.optBoolean("libAdd") && c.optBoolean("libRemove") && c.optBoolean("libContains") ? "disponible" : "indisponible")
+                    + " · ajout à une playlist " + (c.optBoolean("plAdd") ? "disponible" : "indisponible")
+                    + " · création de playlist " + (c.optBoolean("plCreate") ? "disponible" : "indisponible")
+                    + " · file d’attente " + (c.optBoolean("queueAdd") ? "disponible" : "indisponible")
+                    + ". Une action n’apparaît dans les menus que si sa fonction existe ; la réponse de Spotify est toujours affichée telle quelle.");
+        } });
         p.addView(note("Ces réglages sont ceux du moteur SpotiDuck, conservé tel quel : Melodix les ouvre sans les modifier."));
     }
 
@@ -1869,6 +1889,17 @@ public final class MelodixNativeUi {
         LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(-2, dp(34));
         sl.leftMargin = dp(8);
         libraryTools.addView(sortChip, sl);
+        newPlaylistChip = text("+ Playlist", 13, TEXT, false);
+        newPlaylistChip.setGravity(Gravity.CENTER);
+        newPlaylistChip.setPadding(dp(14), 0, dp(14), 0);
+        newPlaylistChip.setBackground(round(0xff2a2a2a, 16));
+        newPlaylistChip.setContentDescription("Créer une playlist");
+        newPlaylistChip.setVisibility(View.GONE); // shown only once the engine reports it can create playlists
+        newPlaylistChip.setClickable(true);
+        newPlaylistChip.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { createPlaylistDialog(); } });
+        LinearLayout.LayoutParams nl = new LinearLayout.LayoutParams(-2, dp(34));
+        nl.leftMargin = dp(8);
+        libraryTools.addView(newPlaylistChip, nl);
         p.addView(libraryTools);
         styleChips();
         libraryStatus = text("", 14, SUBDUED, false);
@@ -1998,6 +2029,103 @@ public final class MelodixNativeUi {
         } });
     }
 
+    // ---------------------------------------------------------------- Library management, only through what the page really exposes
+    // SpotiDuck's bridge captures Spotify's own web Platform (window.Melodix.Platform, the object that already drives shuffle and
+    // repeat). Nothing is assumed about it: its functions are tested for presence first, an action is offered only when its
+    // function exists, and the library state of an item is read from the engine (contains) before the toggle is shown.
+    // Every call reports Spotify's own answer; a refusal or an error is shown as such, never as a success.
+    private static final String CAPS_JS = "(function(){var P=window.Melodix&&window.Melodix.Platform;"
+            + "function f(o,n){return !!o&&typeof o[n]==='function';}"
+            + "return JSON.stringify({platform:!!P,libAdd:f(P&&P.LibraryAPI,'add'),libRemove:f(P&&P.LibraryAPI,'remove'),libContains:f(P&&P.LibraryAPI,'contains'),"
+            + "plAdd:f(P&&P.PlaylistAPI,'add'),plCreate:f(P&&P.RootlistAPI,'createPlaylist'),queueAdd:f(P&&P.PlayerAPI,'addToQueue')});})()";
+
+    interface OpDone { void done(boolean ok, JSONObject result); }
+    private int opToken;
+
+    /** Runs a Platform call in the page and waits (up to 8 s) for its promise: ok with the value, or the engine's own error. */
+    private void engineOp(final String expr, final OpDone cb) {
+        final int tok = ++opToken;
+        js("(function(){window.__melRes=null;try{var P=window.Melodix.Platform;Promise.resolve(" + expr + ").then(function(v){window.__melRes=JSON.stringify({ok:1,v:v===undefined?null:v});},"
+                + "function(e){window.__melRes=JSON.stringify({ok:0,e:String(e&&e.message||e)});});}catch(e){window.__melRes=JSON.stringify({ok:0,e:String(e)});}return 'started';})()", null);
+        pollOp(tok, 0, cb);
+    }
+
+    private void pollOp(final int tok, final int n, final OpDone cb) {
+        main.postDelayed(new Runnable() { @Override public void run() {
+            js("window.__melRes", new ValueCallback<String>() { @Override public void onReceiveValue(String v) {
+                JSONObject r = parse(v);
+                if (r != null) { cb.done(r.optInt("ok") == 1, r); return; }
+                if (n >= 32) { JSONObject t = new JSONObject(); try { t.put("e", "pas de réponse de Spotify"); } catch (Exception ignored) { } cb.done(false, t); return; }
+                pollOp(tok, n + 1, cb);
+            } });
+        } }, 250);
+    }
+
+    private void confirm(String title, String message, String yes, final Runnable action) {
+        new android.app.AlertDialog.Builder(activity).setTitle(title).setMessage(message)
+                .setPositiveButton(yes, new android.content.DialogInterface.OnClickListener() { @Override public void onClick(android.content.DialogInterface d, int w) { action.run(); } })
+                .setNegativeButton("Annuler", null).show();
+    }
+
+    /** Adds the management rows a given item really supports to its open menu. */
+    private void addManageRows(final String title, final String href, final String kind) {
+        final String uri = uriOf(href);
+        if (uri.isEmpty()) return;
+        js(CAPS_JS, new ValueCallback<String>() { @Override public void onReceiveValue(String v) {
+            final JSONObject caps = parse(v);
+            if (caps == null || !sheetShown()) return;
+            if ("titre".equals(kind) && caps.optBoolean("queueAdd")) {
+                sheetPanel.addView(sheetRow("list", "Ajouter à la file d\u2019attente", new Runnable() { @Override public void run() {
+                    hideSheet(); toast("Ajout à la file…");
+                    engineOp("P.PlayerAPI.addToQueue([{uri:" + JSONObject.quote(uri) + "}])", new OpDone() { @Override public void done(boolean ok, JSONObject r) {
+                        toast(ok ? "Ajouté à la file d\u2019attente" : "Spotify a refusé : " + r.optString("e"));
+                    } });
+                } }));
+            }
+            if ("titre".equals(kind) && caps.optBoolean("plAdd") && !signedOut()) addToPlaylistRow(title, uri);
+            if (caps.optBoolean("libContains") && caps.optBoolean("libAdd") && caps.optBoolean("libRemove")) {
+                engineOp("P.LibraryAPI.contains(" + JSONObject.quote(uri) + ")", new OpDone() { @Override public void done(boolean ok, JSONObject r) {
+                    org.json.JSONArray a = r == null ? null : r.optJSONArray("v");
+                    if (!ok || a == null || a.length() != 1 || !sheetShown()) return; // the engine did not answer: no toggle is shown
+                    final boolean saved = a.optBoolean(0);
+                    String what = "artiste".equals(kind) ? (saved ? "Ne plus suivre" : "Suivre")
+                            : "titre".equals(kind) ? (saved ? "Retirer des titres aim\u00e9s" : "J\u2019aime")
+                            : (saved ? "Retirer de la biblioth\u00e8que" : "Ajouter \u00e0 la biblioth\u00e8que");
+                    sheetPanel.addView(sheetRow("heart", what, new Runnable() { @Override public void run() {
+                        hideSheet();
+                        final Runnable go = new Runnable() { @Override public void run() {
+                            toast("En cours…");
+                            engineOp("P.LibraryAPI." + (saved ? "remove" : "add") + "({uris:[" + JSONObject.quote(uri) + "]})", new OpDone() { @Override public void done(boolean ok2, JSONObject r2) {
+                                if (ok2) { toast(saved ? "Retiré" : "Ajouté"); libFetchedAt = 0; if (libraryPane.getVisibility() == View.VISIBLE && !detailOpen) loadLibrary(true); }
+                                else toast("Spotify a refusé : " + r2.optString("e"));
+                            } });
+                        } };
+                        if (saved) confirm(what, "« " + title + " » sera retiré de votre bibliothèque Spotify.", "Retirer", go); else go.run();
+                    } }));
+                } });
+            }
+        } });
+    }
+
+    /** "Ajouter à une playlist": the playlists of the user's library; Spotify says if one cannot take the track. */
+    private void addToPlaylistRow(final String title, final String trackUri) {
+        final JSONArray pls = filterLibraryItems(libItems, "/playlist/");
+        if (pls.length() == 0) return;
+        sheetPanel.addView(sheetRow("list", "Ajouter à une playlist", new Runnable() { @Override public void run() {
+            hideSheet();
+            final String[] names = new String[Math.min(pls.length(), 12)];
+            for (int i = 0; i < names.length; i++) names[i] = pls.optJSONObject(i).optString("t");
+            showChoiceSheet("Ajouter « " + title + " » à", names, -1, new IntAction() { @Override public void run(final int i) {
+                final String target = uriOf(pls.optJSONObject(i).optString("h"));
+                if (target.isEmpty()) return;
+                toast("Ajout à " + names[i] + "…");
+                engineOp("P.PlaylistAPI.add(" + JSONObject.quote(target) + ",[" + JSONObject.quote(trackUri) + "],{})", new OpDone() { @Override public void done(boolean ok, JSONObject r) {
+                    toast(ok ? "Ajouté à " + names[i] : "Spotify a refusé : " + r.optString("e"));
+                } });
+            } });
+        } }));
+    }
+
     private void showSheet(final String title, String sub, String cover, final String href) {
         final long t0 = android.os.SystemClock.uptimeMillis();
         final String kind = kindOf(href);
@@ -2046,6 +2174,7 @@ public final class MelodixNativeUi {
             Intent send = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, link).putExtra(Intent.EXTRA_SUBJECT, title);
             activity.startActivity(Intent.createChooser(send, "Partager"));
         } }));
+        addManageRows(title, href, kind);
         sheetPanel.animate().cancel();
         sheetScrim.animate().cancel();
         sheetLayer.setVisibility(View.VISIBLE);
@@ -2222,7 +2351,33 @@ public final class MelodixNativeUi {
         return d != null && !d.optBoolean("user") && d.optBoolean("login");
     }
 
+    private void probeCreate() {
+        if (newPlaylistChip == null || android.os.SystemClock.uptimeMillis() - capsProbedAt < 30000) return;
+        capsProbedAt = android.os.SystemClock.uptimeMillis();
+        js(CAPS_JS, new ValueCallback<String>() { @Override public void onReceiveValue(String v) {
+            JSONObject c = parse(v);
+            newPlaylistChip.setVisibility(c != null && c.optBoolean("plCreate") && !signedOut() ? View.VISIBLE : View.GONE);
+        } });
+    }
+
+    private void createPlaylistDialog() {
+        final EditText name = new EditText(activity);
+        name.setSingleLine(true);
+        name.setHint("Nom de la playlist");
+        new android.app.AlertDialog.Builder(activity).setTitle("Nouvelle playlist").setView(name)
+                .setPositiveButton("Créer", new android.content.DialogInterface.OnClickListener() { @Override public void onClick(android.content.DialogInterface d, int w) {
+                    final String n = name.getText().toString().trim();
+                    if (n.isEmpty()) { toast("Donnez un nom à la playlist"); return; }
+                    toast("Création…");
+                    engineOp("P.RootlistAPI.createPlaylist(" + JSONObject.quote(n) + ")", new OpDone() { @Override public void done(boolean ok, JSONObject r) {
+                        if (ok) { toast("Playlist « " + n + " » créée"); loadLibrary(true); }
+                        else toast("Spotify a refusé : " + r.optString("e"));
+                    } });
+                } }).setNegativeButton("Annuler", null).show();
+    }
+
     private void renderLibrary() {
+        probeCreate();
         styleChips();
         if (sortChip != null) sortChip.setText("Tri : " + ("alpha".equals(libSort) ? "A-Z" : "creator".equals(libSort) ? "Créateur" : "Récent")); // also while nothing is loaded
         if (libItems == null) return;
