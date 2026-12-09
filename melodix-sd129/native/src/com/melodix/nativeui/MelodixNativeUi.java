@@ -2215,6 +2215,7 @@ public final class MelodixNativeUi {
 
     private void renderLibrary() {
         styleChips();
+        if (sortChip != null) sortChip.setText("Tri : " + ("alpha".equals(libSort) ? "A-Z" : "creator".equals(libSort) ? "Créateur" : "Récent")); // also while nothing is loaded
         if (libItems == null) return;
         JSONArray shown = sortLibraryItems(searchLibraryItems(filterLibraryItems(libItems, libFilter), libQuery), libSort);
         if (sortChip != null) sortChip.setText("Tri : " + ("alpha".equals(libSort) ? "A-Z" : "creator".equals(libSort) ? "Créateur" : "Récent"));
