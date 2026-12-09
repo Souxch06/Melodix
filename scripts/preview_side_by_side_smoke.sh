@@ -348,6 +348,17 @@ tap_re() { # taps the centre of the first native view whose text matches the ext
   [ -n "$b" ] || return 1
   read -r a1 b1 a2 b2 <<< "$b"; adb shell input tap $(( (a1 + a2) / 2 )) $(( (b1 + b2) / 2 ))
 }
+# Artist page: open the real Daft Punk artist from the saved search results (public page, no account): header, kind, back.
+artist_failed=0
+if tap_text "Daft Punk"; then
+  for i in $(seq 1 14); do adb exec-out uiautomator dump /dev/tty > "$out/ui-native-artist.xml" 2>/dev/null || true; grep -q 'content-desc="Retour"' "$out/ui-native-artist.xml" && grep -q 'Artiste · ' "$out/ui-native-artist.xml" && break; sleep 3; done
+  sleep 3; adb exec-out screencap -p > "$out/native-artist.png"; adb exec-out uiautomator dump /dev/tty > "$out/ui-native-artist.xml" 2>/dev/null || true
+  echo "artist page: back=$(grep -c 'content-desc="Retour"' "$out/ui-native-artist.xml") kind=$(grep -oE 'text="Artiste · [0-9]+ titres?"' "$out/ui-native-artist.xml" | head -1) title=$(grep -c 'text="Daft Punk"' "$out/ui-native-artist.xml")" >> "$out/result.txt"
+  grep -q 'content-desc="Retour"' "$out/ui-native-artist.xml" || { artist_failed=1; echo "FAIL: the artist page has no back button" >> "$out/result.txt"; }
+  grep -q 'text="Daft Punk"' "$out/ui-native-artist.xml" || { artist_failed=1; echo "FAIL: the artist page does not show the artist's name" >> "$out/result.txt"; }
+  grep -qE 'text="Artiste · [0-9]+ titres?"' "$out/ui-native-artist.xml" || { artist_failed=1; echo "FAIL: the artist page does not say it is an artist page with its track count" >> "$out/result.txt"; }
+  adb shell input keyevent 4; sleep 2
+else artist_failed=1; echo "FAIL: no Daft Punk artist row to open" >> "$out/result.txt"; fi
 if tap_re '([^"]* · )?Playlist'; then
   for i in $(seq 1 14); do adb exec-out uiautomator dump /dev/tty > "$out/ui-native-playlist.xml" 2>/dev/null || true; grep -q 'content-desc="Lire"' "$out/ui-native-playlist.xml" && break; sleep 3; done
   sleep 3
@@ -860,6 +871,7 @@ if [ "$d_lire" -lt 1 ]; then detail_failed=1; echo "FAIL: detail page shows no L
 [ "${search_home_failed:-0}" = 0 ] || fail "native search page without a query is empty"
 [ "${search_history_failed:-0}" = 0 ] || fail "native search history is missing"
 [ "${search_cache_failed:-0}" = 0 ] || fail "native search does not reopen a recent search from its saved results"
+[ "${artist_failed:-0}" = 0 ] || fail "native artist page failed"
 [ "${lib_mock_failed:-0}" = 0 ] || fail "native library against mock rows failed"
 [ "${player_failed:-0}" = 0 ] || fail "native player wiring against the mock engine failed"
 [ "${mgmt_failed:-0}" = 0 ] || fail "management actions wrapper validation failed"
