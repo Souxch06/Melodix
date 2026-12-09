@@ -1039,33 +1039,50 @@ public final class MelodixNativeUi {
                         renderRows(albumBox, albums);
                         libraryRows.addView(albumBox, new LinearLayout.LayoutParams(-1, -2));
                     }
+                    // Spotify-style header: back, large centred cover, title, track count and the round green play button.
+                    LinearLayout header = new LinearLayout(activity);
+                    header.setOrientation(LinearLayout.VERTICAL);
                     TextView back = text("\u2039  Biblioth\u00e8que", 15, TEXT, true);
                     back.setPadding(0, dp(8), 0, dp(12));
                     back.setClickable(true);
                     back.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View x) { loadLibrary(); } });
-                    libraryRows.addView(back, 0);
-                    // Play the open playlist or album with Spotify's own play button in the hidden page (real playback, same engine).
-                    TextView play = text("\u25B6  Lire", 15, 0xff121212, true);
-                    play.setGravity(Gravity.CENTER);
-                    play.setPadding(dp(24), dp(10), dp(24), dp(10));
-                    play.setBackground(round(0xff1ed760, 24));
-                    play.setClickable(true);
-                    play.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View x) {
-                        js("(function(){var b=document.querySelector('[data-testid=play-button]');if(b){b.click();return 'ok';}return 'no-play-button';})()", null);
-                    } });
-                    LinearLayout.LayoutParams pp = new LinearLayout.LayoutParams(-2, -2);
-                    pp.leftMargin = dp(16); pp.bottomMargin = dp(12);
-                    libraryRows.addView(play, 1, pp);
-                    root.requestFocus(); // rows added after the tap take no focus: the Android back key needs the root to hold it
+                    header.addView(back);
                     String head = o.optString("image", "");
                     if (!head.isEmpty()) {
                         ImageView hero = new ImageView(activity);
                         hero.setScaleType(ImageView.ScaleType.CENTER_CROP);
-                        load(hero, head, 200);
-                        LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(dp(200), dp(200));
-                        hp.leftMargin = dp(16); hp.bottomMargin = dp(8);
-                        libraryRows.addView(hero, 1, hp); // under Retour, above the play button
+                        hero.setElevation(dp(12));
+                        load(hero, head, 240);
+                        LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(dp(240), dp(240));
+                        hp.gravity = Gravity.CENTER_HORIZONTAL; hp.topMargin = dp(8); hp.bottomMargin = dp(20);
+                        header.addView(hero, hp);
                     }
+                    String name = o.optString("name", "");
+                    if (!name.isEmpty()) {
+                        TextView nt = text(name, 24, TEXT, true);
+                        nt.setSingleLine(false);
+                        nt.setMaxLines(2);
+                        header.addView(nt);
+                    }
+                    LinearLayout bar = new LinearLayout(activity);
+                    bar.setGravity(Gravity.CENTER_VERTICAL);
+                    bar.addView(text(a.length() + (a.length() > 1 ? " titres" : " titre"), 13, SUBDUED, false), new LinearLayout.LayoutParams(0, -2, 1f));
+                    // Play the open playlist or album with Spotify's own play button in the hidden page (real playback, same engine).
+                    PlayIcon play = new PlayIcon(activity);
+                    play.setIconColor(0xff000000);
+                    play.setBackground(round(0xff1ed760, 28));
+                    play.setContentDescription("Lire");
+                    play.setClickable(true);
+                    play.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View x) {
+                        js("(function(){var b=document.querySelector('[data-testid=play-button]');if(b){b.click();return 'ok';}return 'no-play-button';})()", null);
+                    } });
+                    pressFx(play);
+                    bar.addView(play, new LinearLayout.LayoutParams(dp(56), dp(56)));
+                    LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(-1, -2);
+                    bl.topMargin = dp(8); bl.bottomMargin = dp(12);
+                    header.addView(bar, bl);
+                    libraryRows.addView(header, 0);
+                    root.requestFocus(); // rows added after the tap take no focus: the Android back key needs the root to hold it
                     libraryStatus.setText("");
                     return;
                 }
