@@ -89,6 +89,14 @@ public final class MelodixNativeUi {
     private boolean detailFromSearch;
     private boolean detailFromHome;
     private double fullDur;
+    private boolean seeking;
+    private View fullThumb;
+    private TextView fullElapsed, fullRemaining;
+
+    private static String clock(double sec) {
+        int t = (int) Math.max(0, Math.round(sec));
+        return (t / 60) + ":" + (t % 60 < 10 ? "0" : "") + (t % 60);
+    }
     private LinearLayout settingsPane;
     private ScrollView settingsScroll; // the Paramètres page is taller than the screen: it scrolls
     private LinearLayout fullPane;
@@ -314,21 +322,22 @@ public final class MelodixNativeUi {
     private View buildMini() {
         mini = new LinearLayout(activity);
         mini.setOrientation(LinearLayout.VERTICAL);
-        mini.setBackground(round(MINI, 6));
+        mini.setBackground(round(MINI, 8));
         mini.setVisibility(View.GONE);
+        mini.setElevation(dp(4));
         LinearLayout row = new LinearLayout(activity);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(8), dp(8), dp(2), dp(8));
+        row.setPadding(dp(8), dp(8), dp(4), dp(8));
         miniArt = new ImageView(activity);
         miniArt.setScaleType(ImageView.ScaleType.CENTER_CROP);
         miniArt.setBackground(round(SURFACE, 4));
         clip(miniArt, 4);
-        row.addView(miniArt, new LinearLayout.LayoutParams(dp(40), dp(40)));
+        row.addView(miniArt, new LinearLayout.LayoutParams(dp(48), dp(48))); // cover_art_max_size 54 dp [res]
         LinearLayout info = new LinearLayout(activity);
         info.setOrientation(LinearLayout.VERTICAL);
         info.setPadding(dp(10), 0, dp(8), 0);
-        miniTitle = text("", 13, TEXT, true);
-        miniArtist = text("", 13, SUBDUED, false);
+        miniTitle = text("", 14, TEXT, true);
+        miniArtist = text("", 13, 0xffd0d0d0, false);
         info.addView(miniTitle);
         LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(-2, -2);
         ap.topMargin = dp(3);
@@ -339,14 +348,6 @@ public final class MelodixNativeUi {
         miniPlay.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { v.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY); js("window.actPlayPause&&window.actPlayPause(null)", null); }
         });
-        // Previous track: the real SpotiDuck command (window.actSkipBack); same glyph as next, turned 180 degrees.
-        NextIcon prev = new NextIcon(activity);
-        prev.setRotation(180f);
-        prev.setContentDescription("Pr\u00e9c\u00e9dent");
-        prev.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { js("window.actSkipBack&&window.actSkipBack()", null); }
-        });
-        row.addView(prev, new LinearLayout.LayoutParams(dp(48), dp(48)));
         // Touch target 48dp around a 40dp play glyph (mini_primary_button_size 40dp [res]).
         row.addView(miniPlay, new LinearLayout.LayoutParams(dp(48), dp(48)));
         // Next track: the real SpotiDuck command (window.actSkipForward), 24dp glyph (mini_secondary_button_size [res]).
@@ -357,13 +358,41 @@ public final class MelodixNativeUi {
         });
         row.addView(next, new LinearLayout.LayoutParams(dp(48), dp(48)));
         mini.addView(row, new LinearLayout.LayoutParams(-1, -2));
+        // Swipe the card like Spotify's carousel: left = next track, right = previous (the real SpotiDuck commands).
+        mini.setOnTouchListener(new View.OnTouchListener() {
+            private float x0, y0; private boolean drag;
+            @Override public boolean onTouch(View v, MotionEvent e) {
+                switch (e.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN: x0 = e.getRawX(); y0 = e.getRawY(); drag = false; return false;
+                    case MotionEvent.ACTION_MOVE: {
+                        float dx = e.getRawX() - x0, dy = e.getRawY() - y0;
+                        if (!drag && Math.abs(dx) > dp(12) && Math.abs(dx) > Math.abs(dy) * 1.5f) { drag = true; v.setPressed(false); }
+                        if (drag) { v.setTranslationX(dx * 0.6f); return true; }
+                        return false;
+                    }
+                    case MotionEvent.ACTION_UP: case MotionEvent.ACTION_CANCEL: {
+                        if (!drag) return false;
+                        float dx = e.getRawX() - x0;
+                        v.setPressed(false);
+                        v.animate().translationX(0f).setDuration(180).start();
+                        if (e.getActionMasked() == MotionEvent.ACTION_UP && Math.abs(dx) > dp(80)) {
+                            v.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY);
+                            js(dx < 0 ? "window.actSkipForward&&window.actSkipForward()" : "window.actSkipBack&&window.actSkipBack()", null);
+                        }
+                        drag = false;
+                        return true;
+                    }
+                    default: return false;
+                }
+            }
+        });
         FrameLayout track = new FrameLayout(activity);
         track.setBackgroundColor(0x4dffffff);
         miniProgress = new View(activity);
         miniProgress.setBackgroundColor(TEXT);
         track.addView(miniProgress, new FrameLayout.LayoutParams(0, -1));
         LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(-1, dp(2));
-        tp.leftMargin = dp(8); tp.rightMargin = dp(8);
+        tp.leftMargin = dp(8); tp.rightMargin = dp(8); tp.bottomMargin = dp(2);
         mini.addView(track, tp);
         FrameLayout wrap = new FrameLayout(activity);
         wrap.setPadding(dp(8), 0, dp(8), 0);
@@ -413,11 +442,21 @@ public final class MelodixNativeUi {
         fullArtist.setText(s.optString("artist", ""));
         fullPlay.setPlaying(playing);
         fullPlay.setContentDescription(playing ? "Pause" : "Lecture");
-        View ft = (View) fullProgress.getParent();
-        ViewGroup.LayoutParams flp = fullProgress.getLayoutParams();
-        flp.width = dur > 0 ? (int) Math.max(0, Math.min(ft.getWidth(), ft.getWidth() * pos / dur)) : 0;
-        fullProgress.setLayoutParams(flp);
+        if (!seeking) paintProgress(pos, dur);
         if (!cover.equals(lastFullCover)) { lastFullCover = cover; load(fullArt, cover, 320); }
+    }
+
+    /** Progress bar, thumb and the two times of the full player, for a position inside a track of dur seconds. */
+    private void paintProgress(double pos, double dur) {
+        View ft = (View) fullProgress.getParent();
+        int w = ft.getWidth();
+        double f = dur > 0 ? Math.max(0, Math.min(1, pos / dur)) : 0;
+        ViewGroup.LayoutParams flp = fullProgress.getLayoutParams();
+        flp.width = (int) (w * f);
+        fullProgress.setLayoutParams(flp);
+        fullThumb.setTranslationX((float) (w * f) - dp(6));
+        fullElapsed.setText(clock(pos));
+        fullRemaining.setText("-" + clock(Math.max(0, dur - pos)));
     }
 
     // ---------------------------------------------------------------- bottom bar
@@ -506,7 +545,7 @@ public final class MelodixNativeUi {
         back.setContentDescription("Retour");
         back.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { showSettings(false); } });
         bar.addView(back, new LinearLayout.LayoutParams(dp(44), dp(44)));
-        TextView title = text("R\u00e9glages", 18, TEXT, true);
+        TextView title = text("R\u00e9glages", 20, TEXT, true);
         title.setPadding(dp(8), 0, 0, 0);
         bar.addView(title);
         LinearLayout.LayoutParams barl = new LinearLayout.LayoutParams(-1, dp(56));
@@ -608,7 +647,7 @@ public final class MelodixNativeUi {
         LinearLayout row = new LinearLayout(activity);
         row.setOrientation(LinearLayout.VERTICAL);
         row.setPadding(0, dp(12), 0, dp(12));
-        row.addView(text(label, 15, TEXT, false));
+        row.addView(text(label, 16, TEXT, false));
         TextView v = text(value, 13, SUBDUED, false);
         v.setSingleLine(false);
         if (!value.isEmpty()) row.addView(v); // an empty line left a gap under "Canvas"
@@ -645,6 +684,28 @@ public final class MelodixNativeUi {
         p.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[] { 0xff404040, BG }));
         p.setPadding(dp(24), dp(8), dp(24), dp(32));
         p.setClickable(true); // touches stay on the player, they do not reach the screen under it
+        p.setOnTouchListener(new View.OnTouchListener() {
+            private float y0; private boolean drag;
+            @Override public boolean onTouch(View v, MotionEvent e) {
+                switch (e.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN: y0 = e.getRawY(); drag = false; return true;
+                    case MotionEvent.ACTION_MOVE: {
+                        float dy = e.getRawY() - y0;
+                        if (!drag && dy > dp(12)) drag = true;
+                        if (drag) v.setTranslationY(Math.max(0f, dy));
+                        return true;
+                    }
+                    case MotionEvent.ACTION_UP: case MotionEvent.ACTION_CANCEL: {
+                        float dy = e.getRawY() - y0;
+                        if (drag && e.getActionMasked() == MotionEvent.ACTION_UP && dy > dp(140)) showFull(false);
+                        else v.animate().translationY(0f).setDuration(180).start();
+                        drag = false;
+                        return true;
+                    }
+                    default: return true;
+                }
+            }
+        });
         LinearLayout header = new LinearLayout(activity);
         header.setGravity(Gravity.CENTER_VERTICAL);
         TextView down = text("\u2304", 28, TEXT, true);
@@ -663,6 +724,7 @@ public final class MelodixNativeUi {
         fullArt.setScaleType(ImageView.ScaleType.CENTER_CROP);
         fullArt.setBackground(round(SURFACE, 8));
         clip(fullArt, 8);
+        fullArt.setElevation(dp(16));
         LinearLayout.LayoutParams al = new LinearLayout.LayoutParams(-1, dp(320));
         al.topMargin = dp(32);
         p.addView(fullArt, al);
@@ -674,11 +736,11 @@ public final class MelodixNativeUi {
                 if (w > 0 && lp.height != w) { lp.height = w; v.post(new Runnable() { @Override public void run() { fullArt.requestLayout(); } }); }
             }
         });
-        fullTitle = text("", 24, TEXT, true);
+        fullTitle = text("", 22, TEXT, true);
         fullTitle.setSingleLine(true);
         fullTitle.setEllipsize(TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(-1, -2);
-        tl.topMargin = dp(32);
+        tl.topMargin = dp(28);
         p.addView(fullTitle, tl);
         fullArtist = text("", 16, SUBDUED, false);
         fullArtist.setSingleLine(true);
@@ -687,27 +749,42 @@ public final class MelodixNativeUi {
         arl.topMargin = dp(4);
         p.addView(fullArtist, arl);
         FrameLayout track = new FrameLayout(activity);
-        track.setBackgroundColor(0x4dffffff);
+        track.setBackground(round(0x4dffffff, 2));
+        clip(track, 2);
         fullProgress = new View(activity);
         fullProgress.setBackgroundColor(TEXT);
         track.addView(fullProgress, new FrameLayout.LayoutParams(0, -1));
-        // Seek: a touch on the bar moves SpotiDuck's own progress control (window.actSeek) to that point of the track.
-        FrameLayout hit = new FrameLayout(activity); // 24dp touch area around the 4dp visible bar
+        FrameLayout hit = new FrameLayout(activity); // 32dp touch area around the 4dp visible bar and its thumb
         hit.addView(track, new FrameLayout.LayoutParams(-1, dp(4), Gravity.CENTER_VERTICAL));
+        fullThumb = new View(activity);
+        fullThumb.setBackground(round(TEXT, 6));
+        hit.addView(fullThumb, new FrameLayout.LayoutParams(dp(12), dp(12), Gravity.CENTER_VERTICAL));
+        // Seek: drag the thumb; on release SpotiDuck's own progress control (window.actSeek) moves to that point of the track.
         hit.setOnTouchListener(new View.OnTouchListener() {
-            @Override public boolean onTouch(View v, android.view.MotionEvent e) {
-                if (e.getAction() != android.view.MotionEvent.ACTION_UP || fullDur <= 0 || v.getWidth() <= 0) return true;
+            @Override public boolean onTouch(View v, MotionEvent e) {
+                if (fullDur <= 0 || v.getWidth() <= 0) return true;
                 double f = Math.max(0, Math.min(1, e.getX() / v.getWidth()));
-                js("window.actSeek&&window.actSeek(" + (f * fullDur) + ")", null);
+                int a = e.getActionMasked();
+                if (a == MotionEvent.ACTION_DOWN) { seeking = true; v.getParent().requestDisallowInterceptTouchEvent(true); }
+                if (seeking) paintProgress(f * fullDur, fullDur);
+                if (a == MotionEvent.ACTION_UP) { seeking = false; js("window.actSeek&&window.actSeek(" + (f * fullDur) + ")", null); }
+                if (a == MotionEvent.ACTION_CANCEL) seeking = false;
                 return true;
             }
         });
-        LinearLayout.LayoutParams trl = new LinearLayout.LayoutParams(-1, dp(24));
-        trl.topMargin = dp(16);
+        LinearLayout.LayoutParams trl = new LinearLayout.LayoutParams(-1, dp(32));
+        trl.topMargin = dp(12);
         p.addView(hit, trl);
+        LinearLayout times = new LinearLayout(activity);
+        fullElapsed = text("0:00", 12, 0xffd0d0d0, false);
+        fullRemaining = text("-0:00", 12, 0xffd0d0d0, false);
+        fullRemaining.setGravity(Gravity.END);
+        times.addView(fullElapsed, new LinearLayout.LayoutParams(0, -2, 1f));
+        times.addView(fullRemaining, new LinearLayout.LayoutParams(0, -2, 1f));
+        p.addView(times, new LinearLayout.LayoutParams(-1, -2));
         LinearLayout controls = new LinearLayout(activity);
         controls.setGravity(Gravity.CENTER);
-        controls.setPadding(0, dp(24), 0, 0);
+        controls.setPadding(0, dp(12), 0, 0);
         NextIcon prev = new NextIcon(activity);
         prev.setRotation(180f);
         prev.setContentDescription("Pr\u00e9c\u00e9dent");
@@ -716,12 +793,12 @@ public final class MelodixNativeUi {
         controls.addView(prev, new LinearLayout.LayoutParams(dp(64), dp(64)));
         fullPlay = new PlayIcon(activity);
         fullPlay.setIconColor(0xff000000);
-        fullPlay.setBackground(round(TEXT, 36));
+        fullPlay.setBackground(round(TEXT, 32));
         fullPlay.setContentDescription("Lecture");
         fullPlay.setClickable(true);
         fullPlay.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { v.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY); js("window.actPlayPause&&window.actPlayPause(null)", null); } });
-        LinearLayout.LayoutParams fpl = new LinearLayout.LayoutParams(dp(72), dp(72));
-        fpl.leftMargin = dp(24); fpl.rightMargin = dp(24);
+        LinearLayout.LayoutParams fpl = new LinearLayout.LayoutParams(dp(64), dp(64));
+        fpl.leftMargin = dp(28); fpl.rightMargin = dp(28);
         controls.addView(fullPlay, fpl);
         NextIcon next = new NextIcon(activity);
         next.setContentDescription("Suivant");
@@ -961,9 +1038,12 @@ public final class MelodixNativeUi {
 
     private void renderSearch(JSONArray a) { renderRows(searchResults, a); }
 
-    private void renderRows(LinearLayout box, JSONArray a) { renderRows(box, a, true); }
+    private void renderRows(LinearLayout box, JSONArray a) { renderRows(box, a, true, false); }
 
-    private void renderRows(LinearLayout box, JSONArray a, boolean showKind) {
+    private void renderRows(LinearLayout box, JSONArray a, boolean showKind) { renderRows(box, a, showKind, false); }
+
+    /** numbered: the tracks of an album or playlist; a track without a cover shows its number, as in Spotify's album pages. */
+    private void renderRows(LinearLayout box, JSONArray a, boolean showKind, boolean numbered) {
         clearBox(box);
         for (int i = 0; i < a.length(); i++) {
             JSONObject r = a.optJSONObject(i);
@@ -974,13 +1054,19 @@ public final class MelodixNativeUi {
             row.setPadding(0, dp(8), 0, dp(8));
             ImageView img = new ImageView(activity);
             img.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            if (r.optString("i").isEmpty()) img.setVisibility(View.GONE);
+            boolean noCover = r.optString("i").isEmpty();
+            if (noCover) img.setVisibility(View.GONE);
             else load(img, r.optString("i"), 56);
             if (href.startsWith("/artist/")) clip(img, 28); else clip(img, 4);
-            row.addView(img, new LinearLayout.LayoutParams(dp(56), dp(56)));
+            int side = numbered ? 48 : 56;
+            if (numbered && noCover) {
+                TextView num = text(String.valueOf(i + 1), 14, SUBDUED, false);
+                num.setGravity(Gravity.CENTER);
+                row.addView(num, new LinearLayout.LayoutParams(dp(28), dp(36)));
+            } else row.addView(img, new LinearLayout.LayoutParams(dp(side), dp(side)));
             LinearLayout col = new LinearLayout(activity);
             col.setOrientation(LinearLayout.VERTICAL);
-            col.addView(text(r.optString("t"), 15, TEXT, false));
+            col.addView(text(r.optString("t"), 16, TEXT, false));
             // The type comes from the real Spotify link (/artist/, /album/, /playlist/, /track/), not from the text.
             String kind = href.startsWith("/artist/") ? "Artiste" : href.startsWith("/album/") ? "Album"
                     : href.startsWith("/playlist/") ? "Playlist" : href.startsWith("/track/") ? "Titre" : "";
@@ -990,7 +1076,7 @@ public final class MelodixNativeUi {
             if (showKind && !kind.isEmpty()) sub = sub.isEmpty() ? kind : sub + " \u00b7 " + kind;
             col.addView(text(sub, 13, SUBDUED, false));
             LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(0, -2, 1f);
-            cp.leftMargin = r.optString("i").isEmpty() ? 0 : dp(12);
+            cp.leftMargin = noCover && !numbered ? 0 : dp(12);
             row.addView(col, cp);
             row.setClickable(true);
             row.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { openDetail(href); } });
@@ -1319,7 +1405,7 @@ public final class MelodixNativeUi {
         {
             {
                 {
-                    renderRows(libraryRows, a, false);
+                    renderRows(libraryRows, a, false, true);
                     shown("detail");
                     JSONArray albums = o.optJSONArray("albums");
                     if (albums != null && albums.length() > 0) {
@@ -1364,7 +1450,9 @@ public final class MelodixNativeUi {
                     }
                     LinearLayout bar = new LinearLayout(activity);
                     bar.setGravity(Gravity.CENTER_VERTICAL);
-                    bar.addView(text(a.length() + (a.length() > 1 ? " titres" : " titre"), 13, SUBDUED, false), new LinearLayout.LayoutParams(0, -2, 1f));
+                    String hk = detailHref == null ? "" : detailHref;
+                    String kindLabel = hk.startsWith("/album/") ? "Album" : hk.startsWith("/playlist/") ? "Playlist" : hk.startsWith("/artist/") ? "Artiste" : "";
+                    bar.addView(text((kindLabel.isEmpty() ? "" : kindLabel + " \u00b7 ") + a.length() + (a.length() > 1 ? " titres" : " titre"), 13, SUBDUED, false), new LinearLayout.LayoutParams(0, -2, 1f));
                     // Play the open playlist or album with Spotify's own play button in the hidden page (real playback, same engine).
                     PlayIcon play = new PlayIcon(activity);
                     play.setIconColor(0xff000000);
