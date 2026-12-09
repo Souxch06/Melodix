@@ -282,9 +282,9 @@ tap_text() { # taps the centre of the first native view whose text is exactly $1
   read -r a1 b1 a2 b2 <<< "$b"; adb shell input tap $(( (a1 + a2) / 2 )) $(( (b1 + b2) / 2 ))
 }
 # Opening time of a panel as measured by the app itself (tap to the next frame drawn), read from its own log line.
-rec_panel() { # $1 = panel name
+rec_panel() { # $1 = panel name in the app's log, $2 = optional label for the report
   local ms; ms=$(adb logcat -d -s MelodixNativeUi:I 2>/dev/null | grep -oE "panel $1 ms=[0-9]+" | tail -1 | grep -oE '[0-9]+$')
-  echo "$1 ${ms:-none}" >> "$out/panel-times.txt"
+  echo "${2:-$1} ${ms:-none}" >> "$out/panel-times.txt"
 }
 tour navigate https://open.spotify.com/ > /dev/null; sleep 25
 adb exec-out screencap -p > "$out/native-home.png"
@@ -417,6 +417,10 @@ adb exec-out uiautomator dump /dev/tty > "$out/ui-canvas-after-tap.xml" 2>/dev/n
 echo "canvas state after tap: $(grep -oE 'text="(Activé|Désactivé)[^"]*"' "$out/ui-canvas-after-tap.xml" | head -1)" >> "$out/result.txt"
 # Restart: the switch must come back with the state set before the app is killed (read from the real preference).
 before_restart=$(grep -oE 'text="(Activé|Désactivé)[^"]*"' "$out/ui-canvas-after-tap.xml" | head -1)
+# Keep the display times measured so far, then clear the log: the panel times read after the restart are then the restarted
+# process's own (its cache exists and nothing else drives it).
+adb logcat -d -s MelodixNativeUi:I 2>/dev/null | grep -oE 'shown [a-z-]+ ms=[0-9]+' >> "$out/display-times.txt"
+adb logcat -c
 adb shell log -t melodix-smoke "EXPECTED_STOP $pkg"
 adb shell am force-stop "$pkg"; sleep 2
 adb shell monkey -p "$pkg" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; sleep 20
@@ -429,7 +433,7 @@ done
 adb exec-out uiautomator dump /dev/tty > "$out/ui-after-restart-home.xml" 2>/dev/null || true
 restart_home=$(grep -c 'text="Accueil"' "$out/ui-after-restart-home.xml" 2>/dev/null)
 echo "native home after restart: accueil tab=${restart_home:-0}" >> "$out/result.txt"
-rec_panel home-cache
+rec_panel home-cache home-cache-restart; rec_panel home-live home-live-restart
 if [ "${restart_home:-0}" -lt 1 ]; then restart_failed=1; echo "FAIL: native home not visible after an app restart" >> "$out/result.txt"; fi
 # The persisted engine flag is the proof: read it as root after the relaunch (the switch screen may not be reachable yet).
 restart_pref=$(adb shell "cat /data/data/com.melodix.music.preview/shared_prefs/*.xml 2>/dev/null" | tr -d '\r' | grep -o 'name="DisableCanvas"[^/]*' | head -1)
@@ -513,7 +517,8 @@ if [ "$d_lire" -lt 1 ]; then detail_failed=1; echo "FAIL: detail page shows no L
 [ "${detail_failed:-0}" = 0 ] || fail "native detail page missing its Lire button"
 [ "${settings_scroll_failed:-0}" = 0 ] || fail "native Paramètres does not scroll to its last row"
 # Display times measured by the app itself (open -> rows on screen), for the record.
-echo "display times: $(adb logcat -d -s MelodixNativeUi:I 2>/dev/null | grep -oE 'shown [a-z]+ ms=[0-9]+' | tr '\n' ' ')" >> "$out/result.txt"
+adb logcat -d -s MelodixNativeUi:I 2>/dev/null | grep -oE 'shown [a-z-]+ ms=[0-9]+' >> "$out/display-times.txt"
+echo "display times: $(tr '\n' ' ' < "$out/display-times.txt" 2>/dev/null)" >> "$out/result.txt"
 [ "${library_filter_failed:-0}" = 0 ] || fail "native library filter chips missing"
 [ "${library_state_failed:-0}" = 0 ] || fail "signed-out library does not say so (or shows rows)"
 # Player commands behind the native mini-player and full player buttons must exist in SpotiDuck's page (presence only).

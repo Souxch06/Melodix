@@ -1229,6 +1229,13 @@ public final class MelodixNativeUi {
                 TextView num = text(String.valueOf(i + 1), 14, SUBDUED, false);
                 num.setGravity(Gravity.CENTER);
                 row.addView(num, new LinearLayout.LayoutParams(dp(28), dp(36)));
+            } else if (noCover && !r.optString("t").isEmpty()) {
+                // The page gave no cover for this item: its initial in a grey tile keeps the row aligned with the others.
+                String t0 = r.optString("t");
+                TextView tile = text(t0.substring(0, t0.offsetByCodePoints(0, 1)).toUpperCase(), 22, SUBDUED, true);
+                tile.setGravity(Gravity.CENTER);
+                tile.setBackground(round(0xff2a2a2a, href.startsWith("/artist/") ? 28 : 4));
+                row.addView(tile, new LinearLayout.LayoutParams(dp(side), dp(side)));
             } else row.addView(img, new LinearLayout.LayoutParams(dp(side), dp(side)));
             LinearLayout col = new LinearLayout(activity);
             col.setOrientation(LinearLayout.VERTICAL);
@@ -1242,7 +1249,7 @@ public final class MelodixNativeUi {
             if (showKind && !kind.isEmpty()) sub = sub.isEmpty() ? kind : sub + " \u00b7 " + kind;
             col.addView(text(sub, 13, SUBDUED, false));
             LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(0, -2, 1f);
-            cp.leftMargin = noCover && !numbered ? 0 : dp(12);
+            cp.leftMargin = dp(12);
             row.addView(col, cp);
             row.setClickable(true);
             final boolean playsHere = numbered && detailOpen;
@@ -2255,9 +2262,9 @@ public final class MelodixNativeUi {
             float w = getWidth(), h = getHeight(), s = Math.min(w, h) * 0.5f, cx = w / 2f, cy = h / 2f;
             p.setStrokeWidth(s * 0.16f);
             if ("history".equals(kind)) {
-                c.drawCircle(cx, cy, s * 0.85f, p);
-                c.drawLine(cx, cy, cx, cy - s * 0.5f, p);
-                c.drawLine(cx, cy, cx + s * 0.4f, cy + s * 0.25f, p);
+                c.drawCircle(cx, cy, s * 0.6f, p);
+                c.drawLine(cx, cy, cx, cy - s * 0.35f, p);
+                c.drawLine(cx, cy, cx + s * 0.28f, cy + s * 0.18f, p);
             } else if ("close".equals(kind)) {
                 c.drawLine(cx - s * 0.45f, cy - s * 0.45f, cx + s * 0.45f, cy + s * 0.45f, p);
                 c.drawLine(cx - s * 0.45f, cy + s * 0.45f, cx + s * 0.45f, cy - s * 0.45f, p);
@@ -2270,8 +2277,8 @@ public final class MelodixNativeUi {
                 t.moveTo(cx - s * 0.4f, cy - s * 0.6f); t.lineTo(cx + s * 0.6f, cy); t.lineTo(cx - s * 0.4f, cy + s * 0.6f); t.close();
                 c.drawPath(t, p);
             } else if ("link".equals(kind)) {
-                c.drawRoundRect(new RectF(cx - s * 0.95f, cy - s * 0.35f, cx + s * 0.1f, cy + s * 0.35f), s * 0.35f, s * 0.35f, p);
-                c.drawRoundRect(new RectF(cx - s * 0.1f, cy - s * 0.35f, cx + s * 0.95f, cy + s * 0.35f), s * 0.35f, s * 0.35f, p);
+                c.drawRoundRect(new RectF(cx - s * 0.75f, cy - s * 0.3f, cx + s * 0.08f, cy + s * 0.3f), s * 0.3f, s * 0.3f, p);
+                c.drawRoundRect(new RectF(cx - s * 0.08f, cy - s * 0.3f, cx + s * 0.75f, cy + s * 0.3f), s * 0.3f, s * 0.3f, p);
             } else if ("share".equals(kind)) {
                 float r = s * 0.22f;
                 c.drawLine(cx - s * 0.55f, cy, cx + s * 0.5f, cy - s * 0.55f, p);
