@@ -520,7 +520,7 @@ native_tap "Retour"; sleep 2
 echo "legacy web listener removed: $(grep -c 'now-playing-widget' melodix-sd129/native/src/com/melodix/nativeui/MelodixNativeUi.java)" >> "$out/result.txt"
 if native_tap "Bibliothèque"; then sleep 8; adb exec-out screencap -p > "$out/native-library.png"; echo "native tab Bibliothèque: url $(tour state | grep -oE '"url":"[^"]*"')" >> "$out/result.txt"; fi
 adb exec-out uiautomator dump /dev/tty > "$out/ui-library-tools.xml" 2>/dev/null || true
-lib_tools=$(grep -c 'content-desc="Trier la bibliothèque"\|content-desc="Rechercher dans la bibliothèque"' "$out/ui-library-tools.xml" 2>/dev/null); lib_tools=${lib_tools:-0}
+lib_tools=$(grep -oE 'content-desc="(Trier la bibliothèque|Rechercher dans la bibliothèque)"' "$out/ui-library-tools.xml" 2>/dev/null | wc -l | tr -d ' ') # the dump is one line: count matches, not lines
 echo "library search+sort controls: $lib_tools" >> "$out/result.txt"
 [ "$lib_tools" -ge 2 ] || { library_tools_failed=1; echo "FAIL: library search field or sort control missing" >> "$out/result.txt"; }
 if [ "$lib_tools" -ge 1 ] && native_tap "Trier la bibliothèque"; then sleep 1; adb exec-out uiautomator dump /dev/tty > "$out/ui-library-sorted.xml" 2>/dev/null || true; echo "library sort after tap: $(grep -oE 'text="Tri : [^"]*"' "$out/ui-library-sorted.xml" | head -1)" >> "$out/result.txt"; fi
