@@ -494,13 +494,13 @@ public final class MelodixNativeUi {
         miniHeart.setContentDescription("J\u2019aime");
         miniHeart.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
             buzz(v);
-            js("window.actAddToFav&&window.actAddToFav()", null);
+            act("window.actAddToFav&&window.actAddToFav()");
         } });
         row.addView(miniHeart, new LinearLayout.LayoutParams(dp(44), dp(48)));
         miniPlay = new PlayIcon(activity);
         miniPlay.setContentDescription("Lecture");
         miniPlay.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { buzz(v); js("window.actPlayPause&&window.actPlayPause(null)", null); }
+            @Override public void onClick(View v) { buzz(v); act("window.actPlayPause&&window.actPlayPause(null)"); }
         });
         // Touch target 48dp around a 40dp play glyph (mini_primary_button_size 40dp [res]).
         row.addView(miniPlay, new LinearLayout.LayoutParams(dp(48), dp(48)));
@@ -508,7 +508,7 @@ public final class MelodixNativeUi {
         NextIcon next = new NextIcon(activity);
         next.setContentDescription("Suivant");
         next.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { js("window.actSkipForward&&window.actSkipForward()", null); }
+            @Override public void onClick(View v) { act("window.actSkipForward&&window.actSkipForward()"); }
         });
         row.addView(next, new LinearLayout.LayoutParams(dp(48), dp(48)));
         mini.addView(row, new LinearLayout.LayoutParams(-1, -2));
@@ -531,7 +531,7 @@ public final class MelodixNativeUi {
                         v.animate().translationX(0f).setDuration(180).start();
                         if (e.getActionMasked() == MotionEvent.ACTION_UP && Math.abs(dx) > dp(80)) {
                             buzz(v);
-                            js(dx < 0 ? "window.actSkipForward&&window.actSkipForward()" : "window.actSkipBack&&window.actSkipBack()", null);
+                            act(dx < 0 ? "window.actSkipForward&&window.actSkipForward()" : "window.actSkipBack&&window.actSkipBack()");
                         }
                         drag = false;
                         return true;
@@ -1250,7 +1250,7 @@ public final class MelodixNativeUi {
                             fullArt.animate().translationX(0f).alpha(1f).setDuration(200).start();
                             if (up && Math.abs(dx) > dp(90)) {
                                 buzz(v);
-                                js(dx < 0 ? "window.actSkipForward&&window.actSkipForward()" : "window.actSkipBack&&window.actSkipBack()", null);
+                                act(dx < 0 ? "window.actSkipForward&&window.actSkipForward()" : "window.actSkipBack&&window.actSkipBack()");
                             }
                         }
                         axis = 0;
@@ -1318,7 +1318,7 @@ public final class MelodixNativeUi {
         fullHeart.setContentDescription("J\u2019aime");
         fullHeart.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
             buzz(v);
-            js("window.actAddToFav&&window.actAddToFav()", null);
+            act("window.actAddToFav&&window.actAddToFav()");
         } });
         titleRow.addView(fullHeart, new LinearLayout.LayoutParams(dp(48), dp(48)));
         LinearLayout.LayoutParams trw = new LinearLayout.LayoutParams(-1, -2);
@@ -1346,7 +1346,7 @@ public final class MelodixNativeUi {
                 if (a == MotionEvent.ACTION_DOWN) { seeking = true; fullElapsed.setTextColor(TEXT); v.getParent().requestDisallowInterceptTouchEvent(true); }
                 if (seeking) paintProgress(f * fullDur, fullDur);
                 if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) fullElapsed.setTextColor(0xffd0d0d0);
-                if (a == MotionEvent.ACTION_UP) { seeking = false; js("window.actSeek&&window.actSeek(" + (f * fullDur) + ")", null); }
+                if (a == MotionEvent.ACTION_UP) { seeking = false; act("window.actSeek&&window.actSeek(" + (f * fullDur) + ")"); }
                 if (a == MotionEvent.ACTION_CANCEL) seeking = false;
                 return true;
             }
@@ -1369,28 +1369,28 @@ public final class MelodixNativeUi {
         fullShuffle.setContentDescription("Al\u00e9atoire");
         fullShuffle.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
             buzz(v);
-            js("window.actShuffle&&window.actShuffle()", null);
+            act("window.actShuffle&&window.actShuffle()");
         } });
         NextIcon prev = new NextIcon(activity);
         prev.setRotation(180f);
         prev.setContentDescription("Pr\u00e9c\u00e9dent");
         prev.setClickable(true);
-        prev.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { js("window.actSkipBack&&window.actSkipBack()", null); } });
+        prev.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { act("window.actSkipBack&&window.actSkipBack()"); } });
         fullPlay = new PlayIcon(activity);
         fullPlay.setIconColor(0xff000000);
         fullPlay.setBackground(round(TEXT, 32));
         fullPlay.setContentDescription("Lecture");
         fullPlay.setClickable(true);
-        fullPlay.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { buzz(v); js("window.actPlayPause&&window.actPlayPause(null)", null); } });
+        fullPlay.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { buzz(v); act("window.actPlayPause&&window.actPlayPause(null)"); } });
         NextIcon next = new NextIcon(activity);
         next.setContentDescription("Suivant");
         next.setClickable(true);
-        next.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { js("window.actSkipForward&&window.actSkipForward()", null); } });
+        next.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { act("window.actSkipForward&&window.actSkipForward()"); } });
         fullRepeat = new ToolIcon(activity, "repeat");
         fullRepeat.setContentDescription("R\u00e9p\u00e9ter");
         fullRepeat.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
             buzz(v);
-            js("window.actRepeat&&window.actRepeat()", null);
+            act("window.actRepeat&&window.actRepeat()");
         } });
         View[] row = { fullShuffle, prev, fullPlay, next, fullRepeat };
         int[] side = { 48, 56, 64, 56, 48 };
@@ -2519,6 +2519,17 @@ public final class MelodixNativeUi {
             + "var lines=card?xt(card).split('\\n').map(function(x){return x.trim()}).filter(Boolean):[];"
             + "var img=card&&card.querySelector('img');var k=(lines[0]||a.textContent.trim())+'|'+(lines[1]||'');if(seen[k])return;seen[k]=1;out.push({h:h,t:lines[0]||a.textContent.trim(),s:lines[1]||'',i:img?img.src:''});});"
             + "return JSON.stringify({path:location.pathname,items:out});})()";
+
+    /** An engine command, then a fresh read of the player a moment later: the shown state follows at once, not at the next second. */
+    private void act(String call) {
+        js(call, null);
+        main.postDelayed(new Runnable() { @Override public void run() {
+            js(STATE_JS, new ValueCallback<String>() { @Override public void onReceiveValue(String v) {
+                JSONObject st = parse(v);
+                if (st != null && "open.spotify.com".equals(st.optString("host"))) updateMini(st);
+            } });
+        } }, 350);
+    }
 
     private void tick() {
         if (libraryPane != null && libraryPane.getVisibility() == View.VISIBLE && TAB_LIBRARY.equals(tab) && !detailOpen && libItems != null
