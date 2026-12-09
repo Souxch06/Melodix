@@ -467,6 +467,7 @@ public final class MelodixNativeUi {
         info.addView(miniArtist, ap);
         row.addView(info, new LinearLayout.LayoutParams(0, -2, 1f));
         miniHeart = new ToolIcon(activity, "heart");
+        miniHeart.setScale(0.6f);
         miniHeart.setContentDescription("J\u2019aime");
         miniHeart.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
             v.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY);
@@ -970,6 +971,7 @@ public final class MelodixNativeUi {
         titleCol.addView(fullArtist, arl);
         titleRow.addView(titleCol, new LinearLayout.LayoutParams(0, -2, 1f));
         fullHeart = new ToolIcon(activity, "heart");
+        fullHeart.setScale(0.8f);
         fullHeart.setContentDescription("J\u2019aime");
         fullHeart.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
             v.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY);
@@ -2460,6 +2462,8 @@ public final class MelodixNativeUi {
         private String kind;
         void setKind(String k) { kind = k; invalidate(); }
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private float scale = 1f;
+        void setScale(float f) { scale = f; invalidate(); }
         void setTint(int color) { p.setColor(color); invalidate(); }
         ToolIcon(Context c, String kind) {
             super(c); this.kind = kind;
@@ -2467,7 +2471,7 @@ public final class MelodixNativeUi {
             setClickable(true);
         }
         @Override protected void onDraw(Canvas c) {
-            float w = getWidth(), h = getHeight(), s = Math.min(w, h) * 0.5f, cx = w / 2f, cy = h / 2f;
+            float w = getWidth(), h = getHeight(), s = Math.min(w, h) * 0.5f * scale, cx = w / 2f, cy = h / 2f;
             p.setStrokeWidth(s * 0.16f);
             if ("shuffle".equals(kind)) {
                 float a = s * 0.75f;
