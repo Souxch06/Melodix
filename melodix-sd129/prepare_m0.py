@@ -25,11 +25,11 @@ SPOTIDUCK_REPO_URL = "https://github.com/23fpsz/SpotiDuck-Releases"
 MELODIX_REPO_URL = "https://github.com/Souxch06/Melodix"
 # The protected Melodix adblock list (header line says Melodix); content otherwise equals 1.2.9.
 MELODIX_ADBLOCK_SHA256 = "87fbf348fcf2ba88a80f6c95820c1792cf93b1c1bb9734f88639bdd20be8114c"
-# Same icon as Melodix Preview 1022526: the repo foreground on the historical flat background
-# (the repo's gradient background needs Glass colours that do not exist in 1.2.9).
+# The official Melodix icon (android/branding/melodix-icon-master.png, built by android/branding/build_icons.py): the foreground
+# of the repository and a dark green gradient taken from the master's own tile.
 ICON_BACKGROUND = """<?xml version="1.0" encoding="utf-8"?>
 <shape xmlns:android="http://schemas.android.com/apk/res/android">
-    <gradient android:type="linear" android:angle="315" android:startColor="#241230" android:endColor="#0B0810" />
+    <gradient android:type="linear" android:angle="315" android:startColor="#1C3329" android:endColor="#0E1613" />
 </shape>
 """
 # Existing SpotiDuck drawables whose content becomes Melodix branding. Same resource names: no code change, no new id.

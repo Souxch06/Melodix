@@ -380,6 +380,14 @@ if tap_re '([^"]* · )?Playlist'; then
   [ "$(grep -c 'content-desc="Lire"' "$out/ui-native-playlist.xml")" -ge 1 ] || { playlist_failed=1; echo "FAIL: a playlist opened from the search results shows no play button" >> "$out/result.txt"; }
   if adb shell dumpsys input_method 2>/dev/null | grep -q 'mInputShown=true'; then adb shell input keyevent 4; sleep 1; fi
   adb shell input keyevent 4; sleep 2
+  # the same playlist again: its tracks come from the saved copy at once, no waiting on Spotify's page
+  adb logcat -c
+  if tap_re '([^"]* · )?Playlist'; then sleep 3
+    again=$(adb logcat -d -s MelodixNativeUi:I 2>/dev/null | grep -oE 'shown detail ms=[0-9]+' | tail -1 | grep -oE '[0-9]+$')
+    echo "playlist page reopened from the saved copy: shown after ${again:-none} ms" >> "$out/result.txt"
+    { [ -n "$again" ] && [ "$again" -le 400 ]; } || { playlist_failed=1; echo "FAIL: a playlist already seen was not shown at once from its saved copy (${again:-none} ms)" >> "$out/result.txt"; }
+    adb shell input keyevent 4; sleep 2
+  fi
 else echo "playlist page: no playlist among the search results" >> "$out/result.txt"; playlist_failed=1; fi
 # Library: open the native Bibliothèque tab; rows must be Spotify's own library items (playlists, albums, artists).
 dismiss_anr
@@ -659,6 +667,7 @@ adb exec-out screencap -p > "$out/native-player-mock-mini.png"
 # Play/pause from the mini-player: the engine command is called, and the button follows the engine's new state.
 if ptap 'content-desc="Pause"'; then sleep 3; pdump
   pcalls | grep -q '"playpause"' || pfail "mini play/pause did not call actPlayPause"
+  adb logcat -d -s MelodixNativeUi:I | grep -q 'press play shown=' || pfail "the mini play/pause press was not shown at once (no press log)"
   grep -q 'content-desc="Lecture"' "$out/ui-player.xml" || pfail "the mini-player button did not follow the engine's paused state"
 else pfail "no Pause button on the mini-player while the engine reports playing"; fi
 # Open the full player from the mini-player, then each control.
@@ -813,6 +822,12 @@ layout_pass() { # $1 = label of the screen configuration
   chev=$(bounds_of "$lf" 'content-desc="Réduire le lecteur"'); play=$(bounds_of "$lf" 'content-desc="Lecture"')
   prev=$(bounds_of "$lf" 'content-desc="Précédent"'); next=$(bounds_of "$lf" 'content-desc="Suivant"')
   cover=$(bounds_of "$lf" 'content-desc="Pochette"'); times=$(bounds_of "$lf" 'text="0:00"')
+  # the cover is the full-width, Spotify-like artwork (not a small card): at least 80 % of the screen width on the default phone size
+  cbox=$(pbox "$lf" 'content-desc="Pochette"'); SW=$(adb shell wm size | grep -oE '[0-9]+x[0-9]+$' | tail -1 | cut -dx -f1)
+  if [ -n "$cbox" ] && [ -n "$SW" ]; then read -r k1 k2 k3 k4 <<< "$cbox"; cw=$(( k3 - k1 ))
+    echo "layout $lab full: cover ${cw}px wide on a ${SW}px screen ($(( cw * 100 / SW )) %)" >> "$out/result.txt"
+    if [ "$lab" = default ] && [ $(( cw * 100 / SW )) -lt 80 ]; then layout_full_failed=1; echo "FAIL: full player cover is only $(( cw * 100 / SW )) % of the screen width" >> "$out/result.txt"; fi
+  fi
   local shuf rept heart
   shuf=$(bounds_of "$lf" 'content-desc="Aléatoire"'); rept=$(bounds_of "$lf" 'content-desc="Répéter"'); heart=$(bounds_of "$lf" 'content-desc="J’aime"')
   echo "layout $lab full: screen ${H}px at ${D}dpi chevron=${chev:-none} cover=${cover:-none} times=${times:-none} previous=${prev:-none} play=${play:-none} next=${next:-none}" >> "$out/result.txt"
@@ -875,12 +890,12 @@ if [ -n "${MELODIX_PREVIEW_KEYSTORE_B64:-}" ]; then
 fi
 # Blocking content checks (recorded, then failed at the end): real search results, the Paramètres sections, a detail page.
 search_failed=0; settings_failed=0; detail_failed=0
-# Panels that only draw local data must open within 2.5 s of the tap (their time is the app's own measure, not a guess).
+# Panels that only draw local data must open within 250 ms of the tap (measured on the API 34 and 36 emulators: 3 to 30 ms) (their time is the app's own measure, not a guess).
 panel_failed=0
 for need in tab-search tab-library tab-home settings sheet; do
   ms=$(grep "^$need " "$out/panel-times.txt" 2>/dev/null | tail -1 | cut -d' ' -f2)
   if ! [[ "${ms:-none}" =~ ^[0-9]+$ ]]; then panel_failed=1; echo "FAIL: panel $need was not measured" >> "$out/result.txt"
-  elif [ "$ms" -gt 2500 ]; then panel_failed=1; echo "FAIL: panel $need took ${ms} ms to open (limit 2500)" >> "$out/result.txt"; fi
+  elif [ "$ms" -gt 250 ]; then panel_failed=1; echo "FAIL: panel $need took ${ms} ms to open (limit 250)" >> "$out/result.txt"; fi
 done
 echo "panel open times (ms): $(tr '\n' ',' < "$out/panel-times.txt" 2>/dev/null)" >> "$out/result.txt"
 dp_hits=$(grep -c 'text="Daft Punk"' "$out/ui-native-search-results.xml" 2>/dev/null); dp_hits=${dp_hits:-0}

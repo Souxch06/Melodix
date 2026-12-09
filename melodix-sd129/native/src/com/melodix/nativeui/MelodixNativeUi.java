@@ -2685,7 +2685,6 @@ public final class MelodixNativeUi {
     }
     private void shown(String what) { android.util.Log.i("MelodixNativeUi", "shown " + what + " ms=" + (android.os.SystemClock.uptimeMillis() - openedAt)); }
 
-    /** Pages read so far, newest used last; at most 40 are kept (memory and the saved copy stay bounded). */
     /** What a card already tells about the page it opens (title, subtitle, cover): shown at once while the page itself is read. */
     private final java.util.HashMap<String, JSONObject> hints = new java.util.HashMap<String, JSONObject>();
     private LinearLayout detailTrackBox;
@@ -2694,6 +2693,7 @@ public final class MelodixNativeUi {
         try { hints.put(href, new JSONObject().put("name", title).put("sub", sub == null ? "" : sub).put("image", cover == null ? "" : cover).put("provisional", true)); } catch (Exception ignored) { }
     }
 
+    /** Pages read so far, newest used last; at most 40 are kept (memory and the saved copy stay bounded). */
     private final java.util.LinkedHashMap<String, JSONObject> detailCache = new java.util.LinkedHashMap<String, JSONObject>(16, 0.75f, true) {
         @Override protected boolean removeEldestEntry(java.util.Map.Entry<String, JSONObject> eldest) { return size() > 40; }
     };

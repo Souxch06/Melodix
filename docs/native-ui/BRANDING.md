@@ -1,6 +1,6 @@
 # Identité visuelle Android de Melodix : audit, changements, preuves
 
-Source des icônes : `android/branding/melodix-logo-source.webp` (le logo existant). Générateur reproductible :
+Source des icônes : `android/branding/melodix-icon-master.png`, l'image maître officielle nommée par le README (onde verte en forme de M avec une note). Un premier jeu d'icônes avait été tiré par erreur de `melodix-logo-source.webp` (variante rose) : corrigé, la variante rose n'est plus utilisée par les icônes. Générateur reproductible :
 `python3 android/branding/build_icons.py`. Aperçu de contrôle (rendu local, pas une capture d'appareil) :
 `melodix-sd129/branding/preview.png`.
 
@@ -44,3 +44,11 @@ Source des icônes : `android/branding/melodix-logo-source.webp` (le logo exista
   être capturés sur émulateur sans lecture en cours (notification) ni thème dynamique du lanceur.
 - Les textes « SpotiDuck » propres à l'écran de préférences du moteur ne sont pas du branding de l'application et restent ceux du moteur gelé.
 - Pas de raccourcis d'application (voir l'audit).
+
+## Correction après test sur un Samsung réel
+
+Les captures du téléphone montraient le logo rose au lancement : ce n'était pas l'icône officielle du projet (verte). Les icônes (adaptative,
+monochrome, classiques), le fond en dégradé (`#1C3329` vers `#0E1613`, pris sur la tuile de l'image maître) et le logo de démarrage
+(`logo_duck`, agrandi pour remplir son disque) sont désormais tirés de l'image maître. Le glyphe de notification (trait blanc du même M) est inchangé.
+Preuve visuelle de la génération : `melodix-sd129/branding/preview.png` (rendu local sous trois masques de lanceur, thème monochrome, icônes classiques).
+La capture d'émulateur (page d'infos de l'application, images de démarrage) est reprise par la CI à chaque exécution.
