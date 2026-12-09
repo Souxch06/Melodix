@@ -1171,7 +1171,13 @@ public final class MelodixNativeUi {
         caption.setGravity(Gravity.CENTER);
         caption.setLetterSpacing(0.1f);
         header.addView(caption, new LinearLayout.LayoutParams(0, -2, 1f));
-        header.addView(new View(activity), new LinearLayout.LayoutParams(dp(48), dp(48)));
+        // The engine's own queue page (Spotify's /queue), read into the native list like any playlist page.
+        ToolIcon queue = new ToolIcon(activity, "list");
+        queue.setContentDescription("File d\u2019attente");
+        queue.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
+            buzz(v); showFull(false); openDetail("/queue");
+        } });
+        header.addView(queue, new LinearLayout.LayoutParams(dp(48), dp(48)));
         p.addView(header, new LinearLayout.LayoutParams(-1, -2));
         fullArt = new ImageView(activity);
         fullArt.setScaleType(ImageView.ScaleType.CENTER_CROP);
@@ -2321,7 +2327,7 @@ public final class MelodixNativeUi {
                     LinearLayout bar = new LinearLayout(activity);
                     bar.setGravity(Gravity.CENTER_VERTICAL);
                     String hk = detailHref == null ? "" : detailHref;
-                    String kindLabel = hk.startsWith("/album/") ? "Album" : hk.startsWith("/playlist/") ? "Playlist" : hk.startsWith("/artist/") ? "Artiste" : "";
+                    String kindLabel = hk.startsWith("/album/") ? "Album" : hk.startsWith("/playlist/") ? "Playlist" : hk.startsWith("/artist/") ? "Artiste" : hk.startsWith("/queue") ? "File d\u2019attente" : "";
                     bar.addView(text((kindLabel.isEmpty() ? "" : kindLabel + " \u00b7 ") + a.length() + (a.length() > 1 ? " titres" : " titre"), 13, SUBDUED, false), new LinearLayout.LayoutParams(0, -2, 1f));
                     // Play the open playlist or album with Spotify's own play button in the hidden page (real playback, same engine).
                     PlayIcon play = new PlayIcon(activity);

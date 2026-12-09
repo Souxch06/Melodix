@@ -568,7 +568,7 @@ layout_pass() { # $1 = label of the screen configuration
   shuf=$(bounds_of "$lf" 'content-desc="Aléatoire"'); rept=$(bounds_of "$lf" 'content-desc="Répéter"'); heart=$(bounds_of "$lf" 'content-desc="J’aime"')
   echo "layout $lab full: screen ${H}px at ${D}dpi chevron=${chev:-none} cover=${cover:-none} times=${times:-none} previous=${prev:-none} play=${play:-none} next=${next:-none}" >> "$out/result.txt"
   echo "layout $lab full toggles: shuffle=${shuf:-none} repeat=${rept:-none} heart=${heart:-none}" >> "$out/result.txt"
-  if [ -z "$chev" ] || [ -z "$cover" ] || [ -z "$times" ] || [ -z "$prev" ] || [ -z "$play" ] || [ -z "$next" ] || [ -z "$shuf" ] || [ -z "$rept" ] || [ -z "$heart" ] || [ "$(grep -c 'LECTURE EN COURS' "$lf")" -lt 1 ]; then
+  if [ -z "$chev" ] || [ -z "$cover" ] || [ -z "$times" ] || [ -z "$prev" ] || [ -z "$play" ] || [ -z "$next" ] || [ -z "$shuf" ] || [ -z "$rept" ] || [ -z "$heart" ] || [ -z "$(bounds_of "$lf" 'content-desc="File d’attente"')" ] || [ "$(grep -c 'LECTURE EN COURS' "$lf")" -lt 1 ]; then
     layout_full_failed=1; echo "FAIL: full player ($lab) is missing a control, its cover or its text" >> "$out/result.txt"
   else
     # status bar: the chevron starts at least 36 dp from the top; cover below the header; times below the cover; controls below the times and on screen
