@@ -114,6 +114,9 @@ public final class MelodixNativeUi {
         final MelodixNativeUi ui = new MelodixNativeUi(a);
         a.getWindow().getDecorView().post(new Runnable() { @Override public void run() { ui.build(); ui.tick(); } });
         ui.interceptBack();
+        // The native layer replaces SpotiDuck's top button from the first frame (it flashed before the first tick).
+        View bs = a.findViewById(a.getResources().getIdentifier("btnSettings", "id", a.getPackageName()));
+        if (bs != null) bs.setVisibility(View.GONE);
     }
 
     // The Android back key reaches the window before any view, so the native back handling no longer depends on which view holds the focus.
