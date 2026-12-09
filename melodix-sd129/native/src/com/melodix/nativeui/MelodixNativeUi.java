@@ -480,6 +480,9 @@ public final class MelodixNativeUi {
         sw.setClickable(false);
         sw.setFocusable(false);
         sw.setChecked(!canvasDisabled());
+        int[][] st = { { android.R.attr.state_checked }, {} };
+        sw.setThumbTintList(new android.content.res.ColorStateList(st, new int[] { 0xffffffff, 0xffb3b3b3 }));
+        sw.setTrackTintList(new android.content.res.ColorStateList(st, new int[] { 0xff1ed760, 0xff535353 }));
         LinearLayout canvasLine = new LinearLayout(activity);
         canvasLine.setGravity(Gravity.CENTER_VERTICAL);
         canvasLine.addView(canvasRow, new LinearLayout.LayoutParams(0, -2, 1f));
