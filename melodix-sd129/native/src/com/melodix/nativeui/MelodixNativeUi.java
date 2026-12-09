@@ -752,7 +752,7 @@ public final class MelodixNativeUi {
     private void record(String key, JSONObject item) {
         saveCache(key, pushHistory(history(key), item, 20).toString());
     }
-    private String lastPlayedKey = "", lastLoggedTrack = "";
+    private String lastPlayedKey = "", lastLoggedTrack = "", searchRetried = "";
     private void recordPlayed(String title, String artist, String cover) {
         String k = title + "|" + artist;
         if (k.equals(lastPlayedKey)) return;
@@ -1678,10 +1678,17 @@ public final class MelodixNativeUi {
                     saveSearch(q, a);
                     if (!searchFromCache || !key.equals(searchCachedKey)) { renderSearch(a); shown("search"); }
                     searchFromCache = false;
+                    searchRetried = "";
                     searchStatus.setText("");
                     return;
                 }
-                if (n < 120) main.postDelayed(new Runnable() { @Override public void run() { pollSearch(tok, q, n + 1); } }, 250);
+                if (n < 80) main.postDelayed(new Runnable() { @Override public void run() { pollSearch(tok, q, n + 1); } }, 250);
+                else if (!searchFromCache && !q.equals(searchRetried)) { // Spotify's page did not answer in 20 s: one more try, said so
+                    searchRetried = q;
+                    searchStatus.setText("Nouvelle tentative\u2026");
+                    android.util.Log.i("MelodixNativeUi", "search retry for " + q);
+                    runSearch(q);
+                }
                 else if (!searchFromCache) { searchFailed = true; searchStatus.setText("Aucun r\u00e9sultat Spotify pour \u00ab " + q + " \u00bb (d\u00e9lai d\u00e9pass\u00e9)."); }
             }
         });
