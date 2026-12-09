@@ -77,7 +77,9 @@ public final class MelodixNativeUi {
     private int searchToken;
     private LinearLayout libraryPane, libraryRows, libraryChips, libraryHead;
     private JSONArray libItems;
-    private String libFilter = "";
+    private String libFilter = "", libQuery = "";
+    private TextView sortChip;
+    private LinearLayout libraryTools;
     private boolean libGrid;
     private TextView libraryStatus;
     private int libToken;
@@ -1716,6 +1718,39 @@ public final class MelodixNativeUi {
             libraryChips.addView(chip, cl);
         }
         p.addView(libraryChips);
+        libraryTools = new LinearLayout(activity);
+        libraryTools.setGravity(Gravity.CENTER_VERTICAL);
+        libraryTools.setPadding(0, 0, 0, dp(12));
+        final EditText find = new EditText(activity);
+        find.setSingleLine(true);
+        find.setHint("Rechercher dans votre bibliothèque");
+        find.setContentDescription("Rechercher dans la bibliothèque");
+        find.setHintTextColor(0xffa0a0a0);
+        find.setTextColor(TEXT);
+        find.setTextSize(14);
+        find.setPadding(dp(12), 0, dp(12), 0);
+        find.setBackground(round(0xff2a2a2a, 6));
+        find.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence c, int a, int b, int d) { }
+            @Override public void onTextChanged(CharSequence c, int a, int b, int d) { }
+            @Override public void afterTextChanged(android.text.Editable e) { libQuery = e.toString(); renderLibrary(); }
+        });
+        libraryTools.addView(find, new LinearLayout.LayoutParams(0, dp(40), 1f));
+        sortChip = text("Tri : Récent", 13, TEXT, false);
+        sortChip.setGravity(Gravity.CENTER);
+        sortChip.setPadding(dp(14), 0, dp(14), 0);
+        sortChip.setBackground(round(0xff2a2a2a, 16));
+        sortChip.setContentDescription("Trier la bibliothèque");
+        sortChip.setClickable(true);
+        sortChip.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
+            libSort = "recent".equals(libSort) ? "alpha" : "alpha".equals(libSort) ? "creator" : "recent";
+            settingsPrefs().edit().putString("lib_sort", libSort).apply();
+            renderLibrary();
+        } });
+        LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(-2, dp(34));
+        sl.leftMargin = dp(8);
+        libraryTools.addView(sortChip, sl);
+        p.addView(libraryTools);
         styleChips();
         libraryStatus = text("", 14, SUBDUED, false);
         libraryStatus.setSingleLine(false);
@@ -2011,6 +2046,38 @@ public final class MelodixNativeUi {
         return out;
     }
 
+    private static String norm(String x) {
+        return java.text.Normalizer.normalize(x == null ? "" : x, java.text.Normalizer.Form.NFD).replaceAll("\\p{M}", "").toLowerCase(java.util.Locale.ROOT).trim();
+    }
+
+    /** Library rows whose title or creator contains the query (accents and case ignored); all of them for an empty query. */
+    static JSONArray searchLibraryItems(JSONArray items, String q) {
+        String n = norm(q);
+        if (n.isEmpty()) return items;
+        JSONArray out = new JSONArray();
+        for (int i = 0; items != null && i < items.length(); i++) {
+            JSONObject r = items.optJSONObject(i);
+            if (r != null && (norm(r.optString("t")).contains(n) || norm(r.optString("s")).contains(n))) out.put(r);
+        }
+        return out;
+    }
+
+    /** "recent" keeps Spotify's own order; "alpha" sorts by title; "creator" by the subtitle (creator, artist) then title. */
+    static JSONArray sortLibraryItems(JSONArray items, final String mode) {
+        if (items == null || "recent".equals(mode) || items.length() < 2) return items;
+        java.util.ArrayList<JSONObject> l = new java.util.ArrayList<JSONObject>();
+        for (int i = 0; i < items.length(); i++) { JSONObject r = items.optJSONObject(i); if (r != null) l.add(r); }
+        java.util.Collections.sort(l, new java.util.Comparator<JSONObject>() {
+            @Override public int compare(JSONObject a, JSONObject b) {
+                int c = "creator".equals(mode) ? norm(a.optString("s")).compareTo(norm(b.optString("s"))) : 0;
+                return c != 0 ? c : norm(a.optString("t")).compareTo(norm(b.optString("t")));
+            }
+        });
+        JSONArray out = new JSONArray();
+        for (JSONObject r : l) out.put(r);
+        return out;
+    }
+
     /** True when Spotify's home shows its login button and no signed-in widget (the account is not connected). */
     private boolean signedOut() {
         JSONObject d = parse(lastHome);
@@ -2020,10 +2087,19 @@ public final class MelodixNativeUi {
     private void renderLibrary() {
         styleChips();
         if (libItems == null) return;
-        JSONArray shown = filterLibraryItems(libItems, libFilter);
+        JSONArray shown = sortLibraryItems(searchLibraryItems(filterLibraryItems(libItems, libFilter), libQuery), libSort);
+        if (sortChip != null) sortChip.setText("Tri : " + ("alpha".equals(libSort) ? "A-Z" : "creator".equals(libSort) ? "Créateur" : "Récent"));
+        if (libFilter.isEmpty() && libQuery.trim().isEmpty() && libItems.length() > 0 && !signedOut() && "recent".equals(libSort)) {
+            // Favourites first: Spotify's own "Liked Songs" page, read like any playlist page.
+            try {
+                JSONArray withLiked = new JSONArray().put(new JSONObject().put("t", "Titres likés").put("s", "Playlist · vos favoris").put("h", "/collection/tracks").put("i", ""));
+                for (int i = 0; i < shown.length(); i++) if (!"/collection/tracks".equals(shown.optJSONObject(i).optString("h"))) withLiked.put(shown.optJSONObject(i));
+                shown = withLiked;
+            } catch (Exception ignored) { }
+        }
         if (libGrid) renderGrid(libraryRows, shown); else renderRows(libraryRows, shown);
         shown("library");
-        libraryStatus.setText(shown.length() == 0 ? "Aucun élément de ce type dans votre bibliothèque." : "");
+        libraryStatus.setText(shown.length() == 0 ? (libQuery.trim().isEmpty() ? "Aucun élément de ce type dans votre bibliothèque." : "Aucun résultat pour « " + libQuery.trim() + " » dans votre bibliothèque.") : "");
     }
 
     private long libFetchedAt;
@@ -2037,6 +2113,7 @@ public final class MelodixNativeUi {
         final int tok = ++libToken;
         clearBox(libraryRows);
         libraryChips.setVisibility(View.VISIBLE);
+        if (libraryTools != null) libraryTools.setVisibility(View.VISIBLE);
         libraryHead.setVisibility(View.VISIBLE);
         rest(libraryPane);
         libraryPane.setBackgroundColor(BG);
@@ -2105,6 +2182,7 @@ public final class MelodixNativeUi {
         searchPane.setVisibility(View.GONE);
         libraryPane.setVisibility(View.VISIBLE);
         enter(libraryPane, dp(40));
+        if (libraryTools != null) libraryTools.setVisibility(View.GONE);
         libraryChips.setVisibility(View.GONE); // the filters and the list's title belong to the list, not to an album or playlist page
         libraryHead.setVisibility(View.GONE);
         final int tok = ++libToken;

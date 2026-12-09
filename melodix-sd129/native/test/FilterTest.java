@@ -37,6 +37,15 @@ public final class FilterTest {
         JSONArray h = new JSONArray().put("daft punk").put("queen").put("Abba");
         JSONArray h2 = MelodixNativeUi.pushRecent(h, "Queen", 8);
         check(h2.length() == 3 && h2.getString(0).equals("Queen") && h2.getString(1).equals("daft punk") && h2.getString(2).equals("Abba"), "a repeated query (any case) moves to the front without a duplicate");
+        JSONArray libr = new JSONArray().put(new JSONObject().put("t", "Été").put("s", "Zed"))
+                .put(new JSONObject().put("t", "alpha").put("s", "Bob")).put(new JSONObject().put("t", "Beta").put("s", "Amy"));
+        check(MelodixNativeUi.sortLibraryItems(libr, "recent") == libr, "library sort: recent keeps Spotify's order");
+        check(MelodixNativeUi.sortLibraryItems(libr, "alpha").getJSONObject(0).getString("t").equals("alpha")
+                && MelodixNativeUi.sortLibraryItems(libr, "alpha").getJSONObject(2).getString("t").equals("Été"), "library sort: A-Z ignores case and accents");
+        check(MelodixNativeUi.sortLibraryItems(libr, "creator").getJSONObject(0).getString("s").equals("Amy"), "library sort: by creator");
+        check(MelodixNativeUi.searchLibraryItems(libr, "ete").length() == 1, "library search: accent-insensitive on the title");
+        check(MelodixNativeUi.searchLibraryItems(libr, "amy").length() == 1, "library search: matches the creator");
+        check(MelodixNativeUi.searchLibraryItems(libr, "  ") == libr, "library search: blank query keeps all");
         JSONArray ph = new JSONArray();
         ph = MelodixNativeUi.pushHistory(ph, new JSONObject().put("t", "A").put("h", "/album/1"), 3);
         ph = MelodixNativeUi.pushHistory(ph, new JSONObject().put("t", "B").put("s", "x"), 3);
