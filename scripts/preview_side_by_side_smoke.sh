@@ -410,6 +410,11 @@ if [ -n "$rb" ]; then read -r a1 b1 a2 b2 <<< "$rb"; lx=$(( (a1 + a2) / 2 )); ly
   native_tap "Effacer la recherche"; sleep 1
   native_tap "Accueil"; sleep 3
   # Share for real: the system share sheet opens (another window has the focus) and carries the link.
+  # The home may have gained a history shelf since the first press: find a card again before pressing.
+  adb exec-out uiautomator dump /dev/tty > "$out/ui-native.xml" 2>/dev/null || true
+  rb2=$(grep -oE 'content-desc="Ouvrir (album|playlist|artiste) [^"]*"[^>]*bounds="\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' "$out/ui-native.xml" \
+    | grep -oE '\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' | tr '][,' '  ' | awk '{ cy = ($2 + $4) / 2; if (cy > 300 && cy < 1900) { print; exit } }')
+  if [ -n "$rb2" ]; then read -r a1 b1 a2 b2 <<< "$rb2"; lx=$(( (a1 + a2) / 2 )); ly=$(( (b1 + b2) / 2 )); fi
   adb shell input swipe $lx $ly $lx $ly 900; sleep 2
   native_tap "Partager"; sleep 3
   adb exec-out screencap -p > "$out/native-share.png"
@@ -652,7 +657,7 @@ if [ "$dp_hits" -lt 1 ]; then search_failed=1; echo "FAIL: search for Daft Punk 
 q_hits=$(grep -c 'text="Queen"' "$out/ui-native-search-queen.xml" 2>/dev/null); q_hits=${q_hits:-0}
 if [ "$q_hits" -lt 1 ]; then search_failed=1; echo "FAIL: search for Queen shows no result" >> "$out/result.txt"; else echo "search results: Queen rows=$q_hits" >> "$out/result.txt"; fi
 s_pref=$(grep -c 'Préférences du moteur' "$out/ui-native-settings.xml" 2>/dev/null); s_pref=${s_pref:-0}
-if [ "$s_pref" -lt 1 ]; then settings_failed=1; echo "FAIL: Paramètres engine page misses the SpotiDuck preferences link (link=$s_pref)" >> "$out/result.txt"; else echo "settings sections: unavailable rows=$s_hits engine link=$s_pref" >> "$out/result.txt"; fi
+if [ "$s_pref" -lt 1 ]; then settings_failed=1; echo "FAIL: Paramètres engine page misses the SpotiDuck preferences link (link=$s_pref)" >> "$out/result.txt"; else echo "settings engine page: preferences link=$s_pref" >> "$out/result.txt"; fi
 d_lire=$(grep -c 'Lire' "$out/ui-native-detail.xml" 2>/dev/null); d_lire=${d_lire:-0}
 if [ "$d_lire" -lt 1 ]; then detail_failed=1; echo "FAIL: detail page shows no Lire button" >> "$out/result.txt"; else echo "detail page: Lire button present" >> "$out/result.txt"; fi
 [ "${search_failed:-0}" = 0 ] || fail "native search shows no result"
