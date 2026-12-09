@@ -453,14 +453,18 @@ public final class MelodixNativeUi {
         p.setOrientation(LinearLayout.VERTICAL);
         p.setBackgroundColor(BG);
         p.setPadding(dp(16), dp(8), dp(16), dp(24));
-        TextView back = text("\u2039  Retour", 15, TEXT, true);
-        back.setPadding(0, dp(8), 0, dp(12));
-        back.setClickable(true);
+        LinearLayout bar = new LinearLayout(activity);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        ToolIcon back = new ToolIcon(activity, "back");
+        back.setContentDescription("Retour");
         back.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { showSettings(false); } });
-        p.addView(back);
-        TextView title = text("R\u00e9glages", 24, TEXT, true);
-        title.setPadding(0, 0, 0, dp(16));
-        p.addView(title);
+        bar.addView(back, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        TextView title = text("R\u00e9glages", 18, TEXT, true);
+        title.setPadding(dp(8), 0, 0, 0);
+        bar.addView(title);
+        LinearLayout.LayoutParams barl = new LinearLayout.LayoutParams(-1, dp(56));
+        barl.leftMargin = -dp(10); // the arrow's own padding lines it up with the rows
+        p.addView(bar, barl);
         String version;
         try {
             version = activity.getPackageManager().getPackageInfo(activity.getPackageName(), 0).versionName;
@@ -496,6 +500,10 @@ public final class MelodixNativeUi {
         }));
         // Spotify-style sections. Only the rows above are real. The others have no engine function behind them in this
         // build, so they are shown as unavailable: no switch, no fake value.
+        TextView note = text("Indisponible dans cette version : les r\u00e9glages marqu\u00e9s n\u2019ont pas encore de fonction dans le moteur.", 13, SUBDUED, false);
+        note.setSingleLine(false);
+        note.setPadding(0, dp(24), 0, 0);
+        p.addView(note);
         p.addView(settingsSection("Lecture"));
         p.addView(unavailableRow("Qualit\u00e9 audio"));
         p.addView(unavailableRow("Lecture automatique"));
@@ -515,19 +523,21 @@ public final class MelodixNativeUi {
     }
 
     private TextView settingsSection(String title) {
-        TextView t = text(title, 18, TEXT, true);
-        t.setPadding(0, dp(28), 0, dp(4));
+        TextView t = text(title, 16, TEXT, true);
+        t.setPadding(0, dp(24), 0, dp(4));
         return t;
     }
 
     // A row with no working function behind it: greyed out, explicitly unavailable, never a fake control.
     private LinearLayout unavailableRow(String label) {
         LinearLayout row = new LinearLayout(activity);
-        row.setOrientation(LinearLayout.VERTICAL);
-        row.setPadding(0, dp(14), 0, dp(14));
-        row.addView(text(label, 16, SUBDUED, false));
-        TextView v = text("Indisponible dans cette version", 13, SUBDUED, false);
-        row.addView(v);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, dp(12), 0, dp(12));
+        row.addView(text(label, 15, SUBDUED, false), new LinearLayout.LayoutParams(0, -2, 1f));
+        TextView pill = text("Indisponible", 11, SUBDUED, true);
+        pill.setBackground(round(0xff2a2a2a, 10));
+        pill.setPadding(dp(10), dp(4), dp(10), dp(4));
+        row.addView(pill);
         return row;
     }
 
@@ -547,8 +557,8 @@ public final class MelodixNativeUi {
     private LinearLayout settingsRow(String label, String value, View.OnClickListener onClick) {
         LinearLayout row = new LinearLayout(activity);
         row.setOrientation(LinearLayout.VERTICAL);
-        row.setPadding(0, dp(14), 0, dp(14));
-        row.addView(text(label, 16, TEXT, false));
+        row.setPadding(0, dp(12), 0, dp(12));
+        row.addView(text(label, 15, TEXT, false));
         TextView v = text(value, 13, SUBDUED, false);
         v.setSingleLine(false);
         if (!value.isEmpty()) row.addView(v); // an empty line left a gap under "Canvas"
@@ -874,7 +884,7 @@ public final class MelodixNativeUi {
             row.addView(img, new LinearLayout.LayoutParams(dp(56), dp(56)));
             LinearLayout col = new LinearLayout(activity);
             col.setOrientation(LinearLayout.VERTICAL);
-            col.addView(text(r.optString("t"), 16, TEXT, false));
+            col.addView(text(r.optString("t"), 15, TEXT, false));
             // The type comes from the real Spotify link (/artist/, /album/, /playlist/, /track/), not from the text.
             String kind = href.startsWith("/artist/") ? "Artiste" : href.startsWith("/album/") ? "Album"
                     : href.startsWith("/playlist/") ? "Playlist" : href.startsWith("/track/") ? "Titre" : "";
@@ -903,13 +913,12 @@ public final class MelodixNativeUi {
         TextView title = text("Biblioth\u00e8que", 22, TEXT, true);
         title.setPadding(0, dp(8), 0, dp(12));
         head.addView(title, new LinearLayout.LayoutParams(0, -2, 1f));
-        TextView refresh = text("Actualiser", 14, TEXT, true);
-        refresh.setPadding(dp(12), dp(8), dp(4), dp(8));
-        refresh.setClickable(true);
+        ToolIcon refresh = new ToolIcon(activity, "refresh");
+        refresh.setContentDescription("Actualiser");
         refresh.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
             if (detailOpen && !detailHref.isEmpty()) openDetail(detailHref); else loadLibrary();
         } });
-        head.addView(refresh);
+        head.addView(refresh, new LinearLayout.LayoutParams(dp(44), dp(44)));
         p.addView(head);
         libraryChips = new LinearLayout(activity);
         libraryChips.setPadding(0, 0, 0, dp(12));
@@ -971,6 +980,7 @@ public final class MelodixNativeUi {
         final int tok = ++libToken;
         libraryRows.removeAllViews();
         libraryChips.setVisibility(View.VISIBLE);
+        libraryPane.setBackgroundColor(BG);
         libraryStatus.setText("Chargement de la biblioth\u00e8que\u2026");
         navigate("/collection");
         main.postDelayed(new Runnable() { @Override public void run() { pollLibrary(tok, 0); } }, 2500);
@@ -1054,17 +1064,23 @@ public final class MelodixNativeUi {
                     // Spotify-style header: back, large centred cover, title, track count and the round green play button.
                     LinearLayout header = new LinearLayout(activity);
                     header.setOrientation(LinearLayout.VERTICAL);
-                    TextView back = text("\u2039  Biblioth\u00e8que", 15, TEXT, true);
-                    back.setPadding(0, dp(8), 0, dp(12));
-                    back.setClickable(true);
+                    ToolIcon back = new ToolIcon(activity, "back");
+                    back.setContentDescription("Retour \u00e0 la biblioth\u00e8que");
                     back.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View x) { loadLibrary(); } });
-                    header.addView(back);
+                    header.addView(back, new LinearLayout.LayoutParams(dp(44), dp(44)));
                     String head = o.optString("image", "");
                     if (!head.isEmpty()) {
                         ImageView hero = new ImageView(activity);
                         hero.setScaleType(ImageView.ScaleType.CENTER_CROP);
                         hero.setElevation(dp(12));
-                        load(hero, head, 240);
+                        load(hero, head, 240, new ValueCallback<Bitmap>() {
+                            @Override public void onReceiveValue(Bitmap b) {
+                                if (!detailOpen) return;
+                                int c = Bitmap.createScaledBitmap(b, 1, 1, true).getPixel(0, 0); // average colour of the cover
+                                int dark = Color.rgb(Color.red(c) * 6 / 10, Color.green(c) * 6 / 10, Color.blue(c) * 6 / 10);
+                                libraryPane.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[] { dark, BG, BG }));
+                            }
+                        });
                         LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(dp(240), dp(240));
                         hp.gravity = Gravity.CENTER_HORIZONTAL; hp.topMargin = dp(8); hp.bottomMargin = dp(20);
                         header.addView(hero, hp);
@@ -1359,12 +1375,14 @@ public final class MelodixNativeUi {
     }
 
     // ---------------------------------------------------------------- images
-    private void load(final ImageView view, final String url, final int sizeDp) {
+    private void load(ImageView view, String url, int sizeDp) { load(view, url, sizeDp, null); }
+
+    private void load(final ImageView view, final String url, final int sizeDp, final ValueCallback<Bitmap> done) {
         view.setImageDrawable(null);
         view.setTag(url);
         if (url == null || !url.startsWith("https://")) return;
         Bitmap cached = images.get(url);
-        if (cached != null) { view.setImageBitmap(cached); return; }
+        if (cached != null) { view.setImageBitmap(cached); if (done != null) done.onReceiveValue(cached); return; }
         final int px = dp(sizeDp);
         io.execute(new Runnable() {
             @Override public void run() {
@@ -1381,13 +1399,40 @@ public final class MelodixNativeUi {
                 final Bitmap fb = b;
                 if (fb != null) images.put(url, fb);
                 main.post(new Runnable() {
-                    @Override public void run() { if (fb != null && url.equals(view.getTag())) view.setImageBitmap(fb); }
+                    @Override public void run() {
+                        if (fb != null && url.equals(view.getTag())) { view.setImageBitmap(fb); if (done != null) done.onReceiveValue(fb); }
+                    }
                 });
             }
         });
     }
 
     // ---------------------------------------------------------------- icons (original drawings, no icon font)
+    static final class ToolIcon extends View {
+        private final String kind;
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        ToolIcon(Context c, String kind) {
+            super(c); this.kind = kind;
+            p.setColor(TEXT); p.setStyle(Paint.Style.STROKE); p.setStrokeCap(Paint.Cap.ROUND); p.setStrokeJoin(Paint.Join.ROUND);
+            setClickable(true);
+        }
+        @Override protected void onDraw(Canvas c) {
+            float w = getWidth(), h = getHeight(), s = Math.min(w, h) * 0.5f, cx = w / 2f, cy = h / 2f;
+            p.setStrokeWidth(s * 0.16f);
+            if ("back".equals(kind)) {
+                c.drawLine(cx - s * 0.55f, cy, cx + s * 0.55f, cy, p);
+                c.drawLine(cx - s * 0.55f, cy, cx - s * 0.1f, cy - s * 0.45f, p);
+                c.drawLine(cx - s * 0.55f, cy, cx - s * 0.1f, cy + s * 0.45f, p);
+            } else { // refresh: open circle with an arrow head
+                android.graphics.RectF r = new android.graphics.RectF(cx - s * 0.5f, cy - s * 0.5f, cx + s * 0.5f, cy + s * 0.5f);
+                c.drawArc(r, -60, 300, false, p);
+                float ax = cx + s * 0.25f, ay = cy - s * 0.43f;
+                c.drawLine(ax, ay, ax + s * 0.3f, ay - s * 0.12f, p);
+                c.drawLine(ax, ay, ax + s * 0.12f, ay + s * 0.28f, p);
+            }
+        }
+    }
+
     static final class NavIcon extends View {
         private final String kind;
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);

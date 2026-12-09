@@ -333,9 +333,9 @@ echo "native detail texts: $(grep -oE 'text="[^"]{3,}"' "$out/ui-native-detail.x
 if adb shell dumpsys input_method 2>/dev/null | grep -q 'mInputShown=true'; then adb shell input keyevent 4; sleep 2; echo "back: soft keyboard was open, closed it first" >> "$out/result.txt"; fi
 adb shell input keyevent 4; sleep 4
 adb exec-out uiautomator dump /dev/tty > "$out/ui-after-detail-back.xml" 2>/dev/null || true
-echo "after detail back: library back row gone=$([ "$(grep -c 'text="‹  Bibliothèque"' "$out/ui-after-detail-back.xml")" = 0 ] && echo yes || echo no) library title=$(grep -c 'text="Bibliothèque"' "$out/ui-after-detail-back.xml") foreground=$(adb shell dumpsys window 2>/dev/null | grep -m1 -o 'com.melodix.music.preview/[^ ]*')" >> "$out/result.txt"
+echo "after detail back: library back row gone=$([ "$(grep -c 'content-desc="Retour à la bibliothèque"' "$out/ui-after-detail-back.xml")" = 0 ] && echo yes || echo no) library title=$(grep -c 'text="Bibliothèque"' "$out/ui-after-detail-back.xml") foreground=$(adb shell dumpsys window 2>/dev/null | grep -m1 -o 'com.melodix.music.preview/[^ ]*')" >> "$out/result.txt"
 # A regression gate, not a report: the detail's own back row must be gone after Android back.
-restart_failed=0; back_failed=0; if grep -q 'text="‹  Bibliothèque"' "$out/ui-after-detail-back.xml"; then back_failed=1; echo "FAIL: Android back from a detail did not leave it (detail still shown)" >> "$out/result.txt"; fi
+restart_failed=0; back_failed=0; if grep -q 'content-desc="Retour à la bibliothèque"' "$out/ui-after-detail-back.xml"; then back_failed=1; echo "FAIL: Android back from a detail did not leave it (detail still shown)" >> "$out/result.txt"; fi
 # Settings: the gear opens the native Réglages pane; it must show the system info and the link to SpotiDuck's preferences, and go back.
 dismiss_anr
 # Back to the native home first (no Android back here: it would leave the app from the home screen).
@@ -384,7 +384,7 @@ restart_pref=$(adb shell "cat /data/data/com.melodix.music.preview/shared_prefs/
 after_restart=$(grep -oE 'text="(Activé|Désactivé)[^"]*"' "$out/ui-canvas-after-restart.xml" 2>/dev/null | head -1)
 echo "canvas after restart: switch=${after_restart:-none} pref=${restart_pref:-NOT FOUND} (before tap: ${before_restart:-none})" >> "$out/result.txt"
 if [ -z "$restart_pref" ] || ! echo "$restart_pref" | grep -q 'value="false"'; then restart_failed=1; echo "FAIL: DisableCanvas not kept across an app restart" >> "$out/result.txt"; fi
-back=$(grep -oE 'text="‹  Retour"[^>]*bounds="\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' "$out/ui-native-settings.xml" | grep -oE '\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' | head -1 | tr '][,' '  ')
+back=$(grep -oE 'content-desc="Retour"[^>]*bounds="\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' "$out/ui-native-settings.xml" | grep -oE '\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' | head -1 | tr '][,' '  ')
 if [ -n "$back" ]; then read -r b1 c1 b2 c2 <<< "$back"; adb shell input tap $(( (b1 + b2) / 2 )) $(( (c1 + c2) / 2 )); sleep 3; fi
 adb exec-out uiautomator dump /dev/tty > "$out/ui-after-settings-back.xml" 2>/dev/null || true
 echo "after settings back: pane closed=$([ "$(grep -c 'text="Préférences du moteur"' "$out/ui-after-settings-back.xml")" = 0 ] && echo yes || echo no) native home tab present=$(grep -c 'text="Accueil"' "$out/ui-after-settings-back.xml")" >> "$out/result.txt"
