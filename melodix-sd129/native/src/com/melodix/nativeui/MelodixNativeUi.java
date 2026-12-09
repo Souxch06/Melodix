@@ -2289,7 +2289,7 @@ public final class MelodixNativeUi {
                 rest(libraryPane);
                 pageArea.setVisibility(View.VISIBLE);
                 enter(pageArea, 0f);
-            } else loadLibrary();
+            } else { loadLibrary(); enter(libraryPane, 0f); } // the list fades back in, as the other returns do
             return true;
         }
         if (!TAB_HOME.equals(tab)) { selectTab(TAB_HOME); return true; }
