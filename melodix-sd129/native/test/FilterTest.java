@@ -46,6 +46,14 @@ public final class FilterTest {
         check(MelodixNativeUi.searchLibraryItems(libr, "ete").length() == 1, "library search: accent-insensitive on the title");
         check(MelodixNativeUi.searchLibraryItems(libr, "amy").length() == 1, "library search: matches the creator");
         check(MelodixNativeUi.searchLibraryItems(libr, "  ") == libr, "library search: blank query keeps all");
+        check(MelodixNativeUi.toggleKind("", "/album/").equals("/album/"), "kinds: first kind switched on");
+        check(MelodixNativeUi.toggleKind("/album/", "/playlist/").equals("/album/,/playlist/"), "kinds: two kinds combine");
+        check(MelodixNativeUi.toggleKind("/album/,/playlist/", "/album/").equals("/playlist/"), "kinds: a kind switches off");
+        JSONArray mix = new JSONArray().put(new JSONObject().put("h", "/album/1")).put(new JSONObject().put("h", "/artist/2")).put(new JSONObject().put("h", "/playlist/3"));
+        check(MelodixNativeUi.filterLibraryItems(mix, "/album/,/playlist/").length() == 2, "kinds: combined filter keeps both kinds");
+        java.util.List<String> av = java.util.Arrays.asList("a", "b", "c", "d");
+        check(MelodixNativeUi.orderKeys(av, new JSONArray().put("c").put("zz").put("a")).toString().equals("[c, a, b, d]"), "home order: saved order first, unknown dropped, new at the end");
+        check(MelodixNativeUi.orderKeys(av, null).toString().equals("[a, b, c, d]"), "home order: default without a saved order");
         JSONArray ph = new JSONArray();
         ph = MelodixNativeUi.pushHistory(ph, new JSONObject().put("t", "A").put("h", "/album/1"), 3);
         ph = MelodixNativeUi.pushHistory(ph, new JSONObject().put("t", "B").put("s", "x"), 3);

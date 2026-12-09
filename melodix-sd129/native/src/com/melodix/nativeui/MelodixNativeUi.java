@@ -117,7 +117,8 @@ public final class MelodixNativeUi {
     private TextView fullElapsed, fullRemaining;
     private ToolIcon fullHeart, fullShuffle, fullRepeat, miniHeart;
     private FrameLayout fullCoverBox;
-    private static final int GREEN = 0xff1ed760;
+    private static int GREEN = 0xff1ed760; // the accent: the user's choice in Réglages, read once at start
+    private static boolean animations = true;
 
     /** Long titles scroll (Spotify does the same) instead of being cut. */
     private static void marquee(TextView t) {
@@ -305,6 +306,9 @@ public final class MelodixNativeUi {
         android.util.Log.i("MelodixNativeUi", "build");
         restoreCache();
         libGrid = "grid".equals(prefStr("lib_layout", "list"));
+        animations = pref("animations", true);
+        try { GREEN = Color.parseColor(prefStr("accent", "#1ed760")); } catch (Exception e) { GREEN = 0xff1ed760; }
+        libFilter = prefStr("lib_filter", "");
         libSort = prefStr("lib_sort", "recent");
         ViewGroup content = (ViewGroup) activity.findViewById(android.R.id.content);
         root = new FrameLayout(activity);
@@ -414,6 +418,7 @@ public final class MelodixNativeUi {
     /** A pane entering: fades in while sliding in from dx pixels to the right (0 = fade only). */
     private static void enter(View v, float dx) {
         v.animate().cancel();
+        if (!animations) { v.setAlpha(1f); v.setTranslationX(0f); return; }
         v.setAlpha(0f);
         v.setTranslationX(dx);
         v.animate().alpha(1f).translationX(0f).setDuration(200).setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
@@ -423,7 +428,7 @@ public final class MelodixNativeUi {
 
     /** Rows of a list appear one after the other (first ten only). View animations: they do not collide with pressFx. */
     private static void stagger(View row, int i) {
-        if (i >= 10) return;
+        if (i >= 10 || !animations) return;
         android.view.animation.AlphaAnimation a = new android.view.animation.AlphaAnimation(0f, 1f);
         a.setDuration(180);
         a.setStartOffset(i * 25L);
@@ -727,6 +732,68 @@ public final class MelodixNativeUi {
         searchInput.setSelection(q.length());
         runSearch(q);
     }
+    private static final String[][] HOME_FIXED = { { "resume", "Reprendre la lecture" }, { "recent", "Écoutés récemment" },
+            { "viewed", "Consultés récemment" }, { "artists", "Artistes écoutés" } };
+
+    /** Keys of the sections to show, in the user's saved order; keys not saved yet follow in their default order. */
+    static java.util.List<String> orderKeys(java.util.List<String> available, JSONArray saved) {
+        java.util.ArrayList<String> out = new java.util.ArrayList<String>();
+        for (int i = 0; saved != null && i < saved.length(); i++) { String k = saved.optString(i); if (available.contains(k) && !out.contains(k)) out.add(k); }
+        for (String k : available) if (!out.contains(k)) out.add(k);
+        return out;
+    }
+
+    private JSONArray prefArray(String key) {
+        try { return new JSONArray(prefStr(key, "[]")); } catch (Exception e) { return new JSONArray(); }
+    }
+    private boolean homeHidden(String key) {
+        JSONArray h = prefArray("home_hidden");
+        for (int i = 0; i < h.length(); i++) if (key.equals(h.optString(i))) return true;
+        return false;
+    }
+    /** Every section the user can place: the four personal ones, then Spotify's own shelves as last read. */
+    private java.util.List<String> homeKeys() {
+        java.util.ArrayList<String> k = new java.util.ArrayList<String>();
+        for (String[] f : HOME_FIXED) k.add(f[0]);
+        JSONObject d = parse(lastHome.isEmpty() ? uiCache().getString("home", "") : lastHome);
+        JSONArray sh = d == null ? null : d.optJSONArray("shelves");
+        for (int i = 0; sh != null && i < sh.length(); i++) { JSONObject o = sh.optJSONObject(i); if (o != null) k.add("s:" + o.optString("t")); }
+        return k;
+    }
+    private static String homeLabel(String key) {
+        for (String[] f : HOME_FIXED) if (f[0].equals(key)) return f[1];
+        return key.startsWith("s:") ? key.substring(2) : key;
+    }
+    private void moveHome(String key, int by) {
+        java.util.List<String> ord = orderKeys(homeKeys(), prefArray("home_order"));
+        int i = ord.indexOf(key), j = i + by;
+        if (i < 0 || j < 0 || j >= ord.size()) return;
+        ord.remove(i); ord.add(j, key);
+        settingsPrefs().edit().putString("home_order", new JSONArray(ord).toString()).apply();
+        rerenderHome(); renderSettings();
+    }
+    private void toggleHome(String key) {
+        JSONArray h = prefArray("home_hidden"), n = new JSONArray();
+        boolean was = false;
+        for (int i = 0; i < h.length(); i++) { if (key.equals(h.optString(i))) was = true; else n.put(h.optString(i)); }
+        if (!was) n.put(key);
+        settingsPrefs().edit().putString("home_hidden", n.toString()).apply();
+        rerenderHome(); renderSettings();
+    }
+
+    /** Distinct artists of the songs played here, newest first: a suggestion made only from the user's own listening. */
+    private JSONArray playedArtists() {
+        JSONArray pl = playedHistory(), out = new JSONArray();
+        java.util.HashSet<String> seen = new java.util.HashSet<String>();
+        for (int i = 0; i < pl.length() && out.length() < 12; i++) {
+            JSONObject o = pl.optJSONObject(i);
+            String a = o == null ? "" : o.optString("s").split(",")[0].trim();
+            if (a.isEmpty() || !seen.add(norm(a))) continue;
+            try { out.put(new JSONObject().put("t", a).put("s", "Artiste").put("i", o.optString("i")).put("round", true)); } catch (Exception ignored) { }
+        }
+        return out;
+    }
+
     private JSONArray playedHistory() { return history("played"); }
     private JSONArray viewedHistory() { return history("viewed"); }
 
@@ -782,7 +849,7 @@ public final class MelodixNativeUi {
 
     private static String settingsTitle(String page) {
         return "engine".equals(page) ? "Moteur SpotiDuck" : "home".equals(page) ? "Accueil" : "library".equals(page) ? "Bibliothèque"
-                : "player".equals(page) ? "Lecteur" : "data".equals(page) ? "Données et stockage" : "about".equals(page) ? "À propos" : "Réglages";
+                : "appearance".equals(page) ? "Apparence" : "player".equals(page) ? "Lecteur" : "data".equals(page) ? "Données et stockage" : "about".equals(page) ? "À propos" : "Réglages";
     }
 
     private void renderSettings() {
@@ -805,6 +872,7 @@ public final class MelodixNativeUi {
         else if ("library".equals(settingsPage)) settingsLibrary(p);
         else if ("player".equals(settingsPage)) settingsPlayer(p);
         else if ("data".equals(settingsPage)) settingsData(p);
+        else if ("appearance".equals(settingsPage)) settingsAppearance(p);
         else if ("about".equals(settingsPage)) settingsAbout(p);
         else settingsRoot(p);
     }
@@ -815,6 +883,7 @@ public final class MelodixNativeUi {
         p.addView(categoryRow("Moteur SpotiDuck", "Canvas et préférences avancées du moteur", "engine"));
         p.addView(categoryRow("Accueil", "Sections affichées sur l’accueil", "home"));
         p.addView(categoryRow("Bibliothèque", "Tri et affichage par défaut", "library"));
+        p.addView(categoryRow("Apparence", "Couleur d’accent et animations", "appearance"));
         p.addView(categoryRow("Lecteur", "Pochette et retour haptique", "player"));
         p.addView(categoryRow("Données et stockage", "Cache d’images : " + formatBytes(dirSize(imageDir())) + ", historiques", "data"));
         p.addView(categoryRow("À propos", "Version " + versionName(), "about"));
@@ -888,11 +957,30 @@ public final class MelodixNativeUi {
     }
 
     private void settingsHome(LinearLayout p) {
-        Runnable again = new Runnable() { @Override public void run() { rerenderHome(); } };
-        p.addView(switchRow("Reprendre la lecture", "Le dernier titre écouté, prêt à repartir", "home_resume", true, again));
-        p.addView(switchRow("Écoutés récemment", "Les derniers titres lus par le moteur", "home_recent", true, again));
-        p.addView(switchRow("Consultés récemment", "Artistes, albums et playlists ouverts", "home_viewed", true, again));
-        p.addView(note("Ces sections sont construites sur votre propre activité dans Melodix, enregistrée sur cet appareil. Elles se vident dans Données et stockage."));
+        p.addView(settingsSection("Sections de l’accueil"));
+        java.util.List<String> ord = orderKeys(homeKeys(), prefArray("home_order"));
+        for (final String k : ord) {
+            LinearLayout line = new LinearLayout(activity);
+            line.setGravity(Gravity.CENTER_VERTICAL);
+            line.addView(settingsRow(homeLabel(k), k.startsWith("s:") ? "Sélection Spotify" : "Basée sur votre activité", null), new LinearLayout.LayoutParams(0, -2, 1f));
+            for (int d = -1; d <= 1; d += 2) {
+                final int by = d;
+                TextView arrow = text(d < 0 ? "▲" : "▼", 16, TEXT, false);
+                arrow.setGravity(Gravity.CENTER);
+                arrow.setContentDescription((d < 0 ? "Monter " : "Descendre ") + homeLabel(k));
+                arrow.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { buzz(v); moveHome(k, by); } });
+                line.addView(arrow, new LinearLayout.LayoutParams(dp(40), dp(48)));
+            }
+            android.widget.Switch sw = styledSwitch(!homeHidden(k));
+            sw.setContentDescription("Afficher " + homeLabel(k));
+            sw.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { buzz(v); toggleHome(k); } });
+            line.addView(sw);
+            p.addView(line);
+        }
+        p.addView(settingsRow("Rétablir l’ordre", "Toutes les sections visibles, dans l’ordre d’origine", new View.OnClickListener() { @Override public void onClick(View v) {
+            settingsPrefs().edit().remove("home_order").remove("home_hidden").apply(); rerenderHome(); renderSettings(); toast("Accueil rétabli");
+        } }));
+        p.addView(note("Les sélections Spotify apparaissent ici après leur premier chargement. Les sections « récemment » et « Artistes écoutés » viennent de votre activité dans Melodix, enregistrée sur cet appareil."));
     }
 
     private void settingsLibrary(LinearLayout p) {
@@ -902,6 +990,17 @@ public final class MelodixNativeUi {
         p.addView(choiceRow("Affichage par défaut", new String[] { "Liste", "Grille" }, new String[] { "list", "grid" }, "lib_layout", "list", new Runnable() {
             @Override public void run() { libGrid = "grid".equals(prefStr("lib_layout", "list")); if (libraryPane.getVisibility() == View.VISIBLE) renderLibrary(); }
         }));
+    }
+
+    private void settingsAppearance(LinearLayout p) {
+        p.addView(choiceRow("Couleur d’accent", new String[] { "Vert", "Bleu", "Rose", "Orange", "Violet" },
+                new String[] { "#1ed760", "#3d91f4", "#f573a0", "#ff9f43", "#a78bfa" }, "accent", "#1ed760", new Runnable() { @Override public void run() {
+            try { GREEN = Color.parseColor(prefStr("accent", "#1ed760")); } catch (Exception e) { GREEN = 0xff1ed760; }
+            rerenderHome(); toast("Couleur appliquée aux nouveaux écrans, partout au prochain lancement");
+        } }));
+        p.addView(switchRow("Animations", "Transitions d’écrans et apparition des listes ; désactivées, tout s’affiche d’un coup", "animations", true, new Runnable() { @Override public void run() {
+            animations = pref("animations", true);
+        } }));
     }
 
     private void settingsPlayer(LinearLayout p) {
@@ -923,7 +1022,7 @@ public final class MelodixNativeUi {
         } }));
         p.addView(actionRow("Réinitialiser les réglages Melodix", "Rend leurs valeurs d’origine aux réglages de ces pages (le moteur n’est pas touché)", true, new Runnable() { @Override public void run() {
             settingsPrefs().edit().clear().apply();
-            libSort = "recent"; libGrid = false; rerenderHome(); toast("Réglages réinitialisés"); renderSettings();
+            libSort = "recent"; libGrid = false; libFilter = ""; animations = true; GREEN = 0xff1ed760; rerenderHome(); toast("Réglages réinitialisés"); renderSettings();
         } }));
     }
 
@@ -949,7 +1048,7 @@ public final class MelodixNativeUi {
         sw.setChecked(checked);
         int[][] st = { { android.R.attr.state_checked }, {} };
         sw.setThumbTintList(new android.content.res.ColorStateList(st, new int[] { 0xffffffff, 0xffb3b3b3 }));
-        sw.setTrackTintList(new android.content.res.ColorStateList(st, new int[] { 0xff1ed760, 0xff535353 }));
+        sw.setTrackTintList(new android.content.res.ColorStateList(st, new int[] { GREEN, 0xff535353 }));
         return sw;
     }
 
@@ -1716,7 +1815,8 @@ public final class MelodixNativeUi {
             chip.setPadding(dp(16), 0, dp(16), 0);
             chip.setClickable(true);
             chip.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
-                libFilter = c[1].equals(libFilter) ? "" : c[1];
+                libFilter = toggleKind(libFilter, c[1]);
+                settingsPrefs().edit().putString("lib_filter", libFilter).apply();
                 renderLibrary();
             } });
             LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(-2, dp(32));
@@ -2036,18 +2136,37 @@ public final class MelodixNativeUi {
     private void styleChips() {
         for (int i = 0; i < libraryChips.getChildCount(); i++) {
             TextView c = (TextView) libraryChips.getChildAt(i);
-            boolean on = libFilter.equals(c.getTag());
-            c.setBackground(round(on ? 0xff1ed760 : 0xff2a2a2a, 16));
+            boolean on = startsWithAny((String) c.getTag(), libFilter);
+            c.setBackground(round(on ? GREEN : 0xff2a2a2a, 16));
             c.setTextColor(on ? 0xff000000 : TEXT);
         }
     }
 
     /** The library rows whose Spotify link starts with the prefix ("/album/"...); every row for an empty prefix. */
+    static boolean startsWithAny(String h, String prefixes) {
+        for (String p : prefixes.split(",")) if (!p.isEmpty() && h.startsWith(p)) return true;
+        return false;
+    }
+
+    /** The kinds filter with one kind switched on or off (several can be on together, e.g. "/playlist/,/album/"). */
+    static String toggleKind(String filter, String kind) {
+        StringBuilder b = new StringBuilder();
+        boolean had = false;
+        for (String p : filter.split(",")) {
+            if (p.isEmpty()) continue;
+            if (p.equals(kind)) { had = true; continue; }
+            if (b.length() > 0) b.append(',');
+            b.append(p);
+        }
+        if (!had) { if (b.length() > 0) b.append(','); b.append(kind); }
+        return b.toString();
+    }
+
     static JSONArray filterLibraryItems(JSONArray items, String prefix) {
         JSONArray out = new JSONArray();
         for (int i = 0; items != null && i < items.length(); i++) {
             JSONObject r = items.optJSONObject(i);
-            if (r != null && (prefix.isEmpty() || r.optString("h").startsWith(prefix))) out.put(r);
+            if (r != null && (prefix.isEmpty() || startsWithAny(r.optString("h"), prefix))) out.put(r);
         }
         return out;
     }
@@ -2332,7 +2451,7 @@ public final class MelodixNativeUi {
                     // Play the open playlist or album with Spotify's own play button in the hidden page (real playback, same engine).
                     PlayIcon play = new PlayIcon(activity);
                     play.setIconColor(0xff000000);
-                    play.setBackground(round(0xff1ed760, 28));
+                    play.setBackground(round(GREEN, 28));
                     play.setContentDescription("Lire");
                     play.setClickable(true);
                     play.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View x) {
@@ -2554,20 +2673,26 @@ public final class MelodixNativeUi {
             return;
         }
         homeContent.addView(homeChips(), 1);
-        int at = 2;
-        if (pref("home_resume", true) && homeFilter.isEmpty()) {
+        java.util.LinkedHashMap<String, View> parts = new java.util.LinkedHashMap<String, View>();
+        if (homeFilter.isEmpty()) {
             JSONArray pl = playedHistory();
-            JSONObject last = pl.optJSONObject(0);
-            if (last != null) { homeContent.addView(resumeCard(last), at++); }
-            if (pref("home_recent", true) && pl.length() > 1) homeContent.addView(historyShelf("Écoutés récemment", pl, 1), at++);
+            if (pl.length() > 0 && !homeHidden("resume")) parts.put("resume", resumeCard(pl.optJSONObject(0)));
+            if (pl.length() > 1 && !homeHidden("recent")) parts.put("recent", historyShelf("Écoutés récemment", pl, 1));
+            if (viewedHistory().length() > 0 && !homeHidden("viewed")) parts.put("viewed", historyShelf("Consultés récemment", viewedHistory(), 0));
+            JSONArray pa = playedArtists();
+            if (pa.length() > 1 && !homeHidden("artists")) parts.put("artists", historyShelf("Artistes écoutés", pa, 0));
         }
-        if (pref("home_viewed", true) && homeFilter.isEmpty() && viewedHistory().length() > 0) homeContent.addView(historyShelf("Consultés récemment", viewedHistory(), 0), at++);
         int shown = 0;
         for (int i = 0; i < shelves.length(); i++) {
             JSONObject s = filterShelf(shelves.optJSONObject(i));
-            if (s != null) { homeContent.addView(shelf(s)); shown++; }
+            if (s != null && !homeHidden("s:" + s.optString("t"))) { parts.put("s:" + s.optString("t"), shelf(s)); shown++; }
         }
-        if (shown == 0) homeContent.addView(empty("Rien de ce type sur l’accueil Spotify pour le moment."));
+        java.util.ArrayList<String> avail = new java.util.ArrayList<String>(parts.keySet());
+        java.util.List<String> ord = orderKeys(avail, prefArray("home_order"));
+        int at = 2;
+        for (String k : ord) { homeContent.addView(parts.get(k)); }
+        if (parts.isEmpty()) homeContent.addView(empty("Rien à afficher : toutes les sections de l’accueil sont masquées ou vides."));
+        else if (shown == 0 && !homeFilter.isEmpty()) homeContent.addView(empty("Rien de ce type sur l’accueil Spotify pour le moment."));
     }
 
     /** "Reprendre la lecture": the last song actually played here (title, artist, cover as the engine reported them). */
@@ -2625,7 +2750,7 @@ public final class MelodixNativeUi {
             TextView chip = text(c[0], 13, on ? 0xff000000 : TEXT, false);
             chip.setGravity(Gravity.CENTER);
             chip.setPadding(dp(14), 0, dp(14), 0);
-            chip.setBackground(round(on ? 0xff1ed760 : 0xff2a2a2a, 16));
+            chip.setBackground(round(on ? GREEN : 0xff2a2a2a, 16));
             chip.setContentDescription("Filtre accueil " + c[0]);
             chip.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
                 homeFilter = c[1];

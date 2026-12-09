@@ -443,7 +443,7 @@ adb exec-out screencap -p > "$out/native-settings.png"; adb exec-out uiautomator
 # Root page: account card + the real categories. Each category opens a native sub-page (no fictitious rows).
 cp "$out/ui-native-settings.xml" "$out/ui-native-settings-root.xml"
 cats_missing=""
-for c in "Moteur SpotiDuck" "Accueil" "Bibliothèque" "Lecteur" "Données et stockage" "À propos"; do
+for c in "Moteur SpotiDuck" "Accueil" "Bibliothèque" "Apparence" "Lecteur" "Données et stockage" "À propos"; do
   grep -q "text=\"$c\"" "$out/ui-native-settings-root.xml" || cats_missing="$cats_missing [$c]"
 done
 echo "settings root categories missing:${cats_missing:- none}" >> "$out/result.txt"
@@ -510,8 +510,9 @@ sub_check() { # $1 category, $2.. texts that must be on the sub-page
 }
 sub_check "À propos" "Version"
 sub_check "Données et stockage"
-sub_check "Accueil"
+sub_check "Accueil" "Rétablir l’ordre" "Reprendre la lecture"
 sub_check "Bibliothèque"
+sub_check "Apparence" "Animations"
 sub_check "Lecteur"
 adb exec-out uiautomator dump /dev/tty > "$out/ui-settings-root-again.xml" 2>/dev/null || true
 echo "settings back to root after sub-pages: $(grep -c 'text="Moteur SpotiDuck"' "$out/ui-settings-root-again.xml")" >> "$out/result.txt"
