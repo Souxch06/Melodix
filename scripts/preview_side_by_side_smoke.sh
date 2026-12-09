@@ -85,7 +85,11 @@ probe() { # WebView page state through DevTools (read-only), or a note that DevT
   adb forward --remove tcp:9222 >/dev/null 2>&1 || true
 }
 adb logcat -c
-adb shell am start -W -n "$pkg/com.melodix.music.MainActivity" > "$out/am-start-cold.txt"
+adb shell am start -W -n "$pkg/com.melodix.music.MainActivity" > "$out/am-start-cold.txt" &
+startpid=$!
+# Launch splash evidence: screens taken while the cold start is still in progress.
+for t in 1 2 3 4; do sleep 0.5; adb exec-out screencap -p > "$out/splash-$t.png" 2>/dev/null || true; done
+wait "$startpid"
 grep -E 'TotalTime|WaitTime' "$out/am-start-cold.txt" | tee -a "$out/result.txt"
 prev=0
 for t in 3 10 25 45; do
@@ -295,6 +299,17 @@ echo "native search queen log: $(grep -h 'MelodixNativeUi: search poll' "$out/lo
 # Library: open the native Bibliothèque tab; rows must be Spotify's own library items (playlists, albums, artists).
 dismiss_anr
 if native_tap "Bibliothèque"; then sleep 16; adb exec-out screencap -p > "$out/native-library.png"; adb exec-out uiautomator dump /dev/tty > "$out/ui-native-library.xml" 2>/dev/null || true; echo "native library texts: $(grep -oE 'text="[^"]{3,}"' "$out/ui-native-library.xml" | head -6 | tr '\n' ' ')" >> "$out/result.txt"; fi
+# Library filter chip: "Albums" must leave only album rows (kind read from the real Spotify link), then clear it.
+dismiss_anr
+if native_tap "Filtre Albums"; then sleep 2; adb exec-out uiautomator dump /dev/tty > "$out/ui-native-library-albums.xml" 2>/dev/null || true
+  adb exec-out screencap -p > "$out/native-library-albums.png"
+  f_alb=$(grep -oE 'text="[^"]*· Album"' "$out/ui-native-library-albums.xml" | wc -l)
+  f_oth=$(grep -oE 'text="[^"]*· (Artiste|Playlist|Titre)"' "$out/ui-native-library-albums.xml" | wc -l)
+  f_empty=$(grep -c 'Aucun élément de ce type' "$out/ui-native-library-albums.xml")
+  echo "library filter Albums: albums=$f_alb others=$f_oth empty-msg=$f_empty" >> "$out/result.txt"
+  { [ "$f_oth" = 0 ] && { [ "$f_alb" -ge 1 ] || [ "$f_empty" -ge 1 ]; }; } || library_filter_failed=1
+  native_tap "Filtre Albums"; sleep 2
+else library_filter_failed=1; fi
 echo "native library log: $(grep -h 'MelodixNativeUi' "$out/logcat-all.txt" 2>/dev/null | grep -i 'collection\|library' | tail -2 | tr '\n' ' ')" >> "$out/result.txt"
 # Detail: tap the first library row (playlist or album) and check its real tracks are listed natively.
 dismiss_anr
@@ -417,6 +432,7 @@ if [ "$d_lire" -lt 1 ]; then detail_failed=1; echo "FAIL: detail page shows no L
 [ "${settings_failed:-0}" = 0 ] || fail "native Paramètres sections missing"
 [ "${detail_failed:-0}" = 0 ] || fail "native detail page missing its Lire button"
 [ "${settings_scroll_failed:-0}" = 0 ] || fail "native Paramètres does not scroll to its last row"
+[ "${library_filter_failed:-0}" = 0 ] || fail "native library filter chip does not filter the rows"
 # Player commands behind the native mini-player and full player buttons must exist in SpotiDuck's page (presence only).
 cmd_pid=$(adb shell pidof "$pkg" | tr -d '\r')
 if [ -z "$cmd_pid" ]; then adb shell am start -W -n "$pkg/com.melodix.music.MainActivity" > /dev/null 2>&1; sleep 20; cmd_pid=$(adb shell pidof "$pkg" | tr -d '\r'); fi

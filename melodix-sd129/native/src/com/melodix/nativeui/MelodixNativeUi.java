@@ -74,7 +74,9 @@ public final class MelodixNativeUi {
     private EditText searchInput;
     private TextView searchStatus;
     private int searchToken;
-    private LinearLayout libraryPane, libraryRows;
+    private LinearLayout libraryPane, libraryRows, libraryChips;
+    private JSONArray libItems;
+    private String libFilter = "";
     private TextView libraryStatus;
     private int libToken;
     private boolean detailOpen;
@@ -673,7 +675,9 @@ public final class MelodixNativeUi {
             + "artist:typeof window.artist==='string'?window.artist:'',cover:typeof window.cover==='string'?window.cover:'',"
             + "playing:window.playing===true,pos:r?+r.getAttribute('value')||0:0,dur:r?+r.getAttribute('max')||0:0});})()";
 
-    private static final String HOME_JS = "(function(){var seen={},sh=[],tt={};"
+    private static final String HOME_JS = "(function(){"
+            + "function xt(e){var t=e.innerText,b=e.querySelector('[aria-label=\"Explicit\"],[aria-label=\"Explicite\"],[title=\"Explicit\"],[title=\"Explicite\"]');if(!b)return t;var x=(b.textContent||'').trim(),L=t.split('\\n');if(!x)return t;for(var i=1;i<L.length;i++){var y=L[i].trim();if(y.indexOf(x)===0&&y.length>x.length){L[i]=y.slice(x.length).trim();break;}}return L.join('\\n');}"
+            + "var seen={},sh=[],tt={};"
             + "var user=!!document.querySelector('[data-testid=\"user-widget-link\"],[data-testid=\"user-widget-avatar\"]');"
             + "var login=!!document.querySelector('[data-testid=\"login-button\"]');"
             + "document.querySelectorAll('main section').forEach(function(sec){if(sh.length>=12)return;"
@@ -681,7 +685,7 @@ public final class MelodixNativeUi {
             + "if(tt[t])return;tt[t]=1;var items=[];sec.querySelectorAll('a[href*=\"/playlist/\"],a[href*=\"/album/\"],a[href*=\"/artist/\"],a[href*=\"/show/\"],a[href*=\"/episode/\"]').forEach(function(a){"
             + "var href=a.getAttribute('href');if(!href||seen[href]||items.length>=20)return;seen[href]=1;"
             + "var card=a.closest('[data-encore-id=\"card\"]')||a.closest('[role=\"group\"]')||a.parentElement;var img=card&&card.querySelector('img');"
-            + "var lines=card?card.innerText.split('\\n').map(function(x){return x.trim();}).filter(Boolean):[];"
+            + "var lines=card?xt(card).split('\\n').map(function(x){return x.trim();}).filter(Boolean):[];"
             + "var name=(a.textContent||a.getAttribute('aria-label')||'').replace(/\\s+/g,' ').trim()||lines[0]||'';"
             + "items.push({t:name,s:lines.filter(function(x){return x!==name;})[0]||'',i:img?(img.currentSrc||img.src||''):'',h:href,"
             + "round:/\\/artist\\//.test(href)});});if(items.length)sh.push({t:t.slice(0,80),items:items});});"
@@ -795,6 +799,7 @@ public final class MelodixNativeUi {
             ImageView img = new ImageView(activity);
             img.setScaleType(ImageView.ScaleType.CENTER_CROP);
             load(img, r.optString("i"), 56);
+            if (href.startsWith("/artist/")) clip(img, 28); else clip(img, 4);
             row.addView(img, new LinearLayout.LayoutParams(dp(56), dp(56)));
             LinearLayout col = new LinearLayout(activity);
             col.setOrientation(LinearLayout.VERTICAL);
@@ -832,6 +837,26 @@ public final class MelodixNativeUi {
         } });
         head.addView(refresh);
         p.addView(head);
+        libraryChips = new LinearLayout(activity);
+        libraryChips.setPadding(0, 0, 0, dp(12));
+        String[][] chips = { { "Playlists", "/playlist/" }, { "Albums", "/album/" }, { "Artistes", "/artist/" } };
+        for (final String[] c : chips) {
+            TextView chip = text(c[0], 14, TEXT, false);
+            chip.setTag(c[1]);
+            chip.setContentDescription("Filtre " + c[0]);
+            chip.setGravity(Gravity.CENTER);
+            chip.setPadding(dp(16), 0, dp(16), 0);
+            chip.setClickable(true);
+            chip.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
+                libFilter = c[1].equals(libFilter) ? "" : c[1];
+                renderLibrary();
+            } });
+            LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(-2, dp(32));
+            cl.rightMargin = dp(8);
+            libraryChips.addView(chip, cl);
+        }
+        p.addView(libraryChips);
+        styleChips();
         libraryStatus = text("", 14, SUBDUED, false);
         libraryStatus.setSingleLine(false);
         p.addView(libraryStatus);
@@ -843,6 +868,27 @@ public final class MelodixNativeUi {
         sc.addView(libraryRows, new ScrollView.LayoutParams(-1, -2));
         p.addView(sc, new LinearLayout.LayoutParams(-1, 0, 1f));
         return p;
+    }
+
+    private void styleChips() {
+        for (int i = 0; i < libraryChips.getChildCount(); i++) {
+            TextView c = (TextView) libraryChips.getChildAt(i);
+            boolean on = libFilter.equals(c.getTag());
+            c.setBackground(round(on ? 0xff1ed760 : 0xff2a2a2a, 16));
+            c.setTextColor(on ? 0xff000000 : TEXT);
+        }
+    }
+
+    private void renderLibrary() {
+        styleChips();
+        if (libItems == null) return;
+        JSONArray shown = new JSONArray();
+        for (int i = 0; i < libItems.length(); i++) {
+            JSONObject r = libItems.optJSONObject(i);
+            if (r != null && (libFilter.isEmpty() || r.optString("h").startsWith(libFilter))) shown.put(r);
+        }
+        renderRows(libraryRows, shown);
+        libraryStatus.setText(shown.length() == 0 ? "Aucun élément de ce type dans votre bibliothèque." : "");
     }
 
     private void loadLibrary() {
@@ -861,7 +907,7 @@ public final class MelodixNativeUi {
                 if (tok != libToken) return;
                 JSONObject o = parse(v);
                 JSONArray a = o == null ? null : o.optJSONArray("items");
-                if (a != null && a.length() > 0) { renderRows(libraryRows, a); libraryStatus.setText(""); return; }
+                if (a != null && a.length() > 0) { libItems = a; renderLibrary(); return; }
                 if (n < 12) main.postDelayed(new Runnable() { @Override public void run() { pollLibrary(tok, n + 1); } }, 1000);
                 else libraryStatus.setText("Votre biblioth\u00e8que est vide ou n\u2019est pas encore charg\u00e9e. Connectez-vous \u00e0 Spotify (\u00ab Se connecter \u00bb sur l\u2019accueil), puis actualisez.");
             }
@@ -966,16 +1012,18 @@ public final class MelodixNativeUi {
     }
 
     // Tracks of the open playlist or album, read from Spotify's own page (title, subtitle, link).
-    private static final String DETAIL_JS = "(function(){var seen={},out=[];document.querySelectorAll('main a[href^=\"/track/\"]').forEach(function(a){"
+    private static final String DETAIL_JS = "(function(){"
+            + "function xt(e){var t=e.innerText,b=e.querySelector('[aria-label=\"Explicit\"],[aria-label=\"Explicite\"],[title=\"Explicit\"],[title=\"Explicite\"]');if(!b)return t;var x=(b.textContent||'').trim(),L=t.split('\\n');if(!x)return t;for(var i=1;i<L.length;i++){var y=L[i].trim();if(y.indexOf(x)===0&&y.length>x.length){L[i]=y.slice(x.length).trim();break;}}return L.join('\\n');}"
+            + "var seen={},out=[];document.querySelectorAll('main a[href^=\"/track/\"]').forEach(function(a){"
             + "var h=(a.getAttribute('href')||'').split('?')[0];if(seen[h]||out.length>=100)return;seen[h]=1;"
             + "var row=a.closest('[data-testid=tracklist-row]')||a.closest('[role=row]')||a.parentElement;"
-            + "var lines=row?row.innerText.split('\\n').map(function(x){return x.trim()}).filter(Boolean):[];"
+            + "var lines=row?xt(row).split('\\n').map(function(x){return x.trim()}).filter(Boolean):[];"
             + "var img=row&&row.querySelector('img');"
             + "out.push({h:h,t:lines[0]||a.textContent.trim(),s:lines[1]||'',i:img?img.src:''});});"
             + "var al=[],as={};document.querySelectorAll('main a[href^=\"/album/\"]').forEach(function(a){"
             + "var h=(a.getAttribute('href')||'').split('?')[0];if(as[h]||al.length>=60)return;as[h]=1;"
             + "var card=a.closest('[data-encore-id=card]')||a.closest('[role=row]')||a.parentElement;"
-            + "var lines=card?card.innerText.split('\\n').map(function(x){return x.trim()}).filter(Boolean):[];"
+            + "var lines=card?xt(card).split('\\n').map(function(x){return x.trim()}).filter(Boolean):[];"
             + "var img=card&&card.querySelector('img');al.push({h:h,t:lines[0]||a.textContent.trim(),s:lines[1]||'',i:img?img.src:''});});"
             + "var h1=document.querySelector('main h1');var hi=document.querySelector('main img[src^=\"https://\"]');"
             + "return JSON.stringify({path:location.pathname,name:h1?h1.textContent.trim():'',image:hi?hi.src:'',items:out,albums:al});})()";
@@ -983,26 +1031,30 @@ public final class MelodixNativeUi {
     // Playlists, albums and artists listed on Spotify's library page (link, title, subtitle, cover); nothing invented.
     // Signed in, Spotify lists the library in "Your Library" rows (aria-labelledby="listrow-title-spotify:playlist:ID"),
     // outside <main>: read those first, then the page's own links (signed out, the collection page).
-    private static final String LIBRARY_JS = "(function(){var seen={},out=[];"
+    private static final String LIBRARY_JS = "(function(){"
+            + "function xt(e){var t=e.innerText,b=e.querySelector('[aria-label=\"Explicit\"],[aria-label=\"Explicite\"],[title=\"Explicit\"],[title=\"Explicite\"]');if(!b)return t;var x=(b.textContent||'').trim(),L=t.split('\\n');if(!x)return t;for(var i=1;i<L.length;i++){var y=L[i].trim();if(y.indexOf(x)===0&&y.length>x.length){L[i]=y.slice(x.length).trim();break;}}return L.join('\\n');}"
+            + "var seen={},out=[];"
             + "document.querySelectorAll('[aria-labelledby*=\"listrow-title-spotify:\"]').forEach(function(r){"
             + "var m=/listrow-title-(spotify:(playlist|album|artist|show|collection):([\\w:]+))/.exec(r.getAttribute('aria-labelledby')||'');if(!m||out.length>=60)return;"
             + "var h=m[2]==='collection'?'/collection/tracks':'/'+m[2]+'/'+m[3];if(seen[h])return;seen[h]=1;"
             + "var te=document.getElementById('listrow-title-'+m[1]),se=document.getElementById('listrow-subtitle-'+m[1]);"
             + "var img=r.querySelector('img');var t=te?te.textContent.trim():'';if(!t)return;"
-            + "out.push({h:h,t:t,s:se?se.textContent.replace(/\\s+/g,' ').trim():'',i:img?img.src:''});});"
+            + "out.push({h:h,t:t,s:se?xt(se).replace(/\\s+/g,' ').trim():'',i:img?img.src:''});});"
             + "document.querySelectorAll('main a[href]').forEach(function(a){"
             + "var h=(a.getAttribute('href')||'').split('?')[0];if(!/^\\/(playlist|album|artist)\\//.test(h)||seen[h]||out.length>=60)return;seen[h]=1;"
             + "var card=a.closest('[data-encore-id=card]')||a.closest('[role=row]')||a.parentElement;"
-            + "var lines=card?card.innerText.split('\\n').map(function(x){return x.trim()}).filter(Boolean):[];"
+            + "var lines=card?xt(card).split('\\n').map(function(x){return x.trim()}).filter(Boolean):[];"
             + "var img=card&&card.querySelector('img');var t=lines[0]||a.textContent.trim();var k=t+'|'+(lines[1]||'');if(seen[k])return;seen[k]=1;"
             + "out.push({h:h,t:t,s:lines[1]||'',i:img?img.src:''});});"
             + "return JSON.stringify({path:location.pathname,items:out});})()";
 
     // Spotify's own search page: result cards with their link, title, subtitle and cover (read only, nothing invented).
-    private static final String SEARCH_JS = "(function(){var seen={},out=[];document.querySelectorAll('main a[href]').forEach(function(a){"
+    private static final String SEARCH_JS = "(function(){"
+            + "function xt(e){var t=e.innerText,b=e.querySelector('[aria-label=\"Explicit\"],[aria-label=\"Explicite\"],[title=\"Explicit\"],[title=\"Explicite\"]');if(!b)return t;var x=(b.textContent||'').trim(),L=t.split('\\n');if(!x)return t;for(var i=1;i<L.length;i++){var y=L[i].trim();if(y.indexOf(x)===0&&y.length>x.length){L[i]=y.slice(x.length).trim();break;}}return L.join('\\n');}"
+            + "var seen={},out=[];document.querySelectorAll('main a[href]').forEach(function(a){"
             + "var h=(a.getAttribute('href')||'').split('?')[0];if(!/^\\/(track|album|artist|playlist|show)\\//.test(h)||seen[h]||out.length>=30)return;seen[h]=1;"
             + "var card=a.closest('[data-encore-id=card]')||a.closest('[role=row]')||a.parentElement;"
-            + "var lines=card?card.innerText.split('\\n').map(function(x){return x.trim()}).filter(Boolean):[];"
+            + "var lines=card?xt(card).split('\\n').map(function(x){return x.trim()}).filter(Boolean):[];"
             + "var img=card&&card.querySelector('img');var k=(lines[0]||a.textContent.trim())+'|'+(lines[1]||'');if(seen[k])return;seen[k]=1;out.push({h:h,t:lines[0]||a.textContent.trim(),s:lines[1]||'',i:img?img.src:''});});"
             + "return JSON.stringify({path:location.pathname,items:out});})()";
 
