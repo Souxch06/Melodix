@@ -4,7 +4,11 @@ const SESSION = `JSON.stringify({host: location.host,
   loginButton: !!document.querySelector('[data-testid="login-button"]'),
   libraryRows: document.querySelectorAll('[data-testid="rootlist-item"],[role="row"][aria-labelledby*="listrow"]').length,
   melodixHome: !!document.getElementById('sf-melodix-home')})`;
-const expr = process.argv[2] === 'session' ? SESSION : `JSON.stringify({customStyle: !!document.getElementById('sf-custom-style'),
+// Player commands the native buttons call: checked for presence only, never called (no playback state is created).
+const COMMANDS = `JSON.stringify({actPlayPause: typeof window.actPlayPause, actSkipForward: typeof window.actSkipForward,
+  actSkipBack: typeof window.actSkipBack, actSeek: typeof window.actSeek,
+  setCanvasDisabled: typeof (window.AndBridge && window.AndBridge.setCanvasDisabled)})`;
+const expr = process.argv[2] === 'commands' ? COMMANDS : process.argv[2] === 'session' ? SESSION : `JSON.stringify({customStyle: !!document.getElementById('sf-custom-style'),
   customStyleLen: (document.getElementById('sf-custom-style')||{textContent:''}).textContent.length,
   loginFixed: !!document.getElementById('sf-login-fixed-style'),
   classicButton: !!document.querySelector('a.fuckd'),

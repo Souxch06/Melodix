@@ -417,6 +417,20 @@ if [ "$d_lire" -lt 1 ]; then detail_failed=1; echo "FAIL: detail page shows no L
 [ "${settings_failed:-0}" = 0 ] || fail "native Paramètres sections missing"
 [ "${detail_failed:-0}" = 0 ] || fail "native detail page missing its Lire button"
 [ "${settings_scroll_failed:-0}" = 0 ] || fail "native Paramètres does not scroll to its last row"
+# Player commands behind the native mini-player and full player buttons must exist in SpotiDuck's page (presence only).
+cmd_pid=$(adb shell pidof "$pkg" | tr -d '\r')
+if [ -z "$cmd_pid" ]; then adb shell am start -W -n "$pkg/com.melodix.music.MainActivity" > /dev/null 2>&1; sleep 20; cmd_pid=$(adb shell pidof "$pkg" | tr -d '\r'); fi
+if [ -n "$cmd_pid" ]; then
+  adb forward tcp:9222 localabstract:webview_devtools_remote_"$cmd_pid" >/dev/null 2>&1 || true
+  node scripts/devtools_eval.js commands > "$out/player-commands.txt" 2>&1 || true
+  adb forward --remove tcp:9222 >/dev/null 2>&1 || true
+fi
+echo "player commands: $(cat "$out/player-commands.txt" 2>/dev/null)" >> "$out/result.txt"
+commands_failed=0
+for f in actPlayPause actSkipForward actSkipBack actSeek; do
+  grep -q "\"$f\":\"function\"" "$out/player-commands.txt" 2>/dev/null || { commands_failed=1; echo "FAIL: player command $f missing" >> "$out/result.txt"; }
+done
+[ "$commands_failed" = 0 ] || fail "a native player command is missing from SpotiDuck's page"
 # Gate at the very end, so every other check still runs and records its evidence first.
 [ "$back_failed" = 0 ] || fail "Android back from a detail did not leave it"
 [ "$restart_failed" = 0 ] || fail "Canvas state not kept across an app restart"
