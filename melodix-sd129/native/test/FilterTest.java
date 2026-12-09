@@ -82,6 +82,18 @@ public final class FilterTest {
         float[] hv = MelodixNativeUi.hsv(0xff00ff00);
         check(Math.abs(hv[0] - 120f) < 0.5f && hv[1] == 1f && hv[2] == 1f, "hsv of pure green");
         check(MelodixNativeUi.fromHsv(240f, 1f, 1f) == 0xff0000ff, "pure blue from hsv");
+
+        check(MelodixNativeUi.formatBytes(0).equals("0 o") && MelodixNativeUi.formatBytes(512).equals("512 o"), "small sizes are in octets");
+        check(MelodixNativeUi.formatBytes(1536).equals("1,5 Ko"), "kilobytes use a decimal comma");
+        check(MelodixNativeUi.formatBytes(3355443).equals("3,2 Mo"), "megabytes use a decimal comma");
+        java.io.File tmp = java.nio.file.Files.createTempDirectory("mx").toFile();
+        java.nio.file.Files.write(new java.io.File(tmp, "a.bin").toPath(), new byte[1000]);
+        java.io.File sub = new java.io.File(tmp, "s"); sub.mkdir();
+        java.nio.file.Files.write(new java.io.File(sub, "b.bin").toPath(), new byte[500]);
+        check(MelodixNativeUi.dirSize(tmp) == 1500, "a folder's size counts its sub folders");
+        MelodixNativeUi.deleteTree(tmp);
+        check(MelodixNativeUi.dirSize(tmp) == 0 && tmp.listFiles().length == 0, "deleteTree empties a folder");
+        tmp.delete();
         System.exit(failures == 0 ? 0 : 1);
     }
 }

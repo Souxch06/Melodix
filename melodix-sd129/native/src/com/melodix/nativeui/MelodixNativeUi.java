@@ -288,6 +288,8 @@ public final class MelodixNativeUi {
     private void build() {
         android.util.Log.i("MelodixNativeUi", "build");
         restoreCache();
+        libGrid = "grid".equals(prefStr("lib_layout", "list"));
+        libSort = prefStr("lib_sort", "recent");
         ViewGroup content = (ViewGroup) activity.findViewById(android.R.id.content);
         root = new FrameLayout(activity);
         root.setTag("melodix-native-ui");
@@ -470,14 +472,14 @@ public final class MelodixNativeUi {
         miniHeart.setScale(0.6f);
         miniHeart.setContentDescription("J\u2019aime");
         miniHeart.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
-            v.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY);
+            buzz(v);
             js("window.actAddToFav&&window.actAddToFav()", null);
         } });
         row.addView(miniHeart, new LinearLayout.LayoutParams(dp(44), dp(48)));
         miniPlay = new PlayIcon(activity);
         miniPlay.setContentDescription("Lecture");
         miniPlay.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { v.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY); js("window.actPlayPause&&window.actPlayPause(null)", null); }
+            @Override public void onClick(View v) { buzz(v); js("window.actPlayPause&&window.actPlayPause(null)", null); }
         });
         // Touch target 48dp around a 40dp play glyph (mini_primary_button_size 40dp [res]).
         row.addView(miniPlay, new LinearLayout.LayoutParams(dp(48), dp(48)));
@@ -507,7 +509,7 @@ public final class MelodixNativeUi {
                         v.setPressed(false);
                         v.animate().translationX(0f).setDuration(180).start();
                         if (e.getActionMasked() == MotionEvent.ACTION_UP && Math.abs(dx) > dp(80)) {
-                            v.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY);
+                            buzz(v);
                             js(dx < 0 ? "window.actSkipForward&&window.actSkipForward()" : "window.actSkipBack&&window.actSkipBack()", null);
                         }
                         drag = false;
@@ -596,7 +598,7 @@ public final class MelodixNativeUi {
         miniHeart.setTint(fav ? GREEN : TEXT);
         miniHeart.setContentDescription(fav ? "Retirer des titres aim\u00e9s" : "J\u2019aime");
         // The cover shrinks a little while paused and grows back when playing, as in Spotify.
-        float coverScale = playing ? 1f : 0.88f;
+        float coverScale = playing || !pref("player_shrink", true) ? 1f : 0.88f;
         if (Math.abs(fullArt.getScaleX() - coverScale) > 0.001f && fullPane.getVisibility() == View.VISIBLE) fullArt.animate().scaleX(coverScale).scaleY(coverScale).setDuration(260).start();
         else if (fullPane.getVisibility() != View.VISIBLE) { fullArt.setScaleX(coverScale); fullArt.setScaleY(coverScale); }
     }
@@ -643,7 +645,7 @@ public final class MelodixNativeUi {
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
             lp.topMargin = dp(4);
             b.addView(l, lp);
-            b.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { v.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY); selectTab(t[0]); } });
+            b.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { buzz(v); selectTab(t[0]); } });
             nav.addView(b, new LinearLayout.LayoutParams(0, -2, 1f));
         }
         paintNav();
@@ -686,6 +688,14 @@ public final class MelodixNativeUi {
      */
     private TextView accountSub, accountBtn;
 
+    private void rerenderHome() { renderHome(parse(lastHome.isEmpty() ? uiCache().getString("home", null) : lastHome)); }
+
+    private JSONArray history(String key) {
+        try { String v = uiCache().getString(key, null); return v == null ? new JSONArray() : new JSONArray(v); } catch (Exception e) { return new JSONArray(); }
+    }
+    private JSONArray playedHistory() { return history("played"); }
+    private JSONArray viewedHistory() { return history("viewed"); }
+
     private void refreshAccount() {
         if (accountSub == null) return;
         JSONObject d = parse(lastHome);
@@ -697,30 +707,86 @@ public final class MelodixNativeUi {
 
     private void showSettings(boolean show) {
         long t0 = android.os.SystemClock.uptimeMillis();
-        if (show) { settingsScroll.scrollTo(0, 0); refreshAccount(); }
+        if (show) { settingsPage = "root"; renderSettings(); settingsScroll.scrollTo(0, 0); }
         settingsScroll.setVisibility(show ? View.VISIBLE : View.GONE);
         if (show) enter(settingsScroll, dp(40)); else rest(settingsScroll);
         if (show) panel("settings", t0);
     }
 
-    // Native settings: only what is real here (app identity read from the system) and the existing SpotiDuck preferences screen.
+    // ---------------------------------------------------------------- Réglages: categories and native sub-pages. Every row is real:
+    // the engine's Canvas flag, the engine's own preferences screen, and Melodix's own settings and data.
+    private String settingsPage = "root";
+    private String libSort = "recent";
+
+    private android.content.SharedPreferences settingsPrefs() { return activity.getSharedPreferences("melodix_native_settings", Context.MODE_PRIVATE); }
+    private boolean pref(String key, boolean def) { return settingsPrefs().getBoolean(key, def); }
+    private String prefStr(String key, String def) { return settingsPrefs().getString(key, def); }
+
+    /** A tap's haptic feedback, unless the user turned it off in Réglages > Lecteur. */
+    private void buzz(View v) { buzz(v, android.view.HapticFeedbackConstants.VIRTUAL_KEY); }
+    private void buzz(View v, int kind) { if (pref("haptics", true)) v.performHapticFeedback(kind); }
+
     private LinearLayout buildSettingsPane() {
         LinearLayout p = new LinearLayout(activity);
         p.setOrientation(LinearLayout.VERTICAL);
         p.setBackgroundColor(BG);
         p.setPadding(dp(16), dp(8), dp(16), dp(24));
+        return p;
+    }
+
+    private void openSettingsPage(String page) {
+        settingsPage = page;
+        renderSettings();
+        settingsScroll.scrollTo(0, 0);
+        if (settingsScroll.getVisibility() == View.VISIBLE) enter(settingsScroll, dp(40));
+    }
+
+    /** Back inside Réglages: a sub-page returns to the categories, the categories close the pane. */
+    private void settingsBack() {
+        if ("root".equals(settingsPage)) showSettings(false); else openSettingsPage("root");
+    }
+
+    private static String settingsTitle(String page) {
+        return "engine".equals(page) ? "Moteur SpotiDuck" : "home".equals(page) ? "Accueil" : "library".equals(page) ? "Bibliothèque"
+                : "player".equals(page) ? "Lecteur" : "data".equals(page) ? "Données et stockage" : "about".equals(page) ? "À propos" : "Réglages";
+    }
+
+    private void renderSettings() {
+        final LinearLayout p = settingsPane;
+        clearBox(p);
         LinearLayout bar = new LinearLayout(activity);
         bar.setGravity(Gravity.CENTER_VERTICAL);
         ToolIcon back = new ToolIcon(activity, "back");
         back.setContentDescription("Retour");
-        back.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { showSettings(false); } });
+        back.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { settingsBack(); } });
         bar.addView(back, new LinearLayout.LayoutParams(dp(44), dp(44)));
-        TextView title = text("R\u00e9glages", 20, TEXT, true);
+        TextView title = text(settingsTitle(settingsPage), 20, TEXT, true);
         title.setPadding(dp(8), 0, 0, 0);
         bar.addView(title);
         LinearLayout.LayoutParams barl = new LinearLayout.LayoutParams(-1, dp(56));
         barl.leftMargin = -dp(10); // the arrow's own padding lines it up with the rows
         p.addView(bar, barl);
+        if ("engine".equals(settingsPage)) settingsEngine(p);
+        else if ("home".equals(settingsPage)) settingsHome(p);
+        else if ("library".equals(settingsPage)) settingsLibrary(p);
+        else if ("player".equals(settingsPage)) settingsPlayer(p);
+        else if ("data".equals(settingsPage)) settingsData(p);
+        else if ("about".equals(settingsPage)) settingsAbout(p);
+        else settingsRoot(p);
+    }
+
+    private void settingsRoot(LinearLayout p) {
+        addAccountCard(p);
+        p.addView(settingsSection("Catégories"));
+        p.addView(categoryRow("Moteur SpotiDuck", "Canvas et préférences avancées du moteur", "engine"));
+        p.addView(categoryRow("Accueil", "Sections affichées sur l’accueil", "home"));
+        p.addView(categoryRow("Bibliothèque", "Tri et affichage par défaut", "library"));
+        p.addView(categoryRow("Lecteur", "Pochette et retour haptique", "player"));
+        p.addView(categoryRow("Données et stockage", "Cache d’images : " + formatBytes(dirSize(imageDir())) + ", historiques", "data"));
+        p.addView(categoryRow("À propos", "Version " + versionName(), "about"));
+    }
+
+    private void addAccountCard(LinearLayout p) {
         // Account: the real state read from Spotify's page (signed in or not) and the real login action.
         LinearLayout card = new LinearLayout(activity);
         card.setGravity(Gravity.CENTER_VERTICAL);
@@ -754,24 +820,20 @@ public final class MelodixNativeUi {
         cardl.topMargin = dp(8); cardl.bottomMargin = dp(8);
         p.addView(card, cardl);
         refreshAccount();
-        String version;
-        try {
-            version = activity.getPackageManager().getPackageInfo(activity.getPackageName(), 0).versionName;
-        } catch (android.content.pm.PackageManager.NameNotFoundException e) {
-            version = "inconnue";
-        }
+    }
+
+    private String versionName() {
+        try { return activity.getPackageManager().getPackageInfo(activity.getPackageName(), 0).versionName; }
+        catch (android.content.pm.PackageManager.NameNotFoundException e) { return "inconnue"; }
+    }
+
+    private void settingsEngine(LinearLayout p) {
         // Canvas (SpotiDuck 1.2.9, DisableCanvas): the real switch is AndBridge.setCanvasDisabled, which sets the engine
         // flag (AppSingleton.S) and persists the preference; its state is read from that same flag.
-        final TextView canvas = text("", 13, SUBDUED, false);
+        final TextView canvas = text(canvasLabel(), 13, SUBDUED, false);
         final LinearLayout canvasRow = (LinearLayout) settingsRow("Canvas", "", null);
-        // The switch only shows the engine flag; the whole line is the control (no state of its own).
-        final android.widget.Switch sw = new android.widget.Switch(activity);
-        sw.setClickable(false);
-        sw.setFocusable(false);
-        sw.setChecked(!canvasDisabled());
-        int[][] st = { { android.R.attr.state_checked }, {} };
-        sw.setThumbTintList(new android.content.res.ColorStateList(st, new int[] { 0xffffffff, 0xffb3b3b3 }));
-        sw.setTrackTintList(new android.content.res.ColorStateList(st, new int[] { 0xff1ed760, 0xff535353 }));
+        canvasRow.addView(canvas);
+        final android.widget.Switch sw = styledSwitch(!canvasDisabled());
         LinearLayout canvasLine = new LinearLayout(activity);
         canvasLine.setGravity(Gravity.CENTER_VERTICAL);
         canvasLine.addView(canvasRow, new LinearLayout.LayoutParams(0, -2, 1f));
@@ -782,55 +844,197 @@ public final class MelodixNativeUi {
             js("window.AndBridge&&window.AndBridge.setCanvasDisabled(" + (!on) + ")", null);
             main.postDelayed(new Runnable() { @Override public void run() { canvas.setText(canvasLabel()); sw.setChecked(!canvasDisabled()); } }, 600);
         } });
-        canvas.setText(canvasLabel());
-        canvasRow.addView(canvas);
         p.addView(canvasLine);
-        p.addView(settingsRow("Pr\u00e9f\u00e9rences du moteur", "Proxy, bloqueur de publicit\u00e9s, lecture automatique, veille, langue", new View.OnClickListener() {
+        p.addView(settingsRow("Préférences du moteur", "Proxy, bloqueur de publicités, lecture automatique, veille, langue", new View.OnClickListener() {
             @Override public void onClick(View v) {
                 activity.startActivity(new Intent().setClassName(activity, "com.melodix.music.SettingsActivity"));
             }
         }));
-        // Spotify-style sections. Only the rows above are real. The others have no engine function behind them in this
-        // build, so they are shown as unavailable: no switch, no fake value.
-        TextView note = text("Indisponible dans cette version : les r\u00e9glages marqu\u00e9s n\u2019ont pas encore de fonction dans le moteur.", 13, SUBDUED, false);
-        note.setSingleLine(false);
-        note.setPadding(0, dp(24), 0, 0);
-        p.addView(note);
-        p.addView(settingsSection("Lecture"));
-        p.addView(unavailableRow("Qualit\u00e9 audio"));
-        p.addView(unavailableRow("Lecture automatique"));
-        p.addView(settingsSection("Donn\u00e9es et stockage"));
-        p.addView(unavailableRow("\u00c9conomie de donn\u00e9es"));
-        p.addView(unavailableRow("Stockage"));
-        p.addView(settingsSection("Notifications et confidentialit\u00e9"));
-        p.addView(unavailableRow("Notifications"));
-        p.addView(unavailableRow("Confidentialit\u00e9"));
-        p.addView(settingsSection("Compte et appareils"));
-        p.addView(unavailableRow("Compte"));
-        p.addView(unavailableRow("Appareils"));
-        p.addView(settingsSection("\u00c0 propos"));
-        p.addView(settingsRow("Version", version, null));
+        p.addView(note("Ces réglages sont ceux du moteur SpotiDuck, conservé tel quel : Melodix les ouvre sans les modifier."));
+    }
+
+    private void settingsHome(LinearLayout p) {
+        Runnable again = new Runnable() { @Override public void run() { rerenderHome(); } };
+        p.addView(switchRow("Reprendre la lecture", "Le dernier titre écouté, prêt à repartir", "home_resume", true, again));
+        p.addView(switchRow("Écoutés récemment", "Les derniers titres lus par le moteur", "home_recent", true, again));
+        p.addView(switchRow("Consultés récemment", "Artistes, albums et playlists ouverts", "home_viewed", true, again));
+        p.addView(note("Ces sections sont construites sur votre propre activité dans Melodix, enregistrée sur cet appareil. Elles se vident dans Données et stockage."));
+    }
+
+    private void settingsLibrary(LinearLayout p) {
+        p.addView(choiceRow("Tri par défaut", new String[] { "Récent", "Alphabétique", "Créateur" }, new String[] { "recent", "alpha", "creator" }, "lib_sort", "recent", new Runnable() {
+            @Override public void run() { libSort = prefStr("lib_sort", "recent"); if (libraryPane.getVisibility() == View.VISIBLE) renderLibrary(); }
+        }));
+        p.addView(choiceRow("Affichage par défaut", new String[] { "Liste", "Grille" }, new String[] { "list", "grid" }, "lib_layout", "list", new Runnable() {
+            @Override public void run() { libGrid = "grid".equals(prefStr("lib_layout", "list")); if (libraryPane.getVisibility() == View.VISIBLE) renderLibrary(); }
+        }));
+    }
+
+    private void settingsPlayer(LinearLayout p) {
+        p.addView(switchRow("Pochette réduite en pause", "La pochette du lecteur rétrécit quand la lecture est en pause", "player_shrink", true, null));
+        p.addView(switchRow("Retour haptique", "Une vibration légère sur les boutons et les gestes", "haptics", true, null));
+    }
+
+    private void settingsData(final LinearLayout p) {
+        p.addView(settingsRow("Cache d’images", formatBytes(dirSize(imageDir())) + " sur cet appareil", null));
+        p.addView(settingsRow("Historiques", recents.length() + " recherches, " + playedHistory().length() + " écoutes, " + viewedHistory().length() + " pages consultées", null));
+        p.addView(actionRow("Vider le cache d’images", "Les pochettes seront téléchargées à nouveau", false, new Runnable() { @Override public void run() {
+            deleteTree(imageDir()); images.evictAll(); toast("Cache d’images vidé"); renderSettings();
+        } }));
+        p.addView(actionRow("Effacer l’historique de recherche", "Recherches récentes et leurs résultats enregistrés", false, new Runnable() { @Override public void run() {
+            recents = new JSONArray(); searchCache = new JSONObject(); persistSearch(); showSearchHome(); toast("Historique de recherche effacé"); renderSettings();
+        } }));
+        p.addView(actionRow("Effacer les historiques d’écoute et de consultation", "Vide les sections de l’accueil", false, new Runnable() { @Override public void run() {
+            saveCache("played", "[]"); saveCache("viewed", "[]"); rerenderHome(); toast("Historiques effacés"); renderSettings();
+        } }));
+        p.addView(actionRow("Réinitialiser les réglages Melodix", "Rend leurs valeurs d’origine aux réglages de ces pages (le moteur n’est pas touché)", true, new Runnable() { @Override public void run() {
+            settingsPrefs().edit().clear().apply();
+            libSort = "recent"; libGrid = false; rerenderHome(); toast("Réglages réinitialisés"); renderSettings();
+        } }));
+    }
+
+    private void settingsAbout(LinearLayout p) {
+        p.addView(settingsRow("Version", versionName(), null));
         p.addView(settingsRow("Application", activity.getPackageName(), null));
-        return p;
+        p.addView(settingsRow("Moteur", "SpotiDuck 1.2.9, conservé tel quel (lecture, session, MediaSession)", null));
+    }
+
+    private View note(String s) {
+        TextView t = text(s, 13, SUBDUED, false);
+        t.setSingleLine(false);
+        t.setPadding(0, dp(20), 0, 0);
+        return t;
+    }
+
+    private void toast(String s) { android.widget.Toast.makeText(activity, s, android.widget.Toast.LENGTH_SHORT).show(); }
+
+    private android.widget.Switch styledSwitch(boolean checked) {
+        android.widget.Switch sw = new android.widget.Switch(activity);
+        sw.setClickable(false);
+        sw.setFocusable(false);
+        sw.setChecked(checked);
+        int[][] st = { { android.R.attr.state_checked }, {} };
+        sw.setThumbTintList(new android.content.res.ColorStateList(st, new int[] { 0xffffffff, 0xffb3b3b3 }));
+        sw.setTrackTintList(new android.content.res.ColorStateList(st, new int[] { 0xff1ed760, 0xff535353 }));
+        return sw;
+    }
+
+    private View categoryRow(String title, String sub, final String page) {
+        LinearLayout line = (LinearLayout) settingsRow(title, sub, new View.OnClickListener() { @Override public void onClick(View v) { openSettingsPage(page); } });
+        return line;
+    }
+
+    private View switchRow(String title, String sub, final String key, boolean def, final Runnable after) {
+        final boolean[] on = { pref(key, def) };
+        LinearLayout line = new LinearLayout(activity);
+        line.setGravity(Gravity.CENTER_VERTICAL);
+        line.addView(settingsRow(title, sub, null), new LinearLayout.LayoutParams(0, -2, 1f));
+        final android.widget.Switch sw = styledSwitch(on[0]);
+        line.addView(sw);
+        line.setClickable(true);
+        line.setContentDescription(title);
+        final boolean fallback = def;
+        line.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
+            boolean now = !pref(key, fallback);
+            settingsPrefs().edit().putBoolean(key, now).apply();
+            sw.setChecked(now);
+            buzz(v);
+            if (after != null) after.run();
+        } });
+        return line;
+    }
+
+    private View choiceRow(final String title, final String[] labels, final String[] values, final String key, final String def, final Runnable after) {
+        String cur = prefStr(key, def);
+        int idx = 0;
+        for (int i = 0; i < values.length; i++) if (values[i].equals(cur)) idx = i;
+        final int selected = idx;
+        return settingsRow(title, labels[idx], new View.OnClickListener() { @Override public void onClick(View v) {
+            showChoiceSheet(title, labels, selected, new IntAction() { @Override public void run(int i) {
+                settingsPrefs().edit().putString(key, values[i]).apply();
+                if (after != null) after.run();
+                renderSettings();
+            } });
+        } });
+    }
+
+    private View actionRow(String title, String sub, boolean destructive, final Runnable action) {
+        LinearLayout row = new LinearLayout(activity);
+        row.setOrientation(LinearLayout.VERTICAL);
+        row.setPadding(0, dp(12), 0, dp(12));
+        row.addView(text(title, 16, destructive ? 0xffe8736b : TEXT, false));
+        TextView v = text(sub, 13, SUBDUED, false);
+        v.setSingleLine(false);
+        row.addView(v);
+        row.setClickable(true);
+        row.setContentDescription(title);
+        row.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View x) { buzz(x); action.run(); } });
+        pressFx(row);
+        return row;
+    }
+
+    interface IntAction { void run(int i); }
+
+    /** A small choice menu (bottom sheet): one row per label, the current one marked. */
+    private void showChoiceSheet(String title, String[] labels, int selected, final IntAction action) {
+        final long t0 = android.os.SystemClock.uptimeMillis();
+        clearBox(sheetPanel);
+        sheetPanel.setPadding(dp(16), dp(16), dp(16), dp(8) + navInset);
+        TextView h = text(title, 18, TEXT, true);
+        h.setPadding(0, 0, 0, dp(8));
+        sheetPanel.addView(h);
+        for (int i = 0; i < labels.length; i++) {
+            final int k = i;
+            LinearLayout row = new LinearLayout(activity);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setMinimumHeight(dp(52));
+            row.addView(text(labels[i], 16, i == selected ? GREEN : TEXT, i == selected), new LinearLayout.LayoutParams(0, -2, 1f));
+            if (i == selected) row.addView(text("✓", 18, GREEN, true));
+            row.setContentDescription(labels[i]);
+            row.setClickable(true);
+            row.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { buzz(v); hideSheet(); action.run(k); } });
+            pressFx(row);
+            sheetPanel.addView(row, new LinearLayout.LayoutParams(-1, -2));
+        }
+        presentSheet();
+        panel("sheet", t0);
+    }
+
+    private void presentSheet() {
+        sheetPanel.animate().cancel();
+        sheetScrim.animate().cancel();
+        sheetLayer.setVisibility(View.VISIBLE);
+        sheetScrim.setAlpha(0f);
+        sheetScrim.animate().alpha(1f).setDuration(150).start();
+        sheetPanel.setTranslationY(dp(400));
+        sheetPanel.animate().translationY(0f).setDuration(220).setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
+    }
+
+    private java.io.File imageDir() { return new java.io.File(activity.getCacheDir(), "melodix-img"); }
+
+    static long dirSize(java.io.File d) {
+        long n = 0;
+        java.io.File[] fs = d == null ? null : d.listFiles();
+        for (int i = 0; fs != null && i < fs.length; i++) n += fs[i].isDirectory() ? dirSize(fs[i]) : fs[i].length();
+        return n;
+    }
+
+    static void deleteTree(java.io.File d) {
+        java.io.File[] fs = d == null ? null : d.listFiles();
+        for (int i = 0; fs != null && i < fs.length; i++) { if (fs[i].isDirectory()) deleteTree(fs[i]); fs[i].delete(); }
+    }
+
+    /** A byte count for people: 0 o, 512 o, 1,5 Ko, 3,2 Mo (French decimal comma). */
+    static String formatBytes(long b) {
+        if (b < 1024) return b + " o";
+        if (b < 1024 * 1024) return String.format(java.util.Locale.FRANCE, "%.1f Ko", b / 1024.0).replace(' ', ' ');
+        return String.format(java.util.Locale.FRANCE, "%.1f Mo", b / (1024.0 * 1024.0)).replace(' ', ' ');
     }
 
     private TextView settingsSection(String title) {
         TextView t = text(title, 16, TEXT, true);
         t.setPadding(0, dp(24), 0, dp(4));
         return t;
-    }
-
-    // A row with no working function behind it: greyed out, explicitly unavailable, never a fake control.
-    private LinearLayout unavailableRow(String label) {
-        LinearLayout row = new LinearLayout(activity);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(0, dp(12), 0, dp(12));
-        row.addView(text(label, 16, SUBDUED, false), new LinearLayout.LayoutParams(0, -2, 1f));
-        TextView pill = text("Indisponible", 11, SUBDUED, true);
-        pill.setBackground(round(0xff2a2a2a, 10));
-        pill.setPadding(dp(10), dp(4), dp(10), dp(4));
-        row.addView(pill);
-        return row;
     }
 
     // Reads the engine's own canvas flag (AppSingleton.S, public static in SpotiDuck 1.2.9). A missing field is a failure, not a default.
@@ -912,7 +1116,7 @@ public final class MelodixNativeUi {
                         if (axis == 2) {
                             fullArt.animate().translationX(0f).alpha(1f).setDuration(200).start();
                             if (up && Math.abs(dx) > dp(90)) {
-                                v.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY);
+                                buzz(v);
                                 js(dx < 0 ? "window.actSkipForward&&window.actSkipForward()" : "window.actSkipBack&&window.actSkipBack()", null);
                             }
                         }
@@ -974,7 +1178,7 @@ public final class MelodixNativeUi {
         fullHeart.setScale(0.8f);
         fullHeart.setContentDescription("J\u2019aime");
         fullHeart.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
-            v.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY);
+            buzz(v);
             js("window.actAddToFav&&window.actAddToFav()", null);
         } });
         titleRow.addView(fullHeart, new LinearLayout.LayoutParams(dp(48), dp(48)));
@@ -1025,7 +1229,7 @@ public final class MelodixNativeUi {
         fullShuffle = new ToolIcon(activity, "shuffle");
         fullShuffle.setContentDescription("Al\u00e9atoire");
         fullShuffle.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
-            v.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY);
+            buzz(v);
             js("window.actShuffle&&window.actShuffle()", null);
         } });
         NextIcon prev = new NextIcon(activity);
@@ -1038,7 +1242,7 @@ public final class MelodixNativeUi {
         fullPlay.setBackground(round(TEXT, 32));
         fullPlay.setContentDescription("Lecture");
         fullPlay.setClickable(true);
-        fullPlay.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { v.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY); js("window.actPlayPause&&window.actPlayPause(null)", null); } });
+        fullPlay.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { buzz(v); js("window.actPlayPause&&window.actPlayPause(null)", null); } });
         NextIcon next = new NextIcon(activity);
         next.setContentDescription("Suivant");
         next.setClickable(true);
@@ -1046,7 +1250,7 @@ public final class MelodixNativeUi {
         fullRepeat = new ToolIcon(activity, "repeat");
         fullRepeat.setContentDescription("R\u00e9p\u00e9ter");
         fullRepeat.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
-            v.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY);
+            buzz(v);
             js("window.actRepeat&&window.actRepeat()", null);
         } });
         View[] row = { fullShuffle, prev, fullPlay, next, fullRepeat };
@@ -1591,7 +1795,7 @@ public final class MelodixNativeUi {
         row.setContentDescription(label);
         row.setClickable(true);
         row.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
-            v.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY);
+            buzz(v);
             action.run();
         } });
         pressFx(row);
@@ -1602,7 +1806,7 @@ public final class MelodixNativeUi {
     private void attachMenu(View v, final String title, final String sub, final String cover, final String href) {
         if (shareLink(href).isEmpty()) return;
         v.setOnLongClickListener(new View.OnLongClickListener() { @Override public boolean onLongClick(View l) {
-            l.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+            buzz(l, android.view.HapticFeedbackConstants.LONG_PRESS);
             showSheet(title, sub, cover, href);
             return true;
         } });
@@ -1832,7 +2036,7 @@ public final class MelodixNativeUi {
         android.util.Log.i("MelodixNativeUi", "handleBack detailOpen=" + detailOpen);
         if (sheetShown()) { hideSheet(); return true; }
         if (fullPane.getVisibility() == View.VISIBLE) { showFull(false); return true; }
-        if (settingsScroll.getVisibility() == View.VISIBLE) { showSettings(false); return true; }
+        if (settingsScroll.getVisibility() == View.VISIBLE) { settingsBack(); return true; }
         if (detailOpen) {
             detailOpen = false;
             if (detailFromSearch) { // back to the results the user came from
@@ -2001,7 +2205,7 @@ public final class MelodixNativeUi {
                     play.setContentDescription("Lire");
                     play.setClickable(true);
                     play.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View x) {
-                        x.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY);
+                        buzz(x);
                         js("(function(){var b=document.querySelector('[data-testid=play-button]');if(b){b.click();return 'ok';}return 'no-play-button';})()", null);
                     } });
                     pressFx(play);

@@ -440,21 +440,23 @@ native_tap "Accueil"; sleep 6
 gear=$(adb exec-out uiautomator dump /dev/tty 2>/dev/null | grep -oE 'content-desc="Paramètres"[^>]*bounds="\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' | grep -oE '\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' | head -1 | tr '][,' '  ')
 if [ -n "$gear" ]; then read -r g1 h1 g2 h2 <<< "$gear"; adb shell input tap $(( (g1 + g2) / 2 )) $(( (h1 + h2) / 2 )); sleep 4; else echo "settings: gear content-desc not found on home" >> "$out/result.txt"; fi
 adb exec-out screencap -p > "$out/native-settings.png"; adb exec-out uiautomator dump /dev/tty > "$out/ui-native-settings.xml" 2>/dev/null || true
-# The Paramètres page is taller than the screen: it must scroll down to its last row, then back to the top
-# (the taps below use the bounds read from the first, unscrolled dump).
-adb shell input swipe 540 1800 540 500 300; sleep 1; adb shell input swipe 540 1800 540 500 300; sleep 2
-adb exec-out uiautomator dump /dev/tty > "$out/ui-native-settings-scrolled.xml" 2>/dev/null || true
-adb exec-out screencap -p > "$out/native-settings-scrolled.png"
-s_last=$(grep -c 'text="com.melodix.music.preview"' "$out/ui-native-settings-scrolled.xml" 2>/dev/null); s_last=${s_last:-0}
-echo "settings scrolled: last row (À propos, package)=$s_last" >> "$out/result.txt"
-[ "$s_last" -ge 1 ] || { settings_scroll_failed=1; echo "FAIL: Paramètres does not scroll to its last row (À propos)" >> "$out/result.txt"; }
-adb shell input swipe 540 500 540 1800 300; sleep 1; adb shell input swipe 540 500 540 1800 300; sleep 2
+# Root page: account card + the real categories. Each category opens a native sub-page (no fictitious rows).
+cp "$out/ui-native-settings.xml" "$out/ui-native-settings-root.xml"
+cats_missing=""
+for c in "Moteur SpotiDuck" "Accueil" "Bibliothèque" "Lecteur" "Données et stockage" "À propos"; do
+  grep -q "text=\"$c\"" "$out/ui-native-settings-root.xml" || cats_missing="$cats_missing [$c]"
+done
+echo "settings root categories missing:${cats_missing:- none}" >> "$out/result.txt"
+[ -z "$cats_missing" ] || { settings_failed=1; echo "FAIL: Paramètres root misses categories:$cats_missing" >> "$out/result.txt"; }
 rec_panel settings
 acc=$(grep -c 'text="Compte Spotify"' "$out/ui-native-settings.xml"); acc_out=$(grep -c 'text="Non connecté"' "$out/ui-native-settings.xml")
 echo "settings account card: title=$acc state-not-connected=$acc_out" >> "$out/result.txt"
 if [ "$acc" -lt 1 ] || [ "$acc_out" -lt 1 ]; then account_failed=1; echo "FAIL: Paramètres account card missing or wrong state (the CI emulator has no Spotify account)" >> "$out/result.txt"; fi
+tap_text "Moteur SpotiDuck" || echo "settings: Moteur SpotiDuck row not tapped" >> "$out/result.txt"; sleep 2
+adb exec-out uiautomator dump /dev/tty > "$out/ui-native-settings.xml" 2>/dev/null || true
+adb exec-out screencap -p > "$out/native-settings-engine.png"
 echo "native settings texts: $(grep -oE 'text="[^"]{3,}"' "$out/ui-native-settings.xml" | head -8 | tr '\n' ' ')" >> "$out/result.txt"
-echo "native settings has version row: $(grep -c 'text="Version"' "$out/ui-native-settings.xml") prefs link: $(grep -c 'Préférences du moteur' "$out/ui-native-settings.xml")" >> "$out/result.txt"
+echo "native settings engine page prefs link: $(grep -c 'Préférences du moteur' "$out/ui-native-settings.xml")" >> "$out/result.txt"
 echo "native settings canvas row: $(grep -c 'text="Canvas"' "$out/ui-native-settings.xml") state: $(grep -oE 'text="(Activé|Désactivé)[^"]*"' "$out/ui-native-settings.xml" | head -1)" >> "$out/result.txt"
 # Canvas switch: tap the row, then the engine's own preference must be persisted (DisableCanvas in the app's shared_prefs).
 cb=$(grep -oE 'text="Canvas"[^>]*bounds="\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' "$out/ui-native-settings.xml" | grep -oE '\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' | head -1 | tr '][,' '  ')
@@ -476,7 +478,7 @@ adb shell am force-stop "$pkg"; sleep 2
 adb shell monkey -p "$pkg" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; sleep 20
 # The relaunched app may take a while to show its native home: retry the gear a few times before reading the switch.
 for try in 1 2 3; do
-  if native_tap "Paramètres"; then sleep 4; adb exec-out uiautomator dump /dev/tty > "$out/ui-canvas-after-restart.xml" 2>/dev/null || true; break; fi
+  if native_tap "Paramètres"; then sleep 4; tap_text "Moteur SpotiDuck" || true; sleep 2; adb exec-out uiautomator dump /dev/tty > "$out/ui-canvas-after-restart.xml" 2>/dev/null || true; break; fi
   sleep 10
 done
 # After the relaunch the native home must be on screen (the WebView stays under it while logged out).
@@ -494,6 +496,26 @@ back=$(grep -oE 'content-desc="Retour"[^>]*bounds="\[[0-9]+,[0-9]+\]\[[0-9]+,[0-
 if [ -n "$back" ]; then read -r b1 c1 b2 c2 <<< "$back"; adb shell input tap $(( (b1 + b2) / 2 )) $(( (c1 + c2) / 2 )); sleep 3; fi
 adb exec-out uiautomator dump /dev/tty > "$out/ui-after-settings-back.xml" 2>/dev/null || true
 echo "after settings back: pane closed=$([ "$(grep -c 'text="Préférences du moteur"' "$out/ui-after-settings-back.xml")" = 0 ] && echo yes || echo no) native home tab present=$(grep -c 'text="Accueil"' "$out/ui-after-settings-back.xml")" >> "$out/result.txt"
+# Every other category opens its native sub-page with its real rows, and Retour comes back to the root.
+sub_check() { # $1 category, $2.. texts that must be on the sub-page
+  local cat="$1" via="${1}"; shift
+  case "$cat" in Accueil) via="Sections affichées sur l’accueil";; Bibliothèque) via="Tri et affichage par défaut";; esac # tab bar shares these two titles
+  tap_text "$via" || { settings_failed=1; echo "FAIL: Paramètres category $cat not tappable" >> "$out/result.txt"; return; }
+  sleep 2; adb exec-out uiautomator dump /dev/tty > "$out/ui-settings-sub.xml" 2>/dev/null || true
+  local miss=""; for t in "$@"; do grep -q "text=\"$t\"" "$out/ui-settings-sub.xml" || miss="$miss [$t]"; done
+  echo "settings page $cat: missing rows:${miss:- none}" >> "$out/result.txt"
+  [ -z "$miss" ] || { settings_failed=1; echo "FAIL: Paramètres page $cat misses rows:$miss" >> "$out/result.txt"; }
+  adb exec-out screencap -p > "$out/native-settings-$(echo "$cat" | tr -c 'A-Za-z\n' '_').png"
+  native_tap "Retour"; sleep 2
+}
+sub_check "À propos" "Version"
+sub_check "Données et stockage"
+sub_check "Accueil"
+sub_check "Bibliothèque"
+sub_check "Lecteur"
+adb exec-out uiautomator dump /dev/tty > "$out/ui-settings-root-again.xml" 2>/dev/null || true
+echo "settings back to root after sub-pages: $(grep -c 'text="Moteur SpotiDuck"' "$out/ui-settings-root-again.xml")" >> "$out/result.txt"
+native_tap "Retour"; sleep 2
 echo "legacy web listener removed: $(grep -c 'now-playing-widget' melodix-sd129/native/src/com/melodix/nativeui/MelodixNativeUi.java)" >> "$out/result.txt"
 if native_tap "Bibliothèque"; then sleep 8; adb exec-out screencap -p > "$out/native-library.png"; echo "native tab Bibliothèque: url $(tour state | grep -oE '"url":"[^"]*"')" >> "$out/result.txt"; fi
 if native_tap "Accueil"; then sleep 8; adb exec-out screencap -p > "$out/native-home-again.png"; echo "native tab Accueil: url $(tour state | grep -oE '"url":"[^"]*"')" >> "$out/result.txt"; fi
@@ -606,9 +628,8 @@ dp_hits=$(grep -c 'text="Daft Punk"' "$out/ui-native-search-results.xml" 2>/dev/
 if [ "$dp_hits" -lt 1 ]; then search_failed=1; echo "FAIL: search for Daft Punk shows no Daft Punk row (stale or empty results)" >> "$out/result.txt"; else echo "search results: Daft Punk rows=$dp_hits" >> "$out/result.txt"; fi
 q_hits=$(grep -c 'text="Queen"' "$out/ui-native-search-queen.xml" 2>/dev/null); q_hits=${q_hits:-0}
 if [ "$q_hits" -lt 1 ]; then search_failed=1; echo "FAIL: search for Queen shows no result" >> "$out/result.txt"; else echo "search results: Queen rows=$q_hits" >> "$out/result.txt"; fi
-s_hits=$(grep -c 'Indisponible dans cette version' "$out/ui-native-settings.xml" 2>/dev/null); s_hits=${s_hits:-0}
 s_pref=$(grep -c 'Préférences du moteur' "$out/ui-native-settings.xml" 2>/dev/null); s_pref=${s_pref:-0}
-if [ "$s_hits" -lt 1 ] || [ "$s_pref" -lt 1 ]; then settings_failed=1; echo "FAIL: Paramètres sections missing (unavailable rows=$s_hits, engine link=$s_pref)" >> "$out/result.txt"; else echo "settings sections: unavailable rows=$s_hits engine link=$s_pref" >> "$out/result.txt"; fi
+if [ "$s_pref" -lt 1 ]; then settings_failed=1; echo "FAIL: Paramètres engine page misses the SpotiDuck preferences link (link=$s_pref)" >> "$out/result.txt"; else echo "settings sections: unavailable rows=$s_hits engine link=$s_pref" >> "$out/result.txt"; fi
 d_lire=$(grep -c 'Lire' "$out/ui-native-detail.xml" 2>/dev/null); d_lire=${d_lire:-0}
 if [ "$d_lire" -lt 1 ]; then detail_failed=1; echo "FAIL: detail page shows no Lire button" >> "$out/result.txt"; else echo "detail page: Lire button present" >> "$out/result.txt"; fi
 [ "${search_failed:-0}" = 0 ] || fail "native search shows no result"
@@ -624,7 +645,6 @@ if [ "$d_lire" -lt 1 ]; then detail_failed=1; echo "FAIL: detail page shows no L
 [ "${panel_failed:-0}" = 0 ] || fail "a native panel was not measured or opens too slowly"
 [ "${settings_failed:-0}" = 0 ] || fail "native Paramètres sections missing"
 [ "${detail_failed:-0}" = 0 ] || fail "native detail page missing its Lire button"
-[ "${settings_scroll_failed:-0}" = 0 ] || fail "native Paramètres does not scroll to its last row"
 # Display times measured by the app itself (open -> rows on screen), for the record.
 adb logcat -d -s MelodixNativeUi:I 2>/dev/null | grep -oE 'shown [a-z-]+ ms=[0-9]+' >> "$out/display-times.txt"
 echo "display times: $(tr '\n' ' ' < "$out/display-times.txt" 2>/dev/null)" >> "$out/result.txt"
