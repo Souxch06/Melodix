@@ -260,6 +260,8 @@ dismiss_anr() {
 native_tap() { # $1 = content-desc; taps the centre of the first native view carrying it
   local b=""; for try in 1 2 3; do
     dismiss_anr
+    # The native bottom bar hides while the keyboard is open (as in Spotify): close the keyboard first.
+    adb shell dumpsys input_method | grep -q 'mInputShown=true' && { adb shell input keyevent 4; sleep 1; }
     adb exec-out uiautomator dump /dev/tty > "$out/ui-native.xml" 2>/dev/null || true
     b=$(grep -oE "content-desc=\"$1\"[^>]*bounds=\"\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]" "$out/ui-native.xml" | head -1 | grep -oE '\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' | tr '][,' '  ')
     [ -n "$b" ] && break; sleep 3

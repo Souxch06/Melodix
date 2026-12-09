@@ -364,6 +364,16 @@ public final class MelodixNativeUi {
     // ---------------------------------------------------------------- bottom bar
     private View buildNav() {
         nav = new LinearLayout(activity);
+        // Like Spotify, the bottom bar steps aside while the keyboard is open instead of covering the results.
+        root.getViewTreeObserver().addOnGlobalLayoutListener(new android.view.ViewTreeObserver.OnGlobalLayoutListener() {
+            @Override public void onGlobalLayout() {
+                android.graphics.Rect r = new android.graphics.Rect();
+                root.getWindowVisibleDisplayFrame(r);
+                boolean ime = root.getRootView().getHeight() - r.bottom > dp(200);
+                int want = ime ? View.GONE : View.VISIBLE;
+                if (nav.getVisibility() != want) nav.setVisibility(want);
+            }
+        });
         nav.setPadding(0, dp(6), 0, dp(4));
         String[][] tabs = {{TAB_HOME, "Accueil"}, {TAB_SEARCH, "Rechercher"}, {TAB_LIBRARY, "Bibliothèque"}};
         for (final String[] t : tabs) {
@@ -516,7 +526,7 @@ public final class MelodixNativeUi {
         row.addView(text(label, 16, TEXT, false));
         TextView v = text(value, 13, SUBDUED, false);
         v.setSingleLine(false);
-        row.addView(v);
+        if (!value.isEmpty()) row.addView(v); // an empty line left a gap under "Canvas"
         if (onClick != null) { row.setClickable(true); row.setOnClickListener(onClick); }
         return row;
     }
@@ -808,6 +818,8 @@ public final class MelodixNativeUi {
             String kind = href.startsWith("/artist/") ? "Artiste" : href.startsWith("/album/") ? "Album"
                     : href.startsWith("/playlist/") ? "Playlist" : href.startsWith("/track/") ? "Titre" : "";
             String sub = r.optString("s");
+            // Spotify's own English type label ("Artist", "Song"…) would repeat the French kind.
+            if (sub.matches("(?i)artist|song|album|playlist|single|ep|podcast")) sub = "";
             if (!kind.isEmpty()) sub = sub.isEmpty() ? kind : sub + " \u00b7 " + kind;
             col.addView(text(sub, 13, SUBDUED, false));
             LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(0, -2, 1f);
