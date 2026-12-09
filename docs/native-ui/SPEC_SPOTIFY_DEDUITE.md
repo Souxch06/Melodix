@@ -1,6 +1,6 @@
 # Spécification déduite des ressources Spotify 9.2.4.2659 — et écarts avec Melodix
 
-**Statut :** ce document ne contient que des valeurs lues dans `res/values` et `res/layout` de l'APK décodé.
+**Statut :** les colonnes « Valeur Melodix actuelle » et les écarts ci-dessous datent de l'audit initial ; l'état actuel des écrans est dans `PANELS.md` et `FEATURES.md`. Ce document ne contient que des valeurs lues dans `res/values` et `res/layout` de l'APK décodé.
 Rien n'a été comparé visuellement à l'appli Spotify officielle : aucune capture de référence n'a été produite.
 Chaque valeur est marquée **[res]** (lue dans les ressources) ou **[à confirmer]** (non déductible, ou issue d'un thème non décodé).
 

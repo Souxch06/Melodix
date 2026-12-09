@@ -1,6 +1,8 @@
 # Melodix sur base SpotiDuck 1.2.9 — M0
 
-M0 = le moteur SpotiDuck 1.2.9 **inchangé**, sous l'identité Melodix Preview, sans Glass.
+Melodix Preview = le moteur SpotiDuck 1.2.9 **inchangé** (authentification, sessions, audio, MediaSession, commandes), sous l'identité Melodix,
+surmonté d'une interface Android **native** (`melodix-sd129/native`, un DEX secondaire `classes2.dex`). Pas de couche Glass :
+SpotiDuck garde son propre CSS, ses scripts et son écran de préférences octet pour octet. État fonctionnel : `docs/native-ui/FEATURES.md`.
 L'ancienne chaîne 1.2.2 (`docs/audits/2026-11-04-preview-historique-glass/`, `preview-apk.yml`) n'est pas touchée.
 
 ## Source
@@ -22,11 +24,15 @@ L'ancienne chaîne 1.2.2 (`docs/audits/2026-11-04-preview-historique-glass/`, `p
 | Assets protégés | les 5 JS SpotiDuck 1.2.9 autorisés, `facebook_consent.js` identique, `adblock_hosts.txt` = version Melodix |
 | Reconstruction | 3 attributs Material (`state_dragged`, `state_liftable`, `state_lifted`) déclarés : sans eux aapt2 refuse de reconstruire même la 1.2.9 non modifiée |
 
-Rien d'autre ne change : le vérificateur exige que tous les autres fichiers soient identiques à la 1.2.9.
+| Branding | icône adaptative Melodix (avant-plan, fond dégradé, couche monochrome), libellé, logo de démarrage et icône de notification (`BRANDED`) |
+| Interface native | `classes2.dex` (compilé depuis `melodix-sd129/native` par `build_native.sh`) et un appel `MelodixNativeUi.attach(this)` en fin de `MainActivity.onCreate` |
+
+Rien d'autre ne change : le vérificateur exige que tous les autres fichiers soient identiques à la 1.2.9 (CSS, `i51`, `ai0`, couleurs,
+layout principal, styles : aucun reste du Glass).
 
 ## Vérifications
 
-- `test_m0.py` : le vrai projet est accepté, 15 mutations interdites sont rejetées.
+- `test_m0.py` : le vrai projet est accepté, 26 mutations interdites sont rejetées (23 modifications de fichiers + 3 étapes de préparation sautées).
 - `verify_m0.py project` avant construction, `verify_m0.py apk` sur l'APK signé décodé, comparé à une reconstruction de référence de la 1.2.9.
 - Badging aapt (package, versionCode, permissions), signataire, puis émulateur (API 34 et 36) avec `scripts/preview_side_by_side_smoke.sh` :
   installation à côté de l'app normale, mise à jour par-dessus la Preview 1022526, démarrage à froid, absence de crash/ANR.

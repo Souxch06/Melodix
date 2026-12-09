@@ -78,7 +78,7 @@ MainActivity (SpotiDuck 1.2.9, inchangée hormis un appel d'attache en fin d'onC
 
 Règles : le natif ne touche jamais l'état du moteur ; les commandes passent par les fonctions SD129 existantes ; les données viennent de la page Spotify ou de `window.mediaLib` ; un écran non encore migré affiche la page web (migration progressive) ; la connexion reste la page officielle Spotify.
 
-## 7. Plan de migration écran par écran
+## 7. Plan de migration écran par écran (réalisé, sauf mention dans FEATURES.md)
 
 1. Socle : attache native, barre inférieure, mini-lecteur, Accueil (**première livraison**).
 2. Recherche (champ, catégories, résultats).
@@ -87,7 +87,9 @@ Règles : le natif ne touche jamais l'état du moteur ; les commandes passent pa
 5. Artiste.
 6. Lecteur plein écran.
 7. Menus contextuels, Paramètres, connexion et compte.
-8. Réintroduction de l'identité Glass Melodix.
+8. ~~Réintroduction de l'identité Glass Melodix~~ : **écartée**. L'interface finale est native ; le code Glass est retiré de `prepare_m0.py` et `verify_m0.py`.
+
+État réel de chaque étape : `FEATURES.md`.
 
 ## 8. Difficultés identifiées
 

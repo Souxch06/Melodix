@@ -69,12 +69,14 @@ MUTANTS = {
     "extra asset": lambda r: (r / "assets/extra.js").write_text("x"),
     "versionCode not above 1022526": lambda r: edit(r / "apktool.yml", "versionCode: 1030001", "versionCode: 1022526"),
     "wrong signature pin": lambda r: edit(r / "res/values/strings.xml", "E3:CE:B6", "E2:CE:B6"),
-    # M1b: css_hacks.css may only gain the reviewed Glass block at its end.
+    # No Glass layer: css_hacks.css stays byte-identical to SpotiDuck 1.2.9.
     "original SpotiDuck css rule changed": lambda r: edit(r / "assets/css_hacks.css", "display: none !important;", "display: block !important;"),
-    "Glass block altered": lambda r: append(r / "assets/css_hacks.css", b"/* extra */\n"),
-    "Glass block hides an element": lambda r: append(r / "assets/css_hacks.css", b".mel-x{display:none}\n"),
-    # M1-integration: the i51 injection and the shell asset, nothing else.
+    "css_hacks.css gains any text": lambda r: append(r / "assets/css_hacks.css", b"/* extra */\n"),
+    "css_hacks.css gains a hiding rule": lambda r: append(r / "assets/css_hacks.css", b".mel-x{display:none}\n"),
+    # i51, ai0 and the shell asset must stay SpotiDuck's own.
     "extra instruction in i51": lambda r: edit(r / "smali/i51.smali", "sput-boolean v8, Lcom/melodix/music/AppSingleton;->D:Z", "sput-boolean v7, Lcom/melodix/music/AppSingleton;->D:Z"),
+    "Glass shell asset added": lambda r: (r / "assets/native_ui_shell.js").write_text("window.__melShell={};"),
+    "Glass teal accent restored": lambda r: edit(r / "res/values/colors.xml", "#ff00c8f0", "#ffd9d9de"),
     # Branding: SpotiDuck's duck, waves and an altered launcher icon must be refused.
     "SpotiDuck duck logo restored": lambda r: (r / "res/drawable/logo_duck.xml").write_text(
         '<layer-list xmlns:android="http://schemas.android.com/apk/res/android"><item android:drawable="@drawable/ic_launcher_background"/>'

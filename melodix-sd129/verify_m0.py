@@ -51,13 +51,8 @@ ENGINE = [
     "assets/spotify_bridge.js",
     "assets/ad_state_hook.js",
 ]
-# M1b: assets/css_hacks.css may only keep every SpotiDuck 1.2.9 byte and append the reviewed Glass block.
 CSS = "assets/css_hacks.css"
 CSS_ORIGINAL_SHA256 = "80d17ad2aae0895f13eb17ac1b6ee6b061988c5ffa804b2e2242b1a9c4a27fd5"
-GLASS_BLOCK_SHA256 = "5114465c336ae4a1392f78741cf6ff01f8cff7edbf59fe94a5c47b22afbf4e8d"
-# Declarations that would hide or disable an element; the Glass block must contain none.
-FORBIDDEN_CSS = re.compile(r"display\s*:\s*none|visibility\s*:\s*hidden")
-PLAYER_LAYOUT = re.compile(r"(^|[\s;{])(display|flex[a-z-]*|align-items|justify-content|grid[a-z-]*)\s*:")
 PIP = [('"com.melodix.music.PIP_', f'"{PREVIEW}.PIP_')]
 # smali file -> (literal substitutions with expected line count, removed lines, added lines)
 SMALI = {
@@ -246,85 +241,15 @@ def check_public(ref, cand, errors):
         errors.append(f"res/values/public.xml: resource IDs moved {moved[:10]} or unexpected new {sorted(extra)[:10]}")
 
 
-def check_css(ref, cand, errors):
-    """The candidate css must be the untouched SpotiDuck 1.2.9 css followed by the reviewed Glass block."""
-    if sha(ref) != CSS_ORIGINAL_SHA256:
-        errors.append(f"{CSS}: reference is not the SpotiDuck 1.2.9 css")
-        return
-    if not cand.startswith(ref):
-        errors.append(f"{CSS}: an original SpotiDuck 1.2.9 byte was changed or removed")
-        return
-    tail = cand[len(ref):]
-    if sha(tail) != GLASS_BLOCK_SHA256:  # the reviewed block file starts with its own separator newline
-        errors.append(f"{CSS}: appended block is not the reviewed Glass block (sha {sha(tail)})")
-    code = re.sub(r"/\*.*?\*/", "", tail.decode("utf-8"), flags=re.S)  # comments may mention what they forbid
-    if FORBIDDEN_CSS.search(code):
-        errors.append(f"{CSS}: the Glass block hides an element (display:none / visibility:hidden)")
-    # The player layout belongs to SpotiDuck 1.2.9: no layout declaration may target #sf-fs-player.
-    for sel, body in re.findall(r"([^{}]+)\{([^{}]*)\}", code):
-        if "#sf-fs-player" in sel and PLAYER_LAYOUT.search(body):
-            errors.append(f"{CSS}: the Glass block changes the player layout ({' '.join(sel.split())[:60]})")
-
-
-# M1-integration: one injection in i51.onPageFinished, right after playlist_sort.js, and the reviewed shell asset.
+# Files the native build must leave byte-identical to SpotiDuck 1.2.9 (after the package rename): there is no Glass layer.
+CSS = "assets/css_hacks.css"
 I51 = "smali/i51.smali"
-SHELL_ASSET = "assets/native_ui_shell.js"
-SHELL_SHA256 = "313c230e2f428623639323b178ca29ecdc3e5138cecf688843695d51ecfa5821"
-PLAYLIST_LINE = '    const-string v1, "playlist_sort.js"'
-EVAL_LINE = "evaluateJavascript(Ljava/lang/String;Landroid/webkit/ValueCallback;)V"
-SHELL_LOAD = [
-    '    const-string v1, "native_ui_shell.js"',
-    "    invoke-static {v1}, Lg9;->e(Ljava/lang/String;)Ljava/lang/String;",
-    "    move-result-object v1",
-    "    invoke-virtual {v0, v1, v9}, Landroid/webkit/WebView;->evaluateJavascript(Ljava/lang/String;Landroid/webkit/ValueCallback;)V",
-]
-# The mini-player may call SpotiDuck's own commands (window.actPlayPause / actSkipBack / actSkipForward / actSeek,
-# authorised by the owner) and read its state; it must never write that state or reach the native side directly.
-# Only AndBridge.setCanvasDisabled (the Canvas preference of Melodix Preview's Paramètres) is reachable.
-SHELL_FORBIDDEN = re.compile(r"__sfTogglePlayback|PlayerAPI|AndBridge\.(?!setCanvasDisabled\b)\w+|recMedia|window\.(playing|position|duration|track|artist|cover)\s*=(?!=)")
-
 AI0 = "smali/ai0.smali"
-GEAR_GLASS = [
-    "    iget-object v0, p0, Lcom/melodix/music/MainActivity;->G:Landroid/webkit/WebView;",
-    "    if-eqz v0, :mel_native_settings",
-    "    invoke-virtual {v0}, Landroid/webkit/WebView;->getUrl()Ljava/lang/String;",
-    "    move-result-object v1",
-    "    if-eqz v1, :mel_native_settings",
-    '    const-string v2, "https://open.spotify.com/"',
-    "    invoke-virtual {v1, v2}, Ljava/lang/String;->startsWith(Ljava/lang/String;)Z",
-    "    move-result v2",
-    "    if-eqz v2, :mel_native_settings",
-    '    const-string v2, "#mel-settings"',
-    "    invoke-virtual {v1, v2}, Ljava/lang/String;->endsWith(Ljava/lang/String;)Z",
-    "    move-result v2",
-    "    if-nez v2, :mel_native_settings",
-    '    const-string v1, "window.__melShell&&window.__melShell.openSettings()"',
-    "    const/4 v2, 0x0",
-    "    invoke-virtual {v0, v1, v2}, Landroid/webkit/WebView;->evaluateJavascript(Ljava/lang/String;Landroid/webkit/ValueCallback;)V",
-    "    return-void",
-    "    :mel_native_settings",
-]
-GEAR_ANCHOR = "    packed-switch p1, :pswitch_data_0"
+COLORS = "res/values/colors.xml"
+SETTINGS_LAYOUT = "res/layout/activity_main.xml"
+SETTINGS_BUTTON = "res/drawable/waves_white_bg.xml"
+CLASSIC_PRISTINE = {CSS, I51, AI0, COLORS, SETTINGS_LAYOUT, SETTINGS_BUTTON, "res/values/styles.xml"}
 
-
-def check_ai0(ref, cand, errors):
-    """cand must be ref with onClick's .locals 1 -> 3 and GEAR_GLASS inserted before the default branch."""
-    r = [l for l in lines(ref)]
-    i = r.index(".method public final onClick(Landroid/view/View;)V")
-    if r[i + 1] != ".locals 1":
-        errors.append("ai0: unexpected 1.2.9 onClick"); return
-    r[i + 1] = ".locals 3"
-    a = r.index(GEAR_ANCHOR.strip())
-    k = next(n for n in range(a, len(r)) if r[n] == "sget p1, Lcom/melodix/music/MainActivity;->i0:I")
-    expected = r[:k] + [l.strip() for l in GEAR_GLASS] + r[k:]
-    # A rebuilt APK renames labels (:mel_native_settings -> :cond_N); compare label names by first appearance.
-    def canon_labels(seq):
-        names, out = {}, []
-        for l in seq:
-            out.append(re.sub(r":[A-Za-z_][\w]*", lambda m: names.setdefault(m.group(0), ":L%d" % len(names)), l))
-        return out
-    if canon_labels(lines(cand)) != canon_labels(expected):
-        errors.append("smali/ai0.smali: differs from SpotiDuck 1.2.9 by more than the reviewed Glass gear routing")
 
 # Native UI (claude/native-ui): an independent dex (melodix-sd129/native, original Melodix code) added as classes2.dex,
 # attached by one call at the end of MainActivity.onCreate. SpotiDuck's classes.dex and the 8 engine files are unchanged.
@@ -402,130 +327,6 @@ def check_native_apk(apk, errors):
                     errors.append(f"APK: {n} also defines native UI classes")
 
 
-def check_i51(ref, cand, errors):
-    """cand must be ref with SHELL_LOAD inserted right after the evaluateJavascript that follows playlist_sort.js."""
-    r, c = lines(ref), lines(cand)
-    start = r.index(PLAYLIST_LINE.strip())
-    end = next(i for i in range(start, len(r)) if EVAL_LINE in r[i])
-    load = [l.strip() for l in SHELL_LOAD]
-    if c != r[:end + 1] + load + r[end + 1:]:
-        errors.append("smali/i51.smali: differs from SpotiDuck 1.2.9 by more than the reviewed shell injection")
-
-
-def check_shell(data, errors):
-    if sha(data) != SHELL_SHA256:
-        errors.append(f"{SHELL_ASSET}: not the reviewed Glass shell (sha {sha(data)})")
-    code = re.sub(r"//[^\n]*", "", data.decode("utf-8"))
-    if SHELL_FORBIDDEN.search(code):
-        errors.append(f"{SHELL_ASSET}: the shell writes playback state or reaches the native bridge")
-
-# Glass Settings: the native SettingsActivity keeps its preferences and code; only its theme's colours change
-# (Melodix background and accent). The AMOLED variant still overrides the background with pure black.
-SETTINGS_STYLE = '<style name="Theme.Spotifuck.Settings" parent="@style/Theme.AppCompat.NoActionBar">'
-SETTINGS_GLASS = [
-    ('<item name="android:colorBackground">@color/spotify_black</item>', '<item name="android:colorBackground">#ff14141c</item>'),
-    ('<item name="android:windowBackground">@color/spotify_black</item>', '<item name="android:windowBackground">#ff14141c</item>'),
-    ('<item name="android:statusBarColor">@color/spotify_black</item>', '<item name="android:statusBarColor">#ff14141c</item>'),
-    ('<item name="android:navigationBarColor">@color/spotify_black</item>', '<item name="android:navigationBarColor">#ff14141c</item>'),
-    ('<item name="colorAccent">@color/teal_200</item>', '<item name="colorAccent">#ffbdbdc2</item>'),
-    ('<item name="colorControlActivated">@color/teal_200</item>', '<item name="colorControlActivated">#ffbdbdc2</item>'),
-    ('<item name="colorSecondary">@color/teal_200</item>', '<item name="colorSecondary">#ffbdbdc2</item>'),
-]
-
-# Glass Settings button: the native btnSettings (top centre, opens SettingsActivity through MainActivity's listener)
-# keeps its view, size and listener; only its drawable, used by nothing else, becomes a gear on a Glass circle.
-SETTINGS_BUTTON = "res/drawable/waves_white_bg.xml"
-SETTINGS_GEAR = "M19.14,12.94c0.04,-0.3 0.06,-0.61 0.06,-0.94c0,-0.32 -0.02,-0.64 -0.07,-0.94l2.03,-1.58c0.18,-0.14 0.23,-0.41 0.12,-0.61l-1.92,-3.32c-0.12,-0.22 -0.37,-0.29 -0.59,-0.22l-2.39,0.96c-0.5,-0.38 -1.03,-0.7 -1.62,-0.94L14.4,2.81c-0.04,-0.24 -0.24,-0.41 -0.48,-0.41h-3.84c-0.24,0 -0.43,0.17 -0.47,0.41L9.25,5.35C8.66,5.59 8.12,5.92 7.63,6.29L5.24,5.33c-0.22,-0.08 -0.47,0 -0.59,0.22L2.74,8.87C2.62,9.08 2.66,9.34 2.86,9.48l2.03,1.58C4.84,11.36 4.8,11.69 4.8,12s0.02,0.64 0.07,0.94l-2.03,1.58c-0.18,0.14 -0.23,0.41 -0.12,0.61l1.92,3.32c0.12,0.22 0.37,0.29 0.59,0.22l2.39,-0.96c0.5,0.38 1.03,0.7 1.62,0.94l0.36,2.54c0.05,0.24 0.24,0.41 0.48,0.41h3.84c0.24,0 0.44,-0.17 0.47,-0.41l0.36,-2.54c0.59,-0.24 1.13,-0.56 1.62,-0.94l2.39,0.96c0.22,0.08 0.47,0 0.59,-0.22l1.92,-3.32c0.12,-0.22 0.07,-0.47 -0.12,-0.61L19.14,12.94zM12,15.6c-1.98,0 -3.6,-1.62 -3.6,-3.6s1.62,-3.6 3.6,-3.6s3.6,1.62 3.6,3.6S13.98,15.6 12,15.6z"
-SETTINGS_BUTTON_XML = """<?xml version="1.0" encoding="utf-8"?>
-<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item>
-        <shape android:shape="rectangle">
-            <corners android:radius="14.0dip" />
-            <solid android:color="#ff434347" />
-            <stroke android:width="1.0dip" android:color="#40ffffff" />
-        </shape>
-    </item>
-    <item android:left="9.0dip" android:top="9.0dip" android:right="9.0dip" android:bottom="9.0dip">
-        <vector android:width="24.0dip" android:height="24.0dip" android:viewportWidth="24.0" android:viewportHeight="24.0">
-            <path android:fillColor="#ffffffff" android:pathData="{SETTINGS_GEAR}" />
-        </vector>
-    </item>
-</layer-list>
-""".replace("{SETTINGS_GEAR}", SETTINGS_GEAR)
-
-# Glass Settings button placement: the native btnSettings moves from top centre to top right (48dp), like the
-# gear of Melodix Preview. Only its size and anchoring attributes change; id, listener and visibility logic stay.
-SETTINGS_LAYOUT = "res/layout/activity_main.xml"
-SETTINGS_BTN_OLD = ('android:layout_width="40.0dip" android:layout_height="40.0dip" android:layout_marginTop="5.0dip"',
-                    ' app:layout_constraintStart_toStartOf="parent"')
-SETTINGS_BTN_NEW = ('android:layout_width="48.0dip" android:layout_height="48.0dip" android:layout_marginTop="5.0dip" android:layout_marginEnd="16.0dip"',
-                    '')
-
-
-SPLASH_OLD = 'android:id="@id/imgSplashLogo" android:layout_width="fill_parent" android:layout_height="fill_parent" android:src="@drawable/logo_duck"'
-SPLASH_NEW = SPLASH_OLD  # the splash layout is SpotiDuck's own; only the drawable it names (logo_duck) is rebranded
-
-
-def settings_button_layout_text(t):
-    """Move btnSettings top right; None if the 1.2.9 tag is not exactly as expected."""
-    start = t.find('<ImageButton android:id="@id/btnSettings"')
-    if start < 0:
-        return None
-    end = t.index("/>", start)
-    tag = t[start:end]
-    for old, new in zip(SETTINGS_BTN_OLD, SETTINGS_BTN_NEW):
-        if tag.count(old) != 1:
-            return None
-        tag = tag.replace(old, new)
-    t = t[:start] + tag + t[end:]
-    # Launch splash shows the Melodix logo instead of SpotiDuck's duck.
-    if t.count(SPLASH_OLD) != 1:
-        return None
-    return t.replace(SPLASH_OLD, SPLASH_NEW)
-
-
-
-def settings_button_layout_same(ref, cand):
-    """APK mode: aapt may reorder a tag's attributes. Outside the btnSettings tag the files must match; the tag must
-    hold the same attributes as 1.2.9 except 48dp size, a 16dp end margin and no start constraint."""
-    def split(t):
-        m = re.search(r'<ImageButton[^>]*@id/btnSettings"[^>]*/>', t)
-        return (None, None) if not m else (t[:m.start()] + t[m.end():], m.group(0))
-    rest_r, tag_r = split(ref)
-    rest_c, tag_c = split(cand)
-    if tag_r is None or tag_c is None or rest_r != rest_c:
-        return False
-    attrs = lambda tag: dict(re.findall(r'([\w:]+)="([^"]*)"', tag))
-    want = attrs(tag_r)
-    want.pop("app:layout_constraintStart_toStartOf", None)
-    want.update({"android:layout_width": "48.0dip", "android:layout_height": "48.0dip", "android:layout_marginEnd": "16.0dip"})
-    return attrs(tag_c) == want
-
-# Glass Settings accent: SpotiDuck's teal_200 (category titles and chevrons, dialogs, progress bar) becomes the
-# light grey of the Melodix Glass identity. One colour value; every use keeps its role.
-COLORS = "res/values/colors.xml"
-TEAL_OLD = '<color name="teal_200">#ff00c8f0</color>'
-TEAL_NEW = '<color name="teal_200">#ffd9d9de</color>'
-
-
-def settings_glass_text(t):
-    """Apply SETTINGS_GLASS inside the Theme.Spotifuck.Settings style only; None if the style is not as expected."""
-    start = t.find(SETTINGS_STYLE)
-    if start < 0 or t.count(SETTINGS_STYLE) != 1:
-        return None
-    end = t.index("</style>", start)
-    block = t[start:end]
-    for old, new in SETTINGS_GLASS:
-        if block.count(old) != 1:
-            return None
-        block = block.replace(old, new)
-    return t[:start] + block + t[end:]
-
-
-# Classic build (no Glass layer): these files must stay byte-identical to SpotiDuck 1.2.9 after the rename.
-CLASSIC_PRISTINE = {CSS, I51, AI0, COLORS, SETTINGS_LAYOUT, SETTINGS_BUTTON, "res/values/styles.xml"}
-
-
 def verify(mode, ref_root, cand_root, repo):
     errors, identical = [], 0
     ref, cand = files(ref_root), files(cand_root)
@@ -553,42 +354,6 @@ def verify(mode, ref_root, cand_root, repo):
             check_public(r.decode(), c.decode(), errors)
         elif rel in ICON_BYTES or rel in ICON_XML or rel in BRANDED or rel == "assets/adblock_hosts.txt":
             pass  # checked below against the repository / protected digests
-        elif rel == SETTINGS_BUTTON:
-            text = c.decode()
-            if (text != SETTINGS_BUTTON_XML if mode == "project" else (SETTINGS_GEAR not in text or "m421.6,238.1" in text)):
-                errors.append(f"{SETTINGS_BUTTON}: not the Glass Settings button drawable")
-            else:
-                identical += 1
-        elif rel == COLORS:
-            if r.decode().count(TEAL_OLD) != 1 or c.decode() != r.decode().replace(TEAL_OLD, TEAL_NEW):
-                errors.append(f"{COLORS}: differs from SpotiDuck 1.2.9 by more than the Glass teal_200")
-            else:
-                identical += 1
-        elif rel == SETTINGS_LAYOUT:
-            expected = settings_button_layout_text(r.decode())
-            if mode == "apk":
-                ok = settings_button_layout_same(r.decode(), c.decode())
-            else:
-                ok = expected is not None and c.decode() == expected
-            if not ok:
-                errors.append(f"{SETTINGS_LAYOUT}: differs from SpotiDuck 1.2.9 by more than the Settings button placement")
-            else:
-                identical += 1
-        elif rel == "res/values/styles.xml":
-            expected = settings_glass_text(r.decode())
-            if expected is None or c.decode() != expected:
-                errors.append("res/values/styles.xml: differs from SpotiDuck 1.2.9 by more than the Glass Settings colours")
-            else:
-                identical += 1
-        elif rel == AI0:
-            check_ai0(r.decode(), c.decode(), errors)
-            identical += 1
-        elif rel == I51:
-            check_i51(r.decode(), c.decode(), errors)
-            identical += 1
-        elif rel == CSS:
-            check_css(r, c, errors)
-            identical += 1
         elif r != c:
             errors.append(f"{rel}: differs from SpotiDuck 1.2.9 (not an authorised M0 edit)")
         else:
@@ -621,8 +386,6 @@ def verify(mode, ref_root, cand_root, repo):
     for rel in ENGINE:
         if rel not in cand or norm(rel, ref[rel].read_bytes()) != strip_defaults(rel, cand[rel].read_bytes()):
             errors.append(f"ENGINE {rel}: not identical to SpotiDuck 1.2.9")
-    if SHELL_ASSET in cand:
-        check_shell(cand[SHELL_ASSET].read_bytes(), errors)
     check_native_smali(mode, cand, errors)
     if mode == "apk" and os.environ.get("MELODIX_APK"):
         check_native_apk(Path(os.environ["MELODIX_APK"]), errors)
