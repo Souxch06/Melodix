@@ -671,6 +671,15 @@ if ptap 'content-desc="Pause"'; then sleep 3; pdump
   adb logcat -d -s MelodixNativeUi:I | grep -q 'press play shown=' || pfail "the mini play/pause press was not shown at once (no press log)"
   grep -q 'content-desc="Lecture"' "$out/ui-player.xml" || pfail "the mini-player button did not follow the engine's paused state"
 else pfail "no Pause button on the mini-player while the engine reports playing"; fi
+# A title and an artist too long for the card: the text stays inside its column, never under the heart / play / next buttons.
+tour eval 'window.__mp.track="A very long track title that certainly does not fit on one line of the mini-player";window.__mp.artist="An artist with a very long name, a first featuring and a second featuring";1' > /dev/null; sleep 3; pdump
+adb exec-out screencap -p > "$out/native-player-mock-mini-long.png"
+tb=$(pbox "$out/ui-player.xml" 'text="A very long track title[^"]*"'); hb=$(pbox "$out/ui-player.xml" 'content-desc="J’aime"')
+if [ -n "$tb" ] && [ -n "$hb" ]; then read -r t1 t2 t3 t4 <<< "$tb"; read -r h1 h2 h3 h4 <<< "$hb"
+  echo "player mock: long title spans x=$t1..$t3, the heart starts at x=$h1" >> "$out/result.txt"
+  [ "$t3" -le "$h1" ] || pfail "a long title runs under the mini-player buttons (title ends at $t3, the heart starts at $h1)"
+else pfail "the long title or the mini heart was not found"; fi
+tour eval 'window.__mp.track="Mock Track";window.__mp.artist="Mock Artist";1' > /dev/null; sleep 3
 # Open the full player from the mini-player, then each control.
 if ptap 'text="Mock Track"'; then sleep 3; pdump; adb exec-out screencap -p > "$out/native-player-mock-full.png"
   for need in 'LECTURE EN COURS' 'content-desc="Progression"' 'content-desc="Aléatoire"' 'content-desc="Répéter"' 'content-desc="File d’attente"'; do
