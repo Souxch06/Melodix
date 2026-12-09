@@ -1068,7 +1068,7 @@ public final class MelodixNativeUi {
         return t;
     }
 
-    private void toast(String s) { android.widget.Toast.makeText(activity, s, android.widget.Toast.LENGTH_SHORT).show(); }
+    private void toast(String s) { android.util.Log.i("MelodixNativeUi", "toast " + s); android.widget.Toast.makeText(activity, s, android.widget.Toast.LENGTH_SHORT).show(); }
 
     private android.widget.Switch styledSwitch(boolean checked) {
         android.widget.Switch sw = new android.widget.Switch(activity);
@@ -2045,9 +2045,15 @@ public final class MelodixNativeUi {
     /** Runs a Platform call in the page and waits (up to 8 s) for its promise: ok with the value, or the engine's own error. */
     private void engineOp(final String expr, final OpDone cb) {
         final int tok = ++opToken;
+        android.util.Log.i("MelodixNativeUi", "engineOp call " + expr);
+        final OpDone raw = cb;
+        final OpDone logged = new OpDone() { @Override public void done(boolean ok, JSONObject r) {
+            android.util.Log.i("MelodixNativeUi", "engineOp result ok=" + ok + " " + (r == null ? "null" : r.toString()));
+            raw.done(ok, r);
+        } };
         js("(function(){window.__melRes=null;try{var P=window.Melodix.Platform;Promise.resolve(" + expr + ").then(function(v){window.__melRes=JSON.stringify({ok:1,v:v===undefined?null:v});},"
                 + "function(e){window.__melRes=JSON.stringify({ok:0,e:String(e&&e.message||e)});});}catch(e){window.__melRes=JSON.stringify({ok:0,e:String(e)});}return 'started';})()", null);
-        pollOp(tok, 0, cb);
+        pollOp(tok, 0, logged);
     }
 
     private void pollOp(final int tok, final int n, final OpDone cb) {
@@ -2073,6 +2079,7 @@ public final class MelodixNativeUi {
         if (uri.isEmpty()) return;
         js(CAPS_JS, new ValueCallback<String>() { @Override public void onReceiveValue(String v) {
             final JSONObject caps = parse(v);
+            android.util.Log.i("MelodixNativeUi", "caps " + v);
             if (caps == null || !sheetShown()) return;
             if ("titre".equals(kind) && caps.optBoolean("queueAdd")) {
                 sheetPanel.addView(sheetRow("list", "Ajouter à la file d\u2019attente", new Runnable() { @Override public void run() {

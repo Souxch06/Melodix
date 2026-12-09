@@ -3,6 +3,7 @@
 //   node devtools_tour.js state             -> JSON: url, shell status, Home sections, dock, mini-player
 //   node devtools_tour.js stack SELECTOR    -> JSON: every element painted at the centre of SELECTOR, top first,
 //                                              with position, z-index and the stacking context it belongs to
+//   node devtools_tour.js eval EXPRESSION   -> the value of the expression in the page (promises awaited); TEST USE ONLY
 //   node devtools_tour.js watch SECS [URL]  -> JSON: console messages, exceptions, failed or >=400 requests and
 //                                              navigations seen during SECS seconds (navigating to URL first if given)
 const [mode, arg, arg2] = process.argv.slice(2);
@@ -82,6 +83,7 @@ const STACK = `((sel) => {
     return;
   }
   const msg = mode === 'navigate' ? ['Page.navigate', { url: arg }]
+    : mode === 'eval' ? ['Runtime.evaluate', { expression: arg, returnByValue: true, awaitPromise: true }]
     : ['Runtime.evaluate', { expression: mode === 'stack' ? STACK : STATE, returnByValue: true }];
   ws.onopen = () => send(...msg);
   ws.onmessage = m => { const r = JSON.parse(m.data); if (r.id === 1) { console.log(r.result?.result?.value ?? JSON.stringify(r.result ?? r)); process.exit(0); } };

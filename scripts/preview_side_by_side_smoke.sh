@@ -551,6 +551,70 @@ adb exec-out uiautomator dump /dev/tty > "$out/ui-home-viewed.xml" 2>/dev/null |
 viewed_hits=$(grep -c 'text="Consultés récemment"' "$out/ui-home-viewed.xml" 2>/dev/null); viewed_hits=${viewed_hits:-0}
 echo "home viewed shelf: $viewed_hits" >> "$out/result.txt"
 [ "$viewed_hits" -ge 1 ] || { home_viewed_failed=1; echo "FAIL: home lacks the Consultés récemment shelf after opening detail pages" >> "$out/result.txt"; }
+# ---- Management actions: three separate validation classes (docs/native-ui/ENGINE_CAPABILITIES.md)
+#   A. API ABSENT   : the real signed-out page has no Spotify Platform: no management row may be offered (verified for real).
+#   B. MOCK PRESENT : a TEST-ONLY stand-in Platform is injected into the page to check Melodix's OWN wrapper (exact calls, Spotify's
+#                     refusal shown as a refusal, confirmation before a removal, timeout). It proves nothing about Spotify's real API.
+#   C. REAL API     : its signatures and behaviour need a signed-in account: NOT TESTABLE here, reported as such.
+mgmt_rows() { adb exec-out uiautomator dump /dev/tty > "$out/ui-mgmt.xml" 2>/dev/null || true
+  grep -oE 'content-desc="(Ajouter à la bibliothèque|Retirer de la bibliothèque|Suivre|Ne plus suivre|Retirer des titres aimés|Ajouter à la file d’attente|Ajouter à une playlist)"' "$out/ui-mgmt.xml" | wc -l | tr -d ' '; }
+press_card() { native_tap "Accueil"; sleep 3; adb exec-out uiautomator dump /dev/tty > "$out/ui-native.xml" 2>/dev/null || true
+  local cb; cb=$(grep -oE 'content-desc="Ouvrir (album|playlist|artiste) [^"]*"[^>]*bounds="\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' "$out/ui-native.xml" \
+    | grep -oE '\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' | tr '][,' '  ' | awk '{ cy = ($2 + $4) / 2; if (cy > 300 && cy < 1900) { print; exit } }')
+  [ -n "$cb" ] || return 1
+  read -r m1 n1 m2 n2 <<< "$cb"; adb shell input swipe $(( (m1 + m2) / 2 )) $(( (n1 + n2) / 2 )) $(( (m1 + m2) / 2 )) $(( (n1 + n2) / 2 )) 900; sleep 3; }
+mock_set() { tour eval "$1" > "$out/mock-eval.txt"; }
+MOCK_BASE='window.__mc=[];window.Melodix={Platform:{LibraryAPI:{contains:async(...u)=>{window.__mc.push(["contains",u]);return [__CONTAINS__]},add:async(o)=>{window.__mc.push(["add",o]);__ADD__},remove:async(o)=>{window.__mc.push(["remove",o]);return null}},PlaylistAPI:{add:async(...a)=>{window.__mc.push(["plAdd",a])}},RootlistAPI:{createPlaylist:async(n)=>{window.__mc.push(["create",n])}},PlayerAPI:{addToQueue:async(q)=>{window.__mc.push(["queue",q])}}}};1'
+mock_install() { mock_set "$(echo "$MOCK_BASE" | sed "s/__CONTAINS__/$1/; s/__ADD__/$2/")"; }
+mgmt_failed=0
+if press_card; then
+  a_rows=$(mgmt_rows); echo "management A (real page, Platform absent): management rows shown=$a_rows" >> "$out/result.txt"
+  adb exec-out screencap -p > "$out/native-mgmt-absent.png"
+  [ "$a_rows" = 0 ] || { mgmt_failed=1; echo "FAIL: management rows are offered although the Platform is absent" >> "$out/result.txt"; }
+  adb shell input keyevent 4; sleep 1
+  # B1: present, item not saved: the add is called with the exact parameters, success only after Spotify's (mock) answer
+  mock_install false 'return null'; adb logcat -c
+  if press_card; then
+    b_rows=$(mgmt_rows); echo "management B1 (MOCK present, not saved): rows shown=$b_rows" >> "$out/result.txt"
+    adb exec-out screencap -p > "$out/native-mgmt-mock.png"
+    if native_tap "Ajouter à la bibliothèque" || native_tap "Suivre"; then sleep 3; fi
+    calls=$(tour eval 'JSON.stringify(window.__mc)')
+    echo "management B1 calls seen by the mock: $calls" >> "$out/result.txt"
+    echo "$calls" | grep -qE '\["contains",\["spotify:(album|playlist|artist):[A-Za-z0-9]+"\]\]' && echo "$calls" | grep -qE '\["add",\{"uris":\["spotify:(album|playlist|artist):[A-Za-z0-9]+"\]\}\]' \
+      || { mgmt_failed=1; echo "FAIL: add/contains not called with the expected signature (uri string / {uris:[uri]})" >> "$out/result.txt"; }
+    adb logcat -d -s MelodixNativeUi:I | grep -E 'engineOp|toast' | tail -4 >> "$out/result.txt"
+    adb logcat -d -s MelodixNativeUi:I | grep -q 'toast Ajouté\|toast Ajout' || { mgmt_failed=1; echo "FAIL: no success feedback after the (mock) add resolved" >> "$out/result.txt"; }
+  else mgmt_failed=1; echo "FAIL: no card to open a menu on (management B1)" >> "$out/result.txt"; fi
+  # B2: Spotify refuses: the refusal is shown as such, never as a success
+  mock_install false 'throw new Error("mock refusal")'; adb logcat -c
+  if press_card; then
+    if native_tap "Ajouter à la bibliothèque" || native_tap "Suivre"; then sleep 3; fi
+    adb logcat -d -s MelodixNativeUi:I | grep -E 'engineOp result|toast' | tail -3 >> "$out/result.txt"
+    adb logcat -d -s MelodixNativeUi:I | grep -q 'toast Spotify a refusé : mock refusal' || { mgmt_failed=1; echo "FAIL: a refusal from Spotify is not shown as a refusal" >> "$out/result.txt"; }
+    ! adb logcat -d -s MelodixNativeUi:I | grep -q 'toast Ajouté' || { mgmt_failed=1; echo "FAIL: a refused add was reported as a success" >> "$out/result.txt"; }
+  fi
+  # B3: item already saved: removal asks for a confirmation, and nothing is removed before it
+  mock_install true 'return null'; adb logcat -c
+  if press_card; then
+    if native_tap "Retirer de la bibliothèque" || native_tap "Ne plus suivre"; then sleep 2; fi
+    adb exec-out uiautomator dump /dev/tty > "$out/ui-mgmt-confirm.xml" 2>/dev/null || true
+    adb exec-out screencap -p > "$out/native-mgmt-confirm.png"
+    grep -qE 'text="(Annuler|ANNULER)"' "$out/ui-mgmt-confirm.xml" || { mgmt_failed=1; echo "FAIL: removal shows no confirmation dialog" >> "$out/result.txt"; }
+    tour eval 'JSON.stringify(window.__mc)' | grep -q '"remove"' && { mgmt_failed=1; echo "FAIL: removal executed before the confirmation" >> "$out/result.txt"; }
+    tap_re 'Retirer|RETIRER' || true; sleep 3
+    calls=$(tour eval 'JSON.stringify(window.__mc)'); echo "management B3 calls after confirming: $calls" >> "$out/result.txt"
+    echo "$calls" | grep -qE '\["remove",\{"uris":\["spotify:(album|playlist|artist):[A-Za-z0-9]+"\]\}\]' || { mgmt_failed=1; echo "FAIL: confirmed removal not called with {uris:[uri]}" >> "$out/result.txt"; }
+  fi
+  # B4: Spotify never answers: no success, a timeout message after 8 s
+  mock_install false 'await new Promise(()=>{})'; adb logcat -c
+  if press_card; then
+    if native_tap "Ajouter à la bibliothèque" || native_tap "Suivre"; then sleep 12; fi
+    adb logcat -d -s MelodixNativeUi:I | grep -q 'toast Spotify a refusé : pas de réponse' || { mgmt_failed=1; echo "FAIL: no timeout message when Spotify does not answer" >> "$out/result.txt"; }
+    ! adb logcat -d -s MelodixNativeUi:I | grep -q 'toast Ajouté' || { mgmt_failed=1; echo "FAIL: a call without answer was reported as a success" >> "$out/result.txt"; }
+  fi
+  mock_set 'delete window.Melodix;delete window.__mc;1'
+else mgmt_failed=1; echo "FAIL: no card on the home to test management actions" >> "$out/result.txt"; fi
+echo "management C (REAL Spotify API with an account): NOT TESTABLE here, no Spotify account in CI" >> "$out/result.txt"
 if native_tap "Paramètres"; then sleep 5; adb exec-out screencap -p > "$out/native-settings.png"
   echo "native gear: $(adb shell dumpsys activity activities | grep -m1 -oE 'topResumedActivity[^}]*|mResumedActivity[^}]*')" >> "$out/result.txt"; fi
 # ---- Native layer vs web layer: is the SpotiDuck WebView really hidden on native screens? (claude/native-ui)
@@ -668,6 +732,7 @@ if [ "$d_lire" -lt 1 ]; then detail_failed=1; echo "FAIL: detail page shows no L
 [ "${search_home_failed:-0}" = 0 ] || fail "native search page without a query is empty"
 [ "${search_history_failed:-0}" = 0 ] || fail "native search history is missing"
 [ "${search_cache_failed:-0}" = 0 ] || fail "native search does not reopen a recent search from its saved results"
+[ "${mgmt_failed:-0}" = 0 ] || fail "management actions wrapper validation failed"
 [ "${library_tools_failed:-0}" = 0 ] || fail "library search/sort controls missing"
 [ "${home_viewed_failed:-0}" = 0 ] || fail "home viewed history missing"
 [ "${sheet_failed:-0}" = 0 ] || fail "native context menu does not work"
