@@ -1492,7 +1492,7 @@ public final class MelodixNativeUi {
         prev.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { act("window.actSkipBack&&window.actSkipBack()"); } });
         fullPlay = new PlayIcon(activity);
         fullPlay.setIconColor(0xff000000);
-        fullPlay.setBackground(round(TEXT, 32));
+        fullPlay.setBackground(round(TEXT, 36));
         fullPlay.setContentDescription("Lecture");
         fullPlay.setClickable(true);
         fullPlay.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { togglePlay(v); } });
@@ -1505,11 +1505,11 @@ public final class MelodixNativeUi {
         fullRepeat.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { toggleRepeat(v); } });
         for (View c : new View[] { fullShuffle, prev, fullPlay, next, fullRepeat, fullHeart, miniHeart, miniPlay }) pressFx(c);
         View[] row = { fullShuffle, prev, fullPlay, next, fullRepeat };
-        int[] side = { 48, 56, 64, 56, 48 };
+        int[] side = { 48, 56, 72, 56, 48 }; // the play button is the largest control, as in Spotify
         for (int k = 0; k < row.length; k++) {
             FrameLayout cell = new FrameLayout(activity);
             cell.addView(row[k], new FrameLayout.LayoutParams(dp(side[k]), dp(side[k]), Gravity.CENTER));
-            controls.addView(cell, new LinearLayout.LayoutParams(0, dp(64), 1f));
+            controls.addView(cell, new LinearLayout.LayoutParams(0, dp(72), 1f));
         }
         p.addView(controls, new LinearLayout.LayoutParams(-1, -2));
         return p;
