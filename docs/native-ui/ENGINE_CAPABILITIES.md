@@ -43,3 +43,20 @@ signatures come from the public documentation of Spotify's web Platform and are 
   engine and were not attempted.
 - The queue list is read from Spotify's `/queue` page (native rows); acting on its entries is limited to what the
   page offers.
+
+## 5. Validation status (what is really verified, and how)
+
+Three classes are kept apart in the smoke test (`scripts/preview_side_by_side_smoke.sh`, section "Management actions"):
+
+| Class | Meaning | Status |
+|---|---|---|
+| A. API absent | The real signed-out page has no `window.Melodix.Platform`: no management row may appear. | **Verified on API 34 and 36** (runs 48331459751 and 48333421624, both green): Réglages > Moteur SpotiDuck reports that Spotify's internal interface is not loaded and that no management action is offered. |
+| B. Mock present | A test-only stand-in Platform is injected into the page to check Melodix's own wrapper: exact calls (`contains(uri)`, `add/remove({uris:[uri]})`), a refusal shown as a refusal, a confirmation before a removal, an 8 s timeout. **It proves nothing about Spotify's real API.** | Added in commit 103b1172; result recorded below once its run is green. |
+| C. Real API | Existence of the functions in the loaded web player, their signatures, answers, errors and delays. | **NOT TESTABLE without a signed-in Spotify account.** Every signature in section 3 stays "unverified in this build". |
+
+Signatures with the least certainty (public documentation, not this build): the last parameter of
+`PlaylistAPI.add(playlistUri, [trackUri], {})` and any position parameter of `RootlistAPI.createPlaylist(name)`. If the real
+API rejects the call, Spotify's own error message is shown to the user ("Spotify a refusé : ..."); nothing is reported as done.
+
+No management action changes Melodix's own state ahead of Spotify: after a success the library is re-read from Spotify;
+after a refusal or a timeout nothing changes.
