@@ -32,6 +32,26 @@ public final class FilterTest {
         JSONObject onlyMusic = new JSONObject().put("t", "M").put("items", new JSONArray().put(item("/album/1", "A")));
         check(MelodixNativeUi.filterShelf(onlyMusic, "podcast") == null, "a shelf with nothing of the kind disappears");
         check(shelf.getJSONArray("items").length() == 4, "the filter does not modify the original shelf");
+
+        // search history
+        JSONArray h = new JSONArray().put("daft punk").put("queen").put("Abba");
+        JSONArray h2 = MelodixNativeUi.pushRecent(h, "Queen", 8);
+        check(h2.length() == 3 && h2.getString(0).equals("Queen") && h2.getString(1).equals("daft punk") && h2.getString(2).equals("Abba"), "a repeated query (any case) moves to the front without a duplicate");
+        check(MelodixNativeUi.pushRecent(h, "  ", 8) == h, "a blank query leaves the history untouched");
+        JSONArray full = new JSONArray();
+        for (int i = 0; i < 10; i++) full.put("q" + i);
+        JSONArray cut = MelodixNativeUi.pushRecent(full, "new", 8);
+        check(cut.length() == 8 && cut.getString(0).equals("new") && cut.getString(7).equals("q6"), "the history is cut to its maximum, oldest dropped");
+        check(MelodixNativeUi.pushRecent(null, "x", 8).length() == 1, "no history yet gives a one entry history");
+        check(h.length() == 3, "pushRecent does not modify its input");
+
+        // links and kinds
+        check(MelodixNativeUi.shareLink("/album/4aawyAB9vmqN3uQ7FjRGTy").equals("https://open.spotify.com/album/4aawyAB9vmqN3uQ7FjRGTy"), "an album page gives its public link");
+        check(MelodixNativeUi.shareLink("/track/abc123?si=zz").equals("https://open.spotify.com/track/abc123"), "the query string is dropped from a shared link");
+        check(MelodixNativeUi.shareLink("/search/queen").isEmpty() && MelodixNativeUi.shareLink("/collection/tracks").isEmpty() && MelodixNativeUi.shareLink(null).isEmpty(), "pages that are not an item give no link");
+        check(MelodixNativeUi.shareLink("/album/x\"><script>").isEmpty(), "a malformed path gives no link");
+        check(MelodixNativeUi.kindOf("/playlist/1").equals("playlist") && MelodixNativeUi.kindOf("/artist/1").equals("artiste") && MelodixNativeUi.kindOf("/track/1").equals("titre")
+                && MelodixNativeUi.kindOf("/show/1").equals("podcast") && MelodixNativeUi.kindOf("/x/1").isEmpty(), "kinds come from the Spotify path");
         System.exit(failures == 0 ? 0 : 1);
     }
 }

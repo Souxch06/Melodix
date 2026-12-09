@@ -275,6 +275,17 @@ native_tap() { # $1 = content-desc; taps the centre of the first native view car
   [ -n "$b" ] || { echo "native: '$1' not found" >> "$out/result.txt"; return 1; }
   read -r a1 b1 a2 b2 <<< "$b"; adb shell input tap $(( (a1 + a2) / 2 )) $(( (b1 + b2) / 2 ))
 }
+tap_text() { # taps the centre of the first native view whose text is exactly $1
+  adb exec-out uiautomator dump /dev/tty > "$out/ui-native.xml" 2>/dev/null || true
+  local b; b=$(grep -oE "text=\"$1\"[^>]*bounds=\"\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]" "$out/ui-native.xml" | head -1 | grep -oE '\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' | tr '][,' '  ')
+  [ -n "$b" ] || { echo "native: text '$1' not found" >> "$out/result.txt"; return 1; }
+  read -r a1 b1 a2 b2 <<< "$b"; adb shell input tap $(( (a1 + a2) / 2 )) $(( (b1 + b2) / 2 ))
+}
+# Opening time of a panel as measured by the app itself (tap to the next frame drawn), read from its own log line.
+rec_panel() { # $1 = panel name
+  local ms; ms=$(adb logcat -d -s MelodixNativeUi:I 2>/dev/null | grep -oE "panel $1 ms=[0-9]+" | tail -1 | grep -oE '[0-9]+$')
+  echo "$1 ${ms:-none}" >> "$out/panel-times.txt"
+}
 tour navigate https://open.spotify.com/ > /dev/null; sleep 25
 adb exec-out screencap -p > "$out/native-home.png"
 adb exec-out uiautomator dump /dev/tty > "$out/ui-native-home.xml" 2>/dev/null || true
@@ -286,7 +297,12 @@ for try in $(seq 1 12); do
   grep -q 'pas encore charg' "$out/ui-home-wait.xml" 2>/dev/null || break
   sleep 5
 done
+rec_panel home-skeleton; rec_panel home-cache; rec_panel home-live
 if native_tap "Rechercher"; then sleep 8; adb exec-out screencap -p > "$out/native-search.png"; echo "native tab Rechercher: url $(tour state | grep -oE '"url":"[^"]*"')" >> "$out/result.txt"; fi
+rec_panel tab-search
+# The search page without a query shows the hint (no history yet on a fresh install) or the user's own history.
+adb exec-out uiautomator dump /dev/tty > "$out/ui-native-search-home.xml" 2>/dev/null || true
+if grep -q 'Recherchez un titre\|Recherches récentes' "$out/ui-native-search-home.xml"; then echo "search home: hint or history shown" >> "$out/result.txt"; else search_home_failed=1; echo "FAIL: search page shows neither the hint nor the history" >> "$out/result.txt"; fi
 # Native search: type a real query into the native field; results must come from Spotify's own search page.
 dismiss_anr
 field_tap; sleep 3; field_tap; sleep 2  # second tap: focus the field if the first one only opened the layout
@@ -304,9 +320,23 @@ adb exec-out uiautomator dump /dev/tty > "$out/ui-native-search-queen.xml" 2>/de
 echo "native search queen texts (Queen): $(grep -c 'Queen' "$out/ui-native-search-queen.xml")" >> "$out/result.txt"
 echo "native search queen first texts: $(grep -oE 'text="[^"]{3,}"' "$out/ui-native-search-queen.xml" | head -4 | tr '\n' ' ')" >> "$out/result.txt"
 echo "native search queen log: $(grep -h 'MelodixNativeUi: search poll' "$out/logcat-all.txt" 2>/dev/null | tail -2 | tr '\n' ' ')" >> "$out/result.txt"
+# History and cache: clearing the field shows the user's real history; a recent search reopens its saved results at once
+# (no new wait for Spotify's page).
+native_tap "Effacer la recherche"; sleep 2
+adb exec-out uiautomator dump /dev/tty > "$out/ui-native-search-recents.xml" 2>/dev/null || true
+adb exec-out screencap -p > "$out/native-search-recents.png"
+h_head=$(grep -c 'Recherches récentes' "$out/ui-native-search-recents.xml"); h_dp=$(grep -c 'text="daft punk"' "$out/ui-native-search-recents.xml"); h_q=$(grep -c 'text="queen"' "$out/ui-native-search-recents.xml")
+echo "search history: header=$h_head daft-punk=$h_dp queen=$h_q" >> "$out/result.txt"
+if [ "$h_head" -lt 1 ] || [ "$h_dp" -lt 1 ] || [ "$h_q" -lt 1 ]; then search_history_failed=1; echo "FAIL: search history does not list the two searches just made" >> "$out/result.txt"; fi
+if tap_text "daft punk"; then sleep 2; adb exec-out uiautomator dump /dev/tty > "$out/ui-native-search-cached.xml" 2>/dev/null || true
+  adb exec-out screencap -p > "$out/native-search-cached.png"
+  c_hits=$(grep -c 'text="Daft Punk"' "$out/ui-native-search-cached.xml")
+  echo "search reopened from the saved results 2 s after the tap: Daft Punk rows=$c_hits" >> "$out/result.txt"
+  [ "$c_hits" -ge 1 ] || { search_cache_failed=1; echo "FAIL: a recent search did not reopen its saved results within 2 s" >> "$out/result.txt"; }
+else search_cache_failed=1; fi
 # Library: open the native Bibliothèque tab; rows must be Spotify's own library items (playlists, albums, artists).
 dismiss_anr
-if native_tap "Bibliothèque"; then sleep 16; adb exec-out screencap -p > "$out/native-library.png"; adb exec-out uiautomator dump /dev/tty > "$out/ui-native-library.xml" 2>/dev/null || true; echo "native library texts: $(grep -oE 'text="[^"]{3,}"' "$out/ui-native-library.xml" | head -6 | tr '\n' ' ')" >> "$out/result.txt"; fi
+if native_tap "Bibliothèque"; then rec_panel tab-library; sleep 16; adb exec-out screencap -p > "$out/native-library.png"; adb exec-out uiautomator dump /dev/tty > "$out/ui-native-library.xml" 2>/dev/null || true; echo "native library texts: $(grep -oE 'text="[^"]{3,}"' "$out/ui-native-library.xml" | head -6 | tr '\n' ' ')" >> "$out/result.txt"; fi
 # The CI emulator has no Spotify account, so there is no real library: the page must say so (not show another page's cards
 # or a loading placeholder forever). The filter's logic is covered by the JVM unit tests (native/test_native.sh); here only
 # the chips' presence and tap are checked.
@@ -324,10 +354,24 @@ echo "native library log: $(grep -h 'MelodixNativeUi' "$out/logcat-all.txt" 2>/d
 # check its real tracks are listed natively.
 dismiss_anr
 native_tap "Accueil"; sleep 3
+rec_panel tab-home
 adb exec-out uiautomator dump /dev/tty > "$out/ui-native.xml" 2>/dev/null || true
 rb=$(grep -oE 'content-desc="Ouvrir (album|playlist|artiste) [^"]*"[^>]*bounds="\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' "$out/ui-native.xml" \
   | grep -oE '\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' | tr '][,' '  ' | awk '{ cy = ($2 + $4) / 2; if (cy > 300 && cy < 1900) { print; exit } }')
-if [ -n "$rb" ]; then read -r a1 b1 a2 b2 <<< "$rb"; adb shell input tap $(( (a1 + a2) / 2 )) $(( (b1 + b2) / 2 )); else echo "detail: no album/playlist/artist card found on the native home" >> "$out/result.txt"; fi
+# Context menu: a long press on a card opens its menu (open, play, copy the link, share); Back closes it.
+if [ -n "$rb" ]; then read -r a1 b1 a2 b2 <<< "$rb"; lx=$(( (a1 + a2) / 2 )); ly=$(( (b1 + b2) / 2 ))
+  adb shell input swipe $lx $ly $lx $ly 900; sleep 2
+  adb exec-out uiautomator dump /dev/tty > "$out/ui-native-sheet.xml" 2>/dev/null || true
+  adb exec-out screencap -p > "$out/native-sheet.png"
+  rec_panel sheet
+  m_open=$(grep -c 'content-desc="Ouvrir"' "$out/ui-native-sheet.xml"); m_copy=$(grep -c 'content-desc="Copier le lien"' "$out/ui-native-sheet.xml"); m_share=$(grep -c 'content-desc="Partager"' "$out/ui-native-sheet.xml")
+  echo "context menu: open=$m_open copy=$m_copy share=$m_share" >> "$out/result.txt"
+  if [ "$m_open" -lt 1 ] || [ "$m_copy" -lt 1 ] || [ "$m_share" -lt 1 ]; then sheet_failed=1; echo "FAIL: long press on a card did not open its menu" >> "$out/result.txt"; fi
+  adb shell input keyevent 4; sleep 2
+  adb exec-out uiautomator dump /dev/tty > "$out/ui-native-sheet-closed.xml" 2>/dev/null || true
+  if [ "$(grep -c 'content-desc="Copier le lien"' "$out/ui-native-sheet-closed.xml")" != 0 ]; then sheet_failed=1; echo "FAIL: Back did not close the context menu" >> "$out/result.txt"; fi
+  adb shell input tap $lx $ly
+else sheet_failed=1; echo "FAIL: no card to open a context menu on" >> "$out/result.txt"; echo "detail: no album/playlist/artist card found on the native home" >> "$out/result.txt"; fi
 sleep 16
 adb exec-out screencap -p > "$out/native-detail.png"; adb exec-out uiautomator dump /dev/tty > "$out/ui-native-detail.xml" 2>/dev/null || true
 echo "native detail texts: $(grep -oE 'text="[^"]{3,}"' "$out/ui-native-detail.xml" | head -6 | tr '\n' ' ')" >> "$out/result.txt"
@@ -355,6 +399,10 @@ s_last=$(grep -c 'text="com.melodix.music.preview"' "$out/ui-native-settings-scr
 echo "settings scrolled: last row (À propos, package)=$s_last" >> "$out/result.txt"
 [ "$s_last" -ge 1 ] || { settings_scroll_failed=1; echo "FAIL: Paramètres does not scroll to its last row (À propos)" >> "$out/result.txt"; }
 adb shell input swipe 540 500 540 1800 300; sleep 1; adb shell input swipe 540 500 540 1800 300; sleep 2
+rec_panel settings
+acc=$(grep -c 'text="Compte Spotify"' "$out/ui-native-settings.xml"); acc_out=$(grep -c 'text="Non connecté"' "$out/ui-native-settings.xml")
+echo "settings account card: title=$acc state-not-connected=$acc_out" >> "$out/result.txt"
+if [ "$acc" -lt 1 ] || [ "$acc_out" -lt 1 ]; then account_failed=1; echo "FAIL: Paramètres account card missing or wrong state (the CI emulator has no Spotify account)" >> "$out/result.txt"; fi
 echo "native settings texts: $(grep -oE 'text="[^"]{3,}"' "$out/ui-native-settings.xml" | head -8 | tr '\n' ' ')" >> "$out/result.txt"
 echo "native settings has version row: $(grep -c 'text="Version"' "$out/ui-native-settings.xml") prefs link: $(grep -c 'Préférences du moteur' "$out/ui-native-settings.xml")" >> "$out/result.txt"
 echo "native settings canvas row: $(grep -c 'text="Canvas"' "$out/ui-native-settings.xml") state: $(grep -oE 'text="(Activé|Désactivé)[^"]*"' "$out/ui-native-settings.xml" | head -1)" >> "$out/result.txt"
@@ -381,6 +429,7 @@ done
 adb exec-out uiautomator dump /dev/tty > "$out/ui-after-restart-home.xml" 2>/dev/null || true
 restart_home=$(grep -c 'text="Accueil"' "$out/ui-after-restart-home.xml" 2>/dev/null)
 echo "native home after restart: accueil tab=${restart_home:-0}" >> "$out/result.txt"
+rec_panel home-cache
 if [ "${restart_home:-0}" -lt 1 ]; then restart_failed=1; echo "FAIL: native home not visible after an app restart" >> "$out/result.txt"; fi
 # The persisted engine flag is the proof: read it as root after the relaunch (the switch screen may not be reachable yet).
 restart_pref=$(adb shell "cat /data/data/com.melodix.music.preview/shared_prefs/*.xml 2>/dev/null" | tr -d '\r' | grep -o 'name="DisableCanvas"[^/]*' | head -1)
@@ -436,6 +485,14 @@ if [ -n "${MELODIX_PREVIEW_KEYSTORE_B64:-}" ]; then
 fi
 # Blocking content checks (recorded, then failed at the end): real search results, the Paramètres sections, a detail page.
 search_failed=0; settings_failed=0; detail_failed=0
+# Panels that only draw local data must open within 2.5 s of the tap (their time is the app's own measure, not a guess).
+panel_failed=0
+for need in tab-search tab-library tab-home settings sheet; do
+  ms=$(grep "^$need " "$out/panel-times.txt" 2>/dev/null | tail -1 | cut -d' ' -f2)
+  if ! [[ "${ms:-none}" =~ ^[0-9]+$ ]]; then panel_failed=1; echo "FAIL: panel $need was not measured" >> "$out/result.txt"
+  elif [ "$ms" -gt 2500 ]; then panel_failed=1; echo "FAIL: panel $need took ${ms} ms to open (limit 2500)" >> "$out/result.txt"; fi
+done
+echo "panel open times (ms): $(tr '\n' ',' < "$out/panel-times.txt" 2>/dev/null)" >> "$out/result.txt"
 dp_hits=$(grep -c 'text="Daft Punk"' "$out/ui-native-search-results.xml" 2>/dev/null); dp_hits=${dp_hits:-0}
 if [ "$dp_hits" -lt 1 ]; then search_failed=1; echo "FAIL: search for Daft Punk shows no Daft Punk row (stale or empty results)" >> "$out/result.txt"; else echo "search results: Daft Punk rows=$dp_hits" >> "$out/result.txt"; fi
 q_hits=$(grep -c 'text="Queen"' "$out/ui-native-search-queen.xml" 2>/dev/null); q_hits=${q_hits:-0}
@@ -446,6 +503,12 @@ if [ "$s_hits" -lt 1 ] || [ "$s_pref" -lt 1 ]; then settings_failed=1; echo "FAI
 d_lire=$(grep -c 'Lire' "$out/ui-native-detail.xml" 2>/dev/null); d_lire=${d_lire:-0}
 if [ "$d_lire" -lt 1 ]; then detail_failed=1; echo "FAIL: detail page shows no Lire button" >> "$out/result.txt"; else echo "detail page: Lire button present" >> "$out/result.txt"; fi
 [ "${search_failed:-0}" = 0 ] || fail "native search shows no result"
+[ "${search_home_failed:-0}" = 0 ] || fail "native search page without a query is empty"
+[ "${search_history_failed:-0}" = 0 ] || fail "native search history is missing"
+[ "${search_cache_failed:-0}" = 0 ] || fail "native search does not reopen a recent search from its saved results"
+[ "${sheet_failed:-0}" = 0 ] || fail "native context menu does not work"
+[ "${account_failed:-0}" = 0 ] || fail "native Paramètres account card is wrong"
+[ "${panel_failed:-0}" = 0 ] || fail "a native panel was not measured or opens too slowly"
 [ "${settings_failed:-0}" = 0 ] || fail "native Paramètres sections missing"
 [ "${detail_failed:-0}" = 0 ] || fail "native detail page missing its Lire button"
 [ "${settings_scroll_failed:-0}" = 0 ] || fail "native Paramètres does not scroll to its last row"

@@ -94,6 +94,33 @@ public final class MelodixNativeUi {
     private View fullThumb;
     private TextView fullElapsed, fullRemaining;
 
+    /** The query moved to the front of the history (case-insensitive, no duplicate), cut to max entries; blank queries are ignored. */
+    static JSONArray pushRecent(JSONArray recents, String q, int max) {
+        JSONArray out = new JSONArray();
+        String t = q == null ? "" : q.trim();
+        if (t.isEmpty()) return recents == null ? out : recents;
+        out.put(t);
+        for (int i = 0; recents != null && i < recents.length() && out.length() < max; i++) {
+            String r = recents.optString(i);
+            if (!r.isEmpty() && !r.equalsIgnoreCase(t)) out.put(r);
+        }
+        return out;
+    }
+
+    /** The public Spotify link of an item, from its page path; empty when the path is not an item page. */
+    static String shareLink(String href) {
+        if (href == null) return "";
+        String path = href.split("\\?")[0];
+        return path.matches("/(track|album|artist|playlist|show|episode)/[A-Za-z0-9]+") ? "https://open.spotify.com" + path : "";
+    }
+
+    /** What an item page is, from its path: album, playlist, artiste, titre, podcast; empty when unknown. */
+    static String kindOf(String href) {
+        if (href == null) return "";
+        return href.startsWith("/album/") ? "album" : href.startsWith("/playlist/") ? "playlist" : href.startsWith("/artist/") ? "artiste"
+                : href.startsWith("/track/") ? "titre" : (href.startsWith("/show/") || href.startsWith("/episode/")) ? "podcast" : "";
+    }
+
     private static String clock(double sec) {
         int t = (int) Math.max(0, Math.round(sec));
         return (t / 60) + ":" + (t % 60 < 10 ? "0" : "") + (t % 60);
@@ -129,6 +156,7 @@ public final class MelodixNativeUi {
     public static void attach(final Activity a) {
         android.util.Log.i("MelodixNativeUi", "attach");
         final MelodixNativeUi ui = new MelodixNativeUi(a);
+        ui.attachAt = android.os.SystemClock.uptimeMillis();
         a.getWindow().getDecorView().post(new Runnable() { @Override public void run() { ui.build(); ui.tick(); } });
         ui.interceptBack();
         // The native layer replaces SpotiDuck's top button from the first frame (it flashed before the first tick).
@@ -217,10 +245,13 @@ public final class MelodixNativeUi {
         settingsScroll.addView(settingsPane, new ScrollView.LayoutParams(-1, -2));
         settingsScroll.setVisibility(View.GONE);
         root.addView(settingsScroll, new FrameLayout.LayoutParams(-1, -1));
+        buildSheet();
+        root.addView(sheetLayer, new FrameLayout.LayoutParams(-1, -1)); // above every pane
         final View bottomView = bottom;
         root.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
             @Override public WindowInsets onApplyWindowInsets(View v, WindowInsets in) {
                 bottomView.setPadding(0, 0, 0, in.getSystemWindowInsetBottom());
+                navInset = in.getSystemWindowInsetBottom();
                 pageAreaTop(in.getSystemWindowInsetTop());
                 return in;
             }
@@ -244,6 +275,7 @@ public final class MelodixNativeUi {
         });
         String home = uiCache().getString("home", null);
         renderHome(home == null ? null : parse(home)); // last home at once; Spotify's live home replaces it on the next tick
+        panel(home == null ? "home-skeleton" : "home-cache", attachAt);
         // Diagnostic: real sizes after layout (logged for the CI evidence).
         root.post(new Runnable() { @Override public void run() {
             android.util.Log.i("MelodixNativeUi", "layout root=" + root.getWidth() + "x" + root.getHeight()
@@ -510,18 +542,20 @@ public final class MelodixNativeUi {
     }
 
     private void selectTab(String t) {
+        final long t0 = android.os.SystemClock.uptimeMillis();
         tab = t;
         android.util.Log.i("MelodixNativeUi", "selectTab resets detailOpen t=" + t);
         detailOpen = false; // a tab change leaves any open detail: back must not return to it
         detailFromSearch = false;
         detailFromHome = false;
         paintNav();
-        if (TAB_HOME.equals(t)) { navigate("/"); showWeb(false); }
-        else if (TAB_SEARCH.equals(t)) { showWeb(false); navigate("/search"); logSearchLayout("tab"); }
+        if (TAB_HOME.equals(t)) { if (!"/".equals(lastPath)) navigate("/"); showWeb(false); }
+        else if (TAB_SEARCH.equals(t)) { showWeb(false); if (!lastPath.startsWith("/search")) navigate("/search"); logSearchLayout("tab"); }
         else if (TAB_LIBRARY.equals(t)) { showWeb(false); loadLibrary(); }
         else { showWeb(true); }
         View shownPane = TAB_HOME.equals(t) ? (View) pageArea : TAB_SEARCH.equals(t) ? (View) searchPane : TAB_LIBRARY.equals(t) ? (View) libraryPane : null;
         if (shownPane != null && shownPane.getVisibility() == View.VISIBLE) { rest(libraryPane); enter(shownPane, 0f); }
+        panel("tab-" + t, t0);
     }
 
     /**
@@ -529,10 +563,23 @@ public final class MelodixNativeUi {
      * show=false : écran natif Melodix → WebView réellement masquée (GONE, pas recouverte), couche native affichée.
      * The WebView itself is never destroyed or paused: playback keeps running underneath.
      */
+    private TextView accountSub, accountBtn;
+
+    private void refreshAccount() {
+        if (accountSub == null) return;
+        JSONObject d = parse(lastHome);
+        boolean out = d != null && !d.optBoolean("user") && d.optBoolean("login");
+        boolean in = d != null && d.optBoolean("user");
+        accountSub.setText(in ? "Connect\u00e9" : out ? "Non connect\u00e9" : "\u00c9tat inconnu (accueil pas encore lu)");
+        accountBtn.setVisibility(out ? View.VISIBLE : View.GONE);
+    }
+
     private void showSettings(boolean show) {
-        if (show) settingsScroll.scrollTo(0, 0);
+        long t0 = android.os.SystemClock.uptimeMillis();
+        if (show) { settingsScroll.scrollTo(0, 0); refreshAccount(); }
         settingsScroll.setVisibility(show ? View.VISIBLE : View.GONE);
         if (show) enter(settingsScroll, dp(40)); else rest(settingsScroll);
+        if (show) panel("settings", t0);
     }
 
     // Native settings: only what is real here (app identity read from the system) and the existing SpotiDuck preferences screen.
@@ -553,6 +600,39 @@ public final class MelodixNativeUi {
         LinearLayout.LayoutParams barl = new LinearLayout.LayoutParams(-1, dp(56));
         barl.leftMargin = -dp(10); // the arrow's own padding lines it up with the rows
         p.addView(bar, barl);
+        // Account: the real state read from Spotify's page (signed in or not) and the real login action.
+        LinearLayout card = new LinearLayout(activity);
+        card.setGravity(Gravity.CENTER_VERTICAL);
+        card.setBackground(round(0xff1f1f1f, 8));
+        card.setPadding(dp(12), dp(12), dp(12), dp(12));
+        FrameLayout avatar = new FrameLayout(activity);
+        avatar.setBackground(round(0xff2a2a2a, 24));
+        ToolIcon who = new ToolIcon(activity, "user");
+        who.setClickable(false);
+        avatar.addView(who, new FrameLayout.LayoutParams(dp(48), dp(48)));
+        card.addView(avatar, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        LinearLayout acol = new LinearLayout(activity);
+        acol.setOrientation(LinearLayout.VERTICAL);
+        acol.setPadding(dp(12), 0, dp(8), 0);
+        acol.addView(text("Compte Spotify", 16, TEXT, true));
+        accountSub = text("", 13, SUBDUED, false);
+        acol.addView(accountSub);
+        card.addView(acol, new LinearLayout.LayoutParams(0, -2, 1f));
+        accountBtn = text("Se connecter", 14, 0xff000000, true);
+        accountBtn.setGravity(Gravity.CENTER);
+        accountBtn.setBackground(round(TEXT, 20));
+        accountBtn.setPadding(dp(16), dp(8), dp(16), dp(8));
+        accountBtn.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
+            showSettings(false);
+            loginRequested = true;
+            showWeb(true); // the official Spotify login page, in the WebView
+            js("(function(){var b=document.querySelector('[data-testid=\"login-button\"]');if(b)b.click();})()", null);
+        } });
+        card.addView(accountBtn);
+        LinearLayout.LayoutParams cardl = new LinearLayout.LayoutParams(-1, -2);
+        cardl.topMargin = dp(8); cardl.bottomMargin = dp(8);
+        p.addView(card, cardl);
+        refreshAccount();
         String version;
         try {
             version = activity.getPackageManager().getPackageInfo(activity.getPackageName(), 0).versionName;
@@ -913,9 +993,7 @@ public final class MelodixNativeUi {
         clear.setContentDescription("Effacer la recherche");
         clear.setVisibility(View.GONE);
         clear.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
-            searchInput.setText("");
-            clearBox(searchResults);
-            searchStatus.setText("Recherchez un titre, un artiste, un album ou une playlist.");
+            searchInput.setText(""); // the text watcher shows the search home (history or hint)
         } });
         field.addView(clear, new LinearLayout.LayoutParams(dp(44), -1));
         searchInput.addTextChangedListener(new android.text.TextWatcher() {
@@ -924,7 +1002,8 @@ public final class MelodixNativeUi {
             @Override public void afterTextChanged(android.text.Editable e) {
                 clear.setVisibility(e.length() > 0 ? View.VISIBLE : View.GONE);
                 main.removeCallbacks(typedSearch);
-                if (e.toString().trim().length() >= 2) main.postDelayed(typedSearch, 450);
+                if (e.toString().trim().isEmpty()) { lastQuery = ""; showSearchHome(); }
+                else if (e.toString().trim().length() >= 2) main.postDelayed(typedSearch, 450);
             }
         });
         LinearLayout.LayoutParams fl = new LinearLayout.LayoutParams(-1, dp(48));
@@ -941,6 +1020,7 @@ public final class MelodixNativeUi {
         sc.setVerticalScrollBarEnabled(false);
         sc.addView(searchResults, new ScrollView.LayoutParams(-1, -2));
         p.addView(sc, new LinearLayout.LayoutParams(-1, 0, 1f));
+        showSearchHome();
         return p;
     }
 
@@ -958,6 +1038,10 @@ public final class MelodixNativeUi {
         if (q.length() >= 2 && !q.equals(lastQuery)) runSearch(q);
     } };
     private String lastQuery = "";
+    private JSONArray recents = new JSONArray();
+    private JSONObject searchCache = new JSONObject();
+    private boolean searchFromCache;
+    private String searchCachedKey = "";
     private String searchStaleKey = "";
     private boolean searchStaleReady, searchFailed;
 
@@ -976,13 +1060,15 @@ public final class MelodixNativeUi {
         searchStaleReady = false;
         logSearchLayout("submit");
         final int tok = ++searchToken;
-        clearBox(searchResults);
-        searchStatus.setText("Recherche \u00ab " + q + " \u00bb\u2026");
+        openedAt = android.os.SystemClock.uptimeMillis();
+        JSONArray cached = searchCache.optJSONArray(q.toLowerCase());
+        searchFromCache = cached != null && cached.length() > 0;
+        searchCachedKey = searchFromCache ? cached.toString() : "";
         // Spotify's own search box: open /search, type the query with the page's input events, press Enter.
         // (Changing the URL alone did not re-render Spotify's results.)
         navigate("/search");
-        skeleton(searchResults);
-        openedAt = android.os.SystemClock.uptimeMillis();
+        if (searchFromCache) { renderSearch(cached); searchStatus.setText(""); shown("search-cache"); } // the last results at once, refreshed below
+        else { clearBox(searchResults); searchStatus.setText("Recherche \u00ab " + q + " \u00bb\u2026"); skeleton(searchResults); }
         // What the page shows right now is not a result of this query: remember it, and reject it while Spotify's URL already changed
         // but its content did not. (JS calls run in order: this read happens before the navigation below.)
         js(SEARCH_JS, new ValueCallback<String>() { @Override public void onReceiveValue(String v) {
@@ -1025,9 +1111,16 @@ public final class MelodixNativeUi {
                 try { mine = o != null && java.net.URLDecoder.decode(o.optString("path"), "UTF-8").toLowerCase().contains(q.toLowerCase()); }
                 catch (Exception e) { mine = false; }
                 if (!searchStaleReady) { main.postDelayed(new Runnable() { @Override public void run() { pollSearch(tok, q, n); } }, 100); return; }
-                if (mine && a != null && a.length() > 0 && !fingerprint(o).equals(searchStaleKey)) { renderSearch(a); shown("search"); searchStatus.setText(""); return; }
+                if (mine && a != null && a.length() > 0 && !fingerprint(o).equals(searchStaleKey)) {
+                    String key = a.toString();
+                    saveSearch(q, a);
+                    if (!searchFromCache || !key.equals(searchCachedKey)) { renderSearch(a); shown("search"); }
+                    searchFromCache = false;
+                    searchStatus.setText("");
+                    return;
+                }
                 if (n < 64) main.postDelayed(new Runnable() { @Override public void run() { pollSearch(tok, q, n + 1); } }, 250);
-                else { searchFailed = true; searchStatus.setText("Aucun r\u00e9sultat Spotify pour \u00ab " + q + " \u00bb (d\u00e9lai d\u00e9pass\u00e9)."); }
+                else if (!searchFromCache) { searchFailed = true; searchStatus.setText("Aucun r\u00e9sultat Spotify pour \u00ab " + q + " \u00bb (d\u00e9lai d\u00e9pass\u00e9)."); }
             }
         });
     }
@@ -1040,6 +1133,76 @@ public final class MelodixNativeUi {
     }
 
     private void renderSearch(JSONArray a) { renderRows(searchResults, a); }
+
+    /** The search page without a query: the user's own recent searches (each opens its cached results at once), or the hint. */
+    private void showSearchHome() {
+        clearBox(searchResults);
+        ++searchToken; // a search still running must not paint over this page
+        if (recents.length() == 0) { searchStatus.setText("Recherchez un titre, un artiste, un album ou une playlist."); return; }
+        searchStatus.setText("");
+        TextView h = text("Recherches r\u00e9centes", 18, TEXT, true);
+        h.setPadding(0, dp(8), 0, dp(8));
+        searchResults.addView(h);
+        for (int i = 0; i < recents.length(); i++) {
+            final String q = recents.optString(i);
+            LinearLayout row = new LinearLayout(activity);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            ToolIcon ic = new ToolIcon(activity, "history");
+            ic.setClickable(false);
+            row.addView(ic, new LinearLayout.LayoutParams(dp(40), dp(40)));
+            TextView t = text(q, 16, TEXT, false);
+            t.setPadding(dp(8), 0, 0, 0);
+            row.addView(t, new LinearLayout.LayoutParams(0, -2, 1f));
+            ToolIcon x = new ToolIcon(activity, "close");
+            x.setContentDescription("Retirer " + q);
+            x.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
+                JSONArray keep = new JSONArray();
+                for (int j = 0; j < recents.length(); j++) if (!recents.optString(j).equalsIgnoreCase(q)) keep.put(recents.optString(j));
+                recents = keep;
+                persistSearch();
+                showSearchHome();
+            } });
+            row.addView(x, new LinearLayout.LayoutParams(dp(40), dp(40)));
+            row.setClickable(true);
+            row.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
+                searchInput.setText(q);
+                searchInput.setSelection(q.length());
+                runSearch(q);
+            } });
+            pressFx(row);
+            searchResults.addView(row, new LinearLayout.LayoutParams(-1, dp(48)));
+        }
+        TextView clearAll = text("Effacer l\u2019historique", 14, SUBDUED, true);
+        clearAll.setGravity(Gravity.CENTER);
+        clearAll.setPadding(0, dp(20), 0, dp(20));
+        clearAll.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
+            recents = new JSONArray();
+            searchCache = new JSONObject();
+            persistSearch();
+            showSearchHome();
+        } });
+        searchResults.addView(clearAll, new LinearLayout.LayoutParams(-1, -2));
+    }
+
+    private void persistSearch() {
+        saveCache("recent", recents.toString());
+        saveCache("sres", searchCache.toString());
+    }
+
+    /** Remembers a search that really returned rows: its query joins the history, its rows are kept for an instant reopening. */
+    private void saveSearch(String q, JSONArray rows) {
+        recents = pushRecent(recents, q, 8);
+        JSONObject keep = new JSONObject();
+        try {
+            for (int i = 0; i < recents.length(); i++) {
+                String k = recents.optString(i).toLowerCase();
+                JSONArray r = k.equals(q.toLowerCase()) ? rows : searchCache.optJSONArray(k);
+                if (r != null) keep.put(k, r);
+            }
+        } catch (Exception ignored) { }
+        searchCache = keep;
+        persistSearch();
+    }
 
     private void renderRows(LinearLayout box, JSONArray a) { renderRows(box, a, true, false); }
 
@@ -1082,7 +1245,11 @@ public final class MelodixNativeUi {
             cp.leftMargin = noCover && !numbered ? 0 : dp(12);
             row.addView(col, cp);
             row.setClickable(true);
-            row.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { openDetail(href); } });
+            final boolean playsHere = numbered && detailOpen;
+            row.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
+                if (href.startsWith("/track/")) playTrack(href, playsHere); else openDetail(href);
+            } });
+            attachMenu(row, r.optString("t"), r.optString("s"), r.optString("i"), href);
             pressFx(row);
             box.addView(row, new LinearLayout.LayoutParams(-1, -2));
             stagger(row, i);
@@ -1111,7 +1278,7 @@ public final class MelodixNativeUi {
         ToolIcon refresh = new ToolIcon(activity, "refresh");
         refresh.setContentDescription("Actualiser");
         refresh.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
-            if (detailOpen && !detailHref.isEmpty()) openDetail(detailHref); else loadLibrary();
+            if (detailOpen && !detailHref.isEmpty()) openDetail(detailHref); else loadLibrary(true);
         } });
         head.addView(refresh, new LinearLayout.LayoutParams(dp(44), dp(44)));
         p.addView(head);
@@ -1181,6 +1348,7 @@ public final class MelodixNativeUi {
             card.addView(t, tp);
             card.addView(text(r.optString("s"), 12, SUBDUED, false));
             card.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { openDetail(r.optString("h")); } });
+            attachMenu(card, r.optString("t"), r.optString("s"), r.optString("i"), r.optString("h"));
             pressFx(card);
             LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(0, -2, 1f);
             if (i % 2 == 0) cp.rightMargin = dp(12);
@@ -1194,6 +1362,162 @@ public final class MelodixNativeUi {
     private static void clearBox(ViewGroup box) {
         for (int i = 0; i < box.getChildCount(); i++) box.getChildAt(i).clearAnimation();
         box.removeAllViews();
+    }
+
+    // ---------------------------------------------------------------- context menu (long press on a card or a row)
+    private FrameLayout sheetLayer;
+    private LinearLayout sheetPanel;
+    private View sheetScrim;
+    private int navInset;
+
+    private void buildSheet() {
+        sheetLayer = new FrameLayout(activity);
+        sheetLayer.setVisibility(View.GONE);
+        sheetScrim = new View(activity);
+        sheetScrim.setBackgroundColor(0x99000000);
+        sheetScrim.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { hideSheet(); } });
+        sheetLayer.addView(sheetScrim, new FrameLayout.LayoutParams(-1, -1));
+        sheetPanel = new LinearLayout(activity);
+        sheetPanel.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(0xff282828);
+        float r = dp(16);
+        bg.setCornerRadii(new float[] { r, r, r, r, 0, 0, 0, 0 });
+        sheetPanel.setBackground(bg);
+        sheetPanel.setClickable(true);
+        sheetLayer.addView(sheetPanel, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
+    }
+
+    private boolean sheetShown() { return sheetLayer != null && sheetLayer.getVisibility() == View.VISIBLE; }
+
+    private void hideSheet() {
+        if (!sheetShown()) return;
+        sheetPanel.animate().cancel();
+        sheetScrim.animate().alpha(0f).setDuration(150).start();
+        sheetPanel.animate().translationY(sheetPanel.getHeight()).setDuration(180).withEndAction(new Runnable() {
+            @Override public void run() { sheetLayer.setVisibility(View.GONE); }
+        }).start();
+    }
+
+    private View sheetRow(String icon, final String label, final Runnable action) {
+        LinearLayout row = new LinearLayout(activity);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setMinimumHeight(dp(56));
+        ToolIcon ic = new ToolIcon(activity, icon);
+        ic.setClickable(false);
+        row.addView(ic, new LinearLayout.LayoutParams(dp(40), dp(40)));
+        TextView t = text(label, 16, TEXT, false);
+        t.setPadding(dp(16), 0, 0, 0);
+        row.addView(t, new LinearLayout.LayoutParams(0, -2, 1f));
+        row.setContentDescription(label);
+        row.setClickable(true);
+        row.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
+            v.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY);
+            action.run();
+        } });
+        pressFx(row);
+        return row;
+    }
+
+    /** Long press on an item: its menu (open, play, copy the link, share). Only items with a real Spotify page get one. */
+    private void attachMenu(View v, final String title, final String sub, final String cover, final String href) {
+        if (shareLink(href).isEmpty()) return;
+        v.setOnLongClickListener(new View.OnLongClickListener() { @Override public boolean onLongClick(View l) {
+            l.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+            showSheet(title, sub, cover, href);
+            return true;
+        } });
+    }
+
+    private void showSheet(final String title, String sub, String cover, final String href) {
+        final long t0 = android.os.SystemClock.uptimeMillis();
+        final String kind = kindOf(href);
+        final String link = shareLink(href);
+        clearBox(sheetPanel);
+        sheetPanel.setPadding(dp(16), dp(16), dp(16), dp(8) + navInset);
+        LinearLayout head = new LinearLayout(activity);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        ImageView art = new ImageView(activity);
+        art.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        art.setBackground(round(SURFACE, 4));
+        clip(art, "artiste".equals(kind) ? 28 : 4);
+        load(art, cover, 56);
+        head.addView(art, new LinearLayout.LayoutParams(dp(56), dp(56)));
+        LinearLayout col = new LinearLayout(activity);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(dp(12), 0, 0, 0);
+        col.addView(text(title, 16, TEXT, true));
+        String subline = (sub == null || sub.isEmpty()) ? kind : sub;
+        if (!subline.isEmpty()) col.addView(text(subline, 13, SUBDUED, false));
+        head.addView(col, new LinearLayout.LayoutParams(0, -2, 1f));
+        sheetPanel.addView(head, new LinearLayout.LayoutParams(-1, -2));
+        View divider = new View(activity);
+        divider.setBackgroundColor(0x33ffffff);
+        LinearLayout.LayoutParams dl = new LinearLayout.LayoutParams(-1, dp(1));
+        dl.topMargin = dp(12); dl.bottomMargin = dp(4);
+        sheetPanel.addView(divider, dl);
+        sheetPanel.addView(sheetRow("open", "Ouvrir", new Runnable() { @Override public void run() {
+            hideSheet();
+            if ("titre".equals(kind)) open(href); else openDetail(href);
+        } }));
+        if ("titre".equals(kind) || "album".equals(kind) || "playlist".equals(kind) || "artiste".equals(kind)) {
+            sheetPanel.addView(sheetRow("play", "Lire", new Runnable() { @Override public void run() {
+                hideSheet();
+                if ("titre".equals(kind)) playTrack(href, false); else { playAfterRender = true; openDetail(href); }
+            } }));
+        }
+        sheetPanel.addView(sheetRow("link", "Copier le lien", new Runnable() { @Override public void run() {
+            hideSheet();
+            android.content.ClipboardManager cm = (android.content.ClipboardManager) activity.getSystemService(Context.CLIPBOARD_SERVICE);
+            if (cm != null) cm.setPrimaryClip(android.content.ClipData.newPlainText(title, link));
+            android.widget.Toast.makeText(activity, "Lien copi\u00e9", android.widget.Toast.LENGTH_SHORT).show();
+        } }));
+        sheetPanel.addView(sheetRow("share", "Partager", new Runnable() { @Override public void run() {
+            hideSheet();
+            Intent send = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, link).putExtra(Intent.EXTRA_SUBJECT, title);
+            activity.startActivity(Intent.createChooser(send, "Partager"));
+        } }));
+        sheetPanel.animate().cancel();
+        sheetScrim.animate().cancel();
+        sheetLayer.setVisibility(View.VISIBLE);
+        sheetScrim.setAlpha(0f);
+        sheetScrim.animate().alpha(1f).setDuration(150).start();
+        sheetPanel.setTranslationY(dp(400));
+        sheetPanel.animate().translationY(0f).setDuration(220).setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
+        panel("sheet", t0);
+    }
+
+    // ---------------------------------------------------------------- playing a track from a list
+    private int playToken;
+    private boolean playAfterRender;
+    private static final String ROW_PLAY_JS = "(function(h){var a=document.querySelector('main a[href^=\"'+h+'\"]');if(!a)return 'norow';"
+            + "var r=a.closest('[data-testid=tracklist-row]')||a.closest('[role=row]');if(!r)return 'norow';"
+            + "r.dispatchEvent(new MouseEvent('dblclick',{bubbles:true,cancelable:true,view:window}));return 'ok';})(__H__)";
+    private static final String TRACK_PAGE_PLAY_JS = "(function(h){if(location.pathname!==h)return 'wrongpage';"
+            + "var b=document.querySelector('[data-testid=play-button]');if(b){b.click();return 'ok';}return 'no-play-button';})(__H__)";
+
+    /** Tapping a track plays it through Spotify's own page (same engine as every play button); the list stays on screen. */
+    private void playTrack(final String href, boolean inDetail) {
+        final int tok = ++playToken;
+        final String h = href.split("\\?")[0];
+        if (inDetail) {
+            js(ROW_PLAY_JS.replace("__H__", JSONObject.quote(h)), new ValueCallback<String>() { @Override public void onReceiveValue(String v) {
+                if (tok != playToken) return;
+                if (v == null || !v.contains("\"ok\"")) { navigate(h); clickPlay(tok, h, 0); }
+            } });
+        } else { navigate(h); clickPlay(tok, h, 0); }
+    }
+
+    private void clickPlay(final int tok, final String h, final int n) {
+        js(TRACK_PAGE_PLAY_JS.replace("__H__", JSONObject.quote(h)), new ValueCallback<String>() { @Override public void onReceiveValue(String v) {
+            if (tok != playToken) return;
+            if (v != null && v.contains("\"ok\"")) {
+                // The hidden page is now the track's: bring back the page the open list was read from.
+                if (detailOpen && detailHref != null && !detailHref.isEmpty()) main.postDelayed(new Runnable() { @Override public void run() { if (tok == playToken) navigate(detailHref); } }, 900);
+                return;
+            }
+            if (n < 40) main.postDelayed(new Runnable() { @Override public void run() { clickPlay(tok, h, n + 1); } }, 250);
+        } });
     }
 
     private void skeleton(LinearLayout box) {
@@ -1230,6 +1554,10 @@ public final class MelodixNativeUi {
         try {
             String lib = uiCache().getString("library", null);
             if (lib != null) libItems = new JSONArray(lib);
+            String rc = uiCache().getString("recent", null);
+            if (rc != null) recents = new JSONArray(rc);
+            String sc = uiCache().getString("sres", null);
+            if (sc != null) searchCache = new JSONObject(sc);
             String det = uiCache().getString("details", null);
             if (det != null) {
                 JSONObject all = new JSONObject(det);
@@ -1283,7 +1611,12 @@ public final class MelodixNativeUi {
         libraryStatus.setText(shown.length() == 0 ? "Aucun élément de ce type dans votre bibliothèque." : "");
     }
 
-    private void loadLibrary() {
+    private long libFetchedAt;
+
+    private void loadLibrary() { loadLibrary(false); }
+
+    /** force=false: a list read less than 45 s ago is only shown again, no new navigation of Spotify's page. */
+    private void loadLibrary(boolean force) {
         android.util.Log.i("MelodixNativeUi", "loadLibrary resets detailOpen");
         detailOpen = false;
         final int tok = ++libToken;
@@ -1297,8 +1630,8 @@ public final class MelodixNativeUi {
         if (libItems != null) renderLibrary();
         else if (signedOut()) libraryStatus.setText("Connectez-vous \u00e0 Spotify pour voir votre biblioth\u00e8que (\u00ab Se connecter \u00bb sur l\u2019accueil).");
         else skeleton(libraryRows);
-        navigate("/collection");
-        pollLibrary(tok, 0);
+        boolean fresh = !force && libItems != null && android.os.SystemClock.uptimeMillis() - libFetchedAt < 45000;
+        if (!fresh) { navigate("/collection"); pollLibrary(tok, 0); }
     }
 
     private void pollLibrary(final int tok, final int n) {
@@ -1307,7 +1640,8 @@ public final class MelodixNativeUi {
                 if (tok != libToken) return;
                 JSONObject o = parse(v);
                 JSONArray a = o == null ? null : o.optJSONArray("items");
-                if (a != null && a.length() > 0) { if (libItems == null || !a.toString().equals(libItems.toString())) { libItems = a; saveCache("library", a.toString()); renderLibrary(); } return; }
+                if (a != null && a.length() > 0) { libFetchedAt = android.os.SystemClock.uptimeMillis();
+                    if (libItems == null || !a.toString().equals(libItems.toString())) { libItems = a; saveCache("library", a.toString()); renderLibrary(); } return; }
                 if (n < 64) main.postDelayed(new Runnable() { @Override public void run() { pollLibrary(tok, n + 1); } }, 250);
                 else if (libItems == null && !signedOut()) libraryStatus.setText("Votre biblioth\u00e8que est vide ou n\u2019est pas encore charg\u00e9e. Connectez-vous \u00e0 Spotify (\u00ab Se connecter \u00bb sur l\u2019accueil), puis actualisez.");
             }
@@ -1317,6 +1651,7 @@ public final class MelodixNativeUi {
     // Playlist / album detail, native: Spotify's own page is loaded in the hidden WebView and its real tracks are read.
     private boolean handleBack() {
         android.util.Log.i("MelodixNativeUi", "handleBack detailOpen=" + detailOpen);
+        if (sheetShown()) { hideSheet(); return true; }
         if (fullPane.getVisibility() == View.VISIBLE) { showFull(false); return true; }
         if (settingsScroll.getVisibility() == View.VISIBLE) { showSettings(false); return true; }
         if (detailOpen) {
@@ -1389,6 +1724,10 @@ public final class MelodixNativeUi {
                     if (before == null || !before.toString().equals(o.toString())) saveDetails();
                     // Shown from the cache already and unchanged: no second render (no flicker).
                     if (before == null || !before.toString().equals(o.toString()) || libraryRows.getChildCount() == 0) renderDetail(o, a);
+                    if (playAfterRender) {
+                        playAfterRender = false;
+                        js("(function(){var b=document.querySelector('[data-testid=play-button]');if(b){b.click();return 'ok';}return 'no-play-button';})()", null);
+                    }
                     return;
                 }
                 if (n < 64) main.postDelayed(new Runnable() { @Override public void run() { pollDetail(tok, href, n + 1); } }, 250);
@@ -1400,6 +1739,20 @@ public final class MelodixNativeUi {
     private String detailStaleKey = "";
     private boolean detailStaleReady;
     private long openedAt;
+    private long attachAt;
+    private boolean homeLiveLogged;
+
+    /** Logs the time from t0 to the next frame drawn after a panel was opened (what the user perceives of the opening itself). */
+    private void panel(final String name, final long t0) {
+        final android.view.ViewTreeObserver vto = root.getViewTreeObserver();
+        vto.addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener() {
+            @Override public boolean onPreDraw() {
+                if (vto.isAlive()) vto.removeOnPreDrawListener(this);
+                android.util.Log.i("MelodixNativeUi", "panel " + name + " ms=" + (android.os.SystemClock.uptimeMillis() - t0));
+                return true;
+            }
+        });
+    }
     private void shown(String what) { android.util.Log.i("MelodixNativeUi", "shown " + what + " ms=" + (android.os.SystemClock.uptimeMillis() - openedAt)); }
 
     private final java.util.HashMap<String, JSONObject> detailCache = new java.util.HashMap<String, JSONObject>();
@@ -1527,6 +1880,11 @@ public final class MelodixNativeUi {
             + "return JSON.stringify({path:location.pathname,items:out});})()";
 
     private void tick() {
+        if (libraryPane != null && libraryPane.getVisibility() == View.VISIBLE && TAB_LIBRARY.equals(tab) && !detailOpen && libItems != null
+                && !signedOut() && android.os.SystemClock.uptimeMillis() - libFetchedAt > 60000) {
+            libFetchedAt = android.os.SystemClock.uptimeMillis();
+            pollLibrary(libToken, 0);
+        }
         js(STATE_JS, new ValueCallback<String>() {
             @Override public void onReceiveValue(String v) {
                 JSONObject s = parse(v);
@@ -1568,7 +1926,10 @@ public final class MelodixNativeUi {
                 @Override public void onReceiveValue(String v) {
                     if (v != null && !v.equals(lastHome)) {
                         JSONObject d = parse(v);
-                        if (d != null && d.optJSONArray("shelves") != null && d.optJSONArray("shelves").length() > 0) saveCache("home", v);
+                        if (d != null && d.optJSONArray("shelves") != null && d.optJSONArray("shelves").length() > 0) {
+                            saveCache("home", v);
+                            if (!homeLiveLogged) { homeLiveLogged = true; android.util.Log.i("MelodixNativeUi", "panel home-live ms=" + (android.os.SystemClock.uptimeMillis() - attachAt)); }
+                        }
                         lastHome = v; renderHome(d);
                     }
                 }
@@ -1585,8 +1946,50 @@ public final class MelodixNativeUi {
     }
 
     // ---------------------------------------------------------------- Home
+    /** Grey placeholder shelves, pulsing, while the real home is not read yet (no cache): no fake content, only the shapes. */
+    private void homeSkeleton() {
+        for (int k = 0; k < 2; k++) {
+            LinearLayout shelf = new LinearLayout(activity);
+            shelf.setOrientation(LinearLayout.VERTICAL);
+            View title = new View(activity);
+            title.setBackground(round(0xff2a2a2a, 4));
+            LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(dp(150), dp(20));
+            tl.leftMargin = dp(16); tl.topMargin = dp(28); tl.bottomMargin = dp(12);
+            shelf.addView(title, tl);
+            LinearLayout row = new LinearLayout(activity);
+            row.setPadding(dp(16), 0, 0, 0);
+            for (int i = 0; i < 3; i++) {
+                LinearLayout card = new LinearLayout(activity);
+                card.setOrientation(LinearLayout.VERTICAL);
+                View art = new View(activity);
+                art.setBackground(round(0xff2a2a2a, 6));
+                card.addView(art, new LinearLayout.LayoutParams(dp(150), dp(150)));
+                View l1 = new View(activity);
+                l1.setBackground(round(0xff2a2a2a, 4));
+                LinearLayout.LayoutParams p1 = new LinearLayout.LayoutParams(dp(110), dp(12));
+                p1.topMargin = dp(10);
+                card.addView(l1, p1);
+                View l2 = new View(activity);
+                l2.setBackground(round(0xff242424, 4));
+                LinearLayout.LayoutParams p2 = new LinearLayout.LayoutParams(dp(80), dp(10));
+                p2.topMargin = dp(8);
+                card.addView(l2, p2);
+                LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(-2, -2);
+                cp.rightMargin = dp(12);
+                row.addView(card, cp);
+            }
+            shelf.addView(row);
+            android.view.animation.AlphaAnimation pulse = new android.view.animation.AlphaAnimation(1f, 0.4f);
+            pulse.setDuration(700);
+            pulse.setRepeatMode(android.view.animation.Animation.REVERSE);
+            pulse.setRepeatCount(android.view.animation.Animation.INFINITE);
+            shelf.startAnimation(pulse);
+            homeContent.addView(shelf);
+        }
+    }
+
     private void renderHome(JSONObject d) {
-        homeContent.removeAllViews();
+        clearBox(homeContent);
         int h = Calendar.getInstance().get(Calendar.HOUR_OF_DAY);
         LinearLayout head = new LinearLayout(activity);
         head.setGravity(Gravity.CENTER_VERTICAL);
@@ -1603,7 +2006,7 @@ public final class MelodixNativeUi {
         });
         head.addView(gear, new LinearLayout.LayoutParams(dp(48), dp(48)));
         homeContent.addView(head);
-        if (d == null) { homeContent.addView(empty("Chargement de l’accueil Spotify…")); return; }
+        if (d == null) { homeSkeleton(); return; }
         if (!d.optBoolean("user") && d.optBoolean("login")) {
             TextView b = text("Se connecter", 15, 0xff000000, true);
             b.setGravity(Gravity.CENTER);
@@ -1623,7 +2026,11 @@ public final class MelodixNativeUi {
         JSONArray quick = d.optJSONArray("quick");
         if (quick != null && quick.length() > 0) homeContent.addView(quickGrid(quick));
         JSONArray shelves = d.optJSONArray("shelves");
-        if (shelves == null || shelves.length() == 0) { homeContent.addView(empty("Le contenu Spotify de l’accueil n’est pas encore chargé.")); return; }
+        if (shelves == null || shelves.length() == 0) {
+            homeSkeleton();
+            if (android.os.SystemClock.uptimeMillis() - attachAt > 25000) homeContent.addView(empty("Le contenu Spotify de l\u2019accueil n\u2019est toujours pas charg\u00e9. V\u00e9rifiez la connexion."));
+            return;
+        }
         homeContent.addView(homeChips(), 1);
         int shown = 0;
         for (int i = 0; i < shelves.length(); i++) {
@@ -1710,6 +2117,7 @@ public final class MelodixNativeUi {
             tile.addView(t, new LinearLayout.LayoutParams(0, -2, 1f));
             load(art, p.optString("i"), 56);
             tile.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { openNative(p.optString("h")); } });
+            attachMenu(tile, p.optString("t"), "Playlist", p.optString("i"), p.optString("h"));
             pressFx(tile);
             LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(0, -1, 1f);
             if (i % 2 == 0) tp.rightMargin = dp(8);
@@ -1760,6 +2168,7 @@ public final class MelodixNativeUi {
             String hk = it.optString("h");
             card.setContentDescription("Ouvrir " + (hk.startsWith("/album/") ? "album" : hk.startsWith("/playlist/") ? "playlist" : hk.startsWith("/artist/") ? "artiste"
                     : hk.startsWith("/track/") ? "titre" : "contenu") + " " + it.optString("t"));
+            attachMenu(card, it.optString("t"), it.optString("s"), it.optString("i"), hk);
             pressFx(card);
             LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(-2, -2);
             cp.rightMargin = dp(12);
@@ -1774,7 +2183,7 @@ public final class MelodixNativeUi {
     // Albums, playlists and artists open in the native detail; a track page has no native detail yet, so it stays on Spotify's page.
     private void openNative(String href) {
         if (href == null || href.isEmpty()) return;
-        if (href.startsWith("/track/")) { open(href); return; }
+        if (href.startsWith("/track/")) { playTrack(href, false); return; }
         openDetail(href);
     }
 
@@ -1845,7 +2254,38 @@ public final class MelodixNativeUi {
         @Override protected void onDraw(Canvas c) {
             float w = getWidth(), h = getHeight(), s = Math.min(w, h) * 0.5f, cx = w / 2f, cy = h / 2f;
             p.setStrokeWidth(s * 0.16f);
-            if ("grid".equals(kind)) {
+            if ("history".equals(kind)) {
+                c.drawCircle(cx, cy, s * 0.85f, p);
+                c.drawLine(cx, cy, cx, cy - s * 0.5f, p);
+                c.drawLine(cx, cy, cx + s * 0.4f, cy + s * 0.25f, p);
+            } else if ("close".equals(kind)) {
+                c.drawLine(cx - s * 0.45f, cy - s * 0.45f, cx + s * 0.45f, cy + s * 0.45f, p);
+                c.drawLine(cx - s * 0.45f, cy + s * 0.45f, cx + s * 0.45f, cy - s * 0.45f, p);
+            } else if ("open".equals(kind)) {
+                c.drawLine(cx - s * 0.5f, cy + s * 0.5f, cx + s * 0.5f, cy - s * 0.5f, p);
+                c.drawLine(cx + s * 0.5f, cy - s * 0.5f, cx + s * 0.5f, cy + s * 0.05f, p);
+                c.drawLine(cx + s * 0.5f, cy - s * 0.5f, cx - s * 0.05f, cy - s * 0.5f, p);
+            } else if ("play".equals(kind)) {
+                Path t = new Path();
+                t.moveTo(cx - s * 0.4f, cy - s * 0.6f); t.lineTo(cx + s * 0.6f, cy); t.lineTo(cx - s * 0.4f, cy + s * 0.6f); t.close();
+                c.drawPath(t, p);
+            } else if ("link".equals(kind)) {
+                c.drawRoundRect(new RectF(cx - s * 0.95f, cy - s * 0.35f, cx + s * 0.1f, cy + s * 0.35f), s * 0.35f, s * 0.35f, p);
+                c.drawRoundRect(new RectF(cx - s * 0.1f, cy - s * 0.35f, cx + s * 0.95f, cy + s * 0.35f), s * 0.35f, s * 0.35f, p);
+            } else if ("share".equals(kind)) {
+                float r = s * 0.22f;
+                c.drawLine(cx - s * 0.55f, cy, cx + s * 0.5f, cy - s * 0.55f, p);
+                c.drawLine(cx - s * 0.55f, cy, cx + s * 0.5f, cy + s * 0.55f, p);
+                p.setStyle(Paint.Style.FILL);
+                c.drawCircle(cx - s * 0.55f, cy, r, p);
+                c.drawCircle(cx + s * 0.5f, cy - s * 0.55f, r, p);
+                c.drawCircle(cx + s * 0.5f, cy + s * 0.55f, r, p);
+                p.setStyle(Paint.Style.STROKE);
+            } else if ("user".equals(kind)) {
+                c.drawCircle(cx, cy - s * 0.35f, s * 0.38f, p);
+                android.graphics.RectF arc = new android.graphics.RectF(cx - s * 0.75f, cy + s * 0.15f, cx + s * 0.75f, cy + s * 1.4f);
+                c.drawArc(arc, 200, 140, false, p);
+            } else if ("grid".equals(kind)) {
                 float g = s * 0.42f, gap = s * 0.16f;
                 for (int i = 0; i < 2; i++) for (int j = 0; j < 2; j++) {
                     float x0 = cx - g - gap / 2 + i * (g + gap), y0 = cy - g - gap / 2 + j * (g + gap);
