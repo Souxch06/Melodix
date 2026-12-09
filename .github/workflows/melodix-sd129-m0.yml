@@ -64,13 +64,17 @@ jobs:
           # The APK uses this build from the reviewed source; the verifier checks it defines com/melodix/nativeui classes only.
           echo "MELODIX_NATIVE_DEX=$RUNNER_TEMP/native.dex" >> "$GITHUB_ENV"
       - name: Native UI unit tests (library and home filters, plain JVM)
-        run: bash melodix-sd129/native/test_native.sh "$RUNNER_TEMP/native-tools" | tee "$RUNNER_TEMP/evidence/native-unit-tests.txt"
+        run: |
+          set -euo pipefail
+          bash melodix-sd129/native/test_native.sh "$RUNNER_TEMP/native-tools" | tee "$RUNNER_TEMP/evidence/native-unit-tests.txt"
       - name: Verifier mutation tests (real M0 accepted, forbidden changes rejected)
         run: |
           set -euo pipefail
           python3 melodix-sd129/test_m0.py "$RUNNER_TEMP/pristine" "$GITHUB_WORKSPACE" | tee "$RUNNER_TEMP/evidence/test_m0.txt"
       - name: Smoke liveness tests (no emulator)
-        run: bash tests/preview_liveness.test.sh | tee "$RUNNER_TEMP/evidence/liveness-tests.txt"
+        run: |
+          set -euo pipefail
+          bash tests/preview_liveness.test.sh | tee "$RUNNER_TEMP/evidence/liveness-tests.txt"
       - name: Reference build of the unmodified 1.2.9 engine
         run: |
           set -euo pipefail

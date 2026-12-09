@@ -46,7 +46,7 @@ FAKE_PID= FAKE_ACT=1 alive "$pkg" cold-45s > /dev/null && bad "alive: no process
 FAKE_PID=123 FAKE_ACT=0 alive "$pkg" cold-10s > /dev/null && bad "alive: no activity must fail" || ok "alive: process without activity fails"
 
 # Wiring: every stop the script requests is preceded by its marker, and every checkpoint runs check_alive.
-req=$(grep -c 'am force-stop \$pkg' "$smoke"); mk=$(grep -c 'EXPECTED_STOP \$pkg' "$smoke")
+req=$(grep -cE 'am force-stop "?\$pkg"?' "$smoke"); mk=$(grep -c 'EXPECTED_STOP \$pkg' "$smoke")
 [ "$req" = "$mk" ] && ok "every script force-stop has its EXPECTED_STOP marker ($req)" || bad "force-stop $req vs markers $mk"
 grep -q 'check_alive "\$1"' "$smoke" && ok "each probe checkpoint checks liveness" || bad "probe does not check liveness"
 bash -n "$smoke" && ok "smoke script syntax" || bad "smoke script syntax"
