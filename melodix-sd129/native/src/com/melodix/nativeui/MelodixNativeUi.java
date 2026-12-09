@@ -235,6 +235,7 @@ public final class MelodixNativeUi {
         if (searchPane != null) searchPane.setPadding(dp(16), top + dp(8), dp(16), 0);
         if (libraryPane != null) libraryPane.setPadding(dp(16), top + dp(8), dp(16), 0);
         if (settingsPane != null) settingsPane.setPadding(dp(16), top + dp(8), dp(16), dp(24));
+        if (fullPane != null) fullPane.setPadding(dp(24), top + dp(8), dp(24), dp(32));
     }
 
     private TextView text(String s, float sp, int color, boolean bold) {
@@ -537,26 +538,50 @@ public final class MelodixNativeUi {
     private LinearLayout buildFullPane() {
         LinearLayout p = new LinearLayout(activity);
         p.setOrientation(LinearLayout.VERTICAL);
-        p.setBackgroundColor(BG);
-        p.setPadding(dp(16), dp(8), dp(16), dp(24));
-        TextView down = text("\u2304", 30, TEXT, true);
+        p.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[] { 0xff404040, BG }));
+        p.setPadding(dp(24), dp(8), dp(24), dp(32));
+        p.setClickable(true); // touches stay on the player, they do not reach the screen under it
+        LinearLayout header = new LinearLayout(activity);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        TextView down = text("\u2304", 28, TEXT, true);
+        down.setGravity(Gravity.CENTER);
         down.setContentDescription("R\u00e9duire le lecteur");
         down.setClickable(true);
         down.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { showFull(false); } });
-        p.addView(down, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        header.addView(down, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        TextView caption = text("LECTURE EN COURS", 11, TEXT, true);
+        caption.setGravity(Gravity.CENTER);
+        caption.setLetterSpacing(0.1f);
+        header.addView(caption, new LinearLayout.LayoutParams(0, -2, 1f));
+        header.addView(new View(activity), new LinearLayout.LayoutParams(dp(48), dp(48)));
+        p.addView(header, new LinearLayout.LayoutParams(-1, -2));
         fullArt = new ImageView(activity);
         fullArt.setScaleType(ImageView.ScaleType.CENTER_CROP);
         fullArt.setBackground(round(SURFACE, 8));
         clip(fullArt, 8);
         LinearLayout.LayoutParams al = new LinearLayout.LayoutParams(-1, dp(320));
-        al.topMargin = dp(16);
+        al.topMargin = dp(32);
         p.addView(fullArt, al);
-        fullTitle = text("", 22, TEXT, true);
+        // Square cover, as wide as the player.
+        fullArt.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+            @Override public void onLayoutChange(View v, int l, int t, int r, int b, int ol, int ot, int or, int ob) {
+                int w = r - l;
+                ViewGroup.LayoutParams lp = v.getLayoutParams();
+                if (w > 0 && lp.height != w) { lp.height = w; v.post(new Runnable() { @Override public void run() { fullArt.requestLayout(); } }); }
+            }
+        });
+        fullTitle = text("", 24, TEXT, true);
+        fullTitle.setSingleLine(true);
+        fullTitle.setEllipsize(TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(-1, -2);
-        tl.topMargin = dp(24);
+        tl.topMargin = dp(32);
         p.addView(fullTitle, tl);
-        fullArtist = text("", 15, SUBDUED, false);
-        p.addView(fullArtist);
+        fullArtist = text("", 16, SUBDUED, false);
+        fullArtist.setSingleLine(true);
+        fullArtist.setEllipsize(TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams arl = new LinearLayout.LayoutParams(-1, -2);
+        arl.topMargin = dp(4);
+        p.addView(fullArtist, arl);
         FrameLayout track = new FrameLayout(activity);
         track.setBackgroundColor(0x4dffffff);
         fullProgress = new View(activity);
@@ -586,10 +611,14 @@ public final class MelodixNativeUi {
         prev.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { js("window.actSkipBack&&window.actSkipBack()", null); } });
         controls.addView(prev, new LinearLayout.LayoutParams(dp(64), dp(64)));
         fullPlay = new PlayIcon(activity);
+        fullPlay.setIconColor(0xff000000);
+        fullPlay.setBackground(round(TEXT, 36));
         fullPlay.setContentDescription("Lecture");
         fullPlay.setClickable(true);
         fullPlay.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { js("window.actPlayPause&&window.actPlayPause(null)", null); } });
-        controls.addView(fullPlay, new LinearLayout.LayoutParams(dp(72), dp(72)));
+        LinearLayout.LayoutParams fpl = new LinearLayout.LayoutParams(dp(72), dp(72));
+        fpl.leftMargin = dp(24); fpl.rightMargin = dp(24);
+        controls.addView(fullPlay, fpl);
         NextIcon next = new NextIcon(activity);
         next.setContentDescription("Suivant");
         next.setClickable(true);
@@ -1275,6 +1304,7 @@ public final class MelodixNativeUi {
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         private boolean playing;
         PlayIcon(Context c) { super(c); p.setColor(TEXT); }
+        void setIconColor(int color) { p.setColor(color); invalidate(); }
         void setPlaying(boolean b) { if (b != playing) { playing = b; invalidate(); } }
         @Override protected void onDraw(Canvas c) {
             float w = getWidth(), h = getHeight(), s = Math.min(w, h) * 0.5f, x = (w - s) / 2, y = (h - s) / 2;
