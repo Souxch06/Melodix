@@ -471,15 +471,24 @@ public final class MelodixNativeUi {
         // flag (AppSingleton.S) and persists the preference; its state is read from that same flag.
         final TextView canvas = text("", 13, SUBDUED, false);
         final LinearLayout canvasRow = (LinearLayout) settingsRow("Canvas", "", null);
-        canvasRow.setClickable(true);
-        canvasRow.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
+        // The switch only shows the engine flag; the whole line is the control (no state of its own).
+        final android.widget.Switch sw = new android.widget.Switch(activity);
+        sw.setClickable(false);
+        sw.setFocusable(false);
+        sw.setChecked(!canvasDisabled());
+        LinearLayout canvasLine = new LinearLayout(activity);
+        canvasLine.setGravity(Gravity.CENTER_VERTICAL);
+        canvasLine.addView(canvasRow, new LinearLayout.LayoutParams(0, -2, 1f));
+        canvasLine.addView(sw);
+        canvasLine.setClickable(true);
+        canvasLine.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
             boolean on = canvasDisabled();
             js("window.AndBridge&&window.AndBridge.setCanvasDisabled(" + (!on) + ")", null);
-            main.postDelayed(new Runnable() { @Override public void run() { canvas.setText(canvasLabel()); } }, 600);
+            main.postDelayed(new Runnable() { @Override public void run() { canvas.setText(canvasLabel()); sw.setChecked(!canvasDisabled()); } }, 600);
         } });
         canvas.setText(canvasLabel());
         canvasRow.addView(canvas);
-        p.addView(canvasRow);
+        p.addView(canvasLine);
         p.addView(settingsRow("Pr\u00e9f\u00e9rences du moteur", "Proxy, bloqueur de publicit\u00e9s, lecture automatique, veille, langue", new View.OnClickListener() {
             @Override public void onClick(View v) {
                 activity.startActivity(new Intent().setClassName(activity, "com.melodix.music.SettingsActivity"));
