@@ -360,6 +360,7 @@ if tap_text "Daft Punk"; then
   grep -qE 'text="Artiste · [0-9]+ titres?"' "$out/ui-native-artist.xml" || { artist_failed=1; echo "FAIL: the artist page does not say it is an artist page with its track count" >> "$out/result.txt"; }
   adb shell input keyevent 4; sleep 2
 else artist_failed=1; echo "FAIL: no Daft Punk artist row to open" >> "$out/result.txt"; fi
+adb logcat -c
 if tap_re '([^"]* · )?Playlist'; then
   for i in $(seq 1 20); do adb exec-out uiautomator dump /dev/tty > "$out/ui-native-playlist.xml" 2>/dev/null || true; grep -q 'content-desc="Lire"' "$out/ui-native-playlist.xml" && break; sleep 2; done
   # the header comes from the card at once (no waiting on Spotify's page); then the tracks are read: wait for them
@@ -381,6 +382,12 @@ if tap_re '([^"]* · )?Playlist'; then
   [ "$(grep -c 'content-desc="Lire"' "$out/ui-native-playlist.xml")" -ge 1 ] || { playlist_failed=1; echo "FAIL: a playlist opened from the search results shows no play button" >> "$out/result.txt"; }
   if adb shell dumpsys input_method 2>/dev/null | grep -q 'mInputShown=true'; then adb shell input keyevent 4; sleep 1; fi
   adb shell input keyevent 4; sleep 2
+  # FIRST visit (never opened before in this run): the header at once, then the full read from Spotify. Both are measured and recorded;
+  # the full read depends on Spotify's answer, so it is reported, not used as a pass/fail threshold.
+  fv_prov=$(adb logcat -d -s MelodixNativeUi:I 2>/dev/null | grep -oE 'detail provisional ms=[0-9]+' | head -1 | grep -oE '[0-9]+$')
+  fv_full=$(adb logcat -d -s MelodixNativeUi:I 2>/dev/null | grep -oE 'shown detail ms=[0-9]+' | head -1 | grep -oE '[0-9]+$')
+  echo "first visit of a playlist (never opened in this run): header shown at ${fv_prov:-none} ms, full page (tracks) shown at ${fv_full:-none} ms, network-dependent, recorded not gated" >> "$out/result.txt"
+  [ -n "$fv_prov" ] || { playlist_failed=1; echo "FAIL: a first visit showed no header at once" >> "$out/result.txt"; }
   # the same playlist again: its tracks come from the saved copy at once, no waiting on Spotify's page
   adb logcat -c
   if tap_re '([^"]* · )?Playlist'; then sleep 3
@@ -647,6 +654,8 @@ if press_card; then
   mock_set 'delete window.Melodix;delete window.__mc;1'
 else mgmt_failed=1; echo "FAIL: no card on the home to test management actions" >> "$out/result.txt"; fi
 echo "management C (REAL Spotify API with an account): NOT TESTABLE here, no Spotify account in CI" >> "$out/result.txt"
+# ---- A real track with real engine data needs a signed-in account and audio: NOT TESTABLE in CI. Stated, not faked.
+echo "player with a REAL track (real title, real duration, real audio): NOT TESTABLE here (no account, no audio). Only the MOCK engine below is exercised." >> "$out/result.txt"
 # ---- Player wiring against a TEST-ONLY MOCK ENGINE (clearly not Spotify, not SpotiDuck's audio):
 # (a 100000 s track: the progress bar then barely moves, so uiautomator can reach an idle screen to dump; a short track keeps the
 # UI changing and makes every dump fail) a stand-in for what the engine exposes to the page (window.track/artist/cover/playing, the progress input, the shuffle/repeat/favourite
@@ -740,10 +749,25 @@ if ptap 'text="Mock Track"'; then sleep 3; pdump; adb exec-out screencap -p > "$
   if ptap 'content-desc="File d’attente"'; then sleep 5; pdump
     grep -q 'LECTURE EN COURS' "$out/ui-player.xml" && pfail "the queue button left the full player open"
     tour state | grep -qE '"url":"[^"]*/queue' || pfail "the queue button did not navigate to /queue"
+    # What the queue screen shows: real rows read from Spotify's /queue page, or an explicit state. A skeleton that never ends is a failure.
+    qstate=""
+    for i in $(seq 1 20); do pdump
+      if grep -qE 'text="[^"]+ · [^"]+"' "$out/ui-player.xml" || grep -qE 'content-desc="Ouvrir (titre|album|playlist|artiste) ' "$out/ui-player.xml"; then qstate="rows"; break; fi
+      if grep -qE 'Contenu non lu depuis Spotify|Aucun titre lisible|Aucun élément' "$out/ui-player.xml"; then qstate="state"; break; fi
+      sleep 3
+    done
+    adb exec-out screencap -p > "$out/native-queue.png"
+    echo "queue screen: ${qstate:-skeleton-still-showing-after-60s} (rows = real items read from Spotify; state = honest message)" >> "$out/result.txt"
+    [ -n "$qstate" ] || pfail "the queue screen stayed on its loading placeholders for 60 s"
+    echo "queue: acting on its rows is NOT TESTABLE here (no signed-in queue; tap-to-play of queue rows is not exercised)" >> "$out/result.txt"
   else pfail "queue button not tappable"; fi
 else pfail "tapping the mini-player did not open the full player"; fi
 tour navigate https://open.spotify.com/ > /dev/null; sleep 12
 echo "player (MOCK engine) interactions: $([ "$player_failed" = 0 ] && echo passed || echo FAILED). Real audio and real engine state: NOT TESTABLE here." >> "$out/result.txt"
+# "Titres likés" is a real entry only for a connected account: signed out there must be none (no invented row).
+liked_signed_out=$(grep -c 'text="Titres likés"' "$out/ui-native-library-state.xml" 2>/dev/null); liked_signed_out=${liked_signed_out:-0}
+echo "titres likés: shown signed out=$liked_signed_out (must be 0); shown for a connected account: NOT TESTABLE here" >> "$out/result.txt"
+[ "$liked_signed_out" = 0 ] || { lib_mock_failed=1; echo "FAIL: 'Titres likés' is shown while signed out (an invented entry)" >> "$out/result.txt"; }
 # ---- Connected library against TEST-ONLY MOCK ROWS: rows shaped like the ones Spotify's page lists for a signed-in user
 # (aria-labelledby="listrow-title-spotify:KIND:ID"), injected into the page the native library reads. Proves the native reading,
 # filters, sort, local search, empty state, menu and restart persistence. It proves nothing about Spotify's real library data.
@@ -813,6 +837,19 @@ for pn in tab-search tab-library tab-home settings; do
   { [ -n "$cold" ] && [ "$cold" -le 500 ]; } || { perf_failed=1; echo "FAIL: panel $pn cold opening ${cold:-none} ms (test threshold 500 ms)" >> "$out/result.txt"; }
 done
 cat "$out/perf.txt" >> "$out/result.txt"
+# ---- Icon and splash evidence: the captures of this run must show the GREEN Melodix art (no pink). Pixel counts, recorded.
+python3 -c "import PIL" 2>/dev/null || python3 -m pip install --quiet pillow >/dev/null 2>&1 || true
+python3 - "$out" <<'PY' >> "$out/result.txt" 2>&1 || true
+import glob, os, sys
+from PIL import Image
+out = sys.argv[1]
+def green(path):
+    im = Image.open(path).convert("RGB"); w, h = im.size; px = im.load()
+    n = sum(1 for y in range(0, h, 3) for x in range(0, w, 3) if px[x, y][1] > px[x, y][0] + 60 and px[x, y][1] > px[x, y][2] + 30 and px[x, y][1] > 120)
+    return n
+for f in sorted(glob.glob(os.path.join(out, "splash-*.png"))) + [os.path.join(out, "branding-appinfo.png")]:
+    if os.path.exists(f): print(f"visual {os.path.basename(f)}: green logo pixels (sampled) = {green(f)}")
+PY
 echo "perf thresholds are test limits (warm P95 250 ms, cold 500 ms); the observed values are the lines above. Pages never seen before depend on Spotify's own answer and are not in this table." >> "$out/result.txt"
 echo "library (MOCK rows) checks: $([ "$lib_mock_failed" = 0 ] && echo passed || echo FAILED). Real library data: NOT TESTABLE here." >> "$out/result.txt"
 if native_tap "Paramètres"; then sleep 5; adb exec-out screencap -p > "$out/native-settings.png"
