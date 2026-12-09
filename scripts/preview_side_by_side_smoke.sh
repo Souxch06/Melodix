@@ -546,8 +546,9 @@ layout_pass() { # $1 = label of the screen configuration
       layout_full_failed=1; echo "FAIL: full player ($lab) geometry: overlap, overflow or chevron under the status bar" >> "$out/result.txt"; fi
   fi
   mplay=$(bounds_of "$lm" 'content-desc="Lecture"'); mnext=$(bounds_of "$lm" 'content-desc="Suivant"'); mart=$(bounds_of "$lm" 'content-desc="Pochette du titre"'); nav=$(bounds_of "$lm" 'text="Accueil"')
-  echo "layout $lab mini: cover=${mart:-none} play=${mplay:-none} next=${mnext:-none} nav tab=${nav:-none}" >> "$out/result.txt"
-  if [ -z "$mplay" ] || [ -z "$mnext" ] || [ -z "$mart" ] || [ -z "$nav" ]; then layout_mini_failed=1; echo "FAIL: mini player ($lab) is missing a control" >> "$out/result.txt"
+  local mheart; mheart=$(bounds_of "$lm" 'content-desc="J’aime"')
+  echo "layout $lab mini: cover=${mart:-none} heart=${mheart:-none} play=${mplay:-none} next=${mnext:-none} nav tab=${nav:-none}" >> "$out/result.txt"
+  if [ -z "$mplay" ] || [ -z "$mnext" ] || [ -z "$mart" ] || [ -z "$nav" ] || [ -z "$mheart" ]; then layout_mini_failed=1; echo "FAIL: mini player ($lab) is missing a control" >> "$out/result.txt"
   elif [ "${mplay##* }" -gt "${nav%% *}" ]; then layout_mini_failed=1; echo "FAIL: mini player ($lab) overlaps the bottom bar" >> "$out/result.txt"; fi
 }
 layout_pass default

@@ -62,6 +62,26 @@ public final class FilterTest {
         check(MelodixNativeUi.sharperCover(base + "b273abcdef", 900).equals(base + "b273abcdef"), "a 640 px cover is never replaced");
         check(MelodixNativeUi.sharperCover("https://i.scdn.co/image/ab6761610000f178abc", 600).equals("https://i.scdn.co/image/ab6761610000f178abc"), "an artist picture keeps its address");
         check(MelodixNativeUi.sharperCover("https://example.com/x.jpg", 600).equals("https://example.com/x.jpg") && MelodixNativeUi.sharperCover(null, 600).isEmpty(), "other addresses and null are left alone");
+
+        // cover colour
+        int[] mostlyRed = new int[256]; java.util.Arrays.fill(mostlyRed, 0xffc02020);
+        int dr = MelodixNativeUi.dominantColor(mostlyRed);
+        check(((dr >> 16) & 255) > 150 && (dr & 255) < 80, "a red cover gives a red colour");
+        int[] greyWithBlue = new int[256]; java.util.Arrays.fill(greyWithBlue, 0xffd8d8d8);
+        for (int i = 0; i < 40; i++) greyWithBlue[i] = 0xff1030d0;
+        int db = MelodixNativeUi.dominantColor(greyWithBlue);
+        check((db & 255) > 150 && ((db >> 16) & 255) < 80, "a small saturated blue area wins over a large grey one");
+        int[] grey = new int[256]; java.util.Arrays.fill(grey, 0xff909090);
+        check(MelodixNativeUi.dominantColor(grey) == 0xff909090, "a grey cover keeps its plain grey");
+        check(MelodixNativeUi.dominantColor(new int[0]) == 0xff303030, "no pixels gives the neutral colour");
+        int[] clear = new int[16]; // fully transparent pixels count for nothing
+        check(MelodixNativeUi.dominantColor(clear) == 0xff303030, "transparent pixels are ignored");
+        int toned = MelodixNativeUi.tone(0xffff2020, 0.4f);
+        check(((toned >> 16) & 255) <= 104 && ((toned >> 16) & 255) > 90, "tone caps the brightness and keeps the hue");
+        check(MelodixNativeUi.tone(0xff202020, 0.5f) == 0xff202020, "a colour darker than the cap is untouched");
+        float[] hv = MelodixNativeUi.hsv(0xff00ff00);
+        check(Math.abs(hv[0] - 120f) < 0.5f && hv[1] == 1f && hv[2] == 1f, "hsv of pure green");
+        check(MelodixNativeUi.fromHsv(240f, 1f, 1f) == 0xff0000ff, "pure blue from hsv");
         System.exit(failures == 0 ? 0 : 1);
     }
 }

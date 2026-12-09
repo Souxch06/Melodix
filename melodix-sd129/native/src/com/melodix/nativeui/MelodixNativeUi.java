@@ -90,10 +90,31 @@ public final class MelodixNativeUi {
     private boolean detailFromHome;
     private double fullDur;
     private boolean seeking;
+    private double basePos, baseDur;
+    private long baseAt;
+    private boolean basePlaying;
+    /** While playing, the bars move 10 times a second from the last real position instead of jumping once a second. */
+    private final Runnable progressTick = new Runnable() { @Override public void run() {
+        if (!basePlaying) return;
+        double pos = basePos + (android.os.SystemClock.uptimeMillis() - baseAt) / 1000.0;
+        if (baseDur > 0) pos = Math.min(pos, baseDur);
+        paintMini(pos, baseDur);
+        if (!seeking && fullPane.getVisibility() == View.VISIBLE) paintProgress(pos, baseDur);
+        main.postDelayed(this, 100);
+    } };
+
+    private void paintMini(double pos, double dur) {
+        View track = (View) miniProgress.getParent();
+        int w = track.getWidth();
+        ViewGroup.LayoutParams lp = miniProgress.getLayoutParams();
+        int want = dur > 0 ? (int) Math.max(0, Math.min(w, w * pos / dur)) : 0;
+        if (lp.width != want) { lp.width = want; miniProgress.setLayoutParams(lp); }
+    }
     private double lastPos;
     private View fullThumb;
     private TextView fullElapsed, fullRemaining;
-    private ToolIcon fullHeart, fullShuffle, fullRepeat;
+    private ToolIcon fullHeart, fullShuffle, fullRepeat, miniHeart;
+    private FrameLayout fullCoverBox;
     private static final int GREEN = 0xff1ed760;
 
     /** Long titles scroll (Spotify does the same) instead of being cut. */
@@ -103,6 +124,59 @@ public final class MelodixNativeUi {
         t.setMarqueeRepeatLimit(-1);
         t.setHorizontallyScrolling(true);
         t.setSelected(true);
+    }
+
+    /** {hue 0..360, saturation 0..1, value 0..1} of an opaque colour (plain Java: no framework call, testable on a JVM). */
+    static float[] hsv(int c) {
+        float r = ((c >> 16) & 255) / 255f, g = ((c >> 8) & 255) / 255f, b = (c & 255) / 255f;
+        float max = Math.max(r, Math.max(g, b)), min = Math.min(r, Math.min(g, b)), d = max - min, h;
+        if (d == 0) h = 0;
+        else if (max == r) h = 60f * (((g - b) / d) % 6f);
+        else if (max == g) h = 60f * ((b - r) / d + 2f);
+        else h = 60f * ((r - g) / d + 4f);
+        if (h < 0) h += 360f;
+        return new float[] { h, max == 0 ? 0 : d / max, max };
+    }
+
+    static int fromHsv(float h, float sat, float v) {
+        float c = v * sat, x = c * (1f - Math.abs((h / 60f) % 2f - 1f)), m = v - c, r, g, b;
+        int sector = ((int) (h / 60f)) % 6;
+        switch (sector) {
+            case 0: r = c; g = x; b = 0; break;
+            case 1: r = x; g = c; b = 0; break;
+            case 2: r = 0; g = c; b = x; break;
+            case 3: r = 0; g = x; b = c; break;
+            case 4: r = x; g = 0; b = c; break;
+            default: r = c; g = 0; b = x; break;
+        }
+        return 0xff000000 | (Math.round((r + m) * 255) << 16) | (Math.round((g + m) * 255) << 8) | Math.round((b + m) * 255);
+    }
+
+    /** The colour a cover is remembered by: the most saturated, most present hue family (a small blue sleeve on a grey
+     *  photo is blue), or the plain average when the cover has no real colour (greys, black and white). */
+    static int dominantColor(int[] px) {
+        double[] w = new double[12], rs = new double[12], gs = new double[12], bs = new double[12];
+        double ar = 0, ag = 0, ab = 0; int n = 0;
+        for (int c : px) {
+            if (((c >>> 24) & 255) < 200) continue;
+            int r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
+            ar += r; ag += g; ab += b; n++;
+            float[] f = hsv(c);
+            double wt = f[1] * f[1] * f[2];
+            int k = Math.min(11, (int) (f[0] / 30f));
+            w[k] += wt; rs[k] += r * wt; gs[k] += g * wt; bs[k] += b * wt;
+        }
+        if (n == 0) return 0xff303030;
+        int best = 0;
+        for (int k = 1; k < 12; k++) if (w[k] > w[best]) best = k;
+        if (w[best] < 0.02 * n) return 0xff000000 | ((int) (ar / n) << 16) | ((int) (ag / n) << 8) | (int) (ab / n);
+        return 0xff000000 | ((int) (rs[best] / w[best]) << 16) | ((int) (gs[best] / w[best]) << 8) | (int) (bs[best] / w[best]);
+    }
+
+    /** The colour with its brightness capped (hue and saturation kept): a backdrop that text and white controls stay readable on. */
+    static int tone(int color, float maxValue) {
+        float[] f = hsv(color);
+        return fromHsv(f[0], f[1], Math.min(f[2], maxValue));
     }
 
     /** The query moved to the front of the history (case-insensitive, no duplicate), cut to max entries; blank queries are ignored. */
@@ -392,6 +466,13 @@ public final class MelodixNativeUi {
         ap.topMargin = dp(3);
         info.addView(miniArtist, ap);
         row.addView(info, new LinearLayout.LayoutParams(0, -2, 1f));
+        miniHeart = new ToolIcon(activity, "heart");
+        miniHeart.setContentDescription("J\u2019aime");
+        miniHeart.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
+            v.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY);
+            js("window.actAddToFav&&window.actAddToFav()", null);
+        } });
+        row.addView(miniHeart, new LinearLayout.LayoutParams(dp(44), dp(48)));
         miniPlay = new PlayIcon(activity);
         miniPlay.setContentDescription("Lecture");
         miniPlay.setOnClickListener(new View.OnClickListener() {
@@ -476,21 +557,21 @@ public final class MelodixNativeUi {
         double pos = s.optDouble("pos", 0), dur = s.optDouble("dur", 0);
         fullDur = dur;
         lastPos = pos;
-        View track = (View) miniProgress.getParent();
-        int w = track.getWidth();
-        ViewGroup.LayoutParams lp = miniProgress.getLayoutParams();
-        lp.width = dur > 0 ? (int) Math.max(0, Math.min(w, w * pos / dur)) : 0;
-        miniProgress.setLayoutParams(lp);
+        basePos = pos; baseDur = dur; baseAt = android.os.SystemClock.uptimeMillis(); basePlaying = playing;
+        main.removeCallbacks(progressTick);
+        paintMini(pos, dur);
+        if (playing) main.postDelayed(progressTick, 100);
         String cover = s.optString("cover", "");
         if (!cover.equals(lastMiniCover)) {
             lastMiniCover = cover;
             load(miniArt, cover, 48, new ValueCallback<Bitmap>() {
                 @Override public void onReceiveValue(Bitmap b) {
-                    int c = Bitmap.createScaledBitmap(b, 1, 1, true).getPixel(0, 0); // average colour of the cover
-                    int dark = Color.rgb(Color.red(c) * 45 / 100, Color.green(c) * 45 / 100, Color.blue(c) * 45 / 100);
-                    mini.setBackground(round(dark, 8));
-                    fullPane.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                            new int[] { Color.rgb(Color.red(c) * 6 / 10, Color.green(c) * 6 / 10, Color.blue(c) * 6 / 10), BG }));
+                    int[] px = new int[16 * 16];
+                    Bitmap small = Bitmap.createScaledBitmap(b, 16, 16, true);
+                    small.getPixels(px, 0, 16, 0, 0, 16, 16);
+                    int c = dominantColor(px);
+                    mini.setBackground(round(tone(c, 0.34f), 8));
+                    fullPane.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[] { tone(c, 0.5f), BG }));
                 }
             }, true);
         }
@@ -510,6 +591,13 @@ public final class MelodixNativeUi {
         fullHeart.setKind(fav ? "heart_on" : "heart");
         fullHeart.setTint(fav ? GREEN : TEXT);
         fullHeart.setContentDescription(fav ? "Retirer des titres aim\u00e9s" : "J\u2019aime");
+        miniHeart.setKind(fav ? "heart_on" : "heart");
+        miniHeart.setTint(fav ? GREEN : TEXT);
+        miniHeart.setContentDescription(fav ? "Retirer des titres aim\u00e9s" : "J\u2019aime");
+        // The cover shrinks a little while paused and grows back when playing, as in Spotify.
+        float coverScale = playing ? 1f : 0.88f;
+        if (Math.abs(fullArt.getScaleX() - coverScale) > 0.001f && fullPane.getVisibility() == View.VISIBLE) fullArt.animate().scaleX(coverScale).scaleY(coverScale).setDuration(260).start();
+        else if (fullPane.getVisibility() != View.VISIBLE) { fullArt.setScaleX(coverScale); fullArt.setScaleY(coverScale); }
     }
 
     /** Progress bar, thumb and the two times of the full player, for a position inside a track of dur seconds. */
@@ -800,21 +888,34 @@ public final class MelodixNativeUi {
         p.setPadding(dp(24), dp(8), dp(24), dp(32));
         p.setClickable(true); // touches stay on the player, they do not reach the screen under it
         p.setOnTouchListener(new View.OnTouchListener() {
-            private float y0; private boolean drag;
+            private float x0, y0; private int axis; // 0 undecided, 1 vertical (close), 2 horizontal (skip, from the cover)
+            private boolean onCover;
             @Override public boolean onTouch(View v, MotionEvent e) {
                 switch (e.getActionMasked()) {
-                    case MotionEvent.ACTION_DOWN: y0 = e.getRawY(); drag = false; return true;
+                    case MotionEvent.ACTION_DOWN:
+                        x0 = e.getRawX(); y0 = e.getRawY(); axis = 0;
+                        onCover = fullCoverBox != null && e.getY() >= fullCoverBox.getTop() && e.getY() <= fullCoverBox.getBottom();
+                        return true;
                     case MotionEvent.ACTION_MOVE: {
-                        float dy = e.getRawY() - y0;
-                        if (!drag && dy > dp(12)) drag = true;
-                        if (drag) v.setTranslationY(Math.max(0f, dy));
+                        float dx = e.getRawX() - x0, dy = e.getRawY() - y0;
+                        if (axis == 0 && (Math.abs(dx) > dp(12) || Math.abs(dy) > dp(12))) axis = onCover && Math.abs(dx) > Math.abs(dy) * 1.3f ? 2 : 1;
+                        if (axis == 1 && dy > 0) v.setTranslationY(dy);
+                        if (axis == 2) { fullArt.setTranslationX(dx * 0.7f); fullArt.setAlpha(1f - Math.min(0.5f, Math.abs(dx) / (4f * dp(100)))); }
                         return true;
                     }
                     case MotionEvent.ACTION_UP: case MotionEvent.ACTION_CANCEL: {
-                        float dy = e.getRawY() - y0;
-                        if (drag && e.getActionMasked() == MotionEvent.ACTION_UP && dy > dp(140)) showFull(false);
+                        float dx = e.getRawX() - x0, dy = e.getRawY() - y0;
+                        boolean up = e.getActionMasked() == MotionEvent.ACTION_UP;
+                        if (axis == 1 && up && dy > dp(140)) showFull(false);
                         else v.animate().translationY(0f).setDuration(180).start();
-                        drag = false;
+                        if (axis == 2) {
+                            fullArt.animate().translationX(0f).alpha(1f).setDuration(200).start();
+                            if (up && Math.abs(dx) > dp(90)) {
+                                v.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY);
+                                js(dx < 0 ? "window.actSkipForward&&window.actSkipForward()" : "window.actSkipBack&&window.actSkipBack()", null);
+                            }
+                        }
+                        axis = 0;
                         return true;
                     }
                     default: return true;
@@ -853,6 +954,7 @@ public final class MelodixNativeUi {
                 if (side > 0 && lp.width != side) { lp.width = side; lp.height = side; fullArt.post(new Runnable() { @Override public void run() { fullArt.requestLayout(); } }); }
             }
         });
+        fullCoverBox = coverBox;
         p.addView(coverBox, new LinearLayout.LayoutParams(-1, 0, 1f));
         LinearLayout titleRow = new LinearLayout(activity);
         titleRow.setGravity(Gravity.CENTER_VERTICAL);
@@ -896,8 +998,9 @@ public final class MelodixNativeUi {
                 if (fullDur <= 0 || v.getWidth() <= 0) return true;
                 double f = Math.max(0, Math.min(1, (e.getX() - dp(6)) / Math.max(1, v.getWidth() - dp(12))));
                 int a = e.getActionMasked();
-                if (a == MotionEvent.ACTION_DOWN) { seeking = true; v.getParent().requestDisallowInterceptTouchEvent(true); }
+                if (a == MotionEvent.ACTION_DOWN) { seeking = true; fullElapsed.setTextColor(TEXT); v.getParent().requestDisallowInterceptTouchEvent(true); }
                 if (seeking) paintProgress(f * fullDur, fullDur);
+                if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) fullElapsed.setTextColor(0xffd0d0d0);
                 if (a == MotionEvent.ACTION_UP) { seeking = false; js("window.actSeek&&window.actSeek(" + (f * fullDur) + ")", null); }
                 if (a == MotionEvent.ACTION_CANCEL) seeking = false;
                 return true;
