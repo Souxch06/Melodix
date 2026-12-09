@@ -90,6 +90,7 @@ public final class MelodixNativeUi {
     private boolean detailFromHome;
     private double fullDur;
     private boolean seeking;
+    private double lastPos;
     private View fullThumb;
     private TextView fullElapsed, fullRemaining;
 
@@ -419,6 +420,7 @@ public final class MelodixNativeUi {
         miniPlay.setContentDescription(playing ? "Pause" : "Lecture");
         double pos = s.optDouble("pos", 0), dur = s.optDouble("dur", 0);
         fullDur = dur;
+        lastPos = pos;
         View track = (View) miniProgress.getParent();
         int w = track.getWidth();
         ViewGroup.LayoutParams lp = miniProgress.getLayoutParams();
@@ -622,7 +624,7 @@ public final class MelodixNativeUi {
         LinearLayout row = new LinearLayout(activity);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(0, dp(12), 0, dp(12));
-        row.addView(text(label, 15, SUBDUED, false), new LinearLayout.LayoutParams(0, -2, 1f));
+        row.addView(text(label, 16, SUBDUED, false), new LinearLayout.LayoutParams(0, -2, 1f));
         TextView pill = text("Indisponible", 11, SUBDUED, true);
         pill.setBackground(round(0xff2a2a2a, 10));
         pill.setPadding(dp(10), dp(4), dp(10), dp(4));
@@ -669,6 +671,7 @@ public final class MelodixNativeUi {
         if (show) {
             fullPane.setTranslationY(h);
             fullPane.setVisibility(View.VISIBLE);
+            fullPane.post(new Runnable() { @Override public void run() { if (!seeking) paintProgress(lastPos, fullDur); } }); // bar and thumb right from the first frame
             fullPane.animate().translationY(0f).setDuration(250).start();
         } else if (fullPane.getVisibility() == View.VISIBLE) {
             fullPane.animate().translationY(h).setDuration(200).withEndAction(new Runnable() {
