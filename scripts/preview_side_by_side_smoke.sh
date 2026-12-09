@@ -342,9 +342,9 @@ adb exec-out screencap -p > "$out/native-settings.png"; adb exec-out uiautomator
 adb shell input swipe 540 1800 540 500 300; sleep 1; adb shell input swipe 540 1800 540 500 300; sleep 2
 adb exec-out uiautomator dump /dev/tty > "$out/ui-native-settings-scrolled.xml" 2>/dev/null || true
 adb exec-out screencap -p > "$out/native-settings-scrolled.png"
-s_last=$(grep -c 'text="Appareils"' "$out/ui-native-settings-scrolled.xml" 2>/dev/null); s_last=${s_last:-0}
-echo "settings scrolled: last row Appareils=$s_last" >> "$out/result.txt"
-[ "$s_last" -ge 1 ] || { settings_scroll_failed=1; echo "FAIL: Paramètres does not scroll to its last row" >> "$out/result.txt"; }
+s_last=$(grep -c 'text="com.melodix.music.preview"' "$out/ui-native-settings-scrolled.xml" 2>/dev/null); s_last=${s_last:-0}
+echo "settings scrolled: last row (À propos, package)=$s_last" >> "$out/result.txt"
+[ "$s_last" -ge 1 ] || { settings_scroll_failed=1; echo "FAIL: Paramètres does not scroll to its last row (À propos)" >> "$out/result.txt"; }
 adb shell input swipe 540 500 540 1800 300; sleep 1; adb shell input swipe 540 500 540 1800 300; sleep 2
 echo "native settings texts: $(grep -oE 'text="[^"]{3,}"' "$out/ui-native-settings.xml" | head -8 | tr '\n' ' ')" >> "$out/result.txt"
 echo "native settings has version row: $(grep -c 'text="Version"' "$out/ui-native-settings.xml") prefs link: $(grep -c 'Préférences du moteur' "$out/ui-native-settings.xml")" >> "$out/result.txt"

@@ -18,6 +18,7 @@ import android.os.Looper;
 import android.text.TextUtils;
 import android.util.LruCache;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewOutlineProvider;
@@ -255,6 +256,17 @@ public final class MelodixNativeUi {
         return t;
     }
 
+    private static void pressFx(View v) {
+        v.setOnTouchListener(new View.OnTouchListener() {
+            @Override public boolean onTouch(View t, MotionEvent e) {
+                int a = e.getActionMasked();
+                if (a == MotionEvent.ACTION_DOWN) t.animate().scaleX(0.96f).scaleY(0.96f).setDuration(80).start();
+                else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) t.animate().scaleX(1f).scaleY(1f).setDuration(120).start();
+                return false; // the click still happens
+            }
+        });
+    }
+
     private GradientDrawable round(int color, float radiusDp) {
         GradientDrawable g = new GradientDrawable();
         g.setColor(color);
@@ -446,7 +458,7 @@ public final class MelodixNativeUi {
         back.setClickable(true);
         back.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { showSettings(false); } });
         p.addView(back);
-        TextView title = text("R\u00e9glages", 22, TEXT, true);
+        TextView title = text("R\u00e9glages", 24, TEXT, true);
         title.setPadding(0, 0, 0, dp(16));
         p.addView(title);
         String version;
@@ -455,8 +467,6 @@ public final class MelodixNativeUi {
         } catch (android.content.pm.PackageManager.NameNotFoundException e) {
             version = "inconnue";
         }
-        p.addView(settingsRow("Version", version, null));
-        p.addView(settingsRow("Application", activity.getPackageName(), null));
         // Canvas (SpotiDuck 1.2.9, DisableCanvas): the real switch is AndBridge.setCanvasDisabled, which sets the engine
         // flag (AppSingleton.S) and persists the preference; its state is read from that same flag.
         final TextView canvas = text("", 13, SUBDUED, false);
@@ -489,12 +499,15 @@ public final class MelodixNativeUi {
         p.addView(settingsSection("Compte et appareils"));
         p.addView(unavailableRow("Compte"));
         p.addView(unavailableRow("Appareils"));
+        p.addView(settingsSection("\u00c0 propos"));
+        p.addView(settingsRow("Version", version, null));
+        p.addView(settingsRow("Application", activity.getPackageName(), null));
         return p;
     }
 
     private TextView settingsSection(String title) {
-        TextView t = text(title, 13, SUBDUED, true);
-        t.setPadding(0, dp(20), 0, dp(4));
+        TextView t = text(title, 18, TEXT, true);
+        t.setPadding(0, dp(28), 0, dp(4));
         return t;
     }
 
@@ -530,8 +543,15 @@ public final class MelodixNativeUi {
         TextView v = text(value, 13, SUBDUED, false);
         v.setSingleLine(false);
         if (!value.isEmpty()) row.addView(v); // an empty line left a gap under "Canvas"
-        if (onClick != null) { row.setClickable(true); row.setOnClickListener(onClick); }
-        return row;
+        if (onClick == null) return row;
+        // A row that opens something gets Spotify's chevron on the right.
+        LinearLayout line = new LinearLayout(activity);
+        line.setGravity(Gravity.CENTER_VERTICAL);
+        line.addView(row, new LinearLayout.LayoutParams(0, -2, 1f));
+        line.addView(text("\u203a", 24, SUBDUED, false));
+        line.setClickable(true);
+        line.setOnClickListener(onClick);
+        return line;
     }
 
     // The full player slides up from the mini-player and back down, as in Spotify Android.
@@ -728,7 +748,35 @@ public final class MelodixNativeUi {
                 return true;
             }
         });
-        p.addView(searchInput, new LinearLayout.LayoutParams(-1, dp(48)));
+        p.addView(text("Rechercher", 24, TEXT, true), new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout field = new LinearLayout(activity);
+        field.setGravity(Gravity.CENTER_VERTICAL);
+        field.setBackground(round(0xffffffff, 6));
+        field.setPadding(dp(12), 0, dp(4), 0);
+        NavIcon glass = new NavIcon(activity, TAB_SEARCH);
+        glass.setColor(0xff121212);
+        field.addView(glass, new LinearLayout.LayoutParams(dp(22), dp(22)));
+        searchInput.setBackground(null);
+        searchInput.setPadding(dp(10), 0, dp(4), 0);
+        field.addView(searchInput, new LinearLayout.LayoutParams(0, -1, 1f));
+        final TextView clear = text("\u2715", 18, 0xff121212, false);
+        clear.setGravity(Gravity.CENTER);
+        clear.setContentDescription("Effacer la recherche");
+        clear.setVisibility(View.GONE);
+        clear.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
+            searchInput.setText("");
+            searchResults.removeAllViews();
+            searchStatus.setText("Recherchez un titre, un artiste, un album ou une playlist.");
+        } });
+        field.addView(clear, new LinearLayout.LayoutParams(dp(44), -1));
+        searchInput.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence c, int a, int b, int d) {}
+            @Override public void onTextChanged(CharSequence c, int a, int b, int d) {}
+            @Override public void afterTextChanged(android.text.Editable e) { clear.setVisibility(e.length() > 0 ? View.VISIBLE : View.GONE); }
+        });
+        LinearLayout.LayoutParams fl = new LinearLayout.LayoutParams(-1, dp(48));
+        fl.topMargin = dp(16);
+        p.addView(field, fl);
         searchStatus = text("Recherchez un titre, un artiste, un album ou une playlist.", 14, SUBDUED, false);
         searchStatus.setSingleLine(false);
         searchStatus.setPadding(0, dp(16), 0, dp(8));
@@ -830,6 +878,7 @@ public final class MelodixNativeUi {
             row.addView(col, cp);
             row.setClickable(true);
             row.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { openDetail(href); } });
+            pressFx(row);
             box.addView(row, new LinearLayout.LayoutParams(-1, -2));
         }
     }
@@ -1209,6 +1258,7 @@ public final class MelodixNativeUi {
             tile.addView(t, new LinearLayout.LayoutParams(0, -2, 1f));
             load(art, p.optString("i"), 56);
             tile.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { openNative(p.optString("h")); } });
+            pressFx(tile);
             LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(0, -1, 1f);
             if (i % 2 == 0) tp.rightMargin = dp(8);
             line.addView(tile, tp);
@@ -1221,8 +1271,8 @@ public final class MelodixNativeUi {
     private View shelf(JSONObject s) {
         LinearLayout box = new LinearLayout(activity);
         box.setOrientation(LinearLayout.VERTICAL);
-        TextView title = text(s.optString("t"), 22, TEXT, true);
-        title.setPadding(dp(16), dp(24), dp(16), dp(12));
+        TextView title = text(s.optString("t"), 20, TEXT, true);
+        title.setPadding(dp(16), dp(28), dp(16), dp(12));
         box.addView(title);
         HorizontalScrollView hs = new HorizontalScrollView(activity);
         hs.setHorizontalScrollBarEnabled(false);
@@ -1239,21 +1289,23 @@ public final class MelodixNativeUi {
             art.setBackground(round(SURFACE, round ? 75 : 6));
             clip(art, round ? 75 : 6);
             card.addView(art, new LinearLayout.LayoutParams(dp(150), dp(150)));
-            TextView t = text(it.optString("t"), 13, TEXT, true);
-            t.setSingleLine(false);
-            t.setMaxLines(2);
+            TextView t = text(it.optString("t"), 14, TEXT, false);
             LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(dp(150), -2);
             tp.topMargin = dp(8);
             card.addView(t, tp);
             String sub = it.optString("s");
             if (!sub.isEmpty()) {
                 TextView st = text(sub, 13, SUBDUED, false);
+                st.setSingleLine(false);
+                st.setMaxLines(2);
+                st.setEllipsize(TextUtils.TruncateAt.END);
                 LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(dp(150), -2);
                 sp.topMargin = dp(4);
                 card.addView(st, sp);
             }
             load(art, it.optString("i"), 150);
             card.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { openNative(it.optString("h")); } });
+            pressFx(card);
             LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(-2, -2);
             cp.rightMargin = dp(12);
             row.addView(card, cp);
@@ -1311,11 +1363,13 @@ public final class MelodixNativeUi {
         private final String kind;
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         private boolean active;
+        private int color;
         NavIcon(Context c, String kind) { super(c); this.kind = kind; }
+        void setColor(int c) { color = c; active = true; invalidate(); }
         void setActive(boolean a) { active = a; invalidate(); }
         @Override protected void onDraw(Canvas c) {
             float w = getWidth(), h = getHeight(), s = Math.min(w, h);
-            p.setColor(active ? TEXT : NAV_INACTIVE);
+            p.setColor(color != 0 ? color : active ? TEXT : NAV_INACTIVE);
             p.setStrokeWidth(s * 0.085f);
             p.setStrokeJoin(Paint.Join.ROUND);
             p.setStrokeCap(Paint.Cap.ROUND);
@@ -1344,14 +1398,21 @@ public final class MelodixNativeUi {
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         GearIcon(Context c) { super(c); p.setColor(TEXT); p.setStyle(Paint.Style.STROKE); }
         @Override protected void onDraw(Canvas c) {
-            float cx = getWidth() / 2f, cy = getHeight() / 2f, r = Math.min(getWidth(), getHeight()) * 0.22f;
-            p.setStrokeWidth(r * 0.38f);
-            c.drawCircle(cx, cy, r * 0.62f, p);
+            float cx = getWidth() / 2f, cy = getHeight() / 2f, r = Math.min(getWidth(), getHeight()) * 0.2f;
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(TEXT);
+            c.drawCircle(cx, cy, r, p);
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeCap(Paint.Cap.BUTT);
+            p.setStrokeWidth(r * 0.5f);
             for (int i = 0; i < 8; i++) {
                 double a = Math.PI * i / 4;
-                c.drawLine(cx + (float) Math.cos(a) * r * 1.05f, cy + (float) Math.sin(a) * r * 1.05f,
-                        cx + (float) Math.cos(a) * r * 1.45f, cy + (float) Math.sin(a) * r * 1.45f, p);
+                c.drawLine(cx + (float) Math.cos(a) * r * 0.8f, cy + (float) Math.sin(a) * r * 0.8f,
+                        cx + (float) Math.cos(a) * r * 1.4f, cy + (float) Math.sin(a) * r * 1.4f, p);
             }
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(BG);
+            c.drawCircle(cx, cy, r * 0.42f, p);
         }
     }
 
