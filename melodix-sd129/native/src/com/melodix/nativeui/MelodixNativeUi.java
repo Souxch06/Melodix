@@ -2453,7 +2453,7 @@ public final class MelodixNativeUi {
         else if (signedOut()) {
             libraryStatus.setText("Connectez-vous \u00e0 Spotify pour voir votre biblioth\u00e8que.");
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
-            lp.leftMargin = dp(16); lp.topMargin = dp(8);
+            lp.topMargin = dp(8); // the pane already pads its sides: the button lines up with the text above it
             libraryRows.addView(loginButton(), lp);
         }
         else skeleton(libraryRows);
