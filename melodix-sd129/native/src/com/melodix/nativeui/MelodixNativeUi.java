@@ -64,7 +64,7 @@ public final class MelodixNativeUi {
 
     private final Activity activity;
     private final Handler main = new Handler(Looper.getMainLooper());
-    private final ExecutorService io = Executors.newFixedThreadPool(3);
+    private final ExecutorService io = Executors.newFixedThreadPool(6);
     private final LruCache<String, Bitmap> images = new LruCache<String, Bitmap>(24 * 1024 * 1024) {
         @Override protected int sizeOf(String k, Bitmap b) { return b.getByteCount(); }
     };
@@ -830,14 +830,23 @@ public final class MelodixNativeUi {
         // Spotify's own search box: open /search, type the query with the page's input events, press Enter.
         // (Changing the URL alone did not re-render Spotify's results.)
         navigate("/search");
-        main.postDelayed(new Runnable() { @Override public void run() {
-            js(FILL_SEARCH_JS.replace("__Q__", JSONObject.quote(q)), new ValueCallback<String>() {
-                @Override public void onReceiveValue(String v) {
-                    android.util.Log.i("MelodixNativeUi", "search fill=" + v);
-                }
-            });
-        } }, 2500);
-        main.postDelayed(new Runnable() { @Override public void run() { pollSearch(tok, q, 0); } }, 3000);
+        skeleton(searchResults);
+        openedAt = android.os.SystemClock.uptimeMillis();
+        fillSearch(tok, q, 0);
+    }
+
+    private void fillSearch(final int tok, final String q, final int n) {
+        js(FILL_SEARCH_JS.replace("__Q__", JSONObject.quote(q)), new ValueCallback<String>() {
+            @Override public void onReceiveValue(String v) {
+                if (tok != searchToken) return;
+                android.util.Log.i("MelodixNativeUi", "search fill=" + v + " n=" + n);
+                if (v != null && v.contains("ok")) {
+                    main.postDelayed(new Runnable() { @Override public void run() { pollSearch(tok, q, 0); } }, 300);
+                } else if (n < 30) {
+                    main.postDelayed(new Runnable() { @Override public void run() { fillSearch(tok, q, n + 1); } }, 200);
+                } else searchStatus.setText("Recherche Spotify indisponible (champ introuvable).");
+            }
+        });
     }
 
     // Writes the query into Spotify's real search input and fires the input/keyboard events its app listens to.
@@ -854,8 +863,11 @@ public final class MelodixNativeUi {
                 android.util.Log.i("MelodixNativeUi", "search poll n=" + n + " path=" + (o == null ? "none" : o.optString("path"))
                         + " items=" + (o == null || o.optJSONArray("items") == null ? 0 : o.optJSONArray("items").length()));
                 JSONArray a = o == null ? null : o.optJSONArray("items");
-                if (a != null && a.length() > 0) { renderSearch(a); searchStatus.setText(""); return; }
-                if (n < 12) main.postDelayed(new Runnable() { @Override public void run() { pollSearch(tok, q, n + 1); } }, 1000);
+                boolean mine = false;
+                try { mine = o != null && java.net.URLDecoder.decode(o.optString("path"), "UTF-8").toLowerCase().contains(q.toLowerCase()); }
+                catch (Exception e) { mine = false; }
+                if (mine && a != null && a.length() > 0) { renderSearch(a); shown("search"); searchStatus.setText(""); return; }
+                if (n < 40) main.postDelayed(new Runnable() { @Override public void run() { pollSearch(tok, q, n + 1); } }, 400);
                 else searchStatus.setText("Aucun r\u00e9sultat Spotify pour \u00ab " + q + " \u00bb (d\u00e9lai d\u00e9pass\u00e9).");
             }
         });
@@ -958,6 +970,36 @@ public final class MelodixNativeUi {
         return p;
     }
 
+    private void skeleton(LinearLayout box) {
+        box.removeAllViews();
+        for (int i = 0; i < 7; i++) {
+            LinearLayout row = new LinearLayout(activity);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(0, dp(8), 0, dp(8));
+            View art = new View(activity);
+            art.setBackground(round(0xff2a2a2a, 4));
+            row.addView(art, new LinearLayout.LayoutParams(dp(56), dp(56)));
+            LinearLayout col = new LinearLayout(activity);
+            col.setOrientation(LinearLayout.VERTICAL);
+            View l1 = new View(activity), l2 = new View(activity);
+            l1.setBackground(round(0xff2a2a2a, 4));
+            l2.setBackground(round(0xff242424, 4));
+            col.addView(l1, new LinearLayout.LayoutParams(dp(180 - i * 9), dp(12)));
+            LinearLayout.LayoutParams p2 = new LinearLayout.LayoutParams(dp(110), dp(10));
+            p2.topMargin = dp(8);
+            col.addView(l2, p2);
+            LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(-2, -2);
+            cp.leftMargin = dp(12);
+            row.addView(col, cp);
+            android.view.animation.AlphaAnimation pulse = new android.view.animation.AlphaAnimation(1f, 0.4f);
+            pulse.setDuration(700);
+            pulse.setRepeatMode(android.view.animation.Animation.REVERSE);
+            pulse.setRepeatCount(android.view.animation.Animation.INFINITE);
+            row.startAnimation(pulse);
+            box.addView(row, new LinearLayout.LayoutParams(-1, -2));
+        }
+    }
+
     private void styleChips() {
         for (int i = 0; i < libraryChips.getChildCount(); i++) {
             TextView c = (TextView) libraryChips.getChildAt(i);
@@ -976,6 +1018,7 @@ public final class MelodixNativeUi {
             if (r != null && (libFilter.isEmpty() || r.optString("h").startsWith(libFilter))) shown.put(r);
         }
         renderRows(libraryRows, shown);
+        shown("library");
         libraryStatus.setText(shown.length() == 0 ? "Aucun élément de ce type dans votre bibliothèque." : "");
     }
 
@@ -987,9 +1030,11 @@ public final class MelodixNativeUi {
         libraryChips.setVisibility(View.VISIBLE);
         libraryHead.setVisibility(View.VISIBLE);
         libraryPane.setBackgroundColor(BG);
-        libraryStatus.setText("Chargement de la biblioth\u00e8que\u2026");
+        libraryStatus.setText("");
+        openedAt = android.os.SystemClock.uptimeMillis();
+        if (libItems != null) renderLibrary(); else skeleton(libraryRows);
         navigate("/collection");
-        main.postDelayed(new Runnable() { @Override public void run() { pollLibrary(tok, 0); } }, 2500);
+        main.postDelayed(new Runnable() { @Override public void run() { pollLibrary(tok, 0); } }, 300);
     }
 
     private void pollLibrary(final int tok, final int n) {
@@ -998,9 +1043,9 @@ public final class MelodixNativeUi {
                 if (tok != libToken) return;
                 JSONObject o = parse(v);
                 JSONArray a = o == null ? null : o.optJSONArray("items");
-                if (a != null && a.length() > 0) { libItems = a; renderLibrary(); return; }
-                if (n < 12) main.postDelayed(new Runnable() { @Override public void run() { pollLibrary(tok, n + 1); } }, 1000);
-                else libraryStatus.setText("Votre biblioth\u00e8que est vide ou n\u2019est pas encore charg\u00e9e. Connectez-vous \u00e0 Spotify (\u00ab Se connecter \u00bb sur l\u2019accueil), puis actualisez.");
+                if (a != null && a.length() > 0) { if (libItems == null || !a.toString().equals(libItems.toString())) { libItems = a; renderLibrary(); } return; }
+                if (n < 40) main.postDelayed(new Runnable() { @Override public void run() { pollLibrary(tok, n + 1); } }, 400);
+                else if (libItems == null) libraryStatus.setText("Votre biblioth\u00e8que est vide ou n\u2019est pas encore charg\u00e9e. Connectez-vous \u00e0 Spotify (\u00ab Se connecter \u00bb sur l\u2019accueil), puis actualisez.");
             }
         });
     }
@@ -1045,9 +1090,12 @@ public final class MelodixNativeUi {
         libraryHead.setVisibility(View.GONE);
         final int tok = ++libToken;
         libraryRows.removeAllViews();
-        libraryStatus.setText("Chargement\u2026");
+        libraryStatus.setText("");
+        openedAt = android.os.SystemClock.uptimeMillis();
+        JSONObject cached = detailCache.get(href);
+        if (cached != null) renderDetail(cached, cached.optJSONArray("items")); else skeleton(libraryRows);
         navigate(href);
-        main.postDelayed(new Runnable() { @Override public void run() { pollDetail(tok, href, 0); } }, 2500);
+        main.postDelayed(new Runnable() { @Override public void run() { pollDetail(tok, href, 0); } }, 300);
     }
 
     private void pollDetail(final int tok, final String href, final int n) {
@@ -1056,8 +1104,30 @@ public final class MelodixNativeUi {
                 if (tok != libToken) return;
                 JSONObject o = parse(v);
                 JSONArray a = o == null ? null : o.optJSONArray("items");
+                if (o != null && !href.split("\\?")[0].equals(o.optString("path"))) a = null; // still the previous page
                 if (a != null && a.length() > 0) {
+                    JSONObject before = detailCache.put(href, o);
+                    // Shown from the cache already and unchanged: no second render (no flicker).
+                    if (before == null || !before.toString().equals(o.toString()) || libraryRows.getChildCount() == 0) renderDetail(o, a);
+                    return;
+                }
+                if (n < 40) main.postDelayed(new Runnable() { @Override public void run() { pollDetail(tok, href, n + 1); } }, 400);
+                else if (libraryRows.getChildCount() == 0 || !detailCache.containsKey(href)) libraryStatus.setText("Contenu non lu depuis Spotify (d\u00e9lai d\u00e9pass\u00e9).");
+            }
+        });
+    }
+
+    private long openedAt;
+    private void shown(String what) { android.util.Log.i("MelodixNativeUi", "shown " + what + " ms=" + (android.os.SystemClock.uptimeMillis() - openedAt)); }
+
+    private final java.util.HashMap<String, JSONObject> detailCache = new java.util.HashMap<String, JSONObject>();
+
+    private void renderDetail(JSONObject o, JSONArray a) {
+        {
+            {
+                {
                     renderRows(libraryRows, a, false);
+                    shown("detail");
                     JSONArray albums = o.optJSONArray("albums");
                     if (albums != null && albums.length() > 0) {
                         TextView disco = text("Discographie", 20, TEXT, true);
@@ -1119,12 +1189,9 @@ public final class MelodixNativeUi {
                     libraryRows.addView(header, 0);
                     root.requestFocus(); // rows added after the tap take no focus: the Android back key needs the root to hold it
                     libraryStatus.setText("");
-                    return;
                 }
-                if (n < 12) main.postDelayed(new Runnable() { @Override public void run() { pollDetail(tok, href, n + 1); } }, 1000);
-                else libraryStatus.setText("Contenu non lu depuis Spotify (d\u00e9lai d\u00e9pass\u00e9).");
             }
-        });
+        }
     }
 
     // Tracks of the open playlist or album, read from Spotify's own page (title, subtitle, link).

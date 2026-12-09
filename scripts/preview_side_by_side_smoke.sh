@@ -444,6 +444,8 @@ if [ "$d_lire" -lt 1 ]; then detail_failed=1; echo "FAIL: detail page shows no L
 [ "${settings_failed:-0}" = 0 ] || fail "native Paramètres sections missing"
 [ "${detail_failed:-0}" = 0 ] || fail "native detail page missing its Lire button"
 [ "${settings_scroll_failed:-0}" = 0 ] || fail "native Paramètres does not scroll to its last row"
+# Display times measured by the app itself (open -> rows on screen), for the record.
+echo "display times: $(adb logcat -d -s MelodixNativeUi:I 2>/dev/null | grep -oE 'shown [a-z]+ ms=[0-9]+' | tr '\n' ' ')" >> "$out/result.txt"
 [ "${library_filter_failed:-0}" = 0 ] || fail "native library filter chip does not filter the rows"
 # Player commands behind the native mini-player and full player buttons must exist in SpotiDuck's page (presence only).
 cmd_pid=$(adb shell pidof "$pkg" | tr -d '\r')
