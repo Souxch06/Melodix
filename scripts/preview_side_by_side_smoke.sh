@@ -257,6 +257,12 @@ dismiss_anr() {
   echo "foreground: $(adb shell dumpsys window 2>/dev/null | grep -m1 'mCurrentFocus' | cut -c1-160)" >> "$out/result.txt"
 }
 
+field_tap() { # taps the centre of the native search field (EditText), wherever the layout puts it
+  adb exec-out uiautomator dump /dev/tty > "$out/ui-native.xml" 2>/dev/null || true
+  local b; b=$(grep -oE 'class="android.widget.EditText"[^>]*bounds="\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' "$out/ui-native.xml" | head -1 | grep -oE '\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' | tr '][,' '  ')
+  [ -n "$b" ] || { echo "search: native field not found" >> "$out/result.txt"; return 1; }
+  read -r a1 b1 a2 b2 <<< "$b"; adb shell input tap $(( (a1 + a2) / 2 )) $(( (b1 + b2) / 2 ))
+}
 native_tap() { # $1 = content-desc; taps the centre of the first native view carrying it
   local b=""; for try in 1 2 3; do
     dismiss_anr
@@ -283,7 +289,7 @@ done
 if native_tap "Rechercher"; then sleep 8; adb exec-out screencap -p > "$out/native-search.png"; echo "native tab Rechercher: url $(tour state | grep -oE '"url":"[^"]*"')" >> "$out/result.txt"; fi
 # Native search: type a real query into the native field; results must come from Spotify's own search page.
 dismiss_anr
-adb shell input tap 540 180; sleep 3; adb shell input tap 540 180; sleep 2  # second tap: focus the field if the first one only opened the layout
+field_tap; sleep 3; field_tap; sleep 2  # second tap: focus the field if the first one only opened the layout
 adb shell input text "daft%spunk"; sleep 1; adb shell input keyevent 66; sleep 15
 adb exec-out screencap -p > "$out/native-search-results.png"
 adb exec-out uiautomator dump /dev/tty > "$out/ui-native-search-results.xml" 2>/dev/null || true
@@ -291,7 +297,7 @@ echo "native search results texts (Daft Punk): $(grep -c 'Daft Punk' "$out/ui-na
 echo "native search status: $(grep -oE 'text="(Recherche|Aucun r[^"]*)[^"]*"' "$out/ui-native-search-results.xml" | head -2 | tr '\n' ' ')" >> "$out/result.txt"
 echo "native search log: $(grep -h 'MelodixNativeUi: search' "$out/logcat-all.txt" 2>/dev/null | tail -2 | tr '\n' ' ')" >> "$out/result.txt"
 # Second query: the results must change with the query (decides whether the list really comes from the search).
-adb shell input tap 540 180; sleep 2
+field_tap; sleep 2
 for i in $(seq 14); do adb shell input keyevent 67; done
 adb shell input text "queen"; sleep 1; adb shell input keyevent 66; sleep 15
 adb exec-out uiautomator dump /dev/tty > "$out/ui-native-search-queen.xml" 2>/dev/null || true
