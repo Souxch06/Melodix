@@ -351,7 +351,7 @@ tap_re() { # taps the centre of the first native view whose text matches the ext
 # Artist page: open the real Daft Punk artist from the saved search results (public page, no account): header, kind, back.
 artist_failed=0
 if tap_text "Daft Punk"; then
-  for i in $(seq 1 14); do adb exec-out uiautomator dump /dev/tty > "$out/ui-native-artist.xml" 2>/dev/null || true; grep -q 'content-desc="Retour"' "$out/ui-native-artist.xml" && grep -q 'Artiste · ' "$out/ui-native-artist.xml" && break; sleep 3; done
+  for i in $(seq 1 20); do adb exec-out uiautomator dump /dev/tty > "$out/ui-native-artist.xml" 2>/dev/null || true; grep -q 'content-desc="Retour"' "$out/ui-native-artist.xml" && grep -qE 'text="Artiste · [0-9]+ titres?"' "$out/ui-native-artist.xml" && break; sleep 3; done  # the final line, not the provisional "Artiste · chargement…" 
   sleep 3; adb exec-out screencap -p > "$out/native-artist.png"; adb exec-out uiautomator dump /dev/tty > "$out/ui-native-artist.xml" 2>/dev/null || true
   echo "artist page: back=$(grep -c 'content-desc="Retour"' "$out/ui-native-artist.xml") kind=$(grep -oE 'text="Artiste · [0-9]+ titres?"' "$out/ui-native-artist.xml" | head -1) title=$(grep -c 'text="Daft Punk"' "$out/ui-native-artist.xml")" >> "$out/result.txt"
   grep -q 'content-desc="Retour"' "$out/ui-native-artist.xml" || { artist_failed=1; echo "FAIL: the artist page has no back button" >> "$out/result.txt"; }
