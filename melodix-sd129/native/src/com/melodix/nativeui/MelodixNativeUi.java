@@ -424,6 +424,15 @@ public final class MelodixNativeUi {
         v.animate().alpha(1f).translationX(0f).setDuration(200).setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
     }
 
+    /** A page leaving: it slides a little to the right while fading, then `done` hides it (skipped when animations are off). */
+    private void exit(final View v, final Runnable done) {
+        if (!animations) { done.run(); return; }
+        v.animate().cancel();
+        v.animate().alpha(0f).translationX(dp(28)).setDuration(140).withEndAction(new Runnable() { @Override public void run() {
+            if (!detailOpen) done.run(); // a detail opened again meanwhile keeps its pane
+        } }).start();
+    }
+
     private static void rest(View v) { v.animate().cancel(); v.setAlpha(1f); v.setTranslationX(0f); }
 
     /** Rows of a list appear one after the other (first ten only). View animations: they do not collide with pressFx. */
@@ -2280,14 +2289,12 @@ public final class MelodixNativeUi {
             detailOpen = false;
             if (detailFromSearch) { // back to the results the user came from
                 detailFromSearch = false;
-                libraryPane.setVisibility(View.GONE);
-                rest(libraryPane);
+                exit(libraryPane, new Runnable() { @Override public void run() { libraryPane.setVisibility(View.GONE); rest(libraryPane); } });
                 searchPane.setVisibility(View.VISIBLE);
                 enter(searchPane, 0f);
             } else if (detailFromHome) { // back to the home page the user came from
                 detailFromHome = false;
-                libraryPane.setVisibility(View.GONE);
-                rest(libraryPane);
+                exit(libraryPane, new Runnable() { @Override public void run() { libraryPane.setVisibility(View.GONE); rest(libraryPane); } });
                 pageArea.setVisibility(View.VISIBLE);
                 enter(pageArea, 0f);
             } else { loadLibrary(); enter(libraryPane, 0f); } // the list fades back in, as the other returns do
