@@ -686,6 +686,53 @@ if ptap 'text="Mock Track"'; then sleep 3; pdump; adb exec-out screencap -p > "$
 else pfail "tapping the mini-player did not open the full player"; fi
 tour navigate https://open.spotify.com/ > /dev/null; sleep 12
 echo "player (MOCK engine) interactions: $([ "$player_failed" = 0 ] && echo passed || echo FAILED). Real audio and real engine state: NOT TESTABLE here." >> "$out/result.txt"
+# ---- Connected library against TEST-ONLY MOCK ROWS: rows shaped like the ones Spotify's page lists for a signed-in user
+# (aria-labelledby="listrow-title-spotify:KIND:ID"), injected into the page the native library reads. Proves the native reading,
+# filters, sort, local search, empty state, menu and restart persistence. It proves nothing about Spotify's real library data.
+lib_mock_failed=0
+lfail() { lib_mock_failed=1; echo "FAIL: library (MOCK rows): $*" >> "$out/result.txt"; }
+ytop() { pbox "$out/ui-player.xml" "text=\"$1\"" | awk '{ print $2 }'; }
+close_ime() { adb shell dumpsys input_method | grep -q 'mInputShown=true' && { adb shell input keyevent 4; sleep 1; }; return 0; }
+MOCK_LIB='(()=>{const rows=[["playlist","AAA1","Zeta Mix","Playlist · Alice"],["playlist","AAA2","Alpha Hits","Playlist · Zoe"],["album","BBB2","Beta Album","Album · Bob"],["artist","CCC3","Gamma Band","Artiste"]];const box=document.createElement("div");box.id="__mocklib";rows.forEach(r=>{const id="spotify:"+r[0]+":"+r[1];const d=document.createElement("div");d.setAttribute("aria-labelledby","listrow-title-"+id);d.innerHTML="<img src=\"https://i.scdn.co/image/mock\"><div id=\"listrow-title-"+id+"\">"+r[2]+"</div><div id=\"listrow-subtitle-"+id+"\">"+r[3]+"</div>";box.appendChild(d)});document.body.appendChild(box);return rows.length})()'
+native_tap "Bibliothèque"; sleep 7
+tour eval "$MOCK_LIB" > "$out/mock-lib-install.txt"; sleep 5; pdump
+adb exec-out screencap -p > "$out/native-library-mock.png"
+for t in "Zeta Mix" "Alpha Hits" "Beta Album" "Gamma Band"; do grep -q "text=\"$t\"" "$out/ui-player.xml" || lfail "row $t not shown (native reading of the page rows)"; done
+# sort: the sort chosen earlier in this run (A-Z) orders the rows, then Créateur, then Récent (the page's own order)
+sort_pick() { ptap 'content-desc="Trier la bibliothèque"' && sleep 1 && tap_text "$1" && sleep 2; pdump; }
+sort_order() { for t in "Zeta Mix" "Alpha Hits" "Beta Album" "Gamma Band"; do echo "$(ytop "$t") $t"; done | sort -n | awk '{ $1=""; print substr($0,2) }' | tr '\n' ',' ; }
+sort_pick "Alphabétique"; o=$(sort_order); echo "library mock A-Z order: $o" >> "$out/result.txt"
+[ "$o" = "Alpha Hits,Beta Album,Gamma Band,Zeta Mix," ] || lfail "A-Z order is $o"
+sort_pick "Créateur"; o=$(sort_order); echo "library mock creator order: $o" >> "$out/result.txt"
+[ "$o" = "Zeta Mix,Gamma Band,Beta Album,Alpha Hits," ] || lfail "creator order is $o"
+sort_pick "Récent"; o=$(sort_order); echo "library mock recent order: $o" >> "$out/result.txt"
+[ "$o" = "Zeta Mix,Alpha Hits,Beta Album,Gamma Band," ] || lfail "recent order is $o"
+sort_pick "Alphabétique"
+# combinable filters: Albums alone, then Albums + Playlists
+ptap 'content-desc="Filtre Albums"'; sleep 2; pdump
+{ grep -q 'text="Beta Album"' "$out/ui-player.xml" && ! grep -q 'text="Zeta Mix"' "$out/ui-player.xml" && ! grep -q 'text="Gamma Band"' "$out/ui-player.xml"; } || lfail "the Albums filter alone does not isolate the album"
+ptap 'content-desc="Filtre Playlists"'; sleep 2; pdump
+{ grep -q 'text="Beta Album"' "$out/ui-player.xml" && grep -q 'text="Zeta Mix"' "$out/ui-player.xml" && grep -q 'text="Alpha Hits"' "$out/ui-player.xml" && ! grep -q 'text="Gamma Band"' "$out/ui-player.xml"; } || lfail "Albums + Playlists do not combine"
+ptap 'content-desc="Filtre Albums"'; sleep 1; ptap 'content-desc="Filtre Playlists"'; sleep 2
+# local search and the empty state
+ptap 'content-desc="Rechercher dans la bibliothèque"'; sleep 1; adb shell input text gam; sleep 2; pdump
+{ grep -q 'text="Gamma Band"' "$out/ui-player.xml" && ! grep -q 'text="Zeta Mix"' "$out/ui-player.xml"; } || lfail "local search 'gam' does not isolate Gamma Band"
+adb shell input keycombination 113 29; adb shell input keyevent 67; adb shell input text zzzz; sleep 2; pdump
+grep -q 'Aucun résultat pour' "$out/ui-player.xml" || lfail "no empty-state message for a search without result"
+adb exec-out screencap -p > "$out/native-library-mock-empty.png"
+adb shell input keycombination 113 29; adb shell input keyevent 67; sleep 1; close_ime
+# long press on a row: its menu
+pdump; rc=$(pbox "$out/ui-player.xml" 'text="Zeta Mix"')
+if [ -n "$rc" ]; then read -r r1 r2 r3 r4 <<< "$rc"; adb shell input swipe $(( (r1 + r3) / 2 )) $(( (r2 + r4) / 2 )) $(( (r1 + r3) / 2 )) $(( (r2 + r4) / 2 )) 900; sleep 3; pdump
+  for need in 'content-desc="Ouvrir"' 'content-desc="Lire"' 'content-desc="Copier le lien"' 'content-desc="Partager"'; do grep -q "$need" "$out/ui-player.xml" || lfail "row menu lacks $need"; done
+  adb shell input keyevent 4; sleep 1
+else lfail "row Zeta Mix not found for the menu"; fi
+# persistence: the sort (A-Z) survives a restart of the app
+adb shell log -t melodix-smoke "EXPECTED_STOP $pkg"; adb shell am force-stop "$pkg"; sleep 2
+adb shell monkey -p "$pkg" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; sleep 25; dismiss_anr
+native_tap "Bibliothèque"; sleep 3; pdump
+grep -q 'text="Tri : A-Z"' "$out/ui-player.xml" || lfail "the chosen sort did not survive a restart"
+echo "library (MOCK rows) checks: $([ "$lib_mock_failed" = 0 ] && echo passed || echo FAILED). Real library data: NOT TESTABLE here." >> "$out/result.txt"
 if native_tap "Paramètres"; then sleep 5; adb exec-out screencap -p > "$out/native-settings.png"
   echo "native gear: $(adb shell dumpsys activity activities | grep -m1 -oE 'topResumedActivity[^}]*|mResumedActivity[^}]*')" >> "$out/result.txt"; fi
 # ---- Native layer vs web layer: is the SpotiDuck WebView really hidden on native screens? (claude/native-ui)
@@ -803,6 +850,7 @@ if [ "$d_lire" -lt 1 ]; then detail_failed=1; echo "FAIL: detail page shows no L
 [ "${search_home_failed:-0}" = 0 ] || fail "native search page without a query is empty"
 [ "${search_history_failed:-0}" = 0 ] || fail "native search history is missing"
 [ "${search_cache_failed:-0}" = 0 ] || fail "native search does not reopen a recent search from its saved results"
+[ "${lib_mock_failed:-0}" = 0 ] || fail "native library against mock rows failed"
 [ "${player_failed:-0}" = 0 ] || fail "native player wiring against the mock engine failed"
 [ "${mgmt_failed:-0}" = 0 ] || fail "management actions wrapper validation failed"
 [ "${library_tools_failed:-0}" = 0 ] || fail "library search/sort controls missing"
