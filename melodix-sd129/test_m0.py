@@ -75,6 +75,15 @@ MUTANTS = {
     "Glass block hides an element": lambda r: append(r / "assets/css_hacks.css", b".mel-x{display:none}\n"),
     # M1-integration: the i51 injection and the shell asset, nothing else.
     "extra instruction in i51": lambda r: edit(r / "smali/i51.smali", "sput-boolean v8, Lcom/melodix/music/AppSingleton;->D:Z", "sput-boolean v7, Lcom/melodix/music/AppSingleton;->D:Z"),
+    # Branding: SpotiDuck's duck, waves and an altered launcher icon must be refused.
+    "SpotiDuck duck logo restored": lambda r: (r / "res/drawable/logo_duck.xml").write_text(
+        '<layer-list xmlns:android="http://schemas.android.com/apk/res/android"><item android:drawable="@drawable/ic_launcher_background"/>'
+        '<item android:drawable="@drawable/ic_duck_foreground"/></layer-list>'),
+    "SpotiDuck notification waves restored": lambda r: (r / "res/drawable/sfnotif.xml").write_text(
+        '<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="526" android:viewportHeight="526">'
+        '<path android:fillColor="#ffffffff" android:pathData="m421.6,238.1c-5.2,0 -8.4,-1.3 -12.9,-3.9"/></vector>'),
+    "launcher foreground changed": lambda r: append(r / "res/drawable-nodpi/melodix_launcher_foreground.webp", b"\x00"),
+    "launcher icon without monochrome layer": lambda r: edit(r / "res/mipmap-anydpi-v26/ic_launcher.xml", '    <monochrome android:drawable="@drawable/melodix_launcher_foreground" />\n', ""),
     "player layout rule re-added": lambda r: append(r / "assets/css_hacks.css", b"\n#sf-fs-player{display:flex !important;flex-direction:column !important}\n"),
 }
 SKIPPED_STEPS = {

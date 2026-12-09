@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Default cover and header logo of the widgets, the engine preferences and previews: the Melodix icon (replaces SpotiDuck's duck). -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@drawable/ic_launcher_background" />
+    <item android:drawable="@drawable/melodix_launcher_foreground" />
+</layer-list>

@@ -29,9 +29,16 @@ MELODIX_ADBLOCK_SHA256 = "87fbf348fcf2ba88a80f6c95820c1792cf93b1c1bb9734f88639bd
 # (the repo's gradient background needs Glass colours that do not exist in 1.2.9).
 ICON_BACKGROUND = """<?xml version="1.0" encoding="utf-8"?>
 <shape xmlns:android="http://schemas.android.com/apk/res/android">
-    <solid android:color="#171B1F" />
+    <gradient android:type="linear" android:angle="315" android:startColor="#241230" android:endColor="#0B0810" />
 </shape>
 """
+# Existing SpotiDuck drawables whose content becomes Melodix branding. Same resource names: no code change, no new id.
+#   logo_duck: default cover of the widgets, header of the engine preferences  ->  the Melodix icon
+#   sfnotif:   small icon of the playback notification (WebService)           ->  the Melodix glyph
+BRANDED = {
+    "res/drawable/logo_duck.xml": "melodix-sd129/branding/logo_duck.xml",
+    "res/drawable/sfnotif.xml": "melodix-sd129/branding/sfnotif.xml",
+}
 ICON_FILES = [
     "drawable-nodpi/melodix_launcher_foreground.webp",
     "mipmap-anydpi-v26/ic_launcher.xml",
@@ -202,6 +209,10 @@ def branding(root, repo):
         dst.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(src, dst)
     (root / "res/drawable/ic_launcher_background.xml").write_text(ICON_BACKGROUND, encoding="utf-8")
+    for rel, src in BRANDED.items():
+        if not (root / rel).is_file() or not (repo / src).is_file():
+            raise SystemExit("branded drawable missing: " + rel)
+        shutil.copyfile(repo / src, root / rel)
     hosts = repo / "assets/adblock_hosts.txt"
     if sha(hosts) != MELODIX_ADBLOCK_SHA256:
         raise SystemExit("Melodix adblock_hosts.txt is not the protected version")
@@ -351,7 +362,8 @@ SETTINGS_BTN_NEW = ('android:layout_width="48.0dip" android:layout_height="48.0d
 
 
 SPLASH_OLD = 'android:id="@id/imgSplashLogo" android:layout_width="fill_parent" android:layout_height="fill_parent" android:src="@drawable/logo_duck"'
-SPLASH_NEW = SPLASH_OLD.replace("logo_duck", "melodix_launcher_foreground")
+# The launch splash keeps SpotiDuck's own layout: it shows @drawable/logo_duck, which BRANDED turns into the Melodix icon (no layout edit).
+SPLASH_NEW = SPLASH_OLD
 
 
 def settings_button_layout_text(t):

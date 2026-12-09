@@ -82,6 +82,11 @@ SMALI = {
 }
 ICON_BYTES = [f"res/mipmap-{d}/{n}.webp" for d in ("mdpi", "hdpi", "xhdpi", "xxhdpi", "xxxhdpi") for n in ("ic_launcher", "ic_launcher_round")] + ["res/drawable-nodpi/melodix_launcher_foreground.webp"]
 ICON_XML = ["res/drawable/ic_launcher_background.xml", "res/mipmap-anydpi-v26/ic_launcher.xml", "res/mipmap-anydpi-v26/ic_launcher_round.xml"]
+# SpotiDuck drawables rebranded as Melodix (same names): repository file, a marker the compiled APK must keep, and what must be gone.
+BRANDED = {
+    "res/drawable/logo_duck.xml": ("melodix-sd129/branding/logo_duck.xml", "melodix_launcher_foreground", ("ic_duck_foreground", "waves_black")),
+    "res/drawable/sfnotif.xml": ("melodix-sd129/branding/sfnotif.xml", "melodix_glyph", ("m421.6",)),
+}
 ROUNDTRIP_ATTRS = ("state_dragged", "state_liftable", "state_lifted")
 REMOVED_PERMISSIONS = {"com.google.android.gms.permission.AD_ID", "android.permission.ACCESS_ADSERVICES_ATTRIBUTION", "android.permission.ACCESS_ADSERVICES_AD_ID"}
 DISABLED = {
@@ -458,7 +463,7 @@ SETTINGS_BTN_NEW = ('android:layout_width="48.0dip" android:layout_height="48.0d
 
 
 SPLASH_OLD = 'android:id="@id/imgSplashLogo" android:layout_width="fill_parent" android:layout_height="fill_parent" android:src="@drawable/logo_duck"'
-SPLASH_NEW = SPLASH_OLD.replace("logo_duck", "melodix_launcher_foreground")
+SPLASH_NEW = SPLASH_OLD  # the splash layout is SpotiDuck's own; only the drawable it names (logo_duck) is rebranded
 
 
 def settings_button_layout_text(t):
@@ -486,7 +491,7 @@ def settings_button_layout_same(ref, cand):
     def split(t):
         m = re.search(r'<ImageButton[^>]*@id/btnSettings"[^>]*/>', t)
         return (None, None) if not m else (t[:m.start()] + t[m.end():], m.group(0))
-    rest_r, tag_r = split(re.sub(r'(@id/imgSplashLogo"[^>]*android:src=")@drawable/logo_duck"', r'\1@drawable/melodix_launcher_foreground"', ref))
+    rest_r, tag_r = split(ref)
     rest_c, tag_c = split(cand)
     if tag_r is None or tag_c is None or rest_r != rest_c:
         return False
@@ -546,7 +551,7 @@ def verify(mode, ref_root, cand_root, repo):
             check_attrs(r.decode(), c.decode(), mode, errors)
         elif rel == "res/values/public.xml" and mode == "apk":
             check_public(r.decode(), c.decode(), errors)
-        elif rel in ICON_BYTES or rel in ICON_XML or rel == "assets/adblock_hosts.txt":
+        elif rel in ICON_BYTES or rel in ICON_XML or rel in BRANDED or rel == "assets/adblock_hosts.txt":
             pass  # checked below against the repository / protected digests
         elif rel == SETTINGS_BUTTON:
             text = c.decode()
@@ -594,6 +599,21 @@ def verify(mode, ref_root, cand_root, repo):
     for rel in ICON_XML[1:]:
         if rel in cand and "melodix_launcher_foreground" not in cand[rel].read_text(encoding="utf-8"):
             errors.append(f"{rel}: launcher icon does not use the Melodix foreground")
+        elif rel in cand and "monochrome" not in cand[rel].read_text(encoding="utf-8"):
+            errors.append(f"{rel}: launcher icon has no monochrome layer (Android 13 themed icon)")
+    if ICON_XML[0] in cand and "gradient" not in cand[ICON_XML[0]].read_text(encoding="utf-8"):
+        errors.append(f"{ICON_XML[0]}: launcher background is not the Melodix gradient")
+    for rel, (src, marker, forbidden) in BRANDED.items():
+        if rel not in cand:
+            errors.append(f"{rel}: missing (rebranded SpotiDuck drawable)")
+            continue
+        if mode == "project":
+            if cand[rel].read_bytes() != (repo / src).read_bytes():
+                errors.append(f"{rel}: not the Melodix branding file {src}")
+        else:  # the compiled APK is decoded by apktool: its text is not byte-identical, so check what it must and must not hold
+            text = cand[rel].read_text(encoding="utf-8")
+            if marker not in text or any(f in text for f in forbidden):
+                errors.append(f"{rel}: still SpotiDuck branding (marker {marker!r} missing or {forbidden} present)")
     for rel, digest in PROTECTED.items():
         got = sha(cand[rel].read_bytes()) if rel in cand else "missing"
         if got != digest:

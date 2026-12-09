@@ -88,7 +88,7 @@ adb logcat -c
 adb shell am start -W -n "$pkg/com.melodix.music.MainActivity" > "$out/am-start-cold.txt" &
 startpid=$!
 # Launch splash evidence: screens taken while the cold start is still in progress.
-for t in 1 2 3 4; do sleep 0.5; adb exec-out screencap -p > "$out/splash-$t.png" 2>/dev/null || true; done
+for t in 1 2 3 4 5 6 7 8; do sleep 0.25; adb exec-out screencap -p > "$out/splash-$t.png" 2>/dev/null || true; done
 wait "$startpid"
 grep -E 'TotalTime|WaitTime' "$out/am-start-cold.txt" | tee -a "$out/result.txt"
 prev=0
@@ -554,6 +554,14 @@ layout_pass default
 adb shell wm size 720x1280; adb shell wm density 240; sleep 4
 layout_pass small
 adb shell wm size reset; adb shell wm density reset; sleep 4
+# Branding as the system itself shows it: the app info page draws the real adaptive icon (with the launcher mask) and the label.
+adb shell am start -a android.settings.APPLICATION_DETAILS_SETTINGS -d "package:$pkg" > /dev/null 2>&1; sleep 5
+adb exec-out screencap -p > "$out/branding-appinfo.png"
+adb exec-out uiautomator dump /dev/tty > "$out/ui-branding-appinfo.xml" 2>/dev/null || true
+label_hits=$(grep -c 'text="Melodix Preview"' "$out/ui-branding-appinfo.xml"); duck_hits=$(grep -ci 'spotiduck' "$out/ui-branding-appinfo.xml")
+echo "branding app info: label 'Melodix Preview' shown=$label_hits SpotiDuck text=$duck_hits" >> "$out/result.txt"
+if [ "$label_hits" -lt 1 ] || [ "$duck_hits" -gt 0 ]; then branding_failed=1; echo "FAIL: the system shows a wrong app name (expected Melodix Preview, no SpotiDuck)" >> "$out/result.txt"; fi
+adb shell input keyevent 4; sleep 1
 # The normal app still starts beside it.
 adb shell monkey -p com.melodix.music -c android.intent.category.LAUNCHER 1 > /dev/null 2>&1; sleep 15
 adb exec-out screencap -p > "$out/normal-app-15s.png"
@@ -608,6 +616,7 @@ if [ "$d_lire" -lt 1 ]; then detail_failed=1; echo "FAIL: detail page shows no L
 [ "${playlist_failed:-0}" = 0 ] || fail "a playlist page did not open from the search results"
 [ "${layout_full_failed:-0}" = 0 ] || fail "full player layout check failed"
 [ "${layout_mini_failed:-0}" = 0 ] || fail "mini player layout check failed"
+[ "${branding_failed:-0}" = 0 ] || fail "the system shows the wrong application name"
 [ "${panel_failed:-0}" = 0 ] || fail "a native panel was not measured or opens too slowly"
 [ "${settings_failed:-0}" = 0 ] || fail "native Paramètres sections missing"
 [ "${detail_failed:-0}" = 0 ] || fail "native detail page missing its Lire button"

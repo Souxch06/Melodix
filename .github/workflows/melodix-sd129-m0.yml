@@ -150,6 +150,31 @@ jobs:
               raise SystemExit(f"permission set differs: missing {sorted(want - m0)} extra {sorted(m0 - want)}")
           print("permissions OK: 1.2.9 set minus AD_ID / ADSERVICES, package-renamed")
           PY
+      - name: Branding in the signed APK (label, adaptive icon with monochrome layer, icon files, no SpotiDuck drawable)
+        run: |
+          set -euo pipefail
+          aapt="$ANDROID_HOME/build-tools/35.0.0/aapt"
+          ev="$RUNNER_TEMP/evidence/branding.txt"
+          icon=$(grep -oE "application-icon-65534:'[^']+'" "$RUNNER_TEMP/evidence/badging-m0.txt" | cut -d"'" -f2)
+          {
+            echo "== label and icons (aapt badging)"
+            grep -E "^application-label:|^application-icon-|^application: " "$RUNNER_TEMP/evidence/badging-m0.txt"
+            echo "== adaptive icon $icon (aapt xmltree)"
+            "$aapt" dump xmltree "$APK" "$icon"
+          } | tee "$ev"
+          grep -q "monochrome" "$ev"
+          grep -q "label='Melodix Preview'" "$RUNNER_TEMP/evidence/badging-m0.txt"
+          python3 - "$APK" <<'PY' | tee -a "$ev"
+          # Every icon file of the repository must be inside the signed APK, byte for byte (aapt2 may rename entries: compare hashes).
+          import hashlib, pathlib, sys, zipfile
+          z = zipfile.ZipFile(sys.argv[1])
+          have = {hashlib.sha256(z.read(n)).hexdigest() for n in z.namelist() if n.endswith(".webp")}
+          want = ["res/drawable-nodpi/melodix_launcher_foreground.webp"] + [f"res/mipmap-{d}/{n}.webp" for d in ("mdpi", "hdpi", "xhdpi", "xxhdpi", "xxxhdpi") for n in ("ic_launcher", "ic_launcher_round")]
+          missing = [p for p in want if hashlib.sha256(pathlib.Path(p).read_bytes()).hexdigest() not in have]
+          print("== icon files inside the APK:", len(want) - len(missing), "of", len(want))
+          if missing:
+              raise SystemExit("icon files missing from the APK: " + ", ".join(missing))
+          PY
       - uses: actions/upload-artifact@v4.6.2
         with:
           name: melodix-preview-sd129-m0
