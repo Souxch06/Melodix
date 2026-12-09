@@ -104,6 +104,11 @@ public final class MelodixNativeUi {
     private LinearLayout nav;
     private String tab = TAB_HOME;
     private String lastHome = "";
+
+    // shortcut: whole JSON strings in one small prefs file of the native layer (not SpotiDuck's prefs); fine for a few
+    // hundred kB, move to files if a cached page grows beyond that.
+    private android.content.SharedPreferences uiCache() { return activity.getSharedPreferences("melodix_native_ui_cache", Context.MODE_PRIVATE); }
+    private void saveCache(String key, String value) { uiCache().edit().putString(key, value).apply(); }
     private String lastPath = "";
     private String lastMiniCover = "";
 
@@ -156,6 +161,7 @@ public final class MelodixNativeUi {
     // ---------------------------------------------------------------- layout
     private void build() {
         android.util.Log.i("MelodixNativeUi", "build");
+        restoreCache();
         ViewGroup content = (ViewGroup) activity.findViewById(android.R.id.content);
         root = new FrameLayout(activity);
         root.setTag("melodix-native-ui");
@@ -225,7 +231,8 @@ public final class MelodixNativeUi {
                 return handleBack();
             }
         });
-        renderHome(null);
+        String home = uiCache().getString("home", null);
+        renderHome(home == null ? null : parse(home)); // last home at once; Spotify's live home replaces it on the next tick
         // Diagnostic: real sizes after layout (logged for the CI evidence).
         root.post(new Runnable() { @Override public void run() {
             android.util.Log.i("MelodixNativeUi", "layout root=" + root.getWidth() + "x" + root.getHeight()
@@ -794,7 +801,11 @@ public final class MelodixNativeUi {
         searchInput.addTextChangedListener(new android.text.TextWatcher() {
             @Override public void beforeTextChanged(CharSequence c, int a, int b, int d) {}
             @Override public void onTextChanged(CharSequence c, int a, int b, int d) {}
-            @Override public void afterTextChanged(android.text.Editable e) { clear.setVisibility(e.length() > 0 ? View.VISIBLE : View.GONE); }
+            @Override public void afterTextChanged(android.text.Editable e) {
+                clear.setVisibility(e.length() > 0 ? View.VISIBLE : View.GONE);
+                main.removeCallbacks(typedSearch);
+                if (e.toString().trim().length() >= 2) main.postDelayed(typedSearch, 450);
+            }
         });
         LinearLayout.LayoutParams fl = new LinearLayout.LayoutParams(-1, dp(48));
         fl.topMargin = dp(16);
@@ -822,7 +833,15 @@ public final class MelodixNativeUi {
         } }, 800);
     }
 
+    private final Runnable typedSearch = new Runnable() { @Override public void run() {
+        String q = searchInput.getText().toString().trim();
+        if (q.length() >= 2 && !q.equals(lastQuery)) runSearch(q);
+    } };
+    private String lastQuery = "";
+
     private void runSearch(final String q) {
+        main.removeCallbacks(typedSearch);
+        lastQuery = q;
         logSearchLayout("submit");
         final int tok = ++searchToken;
         searchResults.removeAllViews();
@@ -1000,6 +1019,29 @@ public final class MelodixNativeUi {
         }
     }
 
+    private void restoreCache() {
+        try {
+            String lib = uiCache().getString("library", null);
+            if (lib != null) libItems = new JSONArray(lib);
+            String det = uiCache().getString("details", null);
+            if (det != null) {
+                JSONObject all = new JSONObject(det);
+                java.util.Iterator<String> it = all.keys();
+                while (it.hasNext()) { String k = it.next(); detailCache.put(k, all.getJSONObject(k)); }
+            }
+        } catch (Exception e) { android.util.Log.w("MelodixNativeUi", "cache unreadable, ignored", e); }
+    }
+
+    private void saveDetails() {
+        JSONObject all = new JSONObject();
+        int n = 0;
+        for (java.util.Map.Entry<String, JSONObject> e : detailCache.entrySet()) {
+            if (n++ >= 30) break; // a few pages are enough for instant reopening
+            try { all.put(e.getKey(), e.getValue()); } catch (Exception ignored) { }
+        }
+        saveCache("details", all.toString());
+    }
+
     private void styleChips() {
         for (int i = 0; i < libraryChips.getChildCount(); i++) {
             TextView c = (TextView) libraryChips.getChildAt(i);
@@ -1034,7 +1076,7 @@ public final class MelodixNativeUi {
         openedAt = android.os.SystemClock.uptimeMillis();
         if (libItems != null) renderLibrary(); else skeleton(libraryRows);
         navigate("/collection");
-        main.postDelayed(new Runnable() { @Override public void run() { pollLibrary(tok, 0); } }, 300);
+        pollLibrary(tok, 0);
     }
 
     private void pollLibrary(final int tok, final int n) {
@@ -1043,7 +1085,7 @@ public final class MelodixNativeUi {
                 if (tok != libToken) return;
                 JSONObject o = parse(v);
                 JSONArray a = o == null ? null : o.optJSONArray("items");
-                if (a != null && a.length() > 0) { if (libItems == null || !a.toString().equals(libItems.toString())) { libItems = a; renderLibrary(); } return; }
+                if (a != null && a.length() > 0) { if (libItems == null || !a.toString().equals(libItems.toString())) { libItems = a; saveCache("library", a.toString()); renderLibrary(); } return; }
                 if (n < 40) main.postDelayed(new Runnable() { @Override public void run() { pollLibrary(tok, n + 1); } }, 400);
                 else if (libItems == null) libraryStatus.setText("Votre biblioth\u00e8que est vide ou n\u2019est pas encore charg\u00e9e. Connectez-vous \u00e0 Spotify (\u00ab Se connecter \u00bb sur l\u2019accueil), puis actualisez.");
             }
@@ -1107,6 +1149,7 @@ public final class MelodixNativeUi {
                 if (o != null && !href.split("\\?")[0].equals(o.optString("path"))) a = null; // still the previous page
                 if (a != null && a.length() > 0) {
                     JSONObject before = detailCache.put(href, o);
+                    if (before == null || !before.toString().equals(o.toString())) saveDetails();
                     // Shown from the cache already and unchanged: no second render (no flicker).
                     if (before == null || !before.toString().equals(o.toString()) || libraryRows.getChildCount() == 0) renderDetail(o, a);
                     return;
@@ -1281,7 +1324,11 @@ public final class MelodixNativeUi {
         if (pageArea != null && pageArea.getVisibility() == View.VISIBLE) {
             js(HOME_JS, new ValueCallback<String>() {
                 @Override public void onReceiveValue(String v) {
-                    if (v != null && !v.equals(lastHome)) { lastHome = v; renderHome(parse(v)); }
+                    if (v != null && !v.equals(lastHome)) {
+                        JSONObject d = parse(v);
+                        if (d != null && d.optJSONArray("shelves") != null && d.optJSONArray("shelves").length() > 0) saveCache("home", v);
+                        lastHome = v; renderHome(d);
+                    }
                 }
             });
         }
@@ -1451,11 +1498,22 @@ public final class MelodixNativeUi {
     // ---------------------------------------------------------------- images
     private void load(ImageView view, String url, int sizeDp) { load(view, url, sizeDp, null); }
 
+    private java.io.File imageFile(String url) {
+        java.io.File dir = new java.io.File(activity.getCacheDir(), "melodix-img");
+        if (!dir.isDirectory()) dir.mkdirs();
+        return new java.io.File(dir, Integer.toHexString(url.hashCode()) + "-" + url.length() + ".jpg");
+    }
+
     private void load(final ImageView view, final String url, final int sizeDp, final ValueCallback<Bitmap> done) {
         view.setImageDrawable(null);
         view.setTag(url);
         if (url == null || !url.startsWith("https://")) return;
         Bitmap cached = images.get(url);
+        if (cached == null) {
+            // shortcut: synchronous read of a small JPEG from the app's cache dir on the UI thread is ~1 ms; move to io if covers grow
+            java.io.File f = imageFile(url);
+            if (f.isFile()) { cached = BitmapFactory.decodeFile(f.getPath()); if (cached != null) images.put(url, cached); }
+        }
         if (cached != null) { view.setImageBitmap(cached); if (done != null) done.onReceiveValue(cached); return; }
         final int px = dp(sizeDp);
         io.execute(new Runnable() {
@@ -1471,7 +1529,11 @@ public final class MelodixNativeUi {
                     if (full != null) b = Bitmap.createScaledBitmap(full, px, px, true);
                 } catch (Exception e) { b = null; } // image unavailable: the placeholder colour stays
                 final Bitmap fb = b;
-                if (fb != null) images.put(url, fb);
+                if (fb != null) {
+                    images.put(url, fb);
+                    try (java.io.FileOutputStream out = new java.io.FileOutputStream(imageFile(url))) { fb.compress(Bitmap.CompressFormat.JPEG, 88, out); }
+                    catch (Exception e) { /* not cached on disk: downloaded again next time */ }
+                }
                 main.post(new Runnable() {
                     @Override public void run() {
                         if (fb != null && url.equals(view.getTag())) { view.setImageBitmap(fb); if (done != null) done.onReceiveValue(fb); }
@@ -1516,29 +1578,39 @@ public final class MelodixNativeUi {
         void setColor(int c) { color = c; active = true; invalidate(); }
         void setActive(boolean a) { active = a; invalidate(); }
         @Override protected void onDraw(Canvas c) {
-            float w = getWidth(), h = getHeight(), s = Math.min(w, h);
+            float s = Math.min(getWidth(), getHeight()), ox = (getWidth() - s) / 2f, oy = (getHeight() - s) / 2f;
+            c.save(); c.translate(ox, oy);
             p.setColor(color != 0 ? color : active ? TEXT : NAV_INACTIVE);
-            p.setStrokeWidth(s * 0.085f);
             p.setStrokeJoin(Paint.Join.ROUND);
             p.setStrokeCap(Paint.Cap.ROUND);
-            p.setStyle(active && !TAB_SEARCH.equals(kind) ? Paint.Style.FILL_AND_STROKE : Paint.Style.STROKE);
+            p.setPathEffect(new android.graphics.CornerPathEffect(s * 0.08f));
             if (TAB_HOME.equals(kind)) {
-                Path path = new Path();
-                path.moveTo(s * 0.5f, s * 0.12f); path.lineTo(s * 0.88f, s * 0.45f); path.lineTo(s * 0.88f, s * 0.88f);
-                path.lineTo(s * 0.12f, s * 0.88f); path.lineTo(s * 0.12f, s * 0.45f); path.close();
-                c.drawPath(path, p);
+                // house with a door; filled when the tab is active
+                Path house = new Path();
+                house.moveTo(s * 0.5f, s * 0.1f); house.lineTo(s * 0.9f, s * 0.44f); house.lineTo(s * 0.9f, s * 0.9f);
+                house.lineTo(s * 0.1f, s * 0.9f); house.lineTo(s * 0.1f, s * 0.44f); house.close();
+                p.setStrokeWidth(s * 0.08f);
+                p.setStyle(active ? Paint.Style.FILL_AND_STROKE : Paint.Style.STROKE);
+                c.drawPath(house, p);
+                p.setPathEffect(null);
+                p.setStyle(Paint.Style.FILL);
+                p.setColor(active ? BG : p.getColor());
+                if (active) c.drawRoundRect(new RectF(s * 0.4f, s * 0.6f, s * 0.6f, s * 0.92f), s * 0.04f, s * 0.04f, p);
+                else { p.setStyle(Paint.Style.STROKE); c.drawLine(s * 0.5f, s * 0.66f, s * 0.5f, s * 0.88f, p); }
             } else if (TAB_SEARCH.equals(kind)) {
-                p.setStrokeWidth(s * (active ? 0.12f : 0.085f));
-                c.drawCircle(s * 0.43f, s * 0.43f, s * 0.29f, p);
-                c.drawLine(s * 0.65f, s * 0.65f, s * 0.9f, s * 0.9f, p);
-            } else {
                 p.setStyle(Paint.Style.STROKE);
-                c.drawLine(s * 0.18f, s * 0.12f, s * 0.18f, s * 0.88f, p);
-                c.drawLine(s * 0.42f, s * 0.12f, s * 0.42f, s * 0.88f, p);
-                Path book = new Path();
-                book.moveTo(s * 0.62f, s * 0.16f); book.lineTo(s * 0.86f, s * 0.84f);
-                c.drawPath(book, p);
+                p.setStrokeWidth(s * (active ? 0.12f : 0.085f));
+                c.drawCircle(s * 0.44f, s * 0.44f, s * 0.3f, p);
+                c.drawLine(s * 0.66f, s * 0.66f, s * 0.9f, s * 0.9f, p);
+            } else {
+                // library: two standing books and one leaning, on a shelf line
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(s * (active ? 0.11f : 0.085f));
+                c.drawLine(s * 0.16f, s * 0.14f, s * 0.16f, s * 0.86f, p);
+                c.drawLine(s * 0.38f, s * 0.14f, s * 0.38f, s * 0.86f, p);
+                c.drawLine(s * 0.6f, s * 0.18f, s * 0.86f, s * 0.84f, p);
             }
+            c.restore();
         }
     }
 
@@ -1566,13 +1638,18 @@ public final class MelodixNativeUi {
 
     static final class NextIcon extends View {
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-        NextIcon(Context c) { super(c); p.setColor(TEXT); }
+        NextIcon(Context c) {
+            super(c); p.setColor(TEXT); p.setStyle(Paint.Style.FILL_AND_STROKE); p.setStrokeJoin(Paint.Join.ROUND);
+        }
         @Override protected void onDraw(Canvas c) {
-            float w = getWidth(), h = getHeight(), s = Math.min(w, h) * 0.5f, x = (w - s) / 2, y = (h - s) / 2;
+            float w = getWidth(), h = getHeight(), s = Math.min(w, h) * 0.42f, x = (w - s) / 2, y = (h - s) / 2;
+            p.setStrokeWidth(s * 0.08f);
+            p.setPathEffect(new android.graphics.CornerPathEffect(s * 0.12f));
             Path t = new Path();
-            t.moveTo(x, y); t.lineTo(x + s * 0.75f, y + s / 2); t.lineTo(x, y + s); t.close();
+            t.moveTo(x, y); t.lineTo(x + s * 0.78f, y + s / 2); t.lineTo(x, y + s); t.close();
             c.drawPath(t, p);
-            c.drawRect(x + s * 0.8f, y, x + s, y + s, p);
+            p.setPathEffect(null);
+            c.drawRoundRect(new RectF(x + s * 0.84f, y, x + s, y + s), s * 0.08f, s * 0.08f, p);
         }
     }
 
@@ -1588,9 +1665,12 @@ public final class MelodixNativeUi {
                 c.drawRoundRect(new RectF(x + s * 0.1f, y, x + s * 0.38f, y + s), s * 0.06f, s * 0.06f, p);
                 c.drawRoundRect(new RectF(x + s * 0.62f, y, x + s * 0.9f, y + s), s * 0.06f, s * 0.06f, p);
             } else {
+                // soft-cornered triangle, nudged right so it looks centred in its circle
+                p.setPathEffect(new android.graphics.CornerPathEffect(s * 0.14f));
                 Path t = new Path();
-                t.moveTo(x + s * 0.12f, y); t.lineTo(x + s, y + s * 0.5f); t.lineTo(x + s * 0.12f, y + s); t.close();
+                t.moveTo(x + s * 0.16f, y); t.lineTo(x + s * 1.02f, y + s * 0.5f); t.lineTo(x + s * 0.16f, y + s); t.close();
                 c.drawPath(t, p);
+                p.setPathEffect(null);
             }
         }
     }
