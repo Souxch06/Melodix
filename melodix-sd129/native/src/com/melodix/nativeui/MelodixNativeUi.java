@@ -277,8 +277,16 @@ public final class MelodixNativeUi {
         a.getWindow().getDecorView().post(new Runnable() { @Override public void run() { ui.build(); ui.tick(); } });
         ui.interceptBack();
         // The native layer replaces SpotiDuck's top button from the first frame (it flashed before the first tick).
-        View bs = a.findViewById(a.getResources().getIdentifier("btnSettings", "id", a.getPackageName()));
-        if (bs != null) bs.setVisibility(View.GONE);
+        final View bs = a.findViewById(a.getResources().getIdentifier("btnSettings", "id", a.getPackageName()));
+        if (bs != null) {
+            bs.setVisibility(View.GONE);
+            // SpotiDuck's own top button is hidden again the moment its code shows it, not at the next one-second tick (no flash over the gear).
+            bs.getViewTreeObserver().addOnGlobalLayoutListener(new android.view.ViewTreeObserver.OnGlobalLayoutListener() {
+                @Override public void onGlobalLayout() {
+                    if (bs.getVisibility() == View.VISIBLE && ui.root != null && ui.root.getVisibility() == View.VISIBLE) bs.setVisibility(View.GONE);
+                }
+            });
+        }
     }
 
     // The Android back key reaches the window before any view, so the native back handling no longer depends on which view holds the focus.
@@ -1308,7 +1316,7 @@ public final class MelodixNativeUi {
         caption.setLetterSpacing(0.1f);
         header.addView(caption, new LinearLayout.LayoutParams(0, -2, 1f));
         // The engine's own queue page (Spotify's /queue), read into the native list like any playlist page.
-        ToolIcon queue = new ToolIcon(activity, "list");
+        ToolIcon queue = new ToolIcon(activity, "queue");
         queue.setContentDescription("File d\u2019attente");
         queue.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
             buzz(v); showFull(false); openDetail("/queue");
@@ -1924,13 +1932,17 @@ public final class MelodixNativeUi {
         return p;
     }
 
+    /** Columns of the library grid for a screen width: about 170 dp per tile, from 2 (phone) to 5 (tablet). */
+    static int gridColumns(int widthDp) { return Math.max(2, Math.min(5, widthDp / 170)); }
+
     private void renderGrid(LinearLayout box, JSONArray a) {
         clearBox(box);
+        final int cols = gridColumns((int) (activity.getResources().getDisplayMetrics().widthPixels / activity.getResources().getDisplayMetrics().density));
         LinearLayout line = null;
         for (int i = 0; i < a.length(); i++) {
             final JSONObject r = a.optJSONObject(i);
             if (r == null) continue;
-            if (i % 2 == 0) {
+            if (i % cols == 0) {
                 line = new LinearLayout(activity);
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
                 lp.bottomMargin = dp(16);
@@ -1960,10 +1972,10 @@ public final class MelodixNativeUi {
             attachMenu(card, r.optString("t"), r.optString("s"), r.optString("i"), r.optString("h"));
             pressFx(card);
             LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(0, -2, 1f);
-            if (i % 2 == 0) cp.rightMargin = dp(12);
+            if (i % cols != cols - 1) cp.rightMargin = dp(12);
             line.addView(card, cp);
         }
-        if (a.length() % 2 == 1 && line != null) line.addView(new View(activity), new LinearLayout.LayoutParams(0, 1, 1f));
+        for (int pad = a.length() % cols; pad != 0 && pad < cols && line != null; pad++) line.addView(new View(activity), new LinearLayout.LayoutParams(0, 1, 1f)); // keeps the last row's tiles the width of the others
     }
 
     // A removed view that still runs an animation stays on screen until it ends: the pulsing skeleton rows never end,
@@ -2091,7 +2103,7 @@ public final class MelodixNativeUi {
             android.util.Log.i("MelodixNativeUi", "caps " + v);
             if (caps == null || !sheetShown()) return;
             if ("titre".equals(kind) && caps.optBoolean("queueAdd")) {
-                sheetPanel.addView(sheetRow("list", "Ajouter à la file d\u2019attente", new Runnable() { @Override public void run() {
+                sheetPanel.addView(sheetRow("queue", "Ajouter à la file d\u2019attente", new Runnable() { @Override public void run() {
                     hideSheet(); toast("Ajout à la file…");
                     engineOp("P.PlayerAPI.addToQueue([{uri:" + JSONObject.quote(uri) + "}])", new OpDone() { @Override public void done(boolean ok, JSONObject r) {
                         toast(ok ? "Ajouté à la file d\u2019attente" : "Spotify a refusé : " + r.optString("e"));
@@ -2430,7 +2442,12 @@ public final class MelodixNativeUi {
         libraryStatus.setText("");
         openedAt = android.os.SystemClock.uptimeMillis();
         if (libItems != null) renderLibrary();
-        else if (signedOut()) libraryStatus.setText("Connectez-vous \u00e0 Spotify pour voir votre biblioth\u00e8que (\u00ab Se connecter \u00bb sur l\u2019accueil).");
+        else if (signedOut()) {
+            libraryStatus.setText("Connectez-vous \u00e0 Spotify pour voir votre biblioth\u00e8que.");
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+            lp.leftMargin = dp(16); lp.topMargin = dp(8);
+            libraryRows.addView(loginButton(), lp);
+        }
         else skeleton(libraryRows);
         boolean fresh = !force && libItems != null && android.os.SystemClock.uptimeMillis() - libFetchedAt < 45000;
         if (!fresh) { navigate("/collection"); pollLibrary(tok, 0); }
@@ -2894,7 +2911,7 @@ public final class MelodixNativeUi {
         int h = Calendar.getInstance().get(Calendar.HOUR_OF_DAY);
         LinearLayout head = new LinearLayout(activity);
         head.setGravity(Gravity.CENTER_VERTICAL);
-        head.setPadding(dp(16), dp(16), dp(4), dp(16));
+        head.setPadding(dp(16), dp(8), dp(4), dp(12));
         TextView greet = text(h >= 5 && h < 12 ? "Bonjour" : h >= 12 && h < 18 ? "Bon après-midi" : "Bonsoir", 24, TEXT, true);
         head.addView(greet, new LinearLayout.LayoutParams(0, -2, 1f));
         // SpotiDuck's native settings (the WebView gear is under this layer): same activity, opened directly.
@@ -2909,17 +2926,7 @@ public final class MelodixNativeUi {
         homeContent.addView(head);
         if (d == null) { homeSkeleton(); return; }
         if (!d.optBoolean("user") && d.optBoolean("login")) {
-            TextView b = text("Se connecter", 15, 0xff000000, true);
-            b.setGravity(Gravity.CENTER);
-            b.setBackground(round(TEXT, 24));
-            b.setPadding(dp(28), dp(14), dp(28), dp(14));
-            b.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) {
-                    loginRequested = true;
-                    showWeb(true); // the official Spotify login page, in the WebView
-                    js("(function(){var b=document.querySelector('[data-testid=\"login-button\"]');if(b)b.click();})()", null);
-                }
-            });
+            View b = loginButton();
             LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-2, -2);
             bp.leftMargin = dp(16); bp.topMargin = dp(12); bp.bottomMargin = dp(8);
             homeContent.addView(b, bp);
@@ -2997,6 +3004,23 @@ public final class MelodixNativeUi {
         try {
             return shelf(new JSONObject().put("t", title).put("items", items));
         } catch (Exception e) { return new View(activity); }
+    }
+
+    /** "Se connecter": opens Spotify's own login page in the WebView, exactly as the home's button always did. */
+    private View loginButton() {
+        TextView b = text("Se connecter", 15, 0xff000000, true);
+        b.setGravity(Gravity.CENTER);
+        b.setBackground(round(TEXT, 24));
+        b.setPadding(dp(28), dp(14), dp(28), dp(14));
+        b.setContentDescription("Se connecter à Spotify");
+        b.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                loginRequested = true;
+                showWeb(true); // the official Spotify login page, in the WebView
+                js("(function(){var b=document.querySelector('[data-testid=\"login-button\"]');if(b)b.click();})()", null);
+            }
+        });
+        return b;
     }
 
     private View homeChips() {
@@ -3315,6 +3339,13 @@ public final class MelodixNativeUi {
                     float x0 = cx - g - gap / 2 + i * (g + gap), y0 = cy - g - gap / 2 + j * (g + gap);
                     c.drawRoundRect(new RectF(x0, y0, x0 + g, y0 + g), s * 0.06f, s * 0.06f, p);
                 }
+            } else if ("queue".equals(kind)) { // two lines, a shorter third and a play triangle: Spotify's queue glyph, not a menu
+                c.drawLine(cx - s * 0.6f, cy - s * 0.55f, cx + s * 0.6f, cy - s * 0.55f, p);
+                c.drawLine(cx - s * 0.6f, cy, cx + s * 0.6f, cy, p);
+                c.drawLine(cx - s * 0.6f, cy + s * 0.55f, cx + s * 0.05f, cy + s * 0.55f, p);
+                Path tri = new Path();
+                tri.moveTo(cx + s * 0.25f, cy + s * 0.3f); tri.lineTo(cx + s * 0.62f, cy + s * 0.55f); tri.lineTo(cx + s * 0.25f, cy + s * 0.8f); tri.close();
+                Paint.Style old = p.getStyle(); p.setStyle(Paint.Style.FILL); c.drawPath(tri, p); p.setStyle(old);
             } else if ("list".equals(kind)) {
                 for (int i = -1; i <= 1; i++) c.drawLine(cx - s * 0.6f, cy + i * s * 0.45f, cx + s * 0.6f, cy + i * s * 0.45f, p);
             } else if ("back".equals(kind)) {

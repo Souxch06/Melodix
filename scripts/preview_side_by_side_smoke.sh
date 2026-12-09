@@ -377,6 +377,9 @@ lib_msg=$(grep -c 'Connectez-vous à Spotify pour voir votre bibliothèque' "$ou
 lib_rows=$(grep -oE 'text="[^"]*· (Album|Playlist|Artiste)"' "$out/ui-native-library-state.xml" | wc -l)
 echo "library signed out: connect-message=$lib_msg rows=$lib_rows" >> "$out/result.txt"
 if [ "$lib_msg" -lt 1 ] || [ "$lib_rows" -gt 0 ]; then library_state_failed=1; echo "FAIL: signed-out library must show the connect message and no rows" >> "$out/result.txt"; fi
+lib_login=$(grep -c 'content-desc="Se connecter à Spotify"' "$out/ui-native-library-state.xml")
+echo "library signed out: login button=$lib_login" >> "$out/result.txt"
+[ "$lib_login" -ge 1 ] || { library_state_failed=1; echo "FAIL: signed-out library offers no Se connecter button" >> "$out/result.txt"; }
 dismiss_anr
 if native_tap "Filtre Albums"; then sleep 1; adb exec-out screencap -p > "$out/native-library-albums.png"; native_tap "Filtre Albums"; sleep 1
 else library_filter_failed=1; echo "FAIL: library filter chip not found" >> "$out/result.txt"; fi

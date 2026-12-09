@@ -57,6 +57,9 @@ public final class FilterTest {
         check(MelodixNativeUi.uriOf("/album/4aawyAB9vmqN3uQ7FjRGTy?si=x").equals("spotify:album:4aawyAB9vmqN3uQ7FjRGTy"), "uri: album path becomes a Spotify URI");
         check(MelodixNativeUi.uriOf("/track/abc123").equals("spotify:track:abc123"), "uri: track");
         check(MelodixNativeUi.uriOf("/collection/tracks").isEmpty() && MelodixNativeUi.uriOf("/queue").isEmpty() && MelodixNativeUi.uriOf(null).isEmpty(), "uri: pages that are not items give none");
+        check(MelodixNativeUi.gridColumns(360) == 2 && MelodixNativeUi.gridColumns(411) == 2, "grid: two columns on a phone");
+        check(MelodixNativeUi.gridColumns(600) == 3 && MelodixNativeUi.gridColumns(840) == 4, "grid: more columns as the screen widens");
+        check(MelodixNativeUi.gridColumns(1600) == 5 && MelodixNativeUi.gridColumns(100) == 2, "grid: bounded between 2 and 5 columns");
         JSONArray ph = new JSONArray();
         ph = MelodixNativeUi.pushHistory(ph, new JSONObject().put("t", "A").put("h", "/album/1"), 3);
         ph = MelodixNativeUi.pushHistory(ph, new JSONObject().put("t", "B").put("s", "x"), 3);
