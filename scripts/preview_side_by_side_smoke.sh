@@ -351,6 +351,9 @@ if tap_re '([^"]* · )?Playlist'; then
   adb exec-out uiautomator dump /dev/tty > "$out/ui-native-playlist.xml" 2>/dev/null || true
   pl=$(adb logcat -d -s MelodixNativeUi:I 2>/dev/null | grep 'detail covers' | grep '/playlist/' | tail -1 | grep -oE 'rows=[0-9]+ withCover=[0-9]+')
   echo "playlist page: ${pl:-no playlist read} lire=$(grep -c 'content-desc="Lire"' "$out/ui-native-playlist.xml")" >> "$out/result.txt"
+  hero=$(adb logcat -d -s MelodixNativeUi:I 2>/dev/null | grep 'detail hero' | grep '/playlist/' | tail -1 | grep -oE 'image=.*')
+  echo "playlist hero cover: ${hero:-none}" >> "$out/result.txt"
+  echo "$hero" | grep -q 'scdn.co' || { playlist_failed=1; echo "FAIL: the playlist's large cover is not a Spotify cover image (a page logo was taken)" >> "$out/result.txt"; }
   [ "$(grep -c 'content-desc="Lire"' "$out/ui-native-playlist.xml")" -ge 1 ] || { playlist_failed=1; echo "FAIL: a playlist opened from the search results shows no play button" >> "$out/result.txt"; }
   if adb shell dumpsys input_method 2>/dev/null | grep -q 'mInputShown=true'; then adb shell input keyevent 4; sleep 1; fi
   adb shell input keyevent 4; sleep 2

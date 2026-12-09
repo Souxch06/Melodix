@@ -1963,6 +1963,7 @@ public final class MelodixNativeUi {
                     back.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View x) { handleBack(); } });
                     header.addView(back, new LinearLayout.LayoutParams(dp(44), dp(44)));
                     String head = o.optString("image", "");
+                    android.util.Log.i("MelodixNativeUi", "detail hero href=" + detailHref + " image=" + head);
                     if (!head.isEmpty()) {
                         ImageView hero = new ImageView(activity);
                         hero.setScaleType(ImageView.ScaleType.CENTER_CROP);
@@ -2028,8 +2029,9 @@ public final class MelodixNativeUi {
             + "var card=a.closest('[data-encore-id=card]')||a.closest('[role=row]')||a.parentElement;"
             + "var lines=card?xt(card).split('\\n').map(function(x){return x.trim()}).filter(Boolean):[];"
             + "var img=card&&card.querySelector('img');al.push({h:h,t:lines[0]||a.textContent.trim(),s:lines[1]||'',i:img?img.src:''});});"
-            + "var h1=document.querySelector('main h1');var hi=document.querySelector('main img[src^=\"https://\"]');"
-            + "return JSON.stringify({path:location.pathname,name:h1?h1.textContent.trim():'',image:hi?hi.src:'',items:out,albums:al});})()";
+            + "var h1=document.querySelector('main h1');var hi=null,cdn=/scdn\\.co\\/image\\/|mosaic\\.scdn\\.co/;"
+            + "document.querySelectorAll('main img[src^=\"https://\"]').forEach(function(im){var u=im.currentSrc||im.src||'';if(!hi&&cdn.test(u))hi=im;});"
+            + "return JSON.stringify({path:location.pathname,name:h1?h1.textContent.trim():'',image:hi?(hi.currentSrc||hi.src):'',items:out,albums:al});})()";
 
     // Playlists, albums and artists listed on Spotify's library page (link, title, subtitle, cover); nothing invented.
     // Signed in, Spotify lists the library in "Your Library" rows (aria-labelledby="listrow-title-spotify:playlist:ID"),
