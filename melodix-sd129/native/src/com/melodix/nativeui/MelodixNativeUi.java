@@ -952,7 +952,16 @@ public final class MelodixNativeUi {
             + "return JSON.stringify({path:location.pathname,name:h1?h1.textContent.trim():'',image:hi?hi.src:'',items:out,albums:al});})()";
 
     // Playlists, albums and artists listed on Spotify's library page (link, title, subtitle, cover); nothing invented.
-    private static final String LIBRARY_JS = "(function(){var seen={},out=[];document.querySelectorAll('main a[href]').forEach(function(a){"
+    // Signed in, Spotify lists the library in "Your Library" rows (aria-labelledby="listrow-title-spotify:playlist:ID"),
+    // outside <main>: read those first, then the page's own links (signed out, the collection page).
+    private static final String LIBRARY_JS = "(function(){var seen={},out=[];"
+            + "document.querySelectorAll('[aria-labelledby*=\"listrow-title-spotify:\"]').forEach(function(r){"
+            + "var m=/listrow-title-(spotify:(playlist|album|artist|show|collection):([\\w:]+))/.exec(r.getAttribute('aria-labelledby')||'');if(!m||out.length>=60)return;"
+            + "var h=m[2]==='collection'?'/collection/tracks':'/'+m[2]+'/'+m[3];if(seen[h])return;seen[h]=1;"
+            + "var te=document.getElementById('listrow-title-'+m[1]),se=document.getElementById('listrow-subtitle-'+m[1]);"
+            + "var img=r.querySelector('img');var t=te?te.textContent.trim():'';if(!t)return;"
+            + "out.push({h:h,t:t,s:se?se.textContent.replace(/\\s+/g,' ').trim():'',i:img?img.src:''});});"
+            + "document.querySelectorAll('main a[href]').forEach(function(a){"
             + "var h=(a.getAttribute('href')||'').split('?')[0];if(!/^\\/(playlist|album|artist)\\//.test(h)||seen[h]||out.length>=60)return;seen[h]=1;"
             + "var card=a.closest('[data-encore-id=card]')||a.closest('[role=row]')||a.parentElement;"
             + "var lines=card?card.innerText.split('\\n').map(function(x){return x.trim()}).filter(Boolean):[];"
