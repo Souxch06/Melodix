@@ -2767,6 +2767,8 @@ public final class MelodixNativeUi {
     }
 
     private void tick() {
+        // The activity is gone (finished or destroyed): the polling loop ends here instead of running on a dead WebView.
+        if (activity.isFinishing() || activity.isDestroyed()) return;
         if (libraryPane != null && libraryPane.getVisibility() == View.VISIBLE && TAB_LIBRARY.equals(tab) && !detailOpen && libItems != null
                 && !signedOut() && android.os.SystemClock.uptimeMillis() - libFetchedAt > 60000) {
             libFetchedAt = android.os.SystemClock.uptimeMillis();
