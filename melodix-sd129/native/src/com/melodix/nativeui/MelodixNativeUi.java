@@ -78,6 +78,7 @@ public final class MelodixNativeUi {
     private LinearLayout libraryPane, libraryRows, libraryChips, libraryHead;
     private JSONArray libItems;
     private String libFilter = "";
+    private boolean libGrid;
     private TextView libraryStatus;
     private int libToken;
     private boolean detailOpen;
@@ -104,6 +105,7 @@ public final class MelodixNativeUi {
     private LinearLayout nav;
     private String tab = TAB_HOME;
     private String lastHome = "";
+    private String homeFilter = "";
 
     // shortcut: whole JSON strings in one small prefs file of the native layer (not SpotiDuck's prefs); fine for a few
     // hundred kB, move to files if a cached page grows beyond that.
@@ -296,12 +298,12 @@ public final class MelodixNativeUi {
         mini.setVisibility(View.GONE);
         LinearLayout row = new LinearLayout(activity);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(8), dp(8), dp(4), dp(8));
+        row.setPadding(dp(8), dp(8), dp(2), dp(8));
         miniArt = new ImageView(activity);
         miniArt.setScaleType(ImageView.ScaleType.CENTER_CROP);
         miniArt.setBackground(round(SURFACE, 4));
         clip(miniArt, 4);
-        row.addView(miniArt, new LinearLayout.LayoutParams(dp(54), dp(54)));  // cover_art_max_size 54dp [res]
+        row.addView(miniArt, new LinearLayout.LayoutParams(dp(40), dp(40)));
         LinearLayout info = new LinearLayout(activity);
         info.setOrientation(LinearLayout.VERTICAL);
         info.setPadding(dp(10), 0, dp(8), 0);
@@ -370,7 +372,18 @@ public final class MelodixNativeUi {
         lp.width = dur > 0 ? (int) Math.max(0, Math.min(w, w * pos / dur)) : 0;
         miniProgress.setLayoutParams(lp);
         String cover = s.optString("cover", "");
-        if (!cover.equals(lastMiniCover)) { lastMiniCover = cover; load(miniArt, cover, 40); }
+        if (!cover.equals(lastMiniCover)) {
+            lastMiniCover = cover;
+            load(miniArt, cover, 40, new ValueCallback<Bitmap>() {
+                @Override public void onReceiveValue(Bitmap b) {
+                    int c = Bitmap.createScaledBitmap(b, 1, 1, true).getPixel(0, 0); // average colour of the cover
+                    int dark = Color.rgb(Color.red(c) * 45 / 100, Color.green(c) * 45 / 100, Color.blue(c) * 45 / 100);
+                    mini.setBackground(round(dark, 8));
+                    fullPane.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                            new int[] { Color.rgb(Color.red(c) * 6 / 10, Color.green(c) * 6 / 10, Color.blue(c) * 6 / 10), BG }));
+                }
+            });
+        }
         // Full player: the same real SpotiDuck state as the mini-player.
         fullTitle.setText(title);
         fullArtist.setText(s.optString("artist", ""));
@@ -949,6 +962,15 @@ public final class MelodixNativeUi {
         TextView title = text("Biblioth\u00e8que", 22, TEXT, true);
         title.setPadding(0, dp(8), 0, dp(12));
         head.addView(title, new LinearLayout.LayoutParams(0, -2, 1f));
+        final ToolIcon layoutToggle = new ToolIcon(activity, "grid");
+        layoutToggle.setContentDescription("Affichage en grille");
+        layoutToggle.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
+            libGrid = !libGrid;
+            layoutToggle.setKind(libGrid ? "list" : "grid");
+            layoutToggle.setContentDescription(libGrid ? "Affichage en liste" : "Affichage en grille");
+            renderLibrary();
+        } });
+        head.addView(layoutToggle, new LinearLayout.LayoutParams(dp(44), dp(44)));
         ToolIcon refresh = new ToolIcon(activity, "refresh");
         refresh.setContentDescription("Actualiser");
         refresh.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
@@ -987,6 +1009,47 @@ public final class MelodixNativeUi {
         sc.addView(libraryRows, new ScrollView.LayoutParams(-1, -2));
         p.addView(sc, new LinearLayout.LayoutParams(-1, 0, 1f));
         return p;
+    }
+
+    private void renderGrid(LinearLayout box, JSONArray a) {
+        box.removeAllViews();
+        LinearLayout line = null;
+        for (int i = 0; i < a.length(); i++) {
+            final JSONObject r = a.optJSONObject(i);
+            if (r == null) continue;
+            if (i % 2 == 0) {
+                line = new LinearLayout(activity);
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+                lp.bottomMargin = dp(16);
+                box.addView(line, lp);
+            }
+            LinearLayout card = new LinearLayout(activity);
+            card.setOrientation(LinearLayout.VERTICAL);
+            final boolean artist = r.optString("h").startsWith("/artist/");
+            final ImageView art = new ImageView(activity);
+            art.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            art.setBackground(round(SURFACE, artist ? 200 : 4));
+            clip(art, artist ? 200 : 4);
+            card.addView(art, new LinearLayout.LayoutParams(-1, dp(160)));
+            art.addOnLayoutChangeListener(new View.OnLayoutChangeListener() { // square tiles, as wide as their column
+                @Override public void onLayoutChange(View v, int l, int t, int rr, int b, int ol, int ot, int or, int ob) {
+                    int w = rr - l; ViewGroup.LayoutParams lp = v.getLayoutParams();
+                    if (w > 0 && lp.height != w) { lp.height = w; v.post(new Runnable() { @Override public void run() { art.requestLayout(); } }); }
+                }
+            });
+            load(art, r.optString("i"), 180);
+            TextView t = text(r.optString("t"), 14, TEXT, false);
+            LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(-1, -2);
+            tp.topMargin = dp(8);
+            card.addView(t, tp);
+            card.addView(text(r.optString("s"), 12, SUBDUED, false));
+            card.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { openDetail(r.optString("h")); } });
+            pressFx(card);
+            LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(0, -2, 1f);
+            if (i % 2 == 0) cp.rightMargin = dp(12);
+            line.addView(card, cp);
+        }
+        if (a.length() % 2 == 1 && line != null) line.addView(new View(activity), new LinearLayout.LayoutParams(0, 1, 1f));
     }
 
     private void skeleton(LinearLayout box) {
@@ -1059,7 +1122,7 @@ public final class MelodixNativeUi {
             JSONObject r = libItems.optJSONObject(i);
             if (r != null && (libFilter.isEmpty() || r.optString("h").startsWith(libFilter))) shown.put(r);
         }
-        renderRows(libraryRows, shown);
+        if (libGrid) renderGrid(libraryRows, shown); else renderRows(libraryRows, shown);
         shown("library");
         libraryStatus.setText(shown.length() == 0 ? "Aucun élément de ce type dans votre bibliothèque." : "");
     }
@@ -1382,10 +1445,52 @@ public final class MelodixNativeUi {
         if (quick != null && quick.length() > 0) homeContent.addView(quickGrid(quick));
         JSONArray shelves = d.optJSONArray("shelves");
         if (shelves == null || shelves.length() == 0) { homeContent.addView(empty("Le contenu Spotify de l’accueil n’est pas encore chargé.")); return; }
+        homeContent.addView(homeChips(), 1);
+        int shown = 0;
         for (int i = 0; i < shelves.length(); i++) {
-            JSONObject s = shelves.optJSONObject(i);
-            if (s != null) homeContent.addView(shelf(s));
+            JSONObject s = filterShelf(shelves.optJSONObject(i));
+            if (s != null) { homeContent.addView(shelf(s)); shown++; }
         }
+        if (shown == 0) homeContent.addView(empty("Rien de ce type sur l’accueil Spotify pour le moment."));
+    }
+
+    private View homeChips() {
+        HorizontalScrollView hs = new HorizontalScrollView(activity);
+        hs.setHorizontalScrollBarEnabled(false);
+        LinearLayout row = new LinearLayout(activity);
+        row.setPadding(dp(16), 0, dp(8), dp(4));
+        String[][] chips = { { "Tout", "" }, { "Musique", "music" }, { "Podcasts", "podcast" } };
+        for (final String[] c : chips) {
+            boolean on = homeFilter.equals(c[1]);
+            TextView chip = text(c[0], 13, on ? 0xff000000 : TEXT, false);
+            chip.setGravity(Gravity.CENTER);
+            chip.setPadding(dp(14), 0, dp(14), 0);
+            chip.setBackground(round(on ? 0xff1ed760 : 0xff2a2a2a, 16));
+            chip.setContentDescription("Filtre accueil " + c[0]);
+            chip.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
+                homeFilter = c[1];
+                renderHome(parse(lastHome.isEmpty() ? uiCache().getString("home", null) : lastHome));
+            } });
+            LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(-2, dp(32));
+            cl.rightMargin = dp(8);
+            row.addView(chip, cl);
+        }
+        hs.addView(row);
+        return hs;
+    }
+
+    /** The shelf restricted to the chosen kind (podcasts: /show/ and /episode/ links; music: everything else); null if empty. */
+    private JSONObject filterShelf(JSONObject s) {
+        if (s == null || homeFilter.isEmpty()) return s;
+        JSONArray items = s.optJSONArray("items"), kept = new JSONArray();
+        for (int i = 0; items != null && i < items.length(); i++) {
+            JSONObject it = items.optJSONObject(i);
+            if (it == null) continue;
+            boolean pod = it.optString("h").matches("/(show|episode)/.*");
+            if (pod == "podcast".equals(homeFilter)) kept.put(it);
+        }
+        if (kept.length() == 0) return null;
+        try { return new JSONObject(s.toString()).put("items", kept); } catch (Exception e) { return null; }
     }
 
     private TextView empty(String s) {
@@ -1545,7 +1650,8 @@ public final class MelodixNativeUi {
 
     // ---------------------------------------------------------------- icons (original drawings, no icon font)
     static final class ToolIcon extends View {
-        private final String kind;
+        private String kind;
+        void setKind(String k) { kind = k; invalidate(); }
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         ToolIcon(Context c, String kind) {
             super(c); this.kind = kind;
@@ -1555,7 +1661,15 @@ public final class MelodixNativeUi {
         @Override protected void onDraw(Canvas c) {
             float w = getWidth(), h = getHeight(), s = Math.min(w, h) * 0.5f, cx = w / 2f, cy = h / 2f;
             p.setStrokeWidth(s * 0.16f);
-            if ("back".equals(kind)) {
+            if ("grid".equals(kind)) {
+                float g = s * 0.42f, gap = s * 0.16f;
+                for (int i = 0; i < 2; i++) for (int j = 0; j < 2; j++) {
+                    float x0 = cx - g - gap / 2 + i * (g + gap), y0 = cy - g - gap / 2 + j * (g + gap);
+                    c.drawRoundRect(new RectF(x0, y0, x0 + g, y0 + g), s * 0.06f, s * 0.06f, p);
+                }
+            } else if ("list".equals(kind)) {
+                for (int i = -1; i <= 1; i++) c.drawLine(cx - s * 0.6f, cy + i * s * 0.45f, cx + s * 0.6f, cy + i * s * 0.45f, p);
+            } else if ("back".equals(kind)) {
                 c.drawLine(cx - s * 0.55f, cy, cx + s * 0.55f, cy, p);
                 c.drawLine(cx - s * 0.55f, cy, cx - s * 0.1f, cy - s * 0.45f, p);
                 c.drawLine(cx - s * 0.55f, cy, cx - s * 0.1f, cy + s * 0.45f, p);
