@@ -63,6 +63,8 @@ jobs:
           bash melodix-sd129/native/build_native.sh "$RUNNER_TEMP/native-tools" "$RUNNER_TEMP/native.dex" | tee "$RUNNER_TEMP/evidence/native-build.txt"
           # The APK uses this build from the reviewed source; the verifier checks it defines com/melodix/nativeui classes only.
           echo "MELODIX_NATIVE_DEX=$RUNNER_TEMP/native.dex" >> "$GITHUB_ENV"
+      - name: Native UI unit tests (library and home filters, plain JVM)
+        run: bash melodix-sd129/native/test_native.sh "$RUNNER_TEMP/native-tools" | tee "$RUNNER_TEMP/evidence/native-unit-tests.txt"
       - name: Verifier mutation tests (real M0 accepted, forbidden changes rejected)
         run: |
           set -euo pipefail

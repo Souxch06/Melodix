@@ -1121,14 +1121,26 @@ public final class MelodixNativeUi {
         }
     }
 
+    /** The library rows whose Spotify link starts with the prefix ("/album/"...); every row for an empty prefix. */
+    static JSONArray filterLibraryItems(JSONArray items, String prefix) {
+        JSONArray out = new JSONArray();
+        for (int i = 0; items != null && i < items.length(); i++) {
+            JSONObject r = items.optJSONObject(i);
+            if (r != null && (prefix.isEmpty() || r.optString("h").startsWith(prefix))) out.put(r);
+        }
+        return out;
+    }
+
+    /** True when Spotify's home shows its login button and no signed-in widget (the account is not connected). */
+    private boolean signedOut() {
+        JSONObject d = parse(lastHome);
+        return d != null && !d.optBoolean("user") && d.optBoolean("login");
+    }
+
     private void renderLibrary() {
         styleChips();
         if (libItems == null) return;
-        JSONArray shown = new JSONArray();
-        for (int i = 0; i < libItems.length(); i++) {
-            JSONObject r = libItems.optJSONObject(i);
-            if (r != null && (libFilter.isEmpty() || r.optString("h").startsWith(libFilter))) shown.put(r);
-        }
+        JSONArray shown = filterLibraryItems(libItems, libFilter);
         if (libGrid) renderGrid(libraryRows, shown); else renderRows(libraryRows, shown);
         shown("library");
         libraryStatus.setText(shown.length() == 0 ? "Aucun élément de ce type dans votre bibliothèque." : "");
@@ -1144,7 +1156,9 @@ public final class MelodixNativeUi {
         libraryPane.setBackgroundColor(BG);
         libraryStatus.setText("");
         openedAt = android.os.SystemClock.uptimeMillis();
-        if (libItems != null) renderLibrary(); else skeleton(libraryRows);
+        if (libItems != null) renderLibrary();
+        else if (signedOut()) libraryStatus.setText("Connectez-vous \u00e0 Spotify pour voir votre biblioth\u00e8que (\u00ab Se connecter \u00bb sur l\u2019accueil).");
+        else skeleton(libraryRows);
         navigate("/collection");
         pollLibrary(tok, 0);
     }
@@ -1157,7 +1171,7 @@ public final class MelodixNativeUi {
                 JSONArray a = o == null ? null : o.optJSONArray("items");
                 if (a != null && a.length() > 0) { if (libItems == null || !a.toString().equals(libItems.toString())) { libItems = a; saveCache("library", a.toString()); renderLibrary(); } return; }
                 if (n < 40) main.postDelayed(new Runnable() { @Override public void run() { pollLibrary(tok, n + 1); } }, 400);
-                else if (libItems == null) libraryStatus.setText("Votre biblioth\u00e8que est vide ou n\u2019est pas encore charg\u00e9e. Connectez-vous \u00e0 Spotify (\u00ab Se connecter \u00bb sur l\u2019accueil), puis actualisez.");
+                else if (libItems == null && !signedOut()) libraryStatus.setText("Votre biblioth\u00e8que est vide ou n\u2019est pas encore charg\u00e9e. Connectez-vous \u00e0 Spotify (\u00ab Se connecter \u00bb sur l\u2019accueil), puis actualisez.");
             }
         });
     }
@@ -1255,8 +1269,8 @@ public final class MelodixNativeUi {
                     LinearLayout header = new LinearLayout(activity);
                     header.setOrientation(LinearLayout.VERTICAL);
                     ToolIcon back = new ToolIcon(activity, "back");
-                    back.setContentDescription("Retour \u00e0 la biblioth\u00e8que");
-                    back.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View x) { loadLibrary(); } });
+                    back.setContentDescription("Retour");
+                    back.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View x) { handleBack(); } });
                     header.addView(back, new LinearLayout.LayoutParams(dp(44), dp(44)));
                     String head = o.optString("image", "");
                     if (!head.isEmpty()) {
@@ -1445,7 +1459,7 @@ public final class MelodixNativeUi {
                 }
             });
             LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-2, -2);
-            bp.leftMargin = dp(16); bp.bottomMargin = dp(8);
+            bp.leftMargin = dp(16); bp.topMargin = dp(12); bp.bottomMargin = dp(8);
             homeContent.addView(b, bp);
         }
         JSONArray quick = d.optJSONArray("quick");
@@ -1486,8 +1500,10 @@ public final class MelodixNativeUi {
         return hs;
     }
 
+    private JSONObject filterShelf(JSONObject s) { return filterShelf(s, homeFilter); }
+
     /** The shelf restricted to the chosen kind (podcasts: /show/ and /episode/ links; music: everything else); null if empty. */
-    private JSONObject filterShelf(JSONObject s) {
+    static JSONObject filterShelf(JSONObject s, String homeFilter) {
         if (s == null || homeFilter.isEmpty()) return s;
         JSONArray items = s.optJSONArray("items"), kept = new JSONArray();
         for (int i = 0; items != null && i < items.length(); i++) {
@@ -1583,6 +1599,9 @@ public final class MelodixNativeUi {
             }
             load(art, it.optString("i"), 150);
             card.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { openNative(it.optString("h")); } });
+            String hk = it.optString("h");
+            card.setContentDescription("Ouvrir " + (hk.startsWith("/album/") ? "album" : hk.startsWith("/playlist/") ? "playlist" : hk.startsWith("/artist/") ? "artiste"
+                    : hk.startsWith("/track/") ? "titre" : "contenu") + " " + it.optString("t"));
             pressFx(card);
             LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(-2, -2);
             cp.rightMargin = dp(12);
