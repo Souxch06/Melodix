@@ -2307,6 +2307,17 @@ public final class MelodixNativeUi {
                         nt.setMaxLines(2);
                         header.addView(nt);
                     }
+                    // Spotify's own one-line description of the page (artist listeners, album artist and year, playlist owner).
+                    String desc = o.optString("desc", "").trim();
+                    // Only when it names this very page: the meta tag of a page left behind must never describe the new one.
+                    if (!desc.isEmpty() && !name.isEmpty() && norm(desc).contains(norm(name))) {
+                        TextView dt = text(desc, 13, SUBDUED, false);
+                        dt.setSingleLine(false);
+                        dt.setMaxLines(3);
+                        dt.setEllipsize(TextUtils.TruncateAt.END);
+                        dt.setPadding(0, dp(6), 0, 0);
+                        header.addView(dt);
+                    }
                     LinearLayout bar = new LinearLayout(activity);
                     bar.setGravity(Gravity.CENTER_VERTICAL);
                     String hk = detailHref == null ? "" : detailHref;
@@ -2351,7 +2362,8 @@ public final class MelodixNativeUi {
             + "var img=card&&card.querySelector('img');al.push({h:h,t:lines[0]||a.textContent.trim(),s:lines[1]||'',i:img?img.src:''});});"
             + "var h1=document.querySelector('main h1');var hi=null,cdn=/scdn\\.co\\/image\\/|mosaic\\.scdn\\.co/;"
             + "document.querySelectorAll('main img[src^=\"https://\"]').forEach(function(im){var u=im.currentSrc||im.src||'';if(!hi&&cdn.test(u))hi=im;});"
-            + "return JSON.stringify({path:location.pathname,name:h1?h1.textContent.trim():'',image:hi?(hi.currentSrc||hi.src):'',items:out,albums:al});})()";
+            + "var md=document.querySelector('meta[property=\"og:description\"]');"
+            + "return JSON.stringify({path:location.pathname,desc:md?(md.getAttribute('content')||''):'',name:h1?h1.textContent.trim():'',image:hi?(hi.currentSrc||hi.src):'',items:out,albums:al});})()";
 
     // Playlists, albums and artists listed on Spotify's library page (link, title, subtitle, cover); nothing invented.
     // Signed in, Spotify lists the library in "Your Library" rows (aria-labelledby="listrow-title-spotify:playlist:ID"),
