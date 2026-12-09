@@ -436,6 +436,8 @@ if [ -n "${MELODIX_PREVIEW_KEYSTORE_B64:-}" ]; then
 fi
 # Blocking content checks (recorded, then failed at the end): real search results, the Paramètres sections, a detail page.
 search_failed=0; settings_failed=0; detail_failed=0
+dp_hits=$(grep -c 'text="Daft Punk"' "$out/ui-native-search-results.xml" 2>/dev/null); dp_hits=${dp_hits:-0}
+if [ "$dp_hits" -lt 1 ]; then search_failed=1; echo "FAIL: search for Daft Punk shows no Daft Punk row (stale or empty results)" >> "$out/result.txt"; else echo "search results: Daft Punk rows=$dp_hits" >> "$out/result.txt"; fi
 q_hits=$(grep -c 'text="Queen"' "$out/ui-native-search-queen.xml" 2>/dev/null); q_hits=${q_hits:-0}
 if [ "$q_hits" -lt 1 ]; then search_failed=1; echo "FAIL: search for Queen shows no result" >> "$out/result.txt"; else echo "search results: Queen rows=$q_hits" >> "$out/result.txt"; fi
 s_hits=$(grep -c 'Indisponible dans cette version' "$out/ui-native-settings.xml" 2>/dev/null); s_hits=${s_hits:-0}
