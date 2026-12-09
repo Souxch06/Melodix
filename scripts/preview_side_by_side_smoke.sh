@@ -718,6 +718,12 @@ ptap 'content-desc="Filtre Albums"'; sleep 2; pdump
 ptap 'content-desc="Filtre Playlists"'; sleep 2; pdump
 { grep -q 'text="Beta Album"' "$out/ui-player.xml" && grep -q 'text="Zeta Mix"' "$out/ui-player.xml" && grep -q 'text="Alpha Hits"' "$out/ui-player.xml" && ! grep -q 'text="Gamma Band"' "$out/ui-player.xml"; } || lfail "Albums + Playlists do not combine"
 ptap 'content-desc="Filtre Albums"'; sleep 1; ptap 'content-desc="Filtre Playlists"'; sleep 2
+# grid layout: the same rows as tiles (capture), then back to the list
+if ptap 'content-desc="Affichage en grille"'; then sleep 2; pdump; adb exec-out screencap -p > "$out/native-library-mock-grid.png"
+  for t in "Zeta Mix" "Alpha Hits" "Beta Album" "Gamma Band"; do grep -q "text=\"$t\"" "$out/ui-player.xml" || lfail "grid: tile $t not shown"; done
+  grep -q 'Playlist · Zoe · Playlist' "$out/ui-player.xml" && lfail "a subtitle repeats its kind (Playlist · Zoe · Playlist)"
+  ptap 'content-desc="Affichage en liste"'; sleep 2
+else lfail "no grid toggle in the library"; fi
 # local search and the empty state
 ptap 'content-desc="Rechercher dans la bibliothèque"'; sleep 1; adb shell input text gam; sleep 2; pdump
 { grep -q 'text="Gamma Band"' "$out/ui-player.xml" && ! grep -q 'text="Zeta Mix"' "$out/ui-player.xml"; } || lfail "local search 'gam' does not isolate Gamma Band"

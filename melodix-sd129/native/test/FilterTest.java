@@ -64,6 +64,9 @@ public final class FilterTest {
         check(MelodixNativeUi.creatorOf("Artiste").equals("Artiste") && MelodixNativeUi.creatorOf(null).isEmpty(), "creator: whole text when there is no separator");
         JSONArray kinds = new JSONArray().put(new JSONObject().put("t", "Z").put("s", "Playlist \u00b7 Alice")).put(new JSONObject().put("t", "A").put("s", "Album \u00b7 Bob"));
         check(MelodixNativeUi.sortLibraryItems(kinds, "creator").getJSONObject(0).getString("t").equals("Z"), "library sort by creator ignores the kind prefix");
+        check(MelodixNativeUi.subtitleWithKind("Playlist \u00b7 Alice", "Playlist").equals("Playlist \u00b7 Alice"), "subtitle: a kind already stated is not repeated");
+        check(MelodixNativeUi.subtitleWithKind("Alice", "Playlist").equals("Alice \u00b7 Playlist") && MelodixNativeUi.subtitleWithKind("", "Album").equals("Album"), "subtitle: the kind is added when missing");
+        check(MelodixNativeUi.subtitleWithKind("Artiste", "Artiste").equals("Artiste") && MelodixNativeUi.subtitleWithKind("x", "").equals("x"), "subtitle: same word or no kind leaves it alone");
         JSONArray ph = new JSONArray();
         ph = MelodixNativeUi.pushHistory(ph, new JSONObject().put("t", "A").put("h", "/album/1"), 3);
         ph = MelodixNativeUi.pushHistory(ph, new JSONObject().put("t", "B").put("s", "x"), 3);

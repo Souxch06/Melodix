@@ -1815,7 +1815,7 @@ public final class MelodixNativeUi {
             String sub = r.optString("s");
             // Spotify's own English type label ("Artist", "Song"…) would repeat the French kind.
             if (sub.matches("(?i)artist|song|album|playlist|single|ep|podcast")) sub = "";
-            if (showKind && !kind.isEmpty()) sub = sub.isEmpty() ? kind : sub + " \u00b7 " + kind;
+            if (showKind) sub = subtitleWithKind(sub, kind);
             col.addView(text(sub, 13, SUBDUED, false));
             LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(0, -2, 1f);
             cp.leftMargin = dp(12);
@@ -2363,6 +2363,14 @@ public final class MelodixNativeUi {
             if (r != null && (norm(r.optString("t")).contains(n) || norm(r.optString("s")).contains(n))) out.put(r);
         }
         return out;
+    }
+
+    /** The subtitle with the item's kind added, unless the subtitle already says it ("Playlist · Alice" + Playlist stays as it is). */
+    static String subtitleWithKind(String sub, String kind) {
+        if (kind == null || kind.isEmpty()) return sub;
+        if (sub == null || sub.isEmpty()) return kind;
+        for (String part : sub.split("\u00b7")) if (norm(part).equals(norm(kind))) return sub;
+        return sub + " \u00b7 " + kind;
     }
 
     /** The creator in a library subtitle such as "Playlist · Alice" or "Album · Bob": what follows the last "·" (the whole text when none). */
