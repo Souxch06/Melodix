@@ -1213,6 +1213,7 @@ public final class MelodixNativeUi {
                 if (r.optLong("ms") >= 0) sb.append(" · ").append(r.optLong("ms")).append(" ms");
                 if (!r.optString("error").isEmpty()) sb.append(" · Erreur : ").append(r.optString("error"));
                 if (!r.optString("reason").isEmpty()) sb.append(" · Motif : ").append(r.optString("reason"));
+                if (!r.optString("raw").isEmpty()) sb.append("\n   Réponse de la page : ").append(r.optString("raw"));
                 sb.append("\n");
             }
         }
@@ -2862,13 +2863,13 @@ public final class MelodixNativeUi {
                 // and say how long it has been waiting, instead of giving up after about 16 s.
                 if (n % 8 == 0 && (a == null || a.length() == 0) && detailOpen) libraryStatus.setText("Chargement de la page Spotify… " + (n / 4) + " s");
                 if (n % 4 == 0 && (a == null || a.length() == 0) && !diagScreenOf(href).isEmpty())
-                    diag(diagScreenOf(href), "en cours", 0, "page Spotify " + href.split("\\?")[0] + " (WebView)", "", "chargement en cours : " + (n / 4) + " s", "");
+                    diag(diagScreenOf(href), "en cours", 0, "page Spotify " + href.split("\\?")[0] + " (WebView)", "", "chargement en cours : " + (n / 4) + " s", String.valueOf(v));
                 if (n >= DETAIL_TRIES && (a == null || a.length() == 0)) diag(diagScreenOf(href), "erreur", 0, "page Spotify " + href.split("\\?")[0] + " (WebView)",
-                        "aucun titre lu après " + (DETAIL_TRIES / 4) + " s", "la page n'a pas livré de titres : réseau, session ou page différente", String.valueOf(v));
+                        "aucun titre lu après " + (DETAIL_TRIES / 4) + " s", signedOut() ? "compte non connecté : Spotify ne livre les titres de cette page qu’après connexion (bouton Se connecter)" : "la page n'a pas livré de titres : réseau, session ou page différente", String.valueOf(v));
                 if (n >= DETAIL_TRIES && (a == null || a.length() == 0)) setWebPrerender(false);
                 if (n < DETAIL_TRIES) main.postDelayed(new Runnable() { @Override public void run() { pollDetail(tok, href, n + 1); } }, 250);
                 else if (libraryRows.getChildCount() == 0 || !detailCache.containsKey(href)) {
-                    libraryStatus.setText("Contenu non lu depuis Spotify (d\u00e9lai d\u00e9pass\u00e9).");
+                    libraryStatus.setText(signedOut() ? "Connectez-vous à Spotify pour voir les titres de cette page." : "Contenu non lu depuis Spotify (d\u00e9lai d\u00e9pass\u00e9).");
                     if (detailTrackBox != null && detailOpen) { // no placeholder rows pulsing for ever: a clear state and a way to try again
                         clearBox(detailTrackBox);
                         TextView retry = text("R\u00e9essayer", 14, 0xff000000, true);
