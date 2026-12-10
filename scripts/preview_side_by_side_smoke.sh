@@ -896,7 +896,7 @@ if native_tap "Paramètres"; then sleep 5; adb exec-out screencap -p > "$out/nat
 # ---- Native layer vs web layer: is the SpotiDuck WebView really hidden on native screens? (claude/native-ui)
 # The dump must show the native layer and must NOT show the Spotify web nav; the WebView container must be GONE.
 adb exec-out uiautomator dump /dev/tty > "$out/ui-native-visibility.xml" 2>/dev/null || true
-echo "native layer present: $(grep -c 'melodix-native-ui' "$out/ui-native-visibility.xml")" >> "$out/result.txt"
+echo "native layer present (tabs Accueil/Rechercher): $(grep -c 'text="Accueil"' "$out/ui-native-visibility.xml")/$(grep -c 'text="Rechercher"' "$out/ui-native-visibility.xml")" >> "$out/result.txt"
 # Empty-screen guard: the native Home must show real content (section titles or the greeting), not a blank layer.
 echo "native home has content: $(grep -cE 'text=\"(Bon|Bonjour|Bonsoir)|Trending|Popular|Se connecter' "$out/ui-native-visibility.xml")" >> "$out/result.txt"
 echo "spotify web nav present (should be 0 on native home): $(grep -c 'id/global-nav-bar\|Skip to main content' "$out/ui-native-visibility.xml")" >> "$out/result.txt"
@@ -904,9 +904,11 @@ echo "webViewContainer (native home): $(grep -o 'webViewContainer[^>]*' "$out/ui
 # ---- Orientation and lifecycle of the native layer: portrait -> landscape -> portrait, then background -> return. Real emulator, no mock.
 orient_failed=0
 orient_fail() { orient_failed=1; echo "FAIL: orientation/lifecycle: $*" >> "$out/result.txt"; }
-native_here() { # the native layer is in the dump and the Preview is the resumed activity
+native_here() { # the native layer is on screen (its bottom tabs, and no Spotify web nav) and the Preview is the resumed activity.
+  # The native root is a view tag (setTag), which uiautomator does not export: the tabs are the readable marker.
   adb exec-out uiautomator dump /dev/tty > "$1" 2>/dev/null || true
-  [ "$(grep -c 'melodix-native-ui' "$1")" -ge 1 ] && adb shell dumpsys activity activities | grep -m1 -oE 'topResumedActivity[^}]*|mResumedActivity[^}]*' | grep -q "$pkg"
+  [ "$(grep -c 'text="Accueil"' "$1")" -ge 1 ] && [ "$(grep -c 'text="Rechercher"' "$1")" -ge 1 ] && [ "$(grep -c 'global-nav-bar\|Skip to main content' "$1")" -eq 0 ] \
+    && adb shell dumpsys activity activities | grep -m1 -oE 'topResumedActivity[^}]*|mResumedActivity[^}]*' | grep -q "$pkg"
 }
 png_size() { python3 -c "import struct,sys; d=open(sys.argv[1],'rb').read(24); print(*struct.unpack('>II', d[16:24]))" "$1"; }
 adb shell settings put system accelerometer_rotation 0
