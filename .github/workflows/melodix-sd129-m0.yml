@@ -27,6 +27,10 @@ jobs:
       - uses: actions/setup-java@v6.1.0
         with: { distribution: temurin, java-version: '17' }
       - uses: android-actions/setup-android@v4.0.4
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: pip-${{ runner.os }}-pillow-numpy-v1
       - run: sdkmanager --install 'build-tools;35.0.0'
       - name: Fetch SpotiDuck 1.2.9 from its upstream release (SHA-256 pinned)
         env:
@@ -52,7 +56,7 @@ jobs:
       - name: Decode with pinned apktool 2.9.3
         run: |
           set -euo pipefail
-          curl -fsSL --retry 3 -o "$RUNNER_TEMP/apktool.jar" https://github.com/iBotPeaches/Apktool/releases/download/v2.9.3/apktool_2.9.3.jar
+          [ -s "$RUNNER_TEMP/apktool.jar" ] || curl -fsSL --retry 3 -o "$RUNNER_TEMP/apktool.jar" https://github.com/iBotPeaches/Apktool/releases/download/v2.9.3/apktool_2.9.3.jar
           echo "$APKTOOL_SHA256  $RUNNER_TEMP/apktool.jar" | sha256sum -c -
           java -jar "$RUNNER_TEMP/apktool.jar" if android/apktool-framework/1.apk -p "$RUNNER_TEMP/fw"
           java -jar "$RUNNER_TEMP/apktool.jar" d "$RUNNER_TEMP/src/spotiduck.apk" -f -p "$RUNNER_TEMP/fw" -o "$RUNNER_TEMP/pristine"
@@ -224,6 +228,10 @@ jobs:
           echo "$NORMAL_APK_SHA256  $NORMAL_APK" | sha256sum -c -
           echo "PREVIOUS_APK=$p" >> "$GITHUB_ENV"; echo "NEW_APK=$n" >> "$GITHUB_ENV"
       - run: sudo chmod 666 /dev/kvm
+      - uses: actions/cache@v4
+        with:
+          path: /usr/local/lib/android/sdk/system-images/android-${{ matrix.api }}
+          key: sysimg-android-${{ matrix.api }}-google_apis-x86_64-v1
       # No signing secret here: the optional Glass tour of the script stays off for M0.
       - uses: reactivecircus/android-emulator-runner@v2
         with:
