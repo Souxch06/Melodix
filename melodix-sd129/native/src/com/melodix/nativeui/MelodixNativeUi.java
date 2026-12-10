@@ -1235,7 +1235,8 @@ public final class MelodixNativeUi {
     private View actionRow(String title, String sub, boolean destructive, final Runnable action) {
         LinearLayout row = new LinearLayout(activity);
         row.setOrientation(LinearLayout.VERTICAL);
-        row.setPadding(0, dp(12), 0, dp(12));
+        row.setPadding(0, dp(14), 0, dp(14));
+        row.setMinimumHeight(dp(60));
         row.addView(text(title, 16, destructive ? 0xffe8736b : TEXT, false));
         TextView v = text(sub, 13, SUBDUED, false);
         v.setSingleLine(false);
@@ -1327,7 +1328,7 @@ public final class MelodixNativeUi {
     private LinearLayout settingsRow(String label, String value, View.OnClickListener onClick) {
         LinearLayout row = new LinearLayout(activity);
         row.setOrientation(LinearLayout.VERTICAL);
-        row.setPadding(0, dp(12), 0, dp(12));
+        row.setPadding(0, dp(14), 0, dp(14));
         row.addView(text(label, 16, TEXT, false));
         TextView v = text(value, 13, SUBDUED, false);
         v.setSingleLine(false);
@@ -1338,6 +1339,7 @@ public final class MelodixNativeUi {
         line.setGravity(Gravity.CENTER_VERTICAL);
         line.addView(row, new LinearLayout.LayoutParams(0, -2, 1f));
         line.addView(text("\u203a", 24, SUBDUED, false));
+        line.setMinimumHeight(dp(60));
         line.setClickable(true);
         line.setOnClickListener(onClick);
         return line;
@@ -3473,6 +3475,9 @@ public final class MelodixNativeUi {
     }
 
     // ---------------------------------------------------------------- icons (original drawings, no icon font)
+    /** One line weight for every stroked icon, as a share of its side (tabs, tools, settings gear): 0.085. */
+    static final float ICON_STROKE = 0.085f;
+
     static final class ToolIcon extends View {
         private String kind;
         void setKind(String k) { kind = k; invalidate(); }
@@ -3496,7 +3501,7 @@ public final class MelodixNativeUi {
         }
         private void paintGlyph(Canvas c) {
             float w = getWidth(), h = getHeight(), s = Math.min(w, h) * 0.5f * scale, cx = w / 2f, cy = h / 2f;
-            p.setStrokeWidth(s * 0.16f);
+            p.setStrokeWidth(s * ICON_STROKE * 2f); // s is half the side: the same 0.085 of the side as the tabs
             if ("shuffle".equals(kind)) {
                 float a = s * 0.75f;
                 Path up = new Path(), down = new Path();
@@ -3607,7 +3612,7 @@ public final class MelodixNativeUi {
                 Path house = new Path();
                 house.moveTo(s * 0.5f, s * 0.1f); house.lineTo(s * 0.9f, s * 0.44f); house.lineTo(s * 0.9f, s * 0.9f);
                 house.lineTo(s * 0.1f, s * 0.9f); house.lineTo(s * 0.1f, s * 0.44f); house.close();
-                p.setStrokeWidth(s * 0.08f);
+                p.setStrokeWidth(s * ICON_STROKE);
                 p.setStyle(active ? Paint.Style.FILL_AND_STROKE : Paint.Style.STROKE);
                 c.drawPath(house, p);
                 p.setPathEffect(null);
@@ -3617,13 +3622,13 @@ public final class MelodixNativeUi {
                 else { p.setStyle(Paint.Style.STROKE); c.drawLine(s * 0.5f, s * 0.66f, s * 0.5f, s * 0.88f, p); }
             } else if (TAB_SEARCH.equals(kind)) {
                 p.setStyle(Paint.Style.STROKE);
-                p.setStrokeWidth(s * (active ? 0.12f : 0.085f));
+                p.setStrokeWidth(s * ICON_STROKE); // the active state is the colour and the filled shape, not a heavier line
                 c.drawCircle(s * 0.44f, s * 0.44f, s * 0.3f, p);
                 c.drawLine(s * 0.66f, s * 0.66f, s * 0.9f, s * 0.9f, p);
             } else {
                 // library: two standing books and one leaning, on a shelf line
                 p.setStyle(Paint.Style.STROKE);
-                p.setStrokeWidth(s * (active ? 0.11f : 0.085f));
+                p.setStrokeWidth(s * ICON_STROKE);
                 c.drawLine(s * 0.16f, s * 0.14f, s * 0.16f, s * 0.86f, p);
                 c.drawLine(s * 0.38f, s * 0.14f, s * 0.38f, s * 0.86f, p);
                 c.drawLine(s * 0.6f, s * 0.18f, s * 0.86f, s * 0.84f, p);
@@ -3642,7 +3647,7 @@ public final class MelodixNativeUi {
             c.drawCircle(cx, cy, r, p);
             p.setStyle(Paint.Style.STROKE);
             p.setStrokeCap(Paint.Cap.BUTT);
-            p.setStrokeWidth(r * 0.5f);
+            p.setStrokeWidth(Math.min(getWidth(), getHeight()) * ICON_STROKE);
             for (int i = 0; i < 8; i++) {
                 double a = Math.PI * i / 4;
                 c.drawLine(cx + (float) Math.cos(a) * r * 0.8f, cy + (float) Math.sin(a) * r * 0.8f,
