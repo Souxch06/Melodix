@@ -12,6 +12,7 @@ pkg=com.melodix.music.preview
 out=smoke-evidence; mkdir -p "$out"
 fail() { echo "FAIL: $*" | tee -a "$out/result.txt"; exit 1; }
 ok() { echo "OK: $*" | tee -a "$out/result.txt"; }
+settings_failed=0 # set before the settings checks below; reset nowhere else, so a failure there is kept until the final gate
 # The API 34 emulator image raises "Pixel Launcher isn't responding" dialogs that cover the app and break unrelated UI steps (seen at
 # 6d46c38c, 3a89407e and 103b1172 on search). They are an emulator-image issue, not the Preview's: hide system error dialogs.
 # This does not hide the Preview's own failures: crashes and ANRs of $pkg are still read from the crash buffer and logcat below.
@@ -553,7 +554,11 @@ sub_check() { # $1 category, $2.. texts that must be on the sub-page
   case "$cat" in Accueil) via="Sections affichées sur l’accueil";; Bibliothèque) via="Tri et affichage par défaut";; esac # tab bar shares these two titles
   tap_text "$via" || { settings_failed=1; echo "FAIL: Paramètres category $cat not tappable" >> "$out/result.txt"; return; }
   sleep 2; adb exec-out uiautomator dump /dev/tty > "$out/ui-settings-sub.xml" 2>/dev/null || true
-  local miss=""; for t in "$@"; do grep -q "text=\"$t\"" "$out/ui-settings-sub.xml" || miss="$miss [$t]"; done
+  local miss="" k t; for k in 1 2 3; do
+    miss=""; for t in "$@"; do grep -q "text=\"$t\"" "$out/ui-settings-sub.xml" || miss="$miss [$t]"; done
+    [ -z "$miss" ] && break
+    adb shell input swipe 540 1700 540 900 400; sleep 1; adb exec-out uiautomator dump /dev/tty > "$out/ui-settings-sub.xml" 2>/dev/null || true
+  done
   echo "settings page $cat: missing rows:${miss:- none}" >> "$out/result.txt"
   [ -z "$miss" ] || { settings_failed=1; echo "FAIL: Paramètres page $cat misses rows:$miss" >> "$out/result.txt"; }
   adb exec-out screencap -p > "$out/native-settings-$(echo "$cat" | tr -c 'A-Za-z\n' '_').png"
@@ -956,7 +961,7 @@ if [ -n "${MELODIX_PREVIEW_KEYSTORE_B64:-}" ]; then
   adb logcat -d -b crash > "$out/tour/crash-after-tour.txt" || true
 fi
 # Blocking content checks (recorded, then failed at the end): real search results, the Paramètres sections, a detail page.
-search_failed=0; settings_failed=0; detail_failed=0
+search_failed=0; detail_failed=0
 # Panels that only draw local data must open within 250 ms of the tap (measured on the API 34 and 36 emulators: 3 to 30 ms) (their time is the app's own measure, not a guess).
 panel_failed=0
 for need in tab-search tab-library tab-home settings sheet; do
