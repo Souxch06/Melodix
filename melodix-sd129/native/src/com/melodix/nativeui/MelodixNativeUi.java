@@ -725,6 +725,13 @@ public final class MelodixNativeUi {
     }
 
     /** Progress bar, thumb and the two times of the full player, for a position inside a track of dur seconds. */
+    /** The thumb grows while the finger is on the seek bar, so the point being set is easy to see; it returns to 12 dp on release. */
+    private void growThumb(boolean on) {
+        float k = on ? 1.5f : 1f;
+        if (animations) fullThumb.animate().scaleX(k).scaleY(k).setDuration(120).start();
+        else { fullThumb.setScaleX(k); fullThumb.setScaleY(k); }
+    }
+
     private void paintProgress(double pos, double dur) {
         View ft = (View) fullProgress.getParent();
         int w = ft.getWidth();
@@ -1534,7 +1541,7 @@ public final class MelodixNativeUi {
         fullProgress = new View(activity);
         fullProgress.setBackgroundColor(TEXT);
         track.addView(fullProgress, new FrameLayout.LayoutParams(0, -1));
-        FrameLayout hit = new FrameLayout(activity); // 32dp touch area around the 4dp visible bar and its thumb
+        FrameLayout hit = new FrameLayout(activity); // 48dp touch area (the touch target size) around the 4dp visible bar and its thumb
         FrameLayout.LayoutParams tkl = new FrameLayout.LayoutParams(-1, dp(4), Gravity.CENTER_VERTICAL);
         tkl.leftMargin = dp(6); tkl.rightMargin = dp(6); // room for the thumb at both ends: it is never cut
         hit.addView(track, tkl);
@@ -1548,15 +1555,15 @@ public final class MelodixNativeUi {
                 if (fullDur <= 0 || v.getWidth() <= 0) return true;
                 double f = Math.max(0, Math.min(1, (e.getX() - dp(6)) / Math.max(1, v.getWidth() - dp(12))));
                 int a = e.getActionMasked();
-                if (a == MotionEvent.ACTION_DOWN) { seeking = true; fullElapsed.setTextColor(TEXT); v.getParent().requestDisallowInterceptTouchEvent(true); }
+                if (a == MotionEvent.ACTION_DOWN) { seeking = true; fullElapsed.setTextColor(TEXT); v.getParent().requestDisallowInterceptTouchEvent(true); growThumb(true); }
                 if (seeking) paintProgress(f * fullDur, fullDur);
-                if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) fullElapsed.setTextColor(0xffd0d0d0);
+                if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) { fullElapsed.setTextColor(0xffd0d0d0); growThumb(false); }
                 if (a == MotionEvent.ACTION_UP) { seeking = false; act("window.actSeek&&window.actSeek(" + (f * fullDur) + ")"); }
                 if (a == MotionEvent.ACTION_CANCEL) seeking = false;
                 return true;
             }
         });
-        LinearLayout.LayoutParams trl = new LinearLayout.LayoutParams(-1, dp(32));
+        LinearLayout.LayoutParams trl = new LinearLayout.LayoutParams(-1, dp(48));
         trl.topMargin = dp(12);
         p.addView(hit, trl);
         LinearLayout times = new LinearLayout(activity);
