@@ -90,10 +90,12 @@ probe() { # WebView page state through DevTools (read-only), or a note that DevT
   adb forward --remove tcp:9222 >/dev/null 2>&1 || true
 }
 adb logcat -c
+# Diagnostic only (no criterion changed): when each splash frame was taken, to see where the launch window falls.
+echo "launch requested at $(date +%s%N)" > "$out/splash-timeline.txt"
 adb shell am start -W -n "$pkg/com.melodix.music.MainActivity" > "$out/am-start-cold.txt" &
 startpid=$!
 # Launch splash evidence: screens taken while the cold start is still in progress.
-for t in 1 2 3 4 5 6 7 8; do sleep 0.25; adb exec-out screencap -p > "$out/splash-$t.png" 2>/dev/null || true; done
+for t in 1 2 3 4 5 6 7 8; do sleep 0.25; ts=$(date +%s%N); adb exec-out screencap -p > "$out/splash-$t.png" 2>/dev/null || true; echo "splash-$t taken at $ts" >> "$out/splash-timeline.txt"; done
 wait "$startpid"
 grep -E 'TotalTime|WaitTime' "$out/am-start-cold.txt" | tee -a "$out/result.txt"
 prev=0
