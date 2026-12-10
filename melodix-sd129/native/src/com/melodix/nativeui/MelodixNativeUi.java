@@ -977,11 +977,6 @@ public final class MelodixNativeUi {
         card.setOrientation(LinearLayout.VERTICAL);
         card.setBackground(round(SURFACE, 16));
         card.setPadding(dp(16), dp(6), dp(16), dp(6));
-        card.setShowDividers(LinearLayout.SHOW_DIVIDER_MIDDLE);
-        android.graphics.drawable.GradientDrawable divider = new android.graphics.drawable.GradientDrawable();
-        divider.setColor(0x1affffff);
-        divider.setSize(0, dp(1));
-        card.setDividerDrawable(divider);
         LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(-1, -2);
         cl.topMargin = dp(8); cl.bottomMargin = dp(16);
         p.addView(card, cl);
@@ -993,6 +988,13 @@ public final class MelodixNativeUi {
         else if ("appearance".equals(settingsPage)) settingsAppearance(card);
         else if ("about".equals(settingsPage)) settingsAbout(card);
         else settingsDiagnostic(card);
+        // A 1 dp line between rows and headers only: a note is a paragraph, so no line touches it.
+        for (int i = card.getChildCount() - 1; i > 0; i--) {
+            if ("note".equals(card.getChildAt(i).getTag()) || "note".equals(card.getChildAt(i - 1).getTag())) continue;
+            View line = new View(activity);
+            line.setBackgroundColor(0x1affffff);
+            card.addView(line, i, new LinearLayout.LayoutParams(-1, dp(1)));
+        }
     }
 
     static final java.util.List<String> SUB_PAGES = java.util.Arrays.asList("engine", "home", "library", "player", "data", "appearance", "about", "diagnostic");
@@ -1204,6 +1206,7 @@ public final class MelodixNativeUi {
 
     private View note(String s) {
         TextView t = text(s, 13, SUBDUED, false);
+        t.setTag("note"); // read by renderSettings: notes get no separator
         t.setSingleLine(false);
         t.setPadding(0, dp(20), 0, 0);
         return t;
@@ -2886,11 +2889,11 @@ public final class MelodixNativeUi {
                 {
                     clearBox(libraryRows);
                     if (detailHref != null && detailHref.startsWith("/artist/")) {
-                        // Same left edge as the page title: the heading sits in a row with the page margin only (no second inset).
+                        // Same left edge as the rows below: libraryRows already has the page margin, so the heading adds no horizontal inset.
                         TextView popular = text("Titres populaires", 20, TEXT, true);
                         popular.setPadding(0, dp(12), 0, dp(4));
                         LinearLayout popRow = new LinearLayout(activity);
-                        popRow.setPadding(dp(16), 0, dp(16), 0);
+                        popRow.setPadding(0, 0, 0, 0);
                         popRow.addView(popular, new LinearLayout.LayoutParams(-1, -2));
                         libraryRows.addView(popRow);
                     }
@@ -2907,7 +2910,7 @@ public final class MelodixNativeUi {
                     JSONArray albums = o.optJSONArray("albums");
                     if (albums != null && albums.length() > 0) {
                         TextView disco = text("Discographie", 20, TEXT, true);
-                        disco.setPadding(dp(16), dp(20), dp(16), dp(8));
+                        disco.setPadding(0, dp(20), 0, dp(8)); // same left edge as the album rows below
                         libraryRows.addView(disco);
                         LinearLayout albumBox = new LinearLayout(activity);
                         albumBox.setOrientation(LinearLayout.VERTICAL);
