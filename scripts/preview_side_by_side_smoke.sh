@@ -743,6 +743,18 @@ if ptap 'text="Mock Track"'; then sleep 3; pdump; adb exec-out screencap -p > "$
     echo "$cl" | grep -q '"prev"' || pfail "swipe right on the cover did not call actSkipBack"
   else pfail "no cover to swipe"; fi
   adb exec-out screencap -p > "$out/native-player-mock-full-after.png"
+  # landscape (MOCK engine): the full player keeps its controls, and a drag to 70 % still reaches the engine's seek
+  adb shell settings put system accelerometer_rotation 0; adb shell settings put system user_rotation 1; sleep 4
+  pdump
+  for cd in 'content-desc="Répéter"' 'content-desc="Aléatoire"' 'content-desc="Pochette"'; do grep -q "$cd" "$out/ui-player.xml" || pfail "landscape: $cd missing"; done
+  lb=$(pbox "$out/ui-player.xml" 'content-desc="Progression"')
+  if [ -n "$lb" ]; then read -r l1 l2 l3 l4 <<< "$lb"; ly=$(( (l2 + l4) / 2 )); lw=$(( l3 - l1 ))
+    adb shell input swipe $(( l1 + lw / 10 )) $ly $(( l1 + lw * 7 / 10 )) $ly 400; sleep 3
+    seekl=$(pcalls | grep -oE 'seek:[0-9]+' | tail -1 | cut -d: -f2); echo "player mock landscape: drag to 70 % -> ${seekl:-none} ms of 100000000" >> "$out/result.txt"
+    { [ -n "$seekl" ] && [ "$seekl" -ge 62500000 ] && [ "$seekl" -le 77500000 ]; } || pfail "landscape: seek ${seekl:-none} is not near 70 % of the bar"
+  else pfail "landscape: no progress bar"; fi
+  adb exec-out screencap -p > "$out/native-player-mock-full-landscape.png"
+  adb shell settings put system user_rotation 0; sleep 4
   echo "player mock: calls seen by the mock engine: $(pcalls)" >> "$out/result.txt"
   # a press is shown at once; the engine's answer then settles it. Slow engine: the answer confirms; refusing engine: the control goes back.
   adb logcat -c
@@ -931,6 +943,25 @@ adb shell monkey -p $pkg -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; 
 native_here "$out/ui-native-resumed.xml" || orient_fail "native layer not back after background and return"
 adb shell settings put system accelerometer_rotation 1
 echo "orientation/lifecycle checks: $([ "$orient_failed" = 0 ] && echo passed || echo FAILED)" >> "$out/result.txt"
+# ---- Lot C: the stalled home in an isolated test launch (extra melodix_test_home=stall, read only by a test launch). With no
+# section, after 25 s the message and the Réessayer button must show; tapping it must run the retry (toast in the log) and keep the state honest.
+stall_failed=0
+stall_fail() { stall_failed=1; echo "FAIL: stalled home: $*" >> "$out/result.txt"; }
+adb shell log -t melodix-smoke "EXPECTED_STOP $pkg"
+adb shell am force-stop $pkg; sleep 2
+adb logcat -c
+adb shell am start -W -n "$pkg/com.melodix.music.MainActivity" --es melodix_test_home stall > "$out/am-start-stall.txt"; sleep 35
+adb exec-out uiautomator dump /dev/tty > "$out/ui-home-stalled.xml" 2>/dev/null || true
+adb exec-out screencap -p > "$out/native-home-stalled.png"
+grep -q 'toujours pas charg' "$out/ui-home-stalled.xml" || stall_fail "the stalled message is not shown after 25 s"
+rb=$(pbox "$out/ui-home-stalled.xml" 'text="Réessayer"')
+if [ -n "$rb" ]; then read -r r1 r2 r3 r4 <<< "$rb"; adb shell input tap $(( (r1 + r3) / 2 )) $(( (r2 + r4) / 2 )); sleep 4
+  adb logcat -d -s MelodixNativeUi:I | grep -q 'toast Accueil relancé' || stall_fail "tapping Réessayer did not run the retry (no toast in the log)"
+  adb exec-out uiautomator dump /dev/tty > "$out/ui-home-stalled-retry.xml" 2>/dev/null || true
+  adb exec-out screencap -p > "$out/native-home-stalled-retry.png"
+  grep -q 'text="Réessayer"' "$out/ui-home-stalled-retry.xml" || stall_fail "after the retry the stalled state is not shown (button gone)"
+else stall_fail "no Réessayer button in the stalled home"; fi
+echo "stalled home test: $([ "$stall_failed" = 0 ] && echo passed || echo FAILED)" >> "$out/result.txt"
 adb shell log -t melodix-smoke "EXPECTED_STOP $pkg"
 adb shell am force-stop $pkg; sleep 2
 adb shell am start -W -n "$pkg/com.melodix.music.MainActivity" > "$out/am-start-relaunch.txt"; sleep 20
@@ -1052,6 +1083,7 @@ if [ "$d_lire" -lt 1 ]; then detail_failed=1; echo "FAIL: detail page shows no L
 [ "${library_tools_failed:-0}" = 0 ] || fail "library search/sort controls missing"
 [ "${splash_failed:-0}" = 0 ] || fail "icon/splash pixel check failed"
 [ "${orient_failed:-0}" = 0 ] || fail "orientation or lifecycle check failed (see result.txt)"
+[ "${stall_failed:-0}" = 0 ] || fail "stalled home (Réessayer) check failed (see result.txt)"
 [ "${home_viewed_failed:-0}" = 0 ] || fail "home viewed history missing"
 [ "${sheet_failed:-0}" = 0 ] || fail "native context menu does not work"
 [ "${account_failed:-0}" = 0 ] || fail "native Paramètres account card is wrong"
