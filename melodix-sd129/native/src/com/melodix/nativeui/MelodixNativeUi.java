@@ -2149,11 +2149,12 @@ public final class MelodixNativeUi {
             art.setScaleType(ImageView.ScaleType.CENTER_CROP);
             art.setBackground(round(SURFACE, artist ? 200 : 4));
             clip(art, artist ? 200 : 4);
-            card.addView(art, new LinearLayout.LayoutParams(-1, dp(160)));
-            art.addOnLayoutChangeListener(new View.OnLayoutChangeListener() { // square tiles, as wide as their column
+            final View pic = r.optString("i").startsWith("https://") ? art : initialTile(r.optString("t"), artist ? 200 : 4);
+            card.addView(pic, new LinearLayout.LayoutParams(-1, dp(160)));
+            pic.addOnLayoutChangeListener(new View.OnLayoutChangeListener() { // square tiles, as wide as their column
                 @Override public void onLayoutChange(View v, int l, int t, int rr, int b, int ol, int ot, int or, int ob) {
                     int w = rr - l; ViewGroup.LayoutParams lp = v.getLayoutParams();
-                    if (w > 0 && lp.height != w) { lp.height = w; v.post(new Runnable() { @Override public void run() { art.requestLayout(); } }); }
+                    if (w > 0 && lp.height != w) { lp.height = w; v.post(new Runnable() { @Override public void run() { pic.requestLayout(); } }); }
                 }
             });
             load(art, r.optString("i"), 180);
@@ -2284,9 +2285,20 @@ public final class MelodixNativeUi {
     }
 
     private void confirm(String title, String message, String yes, final Runnable action) {
-        new android.app.AlertDialog.Builder(activity).setTitle(title).setMessage(message)
+        android.app.AlertDialog d = new android.app.AlertDialog.Builder(activity).setTitle(title).setMessage(message)
                 .setPositiveButton(yes, new android.content.DialogInterface.OnClickListener() { @Override public void onClick(android.content.DialogInterface d, int w) { action.run(); } })
                 .setNegativeButton("Annuler", null).show();
+        d.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setTextColor(0xffe8736b); // shortcut: every caller removes something; a non-destructive confirm needs a flag
+    }
+
+    /** An item with no https picture shows its initial on a grey tile, as the search rows do. */
+    private TextView initialTile(String title, float radiusDp) {
+        String t0 = title.trim();
+        TextView tile = text(t0.isEmpty() ? "" : t0.substring(0, t0.offsetByCodePoints(0, 1)).toUpperCase(), 40, SUBDUED, true);
+        tile.setGravity(Gravity.CENTER);
+        tile.setBackground(round(0xff2a2a2a, radiusDp));
+        clip(tile, radiusDp);
+        return tile;
     }
 
     /** Adds the management rows a given item really supports to its open menu. */
@@ -3450,7 +3462,7 @@ public final class MelodixNativeUi {
             art.setScaleType(ImageView.ScaleType.CENTER_CROP);
             art.setBackground(round(SURFACE, round ? 75 : 6));
             clip(art, round ? 75 : 6);
-            card.addView(art, new LinearLayout.LayoutParams(dp(150), dp(150)));
+            card.addView(it.optString("i").startsWith("https://") ? art : initialTile(it.optString("t"), round ? 75 : 6), new LinearLayout.LayoutParams(dp(150), dp(150)));
             TextView t = text(it.optString("t"), 14, TEXT, false);
             LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(dp(150), -2);
             tp.topMargin = dp(8);
