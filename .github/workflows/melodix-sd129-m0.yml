@@ -53,6 +53,11 @@ jobs:
           echo "source: $url" | tee "$RUNNER_TEMP/evidence/source.txt"
           curl -fsSL --retry 3 -o "$RUNNER_TEMP/src/spotiduck.apk" "$url"
           echo "$SD_APK_SHA256  $RUNNER_TEMP/src/spotiduck.apk" | sha256sum -c - | tee -a "$RUNNER_TEMP/evidence/source.txt"
+      - name: Restore the pinned apktool jar (cache; its SHA-256 is still checked by the next step)
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/apktool.jar
+          key: apktool-2.9.3-${{ env.APKTOOL_SHA256 }}
       - name: Decode with pinned apktool 2.9.3
         run: |
           set -euo pipefail
