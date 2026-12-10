@@ -1292,7 +1292,9 @@ public final class MelodixNativeUi {
         row.setOrientation(LinearLayout.VERTICAL);
         row.setPadding(0, dp(14), 0, dp(14));
         row.setMinimumHeight(dp(60));
-        row.addView(text(title, 16, destructive ? 0xffe8736b : TEXT, false));
+        TextView tt = text(title, 16, destructive ? 0xffe8736b : TEXT, false);
+        tt.setSingleLine(false); tt.setEllipsize(null); // a long label wraps instead of being cut with an ellipsis
+        row.addView(tt);
         TextView v = text(sub, 13, SUBDUED, false);
         v.setSingleLine(false);
         row.addView(v);

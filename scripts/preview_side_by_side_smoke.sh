@@ -853,7 +853,7 @@ done
 cat "$out/perf.txt" >> "$out/result.txt"
 # ---- Icon and splash evidence: the captures of this run must show the GREEN Melodix art (no pink). Pixel counts, recorded.
 python3 -c "import PIL" 2>/dev/null || python3 -m pip install --quiet pillow >/dev/null 2>&1 || true
-python3 - "$out" <<'PY' >> "$out/result.txt" 2>&1 || echo "icon/splash pixel check did NOT run (see the error above)" >> "$out/result.txt"
+python3 - "$out" <<'PY' >> "$out/result.txt" 2>&1 || splash_failed=1
 import glob, os, sys
 from PIL import Image
 out = sys.argv[1]
@@ -863,7 +863,11 @@ def green(path):
     return n
 for f in sorted(glob.glob(os.path.join(out, "splash-*.png"))) + [os.path.join(out, "branding-appinfo.png")]:
     if os.path.exists(f): print(f"visual {os.path.basename(f)}: green logo pixels (sampled) = {green(f)}")
+early = [green(f) for f in sorted(glob.glob(os.path.join(out, "splash-*.png")))[:3]]
+if not early or max(early) < 500: # the launch splash must show the green Melodix logo in its first frames
+    print("FAIL: no green Melodix logo in the first splash frames (max sampled pixels %s)" % (max(early) if early else "no frame")); sys.exit(1)
 PY
+[ "${splash_failed:-0}" = 0 ] || echo "FAIL: icon/splash pixel check failed (see above)" >> "$out/result.txt"
 echo "perf thresholds are test limits (warm P95 250 ms, cold 500 ms); the observed values are the lines above. Pages never seen before depend on Spotify's own answer and are not in this table." >> "$out/result.txt"
 echo "library (MOCK rows) checks: $([ "$lib_mock_failed" = 0 ] && echo passed || echo FAILED). Real library data: NOT TESTABLE here." >> "$out/result.txt"
 if native_tap "Paramètres"; then sleep 5; adb exec-out screencap -p > "$out/native-settings.png"
@@ -995,6 +999,7 @@ if [ "$d_lire" -lt 1 ]; then detail_failed=1; echo "FAIL: detail page shows no L
 [ "${player_failed:-0}" = 0 ] || fail "native player wiring against the mock engine failed"
 [ "${mgmt_failed:-0}" = 0 ] || fail "management actions wrapper validation failed"
 [ "${library_tools_failed:-0}" = 0 ] || fail "library search/sort controls missing"
+[ "${splash_failed:-0}" = 0 ] || fail "icon/splash pixel check failed"
 [ "${home_viewed_failed:-0}" = 0 ] || fail "home viewed history missing"
 [ "${sheet_failed:-0}" = 0 ] || fail "native context menu does not work"
 [ "${account_failed:-0}" = 0 ] || fail "native Paramètres account card is wrong"
