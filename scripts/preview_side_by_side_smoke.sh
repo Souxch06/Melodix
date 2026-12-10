@@ -789,11 +789,13 @@ lib_mock_failed=0
 lfail() { lib_mock_failed=1; echo "FAIL: library (MOCK rows): $*" >> "$out/result.txt"; }
 ytop() { pbox "$out/ui-player.xml" "text=\"$1\"" | awk '{ print $2 }'; }
 close_ime() { adb shell dumpsys input_method | grep -q 'mInputShown=true' && { adb shell input keyevent 4; sleep 1; }; return 0; }
-MOCK_LIB='(()=>{const rows=[["playlist","AAA1","Zeta Mix","Playlist · Alice"],["playlist","AAA2","Alpha Hits","Playlist · Zoe"],["album","BBB2","Beta Album","Album · Bob"],["artist","CCC3","Gamma Band","Artiste"]];const box=document.createElement("div");box.id="__mocklib";rows.forEach(r=>{const id="spotify:"+r[0]+":"+r[1];const d=document.createElement("div");d.setAttribute("aria-labelledby","listrow-title-"+id);d.innerHTML="<img src=\"https://i.scdn.co/image/mock\"><div id=\"listrow-title-"+id+"\">"+r[2]+"</div><div id=\"listrow-subtitle-"+id+"\">"+r[3]+"</div>";box.appendChild(d)});document.body.appendChild(box);return rows.length})()'
+MOCK_LIB='(()=>{const rows=[["playlist","AAA1","Zeta Mix","Playlist · Alice"],["playlist","AAA2","Alpha Hits","Playlist · Zoe"],["album","BBB2","Beta Album","Album · Bob"],["artist","CCC3","Gamma Band","Artiste"],["playlist","AAA4","Eta Tile","Playlist · Eve","noimg"]];const box=document.createElement("div");box.id="__mocklib";rows.forEach(r=>{const id="spotify:"+r[0]+":"+r[1];const d=document.createElement("div");d.setAttribute("aria-labelledby","listrow-title-"+id);d.innerHTML=(r[4]?"":"<img src=\"https://i.scdn.co/image/mock\">")+"<div id=\"listrow-title-"+id+"\">"+r[2]+"</div><div id=\"listrow-subtitle-"+id+"\">"+r[3]+"</div>";box.appendChild(d)});document.body.appendChild(box);return rows.length})()'
 native_tap "Bibliothèque"; sleep 7
 tour eval "$MOCK_LIB" > "$out/mock-lib-install.txt"; sleep 5; pdump
 adb exec-out screencap -p > "$out/native-library-mock.png"
-for t in "Zeta Mix" "Alpha Hits" "Beta Album" "Gamma Band"; do grep -q "text=\"$t\"" "$out/ui-player.xml" || lfail "row $t not shown (native reading of the page rows)"; done
+for t in "Zeta Mix" "Alpha Hits" "Beta Album" "Gamma Band" "Eta Tile"; do grep -q "text=\"$t\"" "$out/ui-player.xml" || lfail "row $t not shown (native reading of the page rows)"; done
+# the row without a picture shows its initial on a grey tile (the square case of initialTile)
+grep -q 'text="E"' "$out/ui-player.xml" || lfail "item without picture shows no initial tile"
 # sort: the sort chosen earlier in this run (A-Z) orders the rows, then Créateur, then Récent (the page's own order)
 sort_pick() { ptap 'content-desc="Trier la bibliothèque"' && sleep 1 && tap_text "$1" && sleep 2; pdump; }
 sort_order() { for t in "Zeta Mix" "Alpha Hits" "Beta Album" "Gamma Band"; do echo "$(ytop "$t") $t"; done | sort -n | awk '{ $1=""; print substr($0,2) }' | tr '\n' ',' ; }
