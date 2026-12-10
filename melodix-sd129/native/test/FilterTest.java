@@ -74,6 +74,10 @@ public final class FilterTest {
         JSONObject stale = new JSONObject().put("name", "Queen").put("desc", "Daft Punk \u00b7 Artist").put("ogimg", "https://i.scdn.co/image/old");
         check(MelodixNativeUi.artistImage(stale, new JSONObject().put("image", "https://i.scdn.co/image/card")).equals("https://i.scdn.co/image/card"), "artist picture: a page left behind is not used, the card's picture is");
         check(MelodixNativeUi.artistImage(new JSONObject().put("name", "X"), null).isEmpty(), "artist picture: none rather than an album cover");
+        check(MelodixNativeUi.diagScreenOf("/playlist/37i9dQZF1DX?si=x").equals("Playlist"), "diagnostic: a playlist link is the Playlist screen");
+        check(MelodixNativeUi.diagScreenOf("/album/abc").equals("Album") && MelodixNativeUi.diagScreenOf("/artist/xyz").equals("Artiste"), "diagnostic: album and artist links map to their screens");
+        check(MelodixNativeUi.diagScreenOf("/queue").equals("File d\u2019attente"), "diagnostic: the queue page is the queue screen");
+        check(MelodixNativeUi.diagScreenOf("/track/abc").isEmpty() && MelodixNativeUi.diagScreenOf(null).isEmpty(), "diagnostic: other pages and no link record nothing");
         JSONArray ph = new JSONArray();
         ph = MelodixNativeUi.pushHistory(ph, new JSONObject().put("t", "A").put("h", "/album/1"), 3);
         ph = MelodixNativeUi.pushHistory(ph, new JSONObject().put("t", "B").put("s", "x"), 3);

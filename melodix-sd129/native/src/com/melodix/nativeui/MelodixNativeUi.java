@@ -275,6 +275,7 @@ public final class MelodixNativeUi {
         android.util.Log.i("MelodixNativeUi", "attach");
         final MelodixNativeUi ui = new MelodixNativeUi(a);
         ui.attachAt = android.os.SystemClock.uptimeMillis();
+        ui.diagStart("Accueil");
         String lc = a.getIntent() == null ? null : a.getIntent().getStringExtra("melodix_layout_check");
         if ("full".equals(lc) || "mini".equals(lc)) ui.layoutCheck = lc;
         a.getWindow().getDecorView().post(new Runnable() { @Override public void run() { ui.build(); ui.tick(); } });
@@ -952,7 +953,7 @@ public final class MelodixNativeUi {
 
     private static String settingsTitle(String page) {
         return "engine".equals(page) ? "Moteur SpotiDuck" : "home".equals(page) ? "Accueil" : "library".equals(page) ? "Bibliothèque"
-                : "appearance".equals(page) ? "Apparence" : "player".equals(page) ? "Lecteur" : "data".equals(page) ? "Données et stockage" : "about".equals(page) ? "À propos" : "Réglages";
+                : "appearance".equals(page) ? "Apparence" : "player".equals(page) ? "Lecteur" : "data".equals(page) ? "Données et stockage" : "about".equals(page) ? "À propos" : "diagnostic".equals(page) ? "Diagnostic" : "Réglages";
     }
 
     private void renderSettings() {
@@ -977,6 +978,7 @@ public final class MelodixNativeUi {
         else if ("data".equals(settingsPage)) settingsData(p);
         else if ("appearance".equals(settingsPage)) settingsAppearance(p);
         else if ("about".equals(settingsPage)) settingsAbout(p);
+        else if ("diagnostic".equals(settingsPage)) settingsDiagnostic(p);
         else settingsRoot(p);
     }
 
@@ -990,6 +992,7 @@ public final class MelodixNativeUi {
         p.addView(categoryRow("Lecteur", "Pochette et retour haptique", "player", new ToolIcon(activity, "play")));
         p.addView(categoryRow("Données et stockage", "Cache d’images : " + formatBytes(dirSize(imageDir())) + ", historiques", "data", new ToolIcon(activity, "history")));
         p.addView(categoryRow("À propos", "Version " + versionName(), "about", new ToolIcon(activity, "open")));
+        if (pref("diagnostic", true)) p.addView(categoryRow("Diagnostic", "Chargements, données et erreurs (temporaire)", "diagnostic", new ToolIcon(activity, "refresh")));
     }
 
     private void addAccountCard(LinearLayout p) {
@@ -1124,6 +1127,7 @@ public final class MelodixNativeUi {
     }
 
     private void settingsData(final LinearLayout p) {
+        p.addView(switchRow("Diagnostic temporaire", "Affiche l’écran Diagnostic dans Réglages ; à retirer après résolution", "diagnostic", true, null));
         p.addView(settingsRow("Cache d’images", formatBytes(dirSize(imageDir())) + " sur cet appareil", null));
         p.addView(settingsRow("Historiques", recents.length() + " recherches, " + playedHistory().length() + " écoutes, " + viewedHistory().length() + " pages consultées", null));
         p.addView(actionRow("Vider le cache d’images", "Les pochettes seront téléchargées à nouveau", false, new Runnable() { @Override public void run() {
@@ -1139,6 +1143,42 @@ public final class MelodixNativeUi {
             settingsPrefs().edit().clear().apply();
             libSort = "recent"; libGrid = false; libFilter = ""; animations = true; GREEN = 0xff1ed760; rerenderHome(); toast("Réglages réinitialisés"); renderSettings();
         } }));
+    }
+
+    /** Read-only report of this session's real loads. Nothing is simulated: a screen never tried shows "jamais tenté". */
+    private void settingsDiagnostic(LinearLayout p) {
+        p.addView(note("Lecture seule : chaque ligne vient d’un chargement réel de cette session. Rien n’est simulé. Écran temporaire, désactivable dans Données et stockage."));
+        p.addView(note("Historique (stockage local) : " + recents.length() + " recherches, " + playedHistory().length() + " écoutes, " + viewedHistory().length() + " pages consultées."));
+        for (final String screen : DIAG_SCREENS) {
+            TextView head = text(screen, 16, TEXT, true);
+            head.setPadding(0, dp(18), 0, dp(4));
+            p.addView(head);
+            JSONObject r = diagRecords.get(screen);
+            String body;
+            if (r == null) body = "jamais tenté dans cette session";
+            else {
+                body = r.optString("state") + " · " + r.optInt("count") + " élément(s) · " + r.optString("source")
+                        + (r.optLong("ms") >= 0 ? " · " + r.optLong("ms") + " ms" : "")
+                        + (r.optString("error").isEmpty() ? "" : "\nErreur : " + r.optString("error"))
+                        + (r.optString("reason").isEmpty() ? "" : "\nMotif : " + r.optString("reason"))
+                        + "\nDernière tentative : " + new java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.FRANCE).format(new java.util.Date(r.optLong("at")))
+                        + (diagDetails ? "\nTexte reçu (début) : " + r.optString("raw") : "");
+            }
+            p.addView(note(body));
+            p.addView(actionRow("Relancer : " + screen, "nouvelle tentative de ce chargement", false, new Runnable() { @Override public void run() { diagRetry(screen); } }));
+        }
+        p.addView(actionRow("Détails techniques", diagDetails ? "masquer le texte reçu" : "afficher le début du texte reçu", false,
+                new Runnable() { @Override public void run() { diagDetails = !diagDetails; renderSettings(); } }));
+    }
+
+    private void diagRetry(String screen) {
+        if (screen.equals("Accueil")) { navigate("/"); toast("Accueil relancé"); return; }
+        showSettings(false);
+        if (screen.equals("Bibliothèque") || screen.equals("Titres likés")) { loadLibrary(true); return; }
+        if (screen.equals("Recherche")) { if (lastQuery != null && !lastQuery.isEmpty()) runSearch(lastQuery); else toast("Aucune recherche à relancer"); return; }
+        String href = screen.equals("File d’attente") ? "/queue" : diagHrefs.get(screen);
+        if (href == null) toast("Aucune page ouverte à relancer");
+        else openDetail(href);
     }
 
     private void settingsAbout(LinearLayout p) {
@@ -1711,6 +1751,7 @@ public final class MelodixNativeUi {
     private void runSearch(final String q) {
         main.removeCallbacks(typedSearch);
         lastQuery = q;
+        diagStart("Recherche");
         searchFailed = false;
         searchStaleReady = false;
         logSearchLayout("submit");
@@ -1767,6 +1808,7 @@ public final class MelodixNativeUi {
                 catch (Exception e) { mine = false; }
                 if (!searchStaleReady) { main.postDelayed(new Runnable() { @Override public void run() { pollSearch(tok, q, n); } }, 100); return; }
                 if (mine && a != null && a.length() > 0 && !fingerprint(o).equals(searchStaleKey)) {
+                    diag("Recherche", "ok", a.length(), "page Spotify /search (WebView)", "", "", o.toString());
                     String key = a.toString();
                     saveSearch(q, a);
                     if (!searchFromCache || !key.equals(searchCachedKey)) { renderSearch(a); shown("search"); }
@@ -1782,7 +1824,9 @@ public final class MelodixNativeUi {
                     android.util.Log.i("MelodixNativeUi", "search retry for " + q);
                     runSearch(q);
                 }
-                else if (!searchFromCache) { searchFailed = true; searchStatus.setText("Aucun r\u00e9sultat Spotify pour \u00ab " + q + " \u00bb (d\u00e9lai d\u00e9pass\u00e9)."); }
+                else if (!searchFromCache) { searchFailed = true;
+                    diag("Recherche", "erreur", 0, "page Spotify /search (WebView)", "aucun résultat à l’attente maximale",
+                            "la page de recherche n’a pas répondu : réseau ou session", o == null ? "" : o.toString()); searchStatus.setText("Aucun r\u00e9sultat Spotify pour \u00ab " + q + " \u00bb (d\u00e9lai d\u00e9pass\u00e9)."); }
             }
         });
     }
@@ -2563,6 +2607,8 @@ public final class MelodixNativeUi {
     }
 
     private void renderLibrary() {
+        diag("Titres likés", libItems != null && !signedOut() ? "ok" : "vide", libItems != null && !signedOut() ? 1 : 0, "entrée locale ajoutée à la bibliothèque lue", "",
+                signedOut() ? "compte non connecté : entrée absente (volontaire)" : libItems == null ? "bibliothèque non encore lue" : "", "");
         probeCreate();
         styleChips();
         if (sortChip != null) sortChip.setText("Tri : " + ("alpha".equals(libSort) ? "A-Z" : "creator".equals(libSort) ? "Créateur" : "Récent")); // also while nothing is loaded
@@ -2608,7 +2654,7 @@ public final class MelodixNativeUi {
         }
         else skeleton(libraryRows);
         boolean fresh = !force && libItems != null && android.os.SystemClock.uptimeMillis() - libFetchedAt < 45000;
-        if (!fresh) { navigate("/collection"); pollLibrary(tok, 0); }
+        if (!fresh) { diagStart("Bibliothèque"); navigate("/collection"); pollLibrary(tok, 0); }
     }
 
     private void pollLibrary(final int tok, final int n) {
@@ -2618,7 +2664,10 @@ public final class MelodixNativeUi {
                 JSONObject o = parse(v);
                 JSONArray a = o == null ? null : o.optJSONArray("items");
                 if (a != null && a.length() > 0) { libFetchedAt = android.os.SystemClock.uptimeMillis();
+                    diag("Bibliothèque", "ok", a.length(), "page Spotify /collection (WebView)", "", "", String.valueOf(v));
                     if (libItems == null || !a.toString().equals(libItems.toString())) { libItems = a; saveCache("library", a.toString()); renderLibrary(); } return; }
+                if (n >= 64 && (a == null || a.length() == 0)) diag("Bibliothèque", "erreur", 0, "page Spotify /collection (WebView)",
+                        "aucune ligne lue après 64 essais", signedOut() ? "compte non connecté : pas de bibliothèque" : "page non chargée ou structure changée", String.valueOf(v));
                 if (n < 64) main.postDelayed(new Runnable() { @Override public void run() { pollLibrary(tok, n + 1); } }, 250);
                 else if (libItems == null && !signedOut()) libraryStatus.setText("Votre biblioth\u00e8que est vide ou n\u2019est pas encore charg\u00e9e. Connectez-vous \u00e0 Spotify (\u00ab Se connecter \u00bb sur l\u2019accueil), puis actualisez.");
             }
@@ -2659,6 +2708,8 @@ public final class MelodixNativeUi {
         detailOpen = true;
         android.util.Log.i("MelodixNativeUi", "openDetail set true href=" + href);
         detailHref = href;
+        String dscreen = diagScreenOf(href);
+        if (!dscreen.isEmpty()) { diagStart(dscreen); diagHrefs.put(dscreen, href); }
         detailFromSearch = TAB_SEARCH.equals(tab) && searchPane.getVisibility() == View.VISIBLE;
         detailFromHome = TAB_HOME.equals(tab) && pageArea.getVisibility() == View.VISIBLE;
         pageArea.setVisibility(View.GONE);
@@ -2703,6 +2754,7 @@ public final class MelodixNativeUi {
                 if (!detailStaleReady) { main.postDelayed(new Runnable() { @Override public void run() { pollDetail(tok, href, n); } }, 100); return; }
                 if (a != null && fingerprint(o).equals(detailStaleKey)) a = null; // the URL changed, the content did not yet
                 if (a != null && a.length() > 0) {
+                    diag(diagScreenOf(href), "ok", a.length(), "page Spotify " + href.split("\\?")[0] + " (WebView)", "", "", String.valueOf(v));
                     JSONObject before = detailCache.put(href, o);
                     if (before == null || !before.toString().equals(o.toString())) saveDetails();
                     // Shown from the cache already and unchanged: no second render (no flicker).
@@ -2713,6 +2765,8 @@ public final class MelodixNativeUi {
                     }
                     return;
                 }
+                if (n >= 64 && (a == null || a.length() == 0)) diag(diagScreenOf(href), "erreur", 0, "page Spotify " + href.split("\\?")[0] + " (WebView)",
+                        "aucun titre lu après 64 essais", "la page n'a pas livré de titres : réseau, session ou page différente", String.valueOf(v));
                 if (n < 64) main.postDelayed(new Runnable() { @Override public void run() { pollDetail(tok, href, n + 1); } }, 250);
                 else if (libraryRows.getChildCount() == 0 || !detailCache.containsKey(href)) {
                     libraryStatus.setText("Contenu non lu depuis Spotify (d\u00e9lai d\u00e9pass\u00e9).");
@@ -2752,6 +2806,33 @@ public final class MelodixNativeUi {
             }
         });
     }
+    // ---------------------------------------------------------------- Diagnostic (temporary, read-only): what each screen really received, from where, how long, and why it may be empty.
+    static final String[] DIAG_SCREENS = { "Accueil", "Recherche", "Bibliothèque", "Titres likés", "Playlist", "Album", "Artiste", "File d’attente" };
+    private final java.util.HashMap<String, JSONObject> diagRecords = new java.util.HashMap<String, JSONObject>();
+    private final java.util.HashMap<String, Long> diagStarts = new java.util.HashMap<String, Long>();
+    private final java.util.HashMap<String, String> diagHrefs = new java.util.HashMap<String, String>();
+    private boolean diagDetails;
+
+    private void diagStart(String screen) { diagStarts.put(screen, android.os.SystemClock.uptimeMillis()); }
+
+    /** One record per screen, overwritten by each attempt: state ok / vide / erreur, count, source, duration, error, reason, raw excerpt. */
+    private void diag(String screen, String state, int count, String source, String error, String reason, String raw) {
+        if (screen == null || screen.isEmpty()) return;
+        Long t0 = diagStarts.get(screen);
+        try {
+            diagRecords.put(screen, new JSONObject().put("state", state).put("count", count).put("source", source)
+                    .put("ms", t0 == null ? -1L : android.os.SystemClock.uptimeMillis() - t0).put("error", error).put("reason", reason)
+                    .put("raw", raw.length() > 240 ? raw.substring(0, 240) : raw).put("at", System.currentTimeMillis()));
+        } catch (Exception ignored) { }
+    }
+
+    /** The diagnostic screen a page belongs to, from its Spotify link; empty when the link is not one of the watched pages. */
+    static String diagScreenOf(String href) {
+        String h = href == null ? "" : href.split("\\?")[0];
+        return h.startsWith("/playlist/") ? "Playlist" : h.startsWith("/album/") ? "Album" : h.startsWith("/artist/") ? "Artiste"
+                : h.startsWith("/queue") ? "File d’attente" : "";
+    }
+
     private void shown(String what) { android.util.Log.i("MelodixNativeUi", "shown " + what + " ms=" + (android.os.SystemClock.uptimeMillis() - openedAt)); }
 
     /** What a card already tells about the page it opens (title, subtitle, cover): shown at once while the page itself is read. */
@@ -3152,6 +3233,9 @@ public final class MelodixNativeUi {
         JSONArray quick = d.optJSONArray("quick");
         if (quick != null && quick.length() > 0) homeContent.addView(quickGrid(quick));
         JSONArray shelves = d.optJSONArray("shelves");
+        boolean homeOk = shelves != null && shelves.length() > 0;
+        diag("Accueil", homeOk ? "ok" : "vide", shelves == null ? 0 : shelves.length(), "page Spotify / (WebView)", "",
+                homeOk ? "" : "aucune section lue : page encore en chargement ou compte non connecté", "");
         if (shelves == null || shelves.length() == 0) {
             homeSkeleton();
             if (android.os.SystemClock.uptimeMillis() - attachAt > 25000) homeContent.addView(empty("Le contenu Spotify de l\u2019accueil n\u2019est toujours pas charg\u00e9. V\u00e9rifiez la connexion."));
