@@ -326,6 +326,7 @@ public final class MelodixNativeUi {
     private void js(String code, ValueCallback<String> cb) {
         WebView w = web();
         if (w != null) w.evaluateJavascript(code, cb);
+        else if (cb != null) main.post(new Runnable() { @Override public void run() { cb.onReceiveValue(null); } }); // no page now: the caller still gets its answer (null)
     }
 
     // ---------------------------------------------------------------- layout
@@ -2818,7 +2819,10 @@ public final class MelodixNativeUi {
                 JSONObject o = parse(v);
                 JSONArray a = o == null ? null : o.optJSONArray("items");
                 if (o != null && !href.split("\\?")[0].equals(o.optString("path"))) a = null; // still the previous page
-                if (!detailStaleReady) { main.postDelayed(new Runnable() { @Override public void run() { pollDetail(tok, href, n); } }, 100); return; }
+                if (!detailStaleReady) {
+                    if (n < DETAIL_TRIES) { main.postDelayed(new Runnable() { @Override public void run() { pollDetail(tok, href, n + 1); } }, 100); return; }
+                    detailStaleReady = true; // the reference read never answered: go on without the stale check, and let the budget decide
+                }
                 if (a != null && fingerprint(o).equals(detailStaleKey)) a = null; // the URL changed, the content did not yet
                 if (a != null && a.length() > 0) {
                     diag(diagScreenOf(href), "ok", a.length(), "page Spotify " + href.split("\\?")[0] + " (WebView)", "", "", String.valueOf(v));
