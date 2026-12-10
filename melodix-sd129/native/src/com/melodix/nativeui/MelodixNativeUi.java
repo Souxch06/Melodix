@@ -3277,7 +3277,20 @@ public final class MelodixNativeUi {
                 homeOk ? "" : "aucune section lue : page encore en chargement ou compte non connecté", "");
         if (shelves == null || shelves.length() == 0) {
             homeSkeleton();
-            if (android.os.SystemClock.uptimeMillis() - attachAt > 25000) homeContent.addView(empty("Le contenu Spotify de l\u2019accueil n\u2019est toujours pas charg\u00e9. V\u00e9rifiez la connexion."));
+            if (android.os.SystemClock.uptimeMillis() - attachAt > 25000) {
+                homeContent.addView(empty("Le contenu Spotify de l\u2019accueil n\u2019est toujours pas charg\u00e9. V\u00e9rifiez la connexion."));
+                // Retry: the same path as the settings' diagnostic (navigate to Accueil again); shown only in this stalled state.
+                TextView again = text("R\u00e9essayer", 15, TEXT, true);
+                again.setGravity(Gravity.CENTER);
+                again.setBackground(round(SURFACE, 24));
+                again.setPadding(dp(28), 0, dp(28), 0);
+                again.setContentDescription("R\u00e9essayer le chargement de l\u2019accueil");
+                again.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { buzz(v); diagRetry("Accueil"); } });
+                pressFx(again);
+                LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(-2, dp(48));
+                rp.leftMargin = dp(16); rp.topMargin = dp(8);
+                homeContent.addView(again, rp);
+            }
             return;
         }
         homeContent.addView(homeChips(), 1);
