@@ -971,16 +971,31 @@ public final class MelodixNativeUi {
         LinearLayout.LayoutParams barl = new LinearLayout.LayoutParams(-1, dp(56));
         barl.leftMargin = -dp(10); // the arrow's own padding lines it up with the rows
         p.addView(bar, barl);
-        if ("engine".equals(settingsPage)) settingsEngine(p);
-        else if ("home".equals(settingsPage)) settingsHome(p);
-        else if ("library".equals(settingsPage)) settingsLibrary(p);
-        else if ("player".equals(settingsPage)) settingsPlayer(p);
-        else if ("data".equals(settingsPage)) settingsData(p);
-        else if ("appearance".equals(settingsPage)) settingsAppearance(p);
-        else if ("about".equals(settingsPage)) settingsAbout(p);
-        else if ("diagnostic".equals(settingsPage)) settingsDiagnostic(p);
-        else settingsRoot(p);
+        if (!SUB_PAGES.contains(settingsPage)) { settingsRoot(p); return; }
+        // A sub-page is one group card: rounded surface, native dividers between its rows, section headers inside it.
+        LinearLayout card = new LinearLayout(activity);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(round(SURFACE, 16));
+        card.setPadding(dp(16), dp(6), dp(16), dp(6));
+        card.setShowDividers(LinearLayout.SHOW_DIVIDER_MIDDLE);
+        android.graphics.drawable.GradientDrawable divider = new android.graphics.drawable.GradientDrawable();
+        divider.setColor(0x1affffff);
+        divider.setSize(0, dp(1));
+        card.setDividerDrawable(divider);
+        LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(-1, -2);
+        cl.topMargin = dp(8); cl.bottomMargin = dp(16);
+        p.addView(card, cl);
+        if ("engine".equals(settingsPage)) settingsEngine(card);
+        else if ("home".equals(settingsPage)) settingsHome(card);
+        else if ("library".equals(settingsPage)) settingsLibrary(card);
+        else if ("player".equals(settingsPage)) settingsPlayer(card);
+        else if ("data".equals(settingsPage)) settingsData(card);
+        else if ("appearance".equals(settingsPage)) settingsAppearance(card);
+        else if ("about".equals(settingsPage)) settingsAbout(card);
+        else settingsDiagnostic(card);
     }
+
+    static final java.util.List<String> SUB_PAGES = java.util.Arrays.asList("engine", "home", "library", "player", "data", "appearance", "about", "diagnostic");
 
     private void settingsRoot(LinearLayout p) {
         addAccountCard(p);
