@@ -697,7 +697,7 @@ public final class MelodixNativeUi {
                     mini.setBackground(round(tone(c, 0.34f), 8));
                     fullPane.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[] { tone(c, 0.55f), tone(c, 0.22f), BG }));
                 }
-            }, true);
+            }, true, title);
         }
         // Full player: the same real SpotiDuck state as the mini-player.
         if (animations && !title.equals(String.valueOf(fullTitle.getText())) && fullPane.getVisibility() == View.VISIBLE) {
@@ -1912,7 +1912,7 @@ public final class MelodixNativeUi {
                 art.setScaleType(ImageView.ScaleType.CENTER_CROP);
                 art.setBackground(round(SURFACE, 4));
                 clip(art, 4);
-                load(art, it.optString("i"), 40);
+                loadTitled(art, it.optString("i"), 40, it.optString("t"));
                 row.addView(art, new LinearLayout.LayoutParams(dp(40), dp(40)));
                 LinearLayout col = new LinearLayout(activity);
                 col.setOrientation(LinearLayout.VERTICAL);
@@ -1980,7 +1980,7 @@ public final class MelodixNativeUi {
             img.setScaleType(ImageView.ScaleType.CENTER_CROP);
             boolean noCover = r.optString("i").isEmpty();
             if (noCover) img.setVisibility(View.GONE);
-            else load(img, r.optString("i"), 56);
+            else loadTitled(img, r.optString("i"), 56, r.optString("t"));
             if (href.startsWith("/artist/")) clip(img, 28); else clip(img, 4);
             int side = numbered ? 48 : 56;
             if (numbered && noCover) {
@@ -2160,7 +2160,7 @@ public final class MelodixNativeUi {
                     if (w > 0 && lp.height != w) { lp.height = w; v.post(new Runnable() { @Override public void run() { pic.requestLayout(); } }); }
                 }
             });
-            load(art, r.optString("i"), 180);
+            loadTitled(art, r.optString("i"), 180, r.optString("t"));
             TextView t = text(r.optString("t"), 14, TEXT, false);
             LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(-1, -2);
             tp.topMargin = dp(8);
@@ -2376,7 +2376,7 @@ public final class MelodixNativeUi {
         art.setScaleType(ImageView.ScaleType.CENTER_CROP);
         art.setBackground(round(SURFACE, 4));
         clip(art, "artiste".equals(kind) ? 28 : 4);
-        load(art, cover, 56);
+        loadTitled(art, cover, 56, title);
         head.addView(art, new LinearLayout.LayoutParams(dp(56), dp(56)));
         LinearLayout col = new LinearLayout(activity);
         col.setOrientation(LinearLayout.VERTICAL);
@@ -2947,7 +2947,7 @@ public final class MelodixNativeUi {
                                 int dark = Color.rgb(Color.red(c) * 6 / 10, Color.green(c) * 6 / 10, Color.blue(c) * 6 / 10);
                                 libraryPane.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[] { dark, BG, BG }));
                             }
-                        });
+                        }, false, o.optString("name"));
                         LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(dp(artistPage ? 200 : 240), dp(artistPage ? 200 : 240));
                         hp.gravity = Gravity.CENTER_HORIZONTAL; hp.topMargin = dp(8); hp.bottomMargin = dp(20);
                         header.addView(hero, hp);
@@ -3305,7 +3305,7 @@ public final class MelodixNativeUi {
         ImageView art = new ImageView(activity);
         art.setScaleType(ImageView.ScaleType.CENTER_CROP);
         clip(art, 8);
-        load(art, it.optString("i"), 64);
+        loadTitled(art, it.optString("i"), 64, it.optString("t"));
         row.addView(art, new LinearLayout.LayoutParams(dp(64), dp(64)));
         LinearLayout col = new LinearLayout(activity);
         col.setOrientation(LinearLayout.VERTICAL);
@@ -3432,7 +3432,7 @@ public final class MelodixNativeUi {
             t.setMaxLines(2);
             t.setPadding(dp(8), 0, dp(8), 0);
             tile.addView(t, new LinearLayout.LayoutParams(0, -2, 1f));
-            load(art, p.optString("i"), 56);
+            loadTitled(art, p.optString("i"), 56, p.optString("t"));
             tile.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { openNative(p.optString("h")); } });
             attachMenu(tile, p.optString("t"), "Playlist", p.optString("i"), p.optString("h"));
             pressFx(tile);
@@ -3480,7 +3480,7 @@ public final class MelodixNativeUi {
                 sp.topMargin = dp(4);
                 card.addView(st, sp);
             }
-            load(art, it.optString("i"), 150);
+            loadTitled(art, it.optString("i"), 150, it.optString("t"));
             card.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
                 if (it.optString("h").isEmpty()) searchFor((it.optString("t") + " " + it.optString("s")).trim()); else openNative(it.optString("h"));
             } });
@@ -3540,7 +3540,12 @@ public final class MelodixNativeUi {
     private void load(final ImageView view, final String url, final int sizeDp, final ValueCallback<Bitmap> done) { load(view, url, sizeDp, done, false); }
 
     /** keep=true: the previous picture stays until the new one is ready, then fades to it (the player's cover on a track change). */
-    private void load(final ImageView view, final String url, final int sizeDp, final ValueCallback<Bitmap> done, final boolean keep) {
+    private void load(final ImageView view, final String url, final int sizeDp, final ValueCallback<Bitmap> done, final boolean keep) { load(view, url, sizeDp, done, keep, null); }
+
+    /** A picture slot with a title: when the download fails, the title's initial is drawn in the same slot (see initialBitmap). */
+    private void loadTitled(final ImageView view, final String url, final int sizeDp, final String label) { load(view, url, sizeDp, null, false, label); }
+
+    private void load(final ImageView view, final String url, final int sizeDp, final ValueCallback<Bitmap> done, final boolean keep, final String label) {
         if (!keep) view.setImageDrawable(null);
         view.setTag(url);
         if (url == null || !url.startsWith("https://")) return;
@@ -3570,11 +3575,34 @@ public final class MelodixNativeUi {
                             view.setImageBitmap(fb);
                             if (keep) { view.setAlpha(0.35f); view.animate().alpha(1f).setDuration(220).start(); }
                             if (done != null) done.onReceiveValue(fb);
+                        } else if (fb == null && label != null && !initialOf(label).isEmpty() && url.equals(view.getTag())) {
+                            view.setImageBitmap(initialBitmap(label, px)); // a new bitmap per failure: nothing shared is recycled; the tag check drops it if the view was reused
                         }
                     }
                 });
             }
         });
+    }
+
+    /** The initial of a title, in upper case; '' when there is no letter. */
+    static String initialOf(String title) {
+        String t = title == null ? "" : title.trim();
+        return t.isEmpty() ? "" : t.substring(0, t.offsetByCodePoints(0, 1)).toUpperCase();
+    }
+
+    /** A square px x px grey tile with the initial centred: the view's own clip gives it the square or round shape. */
+    private Bitmap initialBitmap(String label, int px) {
+        Bitmap b = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(b);
+        c.drawColor(0xff2a2a2a);
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        p.setColor(SUBDUED);
+        p.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
+        p.setTextAlign(Paint.Align.CENTER);
+        p.setTextSize(px * 0.42f);
+        Paint.FontMetrics fm = p.getFontMetrics();
+        c.drawText(initialOf(label), px / 2f, px / 2f - (fm.ascent + fm.descent) / 2f, p);
+        return b;
     }
 
     private static Bitmap fetch(String address, int px) {

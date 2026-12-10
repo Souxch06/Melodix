@@ -145,6 +145,12 @@ public final class FilterTest {
         MelodixNativeUi.deleteTree(tmp);
         check(MelodixNativeUi.dirSize(tmp) == 0 && tmp.listFiles().length == 0, "deleteTree empties a folder");
         tmp.delete();
+        // the fallback letter of a picture that failed to load
+        check(MelodixNativeUi.initialOf("Alpha Hits").equals("A"), "the initial is the first letter, upper case");
+        check(MelodixNativeUi.initialOf("  éclair").equals("É"), "an accented initial is kept, spaces before it are ignored");
+        check(MelodixNativeUi.initialOf("").isEmpty() && MelodixNativeUi.initialOf("   ").isEmpty(), "no title gives no initial");
+        check(MelodixNativeUi.initialOf(null).isEmpty(), "a missing title gives no initial");
+        check(MelodixNativeUi.initialOf("\uD83C\uDFB5 Mix").equals("\uD83C\uDFB5"), "a non-BMP first character is one whole code point");
         System.exit(failures == 0 ? 0 : 1);
     }
 }

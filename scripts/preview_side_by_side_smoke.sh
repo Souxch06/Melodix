@@ -796,6 +796,23 @@ adb exec-out screencap -p > "$out/native-library-mock.png"
 for t in "Zeta Mix" "Alpha Hits" "Beta Album" "Gamma Band" "Eta Tile"; do grep -q "text=\"$t\"" "$out/ui-player.xml" || lfail "row $t not shown (native reading of the page rows)"; done
 # the row without a picture shows its initial on a grey tile (the square case of initialTile)
 grep -q 'text="E"' "$out/ui-player.xml" || lfail "item without picture shows no initial tile"
+# the picture that failed to download shows its initial (drawn in the bitmap, so checked on pixels): the letter is light on the grey tile
+python3 - "$out/ui-player.xml" "$out/native-library-mock.png" >> "$out/result.txt" 2>&1 <<'PY' || lfail "failed-download tiles show no initial (pixel check, see result.txt)"
+import re, sys
+from PIL import Image
+xml = open(sys.argv[1], encoding="utf-8").read()
+im = Image.open(sys.argv[2]).convert("L")
+def light(title):
+    m = re.search(r'text="%s"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"' % re.escape(title), xml)
+    if not m: return None
+    cy = (int(m.group(2)) + int(m.group(4))) // 2
+    box = (45, max(0, cy - 70), 186, min(im.size[1], cy + 70))
+    return sum(1 for v in im.crop(box).getdata() if v >= 100)
+counts = {t: light(t) for t in ["Alpha Hits", "Beta Album", "Gamma Band", "Zeta Mix", "Eta Tile"]}
+print("pixel check, light pixels in each tile (threshold 100): " + ", ".join(f"{k}={v}" for k, v in counts.items()))
+bad = [k for k, v in counts.items() if v is None or v < 100]
+if bad: print("FAIL: no initial pixels for " + ", ".join(bad)); sys.exit(1)
+PY
 # sort: the sort chosen earlier in this run (A-Z) orders the rows, then Créateur, then Récent (the page's own order)
 sort_pick() { ptap 'content-desc="Trier la bibliothèque"' && sleep 1 && tap_text "$1" && sleep 2; pdump; }
 sort_order() { for t in "Zeta Mix" "Alpha Hits" "Beta Album" "Gamma Band"; do echo "$(ytop "$t") $t"; done | sort -n | awk '{ $1=""; print substr($0,2) }' | tr '\n' ',' ; }
