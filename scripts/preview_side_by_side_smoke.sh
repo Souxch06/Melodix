@@ -553,16 +553,23 @@ sub_check() { # $1 category, $2.. texts that must be on the sub-page
   local cat="$1" via="${1}"; shift
   case "$cat" in Accueil) via="Sections affichées sur l’accueil";; Bibliothèque) via="Tri et affichage par défaut";; esac # tab bar shares these two titles
   tap_text "$via" || { settings_failed=1; echo "FAIL: Paramètres category $cat not tappable" >> "$out/result.txt"; return; }
-  sleep 2; adb exec-out uiautomator dump /dev/tty > "$out/ui-settings-sub.xml" 2>/dev/null || true
-  local miss="" k t; for k in 1 2 3; do
-    miss=""; for t in "$@"; do grep -q "text=\"$t\"" "$out/ui-settings-sub.xml" || miss="$miss [$t]"; done
+  sleep 2
+  local k t miss found=""
+  for k in 1 2 3 4 5 6 7; do # a long page is read in steps from its top down; each row is kept once it is seen
+    adb exec-out uiautomator dump /dev/tty > "$out/ui-settings-sub.xml" 2>/dev/null || true
+    for t in "$@"; do case "$found" in *"[$t]"*) ;; *) grep -q "text=\"$t\"" "$out/ui-settings-sub.xml" && found="$found[$t]";; esac; done
+    miss=""; for t in "$@"; do case "$found" in *"[$t]"*) ;; *) miss="$miss [$t]";; esac; done
     [ -z "$miss" ] && break
-    adb shell input swipe 540 1700 540 900 400; sleep 1; adb exec-out uiautomator dump /dev/tty > "$out/ui-settings-sub.xml" 2>/dev/null || true
+    if [ "$k" = 1 ]; then for _ in 1 2 3 4; do adb shell input swipe 540 900 540 1900 300; sleep 1; done; fi # back to the top first
+    adb shell input swipe 540 1700 540 800 500; sleep 1
   done
   echo "settings page $cat: missing rows:${miss:- none}" >> "$out/result.txt"
   [ -z "$miss" ] || { settings_failed=1; echo "FAIL: Paramètres page $cat misses rows:$miss" >> "$out/result.txt"; }
+  for _ in 1 2 3 4; do adb shell input swipe 540 900 540 1900 300; sleep 1; done
   adb exec-out screencap -p > "$out/native-settings-$(echo "$cat" | tr -c 'A-Za-z\n' '_').png"
   native_tap "Retour"; sleep 2
+  adb exec-out uiautomator dump /dev/tty > "$out/ui-settings-back.xml" 2>/dev/null || true
+  if ! grep -q 'text="Moteur SpotiDuck"' "$out/ui-settings-back.xml"; then settings_failed=1; echo "FAIL: Retour from $cat did not return to Paramètres" >> "$out/result.txt"; fi
 }
 sub_check "À propos" "Version"
 sub_check "Données et stockage"
