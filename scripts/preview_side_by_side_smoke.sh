@@ -797,6 +797,8 @@ for t in "Zeta Mix" "Alpha Hits" "Beta Album" "Gamma Band" "Eta Tile"; do grep -
 # the row without a picture shows its initial on a grey tile (the square case of initialTile)
 grep -q 'text="E"' "$out/ui-player.xml" || lfail "item without picture shows no initial tile"
 # the picture that failed to download shows its initial (drawn in the bitmap, so checked on pixels): the letter is light on the grey tile
+# Pillow is installed here, before this check (the splash check below relies on it too); if the install fails, the check itself reports the missing module
+python3 -c "import PIL" 2>/dev/null || python3 -m pip install --quiet pillow >/dev/null 2>&1 || true
 python3 - "$out/ui-player.xml" "$out/native-library-mock.png" >> "$out/result.txt" 2>&1 <<'PY' || lfail "failed-download tiles show no initial (pixel check, see result.txt)"
 import re, sys
 from PIL import Image
