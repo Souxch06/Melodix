@@ -983,13 +983,13 @@ public final class MelodixNativeUi {
     private void settingsRoot(LinearLayout p) {
         addAccountCard(p);
         p.addView(settingsSection("Catégories"));
-        p.addView(categoryRow("Moteur SpotiDuck", "Canvas et préférences avancées du moteur", "engine"));
-        p.addView(categoryRow("Accueil", "Sections affichées sur l’accueil", "home"));
-        p.addView(categoryRow("Bibliothèque", "Tri et affichage par défaut", "library"));
-        p.addView(categoryRow("Apparence", "Couleur d’accent et animations", "appearance"));
-        p.addView(categoryRow("Lecteur", "Pochette et retour haptique", "player"));
-        p.addView(categoryRow("Données et stockage", "Cache d’images : " + formatBytes(dirSize(imageDir())) + ", historiques", "data"));
-        p.addView(categoryRow("À propos", "Version " + versionName(), "about"));
+        p.addView(categoryRow("Moteur SpotiDuck", "Canvas et préférences avancées du moteur", "engine", new GearIcon(activity)));
+        p.addView(categoryRow("Accueil", "Sections affichées sur l’accueil", "home", new ToolIcon(activity, "grid")));
+        p.addView(categoryRow("Bibliothèque", "Tri et affichage par défaut", "library", new ToolIcon(activity, "list")));
+        p.addView(categoryRow("Apparence", "Couleur d’accent et animations", "appearance", new ToolIcon(activity, "heart")));
+        p.addView(categoryRow("Lecteur", "Pochette et retour haptique", "player", new ToolIcon(activity, "play")));
+        p.addView(categoryRow("Données et stockage", "Cache d’images : " + formatBytes(dirSize(imageDir())) + ", historiques", "data", new ToolIcon(activity, "history")));
+        p.addView(categoryRow("À propos", "Version " + versionName(), "about", new ToolIcon(activity, "open")));
     }
 
     private void addAccountCard(LinearLayout p) {
@@ -1167,8 +1167,34 @@ public final class MelodixNativeUi {
         return sw;
     }
 
-    private View categoryRow(String title, String sub, final String page) {
-        LinearLayout line = (LinearLayout) settingsRow(title, sub, new View.OnClickListener() { @Override public void onClick(View v) { openSettingsPage(page); } });
+    /** A settings category: an icon in a tinted tile, title and subtitle, and a real chevron. The whole row opens its page. */
+    private View categoryRow(String title, String sub, final String page, View glyph) {
+        LinearLayout line = new LinearLayout(activity);
+        line.setGravity(Gravity.CENTER_VERTICAL);
+        line.setMinimumHeight(dp(68));
+        line.setPadding(0, dp(10), 0, dp(10));
+        FrameLayout tile = new FrameLayout(activity);
+        tile.setBackground(round(SURFACE, 10));
+        tile.addView(glyph, new FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER));
+        line.addView(tile, new LinearLayout.LayoutParams(dp(40), dp(40)));
+        LinearLayout col = new LinearLayout(activity);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(dp(14), 0, dp(8), 0);
+        col.addView(text(title, 16, TEXT, false));
+        TextView subText = text(sub, 13, SUBDUED, false);
+        subText.setSingleLine(false);
+        subText.setMaxLines(2);
+        col.addView(subText);
+        line.addView(col, new LinearLayout.LayoutParams(0, -2, 1f));
+        ToolIcon chevron = new ToolIcon(activity, "chevron"); // drawn pointing down: turned to point to the page
+        chevron.setRotation(-90f);
+        chevron.setTint(SUBDUED);
+        chevron.setClickable(false);
+        line.addView(chevron, new LinearLayout.LayoutParams(dp(20), dp(20)));
+        line.setClickable(true);
+        line.setContentDescription(title);
+        line.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { openSettingsPage(page); } });
+        pressFx(line);
         return line;
     }
 
@@ -1805,6 +1831,38 @@ public final class MelodixNativeUi {
             } });
             pressFx(row);
             searchResults.addView(row, new LinearLayout.LayoutParams(-1, dp(48)));
+        }
+        JSONArray played = playedHistory();
+        if (played.length() > 0) {
+            TextView ph = text("\u00c9cout\u00e9s r\u00e9cemment", 18, TEXT, true);
+            ph.setPadding(0, dp(20), 0, dp(8));
+            searchResults.addView(ph);
+            for (int i = 0; i < played.length() && i < 6; i++) {
+                final JSONObject it = played.optJSONObject(i);
+                if (it == null) continue;
+                LinearLayout row = new LinearLayout(activity);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                ImageView art = new ImageView(activity);
+                art.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                art.setBackground(round(SURFACE, 4));
+                clip(art, 4);
+                load(art, it.optString("i"), 40);
+                row.addView(art, new LinearLayout.LayoutParams(dp(40), dp(40)));
+                LinearLayout col = new LinearLayout(activity);
+                col.setOrientation(LinearLayout.VERTICAL);
+                col.setPadding(dp(12), 0, 0, 0);
+                col.addView(text(it.optString("t"), 15, TEXT, false));
+                col.addView(text(it.optString("s"), 13, SUBDUED, false));
+                row.addView(col, new LinearLayout.LayoutParams(0, -2, 1f));
+                row.setClickable(true);
+                row.setContentDescription("Rechercher " + it.optString("t"));
+                row.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
+                    buzz(v);
+                    searchFor((it.optString("t") + " " + it.optString("s")).trim());
+                } });
+                pressFx(row);
+                searchResults.addView(row, new LinearLayout.LayoutParams(-1, dp(56)));
+            }
         }
         TextView clearAll = text("Effacer l\u2019historique", 14, SUBDUED, true);
         clearAll.setGravity(Gravity.CENTER);
