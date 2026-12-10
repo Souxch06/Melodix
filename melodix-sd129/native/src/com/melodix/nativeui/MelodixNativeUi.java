@@ -1636,7 +1636,25 @@ public final class MelodixNativeUi {
         return p;
     }
 
+    /** Detail pages only: while on, the Spotify page is laid out (transparent, untouchable) under the native layer, so it renders
+     *  its track rows. Audio, session and MediaSession are not touched: the WebView keeps running as before. */
+    private void setWebPrerender(boolean on) {
+        webPrerender = on;
+        if (root == null || root.getVisibility() != View.VISIBLE) return; // only while the native layer is on screen
+        View wv = webContainer();
+        if (!(wv instanceof ViewGroup)) return;
+        ViewGroup g = (ViewGroup) wv;
+        for (int i = 0; i < g.getChildCount(); i++) {
+            View c = g.getChildAt(i);
+            if (c == root) continue;
+            if (on) { c.setVisibility(View.VISIBLE); c.setAlpha(0f); c.setEnabled(false); }
+            else { c.setAlpha(1f); c.setEnabled(true); c.setVisibility(View.GONE); }
+        }
+        if (on) root.bringToFront(); // the native layer stays on top, so the hidden page never takes a touch
+    }
+
     private void showWeb(boolean show) {
+        if (show) webPrerender = false;
         // The native root lives INSIDE webViewContainer: hiding the container would hide the native layer too (0x0 layout).
         // So the container stays VISIBLE and only its web children (WebView, web navigation) are hidden.
         View wv = webContainer();
@@ -1644,7 +1662,9 @@ public final class MelodixNativeUi {
             ViewGroup g = (ViewGroup) wv;
             for (int i = 0; i < g.getChildCount(); i++) {
                 View c = g.getChildAt(i);
-                if (c != root) c.setVisibility(show ? View.VISIBLE : View.GONE);
+                if (c == root) continue;
+                if (!show && webPrerender) { c.setVisibility(View.VISIBLE); c.setAlpha(0f); c.setEnabled(false); }
+                else { c.setAlpha(1f); c.setEnabled(true); c.setVisibility(show ? View.VISIBLE : View.GONE); }
             }
             wv.setVisibility(View.VISIBLE);
         }
@@ -2774,7 +2794,8 @@ public final class MelodixNativeUi {
         android.util.Log.i("MelodixNativeUi", "openDetail set true href=" + href);
         detailHref = href;
         String dscreen = diagScreenOf(href);
-        if (!dscreen.isEmpty()) { diagStart(dscreen); diagHrefs.put(dscreen, href); }
+        if (!dscreen.isEmpty()) { diagStart(dscreen); diagHrefs.put(dscreen, href); diag(dscreen, "en cours", 0, "page Spotify " + href.split("\\?")[0] + " (WebView)", "", "chargement en cours : 0 s", ""); }
+        setWebPrerender(true);
         detailFromSearch = TAB_SEARCH.equals(tab) && searchPane.getVisibility() == View.VISIBLE;
         detailFromHome = TAB_HOME.equals(tab) && pageArea.getVisibility() == View.VISIBLE;
         pageArea.setVisibility(View.GONE);
@@ -2830,6 +2851,7 @@ public final class MelodixNativeUi {
                     if (before == null || !before.toString().equals(o.toString())) saveDetails();
                     // Shown from the cache already and unchanged: no second render (no flicker).
                     if (before == null || !before.toString().equals(o.toString()) || libraryRows.getChildCount() == 0) renderDetail(o, a);
+                    setWebPrerender(false); // the rows are shown: the page does not need its layout any more
                     if (playAfterRender) {
                         playAfterRender = false;
                         js("(function(){var b=document.querySelector('[data-testid=play-button]');if(b){b.click();return 'ok';}return 'no-play-button';})()", null);
@@ -2839,8 +2861,11 @@ public final class MelodixNativeUi {
                 // Spotify can take minutes to render a playlist on a slow network: keep reading (rows show as soon as they exist),
                 // and say how long it has been waiting, instead of giving up after about 16 s.
                 if (n % 8 == 0 && (a == null || a.length() == 0) && detailOpen) libraryStatus.setText("Chargement de la page Spotify… " + (n / 4) + " s");
+                if (n % 4 == 0 && (a == null || a.length() == 0) && !diagScreenOf(href).isEmpty())
+                    diag(diagScreenOf(href), "en cours", 0, "page Spotify " + href.split("\\?")[0] + " (WebView)", "", "chargement en cours : " + (n / 4) + " s", "");
                 if (n >= DETAIL_TRIES && (a == null || a.length() == 0)) diag(diagScreenOf(href), "erreur", 0, "page Spotify " + href.split("\\?")[0] + " (WebView)",
                         "aucun titre lu après " + (DETAIL_TRIES / 4) + " s", "la page n'a pas livré de titres : réseau, session ou page différente", String.valueOf(v));
+                if (n >= DETAIL_TRIES && (a == null || a.length() == 0)) setWebPrerender(false);
                 if (n < DETAIL_TRIES) main.postDelayed(new Runnable() { @Override public void run() { pollDetail(tok, href, n + 1); } }, 250);
                 else if (libraryRows.getChildCount() == 0 || !detailCache.containsKey(href)) {
                     libraryStatus.setText("Contenu non lu depuis Spotify (d\u00e9lai d\u00e9pass\u00e9).");
@@ -2868,6 +2893,7 @@ public final class MelodixNativeUi {
     /** "full" or "mini" when the app was started by the layout check (intent extra melodix_layout_check), else empty. */
     private String layoutCheck = "";
     private boolean homeStallTest; // test-only: see attach
+    private boolean webPrerender;  // while a detail page loads: the Spotify page stays laid out, hidden under the native layer
     private boolean homeLiveLogged;
 
     /** Logs the time from t0 to the next frame drawn after a panel was opened (what the user perceives of the opening itself). */
@@ -3280,6 +3306,22 @@ public final class MelodixNativeUi {
         }
     }
 
+    /** No section after 25 s (no live answer, or no section read): say so and offer a retry, the same path as the diagnostic's. */
+    private void stallNotice() {
+        if (android.os.SystemClock.uptimeMillis() - attachAt <= 25000) return;
+        homeContent.addView(empty("Le contenu Spotify de l\u2019accueil n\u2019est toujours pas charg\u00e9. V\u00e9rifiez la connexion."));
+        TextView again = text("R\u00e9essayer", 15, TEXT, true);
+        again.setGravity(Gravity.CENTER);
+        again.setBackground(round(SURFACE, 24));
+        again.setPadding(dp(28), 0, dp(28), 0);
+        again.setContentDescription("R\u00e9essayer le chargement de l\u2019accueil");
+        again.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { buzz(v); diagRetry("Accueil"); } });
+        pressFx(again);
+        LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(-2, dp(48));
+        rp.leftMargin = dp(16); rp.topMargin = dp(8);
+        homeContent.addView(again, rp);
+    }
+
     private void renderHome(JSONObject d) {
         clearBox(homeContent);
         int h = Calendar.getInstance().get(Calendar.HOUR_OF_DAY);
@@ -3298,7 +3340,14 @@ public final class MelodixNativeUi {
         });
         head.addView(gear, new LinearLayout.LayoutParams(dp(48), dp(48)));
         homeContent.addView(head);
-        if (d == null) { homeSkeleton(); return; }
+        if (d == null) {
+            homeSkeleton();
+            // No answer yet and no cache: after 25 s, say so and offer a retry. renderHome(null) runs only once at start,
+            // so this checks again later, when the home is still empty.
+            stallNotice();
+            main.postDelayed(new Runnable() { @Override public void run() { if (lastHome.isEmpty()) renderHome(null); } }, 26000);
+            return;
+        }
         if (!d.optBoolean("user") && d.optBoolean("login")) {
             View b = loginButton();
             LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-2, -2);
@@ -3313,20 +3362,7 @@ public final class MelodixNativeUi {
                 homeOk ? "" : "aucune section lue : page encore en chargement ou compte non connecté", "");
         if (shelves == null || shelves.length() == 0) {
             homeSkeleton();
-            if (android.os.SystemClock.uptimeMillis() - attachAt > 25000) {
-                homeContent.addView(empty("Le contenu Spotify de l\u2019accueil n\u2019est toujours pas charg\u00e9. V\u00e9rifiez la connexion."));
-                // Retry: the same path as the settings' diagnostic (navigate to Accueil again); shown only in this stalled state.
-                TextView again = text("R\u00e9essayer", 15, TEXT, true);
-                again.setGravity(Gravity.CENTER);
-                again.setBackground(round(SURFACE, 24));
-                again.setPadding(dp(28), 0, dp(28), 0);
-                again.setContentDescription("R\u00e9essayer le chargement de l\u2019accueil");
-                again.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { buzz(v); diagRetry("Accueil"); } });
-                pressFx(again);
-                LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(-2, dp(48));
-                rp.leftMargin = dp(16); rp.topMargin = dp(8);
-                homeContent.addView(again, rp);
-            }
+            stallNotice();
             return;
         }
         homeContent.addView(homeChips(), 1);
