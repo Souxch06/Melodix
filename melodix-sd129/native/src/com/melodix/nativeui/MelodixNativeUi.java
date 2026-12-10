@@ -1193,8 +1193,31 @@ public final class MelodixNativeUi {
             p.addView(note(body));
             p.addView(actionRow("Relancer : " + screen, "nouvelle tentative de ce chargement", false, new Runnable() { @Override public void run() { diagRetry(screen); } }));
         }
+        p.addView(actionRow("Copier le diagnostic", "copie l’état de chaque écran dans le presse-papiers", false, new Runnable() { @Override public void run() { copyDiagnostic(); } }));
         p.addView(actionRow("Détails techniques", diagDetails ? "masquer le texte reçu" : "afficher le début du texte reçu", false,
                 new Runnable() { @Override public void run() { diagDetails = !diagDetails; renderSettings(); } }));
+    }
+
+    /** The whole diagnostic as plain text, for pasting into a message. Same records as the page; nothing is invented. */
+    private void copyDiagnostic() {
+        StringBuilder sb = new StringBuilder("Diagnostic Melodix\n");
+        sb.append("Historique : ").append(recents.length()).append(" recherches, ").append(playedHistory().length())
+          .append(" écoutes, ").append(viewedHistory().length()).append(" pages consultées.\n");
+        for (String screen : DIAG_SCREENS) {
+            JSONObject r = diagRecords.get(screen);
+            sb.append(screen).append(" : ");
+            if (r == null) sb.append("jamais tenté dans cette session\n");
+            else {
+                sb.append(r.optString("state")).append(" · ").append(r.optInt("count")).append(" élément(s) · ").append(r.optString("source"));
+                if (r.optLong("ms") >= 0) sb.append(" · ").append(r.optLong("ms")).append(" ms");
+                if (!r.optString("error").isEmpty()) sb.append(" · Erreur : ").append(r.optString("error"));
+                if (!r.optString("reason").isEmpty()) sb.append(" · Motif : ").append(r.optString("reason"));
+                sb.append("\n");
+            }
+        }
+        android.content.ClipboardManager cm = (android.content.ClipboardManager) activity.getSystemService(Context.CLIPBOARD_SERVICE);
+        cm.setPrimaryClip(android.content.ClipData.newPlainText("Diagnostic Melodix", sb.toString()));
+        toast("Diagnostic copié");
     }
 
     private void diagRetry(String screen) {
