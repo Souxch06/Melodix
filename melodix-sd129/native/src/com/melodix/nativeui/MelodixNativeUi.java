@@ -527,7 +527,7 @@ public final class MelodixNativeUi {
         miniHeart.setScale(0.6f);
         miniHeart.setContentDescription("J\u2019aime");
         miniHeart.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { toggleFav(v); } });
-        row.addView(miniHeart, new LinearLayout.LayoutParams(dp(44), dp(48)));
+        row.addView(miniHeart, new LinearLayout.LayoutParams(dp(48), dp(48))); // 48 dp touch target, as the other mini controls
         miniPlay = new PlayIcon(activity);
         miniPlay.setContentDescription("Lecture");
         miniPlay.setOnClickListener(new View.OnClickListener() {
