@@ -278,6 +278,8 @@ public final class MelodixNativeUi {
         ui.diagStart("Accueil");
         String lc = a.getIntent() == null ? null : a.getIntent().getStringExtra("melodix_layout_check");
         if ("full".equals(lc) || "mini".equals(lc)) ui.layoutCheck = lc;
+        // Test launches only (set by the smoke, never by a normal launch): the home is shown with no section, the stalled state.
+        ui.homeStallTest = "stall".equals(a.getIntent() == null ? null : a.getIntent().getStringExtra("melodix_test_home"));
         a.getWindow().getDecorView().post(new Runnable() { @Override public void run() { ui.build(); ui.tick(); } });
         ui.interceptBack();
         // The native layer replaces SpotiDuck's top button from the first frame (it flashed before the first tick).
@@ -2832,6 +2834,7 @@ public final class MelodixNativeUi {
     private long attachAt;
     /** "full" or "mini" when the app was started by the layout check (intent extra melodix_layout_check), else empty. */
     private String layoutCheck = "";
+    private boolean homeStallTest; // test-only: see attach
     private boolean homeLiveLogged;
 
     /** Logs the time from t0 to the next frame drawn after a panel was opened (what the user perceives of the opening itself). */
@@ -3271,7 +3274,7 @@ public final class MelodixNativeUi {
         }
         JSONArray quick = d.optJSONArray("quick");
         if (quick != null && quick.length() > 0) homeContent.addView(quickGrid(quick));
-        JSONArray shelves = d.optJSONArray("shelves");
+        JSONArray shelves = homeStallTest ? null : d.optJSONArray("shelves"); // test-only stalled state
         boolean homeOk = shelves != null && shelves.length() > 0;
         diag("Accueil", homeOk ? "ok" : "vide", shelves == null ? 0 : shelves.length(), "page Spotify / (WebView)", "",
                 homeOk ? "" : "aucune section lue : page encore en chargement ou compte non connecté", "");
