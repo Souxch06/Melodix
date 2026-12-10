@@ -2808,6 +2808,9 @@ public final class MelodixNativeUi {
         main.postDelayed(new Runnable() { @Override public void run() { pollDetail(tok, href, 0); } }, 300);
     }
 
+    /** Polls of a detail page: 250 ms each, so 720 is about 3 minutes of waiting for Spotify's own answer. */
+    static final int DETAIL_TRIES = 720;
+
     private void pollDetail(final int tok, final String href, final int n) {
         js(DETAIL_JS, new ValueCallback<String>() {
             @Override public void onReceiveValue(String v) {
@@ -2829,9 +2832,12 @@ public final class MelodixNativeUi {
                     }
                     return;
                 }
-                if (n >= 64 && (a == null || a.length() == 0)) diag(diagScreenOf(href), "erreur", 0, "page Spotify " + href.split("\\?")[0] + " (WebView)",
-                        "aucun titre lu après 64 essais", "la page n'a pas livré de titres : réseau, session ou page différente", String.valueOf(v));
-                if (n < 64) main.postDelayed(new Runnable() { @Override public void run() { pollDetail(tok, href, n + 1); } }, 250);
+                // Spotify can take minutes to render a playlist on a slow network: keep reading (rows show as soon as they exist),
+                // and say how long it has been waiting, instead of giving up after about 16 s.
+                if (n % 8 == 0 && (a == null || a.length() == 0) && detailOpen) libraryStatus.setText("Chargement de la page Spotify… " + (n / 4) + " s");
+                if (n >= DETAIL_TRIES && (a == null || a.length() == 0)) diag(diagScreenOf(href), "erreur", 0, "page Spotify " + href.split("\\?")[0] + " (WebView)",
+                        "aucun titre lu après " + (DETAIL_TRIES / 4) + " s", "la page n'a pas livré de titres : réseau, session ou page différente", String.valueOf(v));
+                if (n < DETAIL_TRIES) main.postDelayed(new Runnable() { @Override public void run() { pollDetail(tok, href, n + 1); } }, 250);
                 else if (libraryRows.getChildCount() == 0 || !detailCache.containsKey(href)) {
                     libraryStatus.setText("Contenu non lu depuis Spotify (d\u00e9lai d\u00e9pass\u00e9).");
                     if (detailTrackBox != null && detailOpen) { // no placeholder rows pulsing for ever: a clear state and a way to try again
