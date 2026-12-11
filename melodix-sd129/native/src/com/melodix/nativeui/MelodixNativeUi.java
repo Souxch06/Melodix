@@ -2924,7 +2924,7 @@ public final class MelodixNativeUi {
         try {
             diagRecords.put(screen, new JSONObject().put("state", state).put("count", count).put("source", source)
                     .put("ms", t0 == null ? -1L : android.os.SystemClock.uptimeMillis() - t0).put("error", error).put("reason", reason)
-                    .put("raw", raw.length() > 240 ? raw.substring(0, 240) : raw).put("at", System.currentTimeMillis()));
+                    .put("raw", raw.length() > 4000 ? raw.substring(0, 4000) : raw).put("at", System.currentTimeMillis()));
         } catch (Exception ignored) { }
     }
 
@@ -3147,7 +3147,8 @@ public final class MelodixNativeUi {
             + "var h1=document.querySelector('main h1');var hi=null,cdn=/scdn\\.co\\/image\\/|mosaic\\.scdn\\.co/;"
             + "document.querySelectorAll('main img[src^=\"https://\"]').forEach(function(im){var u=im.currentSrc||im.src||'';if(!hi&&cdn.test(u))hi=im;});"
             + "var md=document.querySelector('meta[property=\"og:description\"]'),oi=document.querySelector('meta[property=\"og:image\"]');"
-            + "return JSON.stringify({path:location.pathname,desc:md?(md.getAttribute('content')||''):'',ogimg:oi?(oi.getAttribute('content')||''):'',name:h1?h1.textContent.trim():'',image:hi?(hi.currentSrc||hi.src):'',items:out,albums:al});})()";
+            + "var cnt={mainTrack:document.querySelectorAll('main a[href^=\"/track/\"]').length,testidRow:document.querySelectorAll('[data-testid=tracklist-row]').length,roleRow:document.querySelectorAll('[role=row]').length,allTrack:document.querySelectorAll('a[href^=\"/track/\"]').length};"
+            + "return JSON.stringify({cnt:cnt,path:location.pathname,desc:md?(md.getAttribute('content')||''):'',ogimg:oi?(oi.getAttribute('content')||''):'',name:h1?h1.textContent.trim():'',image:hi?(hi.currentSrc||hi.src):'',items:out,albums:al});})()";
 
     // Playlists, albums and artists listed on Spotify's library page (link, title, subtitle, cover); nothing invented.
     // Signed in, Spotify lists the library in "Your Library" rows (aria-labelledby="listrow-title-spotify:playlist:ID"),
