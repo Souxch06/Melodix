@@ -4,5 +4,5 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 tools=$1
 work=$(mktemp -d)
-javac --release 8 -Xlint:-options -encoding UTF-8 -cp "$tools/android-all.jar" -d "$work" $(find "$here/src" "$here/test" -name '*.java' | sort)
+javac --release 8 -Xlint:-options -encoding UTF-8 -cp "$tools/android-all.jar" -d "$work" $(find "$here/src" -name '*.java' | sort) $(find "$here/test" -maxdepth 1 -name '*.java' | sort)
 java -cp "$work:$tools/android-all.jar" com.melodix.nativeui.FilterTest

@@ -59,7 +59,10 @@ classify() {
 check_alive() {
   local msg; msg=$(alive "$pkg" "$1") && { echo "$msg" >> "$out/liveness.txt"; return; }
   adb logcat -d > "$out/logcat-all.txt"
-  fail "$msg; log: $(classify "$pkg" "$out/logcat-all.txt" | head -3 | tr '\n' ' ')"
+  local why tag=""; why=$(classify "$pkg" "$out/logcat-all.txt" | head -3 | tr '\n' ' ')
+  # A kill by the system (a dying Google Play services provider, signal 9) is named as an infrastructure failure: the job stays red, never a success.
+  case "$why" in *"dying proc com.google.android.gms"*|*"signal 9"*) tag="INFRASTRUCTURE FAILURE (system kill of the Preview, not an app assertion): " ;; esac
+  fail "$tag$msg; log: $why"
 }
 # --- liveness:end ---
 sha256sum "$normal" "$previous" "$new" > "$out/apks.sha256"
@@ -78,7 +81,7 @@ ok "side by side: $(tr '\n' ' ' < "$out/packages.txt")"
 { [ -n "$before" ] && [ -n "$after" ] && [ "$after" -gt "$before" ]; } || fail "versionCode $before -> $after"
 ok "update in place: versionCode $before -> $after"
 marker=$(adb shell run-as $pkg cat files/smoke-marker 2>/dev/null | tr -d '\r')
-if [ "$marker" = kept ]; then ok "app data kept across the update"; else echo "INFO: data marker not readable (run-as: $marker)" | tee -a "$out/result.txt"; fi
+if [ "$marker" = kept ]; then ok "app data kept across the update"; else echo "NOT VERIFIED: app data kept across the update (marker not readable, run-as: $marker)" | tee -a "$out/result.txt"; fi
 adb shell dumpsys package $pkg | grep -E 'versionCode|versionName|firstInstallTime|lastUpdateTime' > "$out/preview-package.txt"
 
 probe() { # WebView page state through DevTools (read-only), or a note that DevTools is unavailable.
@@ -114,7 +117,7 @@ devtools() { # $@ = devtools_survey.js arguments, run against the Preview's WebV
 devtools survey > "$out/survey-login.json"
 # uiautomator dump can fail transiently (seen on API 34): up to three tries until the WebView is in the dump.
 for try in 1 2 3; do
-  adb exec-out uiautomator dump /dev/tty > "$out/ui-login.xml" 2>/dev/null || true
+  adb exec-out uiautomator dump /dev/tty > "$out/ui-login.xml" 2>>"$out/uiautomator-stderr.txt" || true
   grep -q 'android.webkit.WebView' "$out/ui-login.xml" && break
   sleep 3
 done
@@ -179,7 +182,7 @@ if [ -n "$wv" ] && [ "${xy:-none}" != none ] && [ "$xy" != "no process" ]; then
     adb exec-out screencap -p > "$out/glass-search-results.png"; tour state > "$out/glass-search-results.json"
     echo "glass search results: $(cat "$out/glass-search-results.json")" >> "$out/result.txt"
   else echo "glass search: field not found ($fx)" >> "$out/result.txt"; fi
-  adb exec-out uiautomator dump /dev/tty > "$out/ui-glass.xml" 2>/dev/null || true
+  adb exec-out uiautomator dump /dev/tty > "$out/ui-glass.xml" 2>>"$out/uiautomator-stderr.txt" || true
   echo "gear bounds on the Glass pages: $(grep -oE 'btnSettings"[^>]*bounds="[^"]*"' "$out/ui-glass.xml" | grep -oE 'bounds="[^"]*"')" >> "$out/result.txt"
 fi
 # Glass Library (dock) and a public Spotify playlist page (Today's Top Hits, readable without an account).
@@ -195,7 +198,7 @@ echo "glass playlist: $(cat "$out/glass-playlist.json")" >> "$out/result.txt"
 # Native gear on a Glass page: first tap opens the Melodix Paramètres page, second tap SpotiDuck's settings.
 tour navigate https://open.spotify.com/ > /dev/null; sleep 15
 for try in 1 2 3; do
-  adb exec-out uiautomator dump /dev/tty > "$out/ui-gear.xml" 2>/dev/null || true
+  adb exec-out uiautomator dump /dev/tty > "$out/ui-gear.xml" 2>>"$out/uiautomator-stderr.txt" || true
   grep -q 'btnSettings' "$out/ui-gear.xml" && break; sleep 3
 done
 gb=$(grep -oE 'resource-id="[^"]*:id/btnSettings"[^>]*bounds="\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' "$out/ui-gear.xml" | grep -oE '\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' | tr '][,' '  ')
@@ -205,7 +208,7 @@ if [ -n "$gb" ]; then
   adb exec-out screencap -p > "$out/glass-parametres.png"; tour state > "$out/glass-parametres.json"
   echo "glass parametres (gear tap 1): $(cat "$out/glass-parametres.json")" >> "$out/result.txt"
   # Real content check: the opened Paramètres page must show its title and its first section (not the web page).
-  adb exec-out uiautomator dump /dev/tty > "$out/ui-parametres.xml" 2>/dev/null || true
+  adb exec-out uiautomator dump /dev/tty > "$out/ui-parametres.xml" 2>>"$out/uiautomator-stderr.txt" || true
   echo "parametres title shown: $(grep -c 'text=\"Paramètres\"' "$out/ui-parametres.xml")" >> "$out/result.txt"
   echo "parametres section shown: $(grep -c 'COMPTE ET CONNEXION' "$out/ui-parametres.xml")" >> "$out/result.txt"
   # Real tap on a Paramètres row: the Canvas switch. State is read before and after on the Paramètres page itself.
@@ -214,29 +217,29 @@ if [ -n "$gb" ]; then
   before=$(grep -oE 'text="Visuels Canvas[^"]*"' "$out/ui-parametres.xml" | grep -oE 'OFF"|ON"' | head -1)
   # The Canvas row sits under the bottom bar: scroll the Paramètres page up once, then re-measure the row.
   adb shell input swipe 540 1500 540 700 400; sleep 2
-  adb exec-out uiautomator dump /dev/tty > "$out/ui-parametres-scrolled.xml" 2>/dev/null || true
+  adb exec-out uiautomator dump /dev/tty > "$out/ui-parametres-scrolled.xml" 2>>"$out/uiautomator-stderr.txt" || true
   cb=$(grep -oE 'text="Visuels Canvas[^"]*"[^>]*bounds="\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' "$out/ui-parametres-scrolled.xml" | head -1 | grep -oE '\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' | tr '][,' '  ')
   if [ -n "$cb" ]; then read -r c1 d1 c2 d2 <<< "$cb"; adb shell input tap $(( (c1 + c2) / 2 )) $(( (d1 + d2) / 2 )); sleep 3
-    adb exec-out uiautomator dump /dev/tty > "$out/ui-parametres-after-canvas.xml" 2>/dev/null || true
+    adb exec-out uiautomator dump /dev/tty > "$out/ui-parametres-after-canvas.xml" 2>>"$out/uiautomator-stderr.txt" || true
     # Still on Paramètres after the tap? (a tap on the bar would leave the page)
     echo "still on Paramètres after tap: $(grep -c 'text=\"Paramètres\"\|Visuels Canvas' "$out/ui-parametres-after-canvas.xml")" >> "$out/result.txt"
     adb exec-out screencap -p > "$out/glass-parametres-after-canvas.png"
     echo "canvas row tapped at ($(( (c1 + c2) / 2 )),$(( (d1 + d2) / 2 ))): state before=$before after=$(grep -oE 'text="Visuels Canvas[^"]*"' "$out/ui-parametres-after-canvas.xml" | grep -oE 'OFF"|ON"' | head -1)" >> "$out/result.txt"
     # Retry once: a single tap can be lost (page not settled). Records both attempts, not just the last one.
     sleep 2; adb shell input tap $(( (c1 + c2) / 2 )) $(( (d1 + d2) / 2 )); sleep 3
-    adb exec-out uiautomator dump /dev/tty > "$out/ui-parametres-canvas-retry.xml" 2>/dev/null || true
+    adb exec-out uiautomator dump /dev/tty > "$out/ui-parametres-canvas-retry.xml" 2>>"$out/uiautomator-stderr.txt" || true
     echo "canvas retry: state after retry=$(grep -oE 'text="Visuels Canvas[^"]*"' "$out/ui-parametres-canvas-retry.xml" | grep -oE 'OFF"|ON"' | head -1)" >> "$out/result.txt"
     # Persistence: leave the page and come back to Paramètres after a delay; the state must still be the one set.
     adb shell input keyevent 4; sleep 4
     adb shell am start -W -n "$pkg/com.melodix.music.SettingsActivity" > "$out/am-reopen-settings.txt" 2>&1 || true; sleep 8
-    adb exec-out uiautomator dump /dev/tty > "$out/ui-parametres-reopened.xml" 2>/dev/null || true
+    adb exec-out uiautomator dump /dev/tty > "$out/ui-parametres-reopened.xml" 2>>"$out/uiautomator-stderr.txt" || true
     echo "canvas persisted after leaving and reopening: $(grep -oE 'text="Visuels Canvas[^"]*"' "$out/ui-parametres-reopened.xml" | grep -oE 'OFF"|ON"' | head -1)" >> "$out/result.txt"
   else echo "canvas row: not found on the Paramètres page" >> "$out/result.txt"; fi
   # Second real toggle: autoplay after a track (Lecture automatique). Same method: state read before and after.
   ab=$(grep -oE 'text="Lecture automatique[^"]*"[^>]*bounds="\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' "$out/ui-parametres-scrolled.xml" | head -1 | grep -oE '\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' | tr '][,' '  ')
   abefore=$(grep -oE 'text="Lecture automatique[^"]*"' "$out/ui-parametres-scrolled.xml" | grep -oE 'OFF"|ON"' | head -1)
   if [ -n "$ab" ]; then read -r a1 b1 a2 b2 <<< "$ab"; adb shell input tap $(( (a1 + a2) / 2 )) $(( (b1 + b2) / 2 )); sleep 3
-    adb exec-out uiautomator dump /dev/tty > "$out/ui-parametres-after-autoplay.xml" 2>/dev/null || true
+    adb exec-out uiautomator dump /dev/tty > "$out/ui-parametres-after-autoplay.xml" 2>>"$out/uiautomator-stderr.txt" || true
     echo "autoplay row: state before=$abefore after=$(grep -oE 'text="Lecture automatique[^"]*"' "$out/ui-parametres-after-autoplay.xml" | grep -oE 'OFF"|ON"' | head -1) still-on-parametres=$(grep -c 'Paramètres' "$out/ui-parametres-after-autoplay.xml")" >> "$out/result.txt"
   else echo "autoplay row: not found after scroll" >> "$out/result.txt"; fi
   # A real setting interaction: Accueil › Ouvrir closes Paramètres and returns to the Home.
@@ -256,7 +259,7 @@ else echo "glass parametres: gear not found in the UI dump" >> "$out/result.txt"
 # ---- Native Melodix UI (claude/native-ui): real taps on native views found by their content description.
 # Emulator launcher ANR ("Pixel Launcher isn't responding") covers the screen and swallows taps: choose Wait, then check Melodix is foreground.
 dismiss_anr() {
-  adb exec-out uiautomator dump /dev/tty > "$out/ui-anr-check.xml" 2>/dev/null || true
+  adb exec-out uiautomator dump /dev/tty > "$out/ui-anr-check.xml" 2>>"$out/uiautomator-stderr.txt" || true
   if grep -q "isn't responding" "$out/ui-anr-check.xml"; then
     local wb; wb=$(grep -oE 'text="Wait"[^>]*bounds="\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' "$out/ui-anr-check.xml" | grep -oE '\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' | head -1 | tr '][,' '  ')
     if [ -n "$wb" ]; then read -r x1 y1 x2 y2 <<< "$wb"; adb shell input tap $(( (x1 + x2) / 2 )) $(( (y1 + y2) / 2 )); sleep 3; echo "anr: Wait tapped" >> "$out/result.txt"; fi
@@ -265,7 +268,7 @@ dismiss_anr() {
 }
 
 field_tap() { # taps the centre of the native search field (EditText), wherever the layout puts it
-  adb exec-out uiautomator dump /dev/tty > "$out/ui-native.xml" 2>/dev/null || true
+  adb exec-out uiautomator dump /dev/tty > "$out/ui-native.xml" 2>>"$out/uiautomator-stderr.txt" || true
   local b; b=$(grep -oE 'class="android.widget.EditText"[^>]*bounds="\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' "$out/ui-native.xml" | head -1 | grep -oE '\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' | tr '][,' '  ')
   [ -n "$b" ] || { echo "search: native field not found" >> "$out/result.txt"; return 1; }
   read -r a1 b1 a2 b2 <<< "$b"; adb shell input tap $(( (a1 + a2) / 2 )) $(( (b1 + b2) / 2 ))
@@ -275,7 +278,7 @@ native_tap() { # $1 = content-desc; taps the centre of the first native view car
     dismiss_anr
     # The native bottom bar hides while the keyboard is open (as in Spotify): close the keyboard first.
     adb shell dumpsys input_method | grep -q 'mInputShown=true' && { adb shell input keyevent 4; sleep 1; }
-    adb exec-out uiautomator dump /dev/tty > "$out/ui-native.xml" 2>/dev/null || true
+    adb exec-out uiautomator dump /dev/tty > "$out/ui-native.xml" 2>>"$out/uiautomator-stderr.txt" || true
     b=$(grep -oE "content-desc=\"$1\"[^>]*bounds=\"\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]" "$out/ui-native.xml" | head -1 | grep -oE '\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' | tr '][,' '  ')
     [ -n "$b" ] && break; sleep 3
   done
@@ -283,7 +286,7 @@ native_tap() { # $1 = content-desc; taps the centre of the first native view car
   read -r a1 b1 a2 b2 <<< "$b"; adb shell input tap $(( (a1 + a2) / 2 )) $(( (b1 + b2) / 2 ))
 }
 tap_text() { # taps the centre of the first native view whose text is exactly $1
-  adb exec-out uiautomator dump /dev/tty > "$out/ui-native.xml" 2>/dev/null || true
+  adb exec-out uiautomator dump /dev/tty > "$out/ui-native.xml" 2>>"$out/uiautomator-stderr.txt" || true
   local b; b=$(grep -oE "text=\"$1\"[^>]*bounds=\"\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]" "$out/ui-native.xml" | head -1 | grep -oE '\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' | tr '][,' '  ')
   [ -n "$b" ] || { echo "native: text '$1' not found" >> "$out/result.txt"; return 1; }
   read -r a1 b1 a2 b2 <<< "$b"; adb shell input tap $(( (a1 + a2) / 2 )) $(( (b1 + b2) / 2 ))
@@ -295,12 +298,12 @@ rec_panel() { # $1 = panel name in the app's log, $2 = optional label for the re
 }
 tour navigate https://open.spotify.com/ > /dev/null; sleep 25
 adb exec-out screencap -p > "$out/native-home.png"
-adb exec-out uiautomator dump /dev/tty > "$out/ui-native-home.xml" 2>/dev/null || true
+adb exec-out uiautomator dump /dev/tty > "$out/ui-native-home.xml" 2>>"$out/uiautomator-stderr.txt" || true
 echo "native home texts: $(grep -oE 'text="[^"]+"' "$out/ui-native-home.xml" | head -40 | tr '\n' ' ')" >> "$out/result.txt"
 # Wait for the native home to load Spotify's content before leaving it (a tab opened on a home that has not loaded
 # shows an empty page and the search check then has nothing to read).
 for try in $(seq 1 12); do
-  adb exec-out uiautomator dump /dev/tty > "$out/ui-home-wait.xml" 2>/dev/null || true
+  adb exec-out uiautomator dump /dev/tty > "$out/ui-home-wait.xml" 2>>"$out/uiautomator-stderr.txt" || true
   grep -q 'pas encore charg' "$out/ui-home-wait.xml" 2>/dev/null || break
   sleep 5
 done
@@ -308,17 +311,17 @@ rec_panel home-skeleton; rec_panel home-cache; rec_panel home-live
 if native_tap "Rechercher"; then sleep 8; adb exec-out screencap -p > "$out/native-search.png"; echo "native tab Rechercher: url $(tour state | grep -oE '"url":"[^"]*"')" >> "$out/result.txt"; fi
 rec_panel tab-search
 # The search page without a query shows the hint (no history yet on a fresh install) or the user's own history.
-adb exec-out uiautomator dump /dev/tty > "$out/ui-native-search-home.xml" 2>/dev/null || true
+adb exec-out uiautomator dump /dev/tty > "$out/ui-native-search-home.xml" 2>>"$out/uiautomator-stderr.txt" || true
 if grep -q 'Recherchez un titre\|Recherches récentes' "$out/ui-native-search-home.xml"; then echo "search home: hint or history shown" >> "$out/result.txt"; else search_home_failed=1; echo "FAIL: search page shows neither the hint nor the history" >> "$out/result.txt"; fi
 # Native search: type a real query into the native field; results must come from Spotify's own search page.
 dismiss_anr
 field_tap; sleep 3; field_tap; sleep 2  # second tap: focus the field if the first one only opened the layout
 wait_for_text() { # $1 = text, $2 = dump file, $3 = max seconds: polls the real screen until the text is there
-  local i; for i in $(seq 1 $(( $3 / 3 ))); do adb exec-out uiautomator dump /dev/tty > "$2" 2>/dev/null || true; grep -q "text=\"$1\"" "$2" && return 0; sleep 3; done; return 1
+  local i; for i in $(seq 1 $(( $3 / 3 ))); do adb exec-out uiautomator dump /dev/tty > "$2" 2>>"$out/uiautomator-stderr.txt" || true; grep -q "text=\"$1\"" "$2" && return 0; sleep 3; done; return 1
 }
 adb shell input text "daft%spunk"; sleep 1; adb shell input keyevent 66; wait_for_text "Daft Punk" "$out/ui-native-search-results.xml" 45
 adb exec-out screencap -p > "$out/native-search-results.png"
-adb exec-out uiautomator dump /dev/tty > "$out/ui-native-search-results.xml" 2>/dev/null || true
+adb exec-out uiautomator dump /dev/tty > "$out/ui-native-search-results.xml" 2>>"$out/uiautomator-stderr.txt" || true
 echo "native search results texts (Daft Punk): $(grep -c 'Daft Punk' "$out/ui-native-search-results.xml")" >> "$out/result.txt"
 echo "native search status: $(grep -oE 'text="(Recherche|Aucun r[^"]*)[^"]*"' "$out/ui-native-search-results.xml" | head -2 | tr '\n' ' ')" >> "$out/result.txt"
 echo "native search log: $(grep -h 'MelodixNativeUi: search' "$out/logcat-all.txt" 2>/dev/null | tail -2 | tr '\n' ' ')" >> "$out/result.txt"
@@ -326,19 +329,19 @@ echo "native search log: $(grep -h 'MelodixNativeUi: search' "$out/logcat-all.tx
 field_tap; sleep 2
 for i in $(seq 14); do adb shell input keyevent 67; done
 adb shell input text "queen"; sleep 1; adb shell input keyevent 66; wait_for_text "Queen" "$out/ui-native-search-queen.xml" 45
-adb exec-out uiautomator dump /dev/tty > "$out/ui-native-search-queen.xml" 2>/dev/null || true
+adb exec-out uiautomator dump /dev/tty > "$out/ui-native-search-queen.xml" 2>>"$out/uiautomator-stderr.txt" || true
 echo "native search queen texts (Queen): $(grep -c 'Queen' "$out/ui-native-search-queen.xml")" >> "$out/result.txt"
 echo "native search queen first texts: $(grep -oE 'text="[^"]{3,}"' "$out/ui-native-search-queen.xml" | head -4 | tr '\n' ' ')" >> "$out/result.txt"
 echo "native search queen log: $(grep -h 'MelodixNativeUi: search poll' "$out/logcat-all.txt" 2>/dev/null | tail -2 | tr '\n' ' ')" >> "$out/result.txt"
 # History and cache: clearing the field shows the user's real history; a recent search reopens its saved results at once
 # (no new wait for Spotify's page).
 native_tap "Effacer la recherche"; sleep 2
-adb exec-out uiautomator dump /dev/tty > "$out/ui-native-search-recents.xml" 2>/dev/null || true
+adb exec-out uiautomator dump /dev/tty > "$out/ui-native-search-recents.xml" 2>>"$out/uiautomator-stderr.txt" || true
 adb exec-out screencap -p > "$out/native-search-recents.png"
 h_head=$(grep -c 'Recherches récentes' "$out/ui-native-search-recents.xml"); h_dp=$(grep -c 'text="daft punk"' "$out/ui-native-search-recents.xml"); h_q=$(grep -c 'text="queen"' "$out/ui-native-search-recents.xml")
 echo "search history: header=$h_head daft-punk=$h_dp queen=$h_q" >> "$out/result.txt"
 if [ "$h_head" -lt 1 ] || [ "$h_dp" -lt 1 ] || [ "$h_q" -lt 1 ]; then search_history_failed=1; echo "FAIL: search history does not list the two searches just made" >> "$out/result.txt"; fi
-if tap_text "daft punk"; then sleep 2; adb exec-out uiautomator dump /dev/tty > "$out/ui-native-search-cached.xml" 2>/dev/null || true
+if tap_text "daft punk"; then sleep 2; adb exec-out uiautomator dump /dev/tty > "$out/ui-native-search-cached.xml" 2>>"$out/uiautomator-stderr.txt" || true
   adb exec-out screencap -p > "$out/native-search-cached.png"
   c_hits=$(grep -c 'text="Daft Punk"' "$out/ui-native-search-cached.xml")
   echo "search reopened from the saved results 2 s after the tap: Daft Punk rows=$c_hits" >> "$out/result.txt"
@@ -346,7 +349,7 @@ if tap_text "daft punk"; then sleep 2; adb exec-out uiautomator dump /dev/tty > 
 else search_cache_failed=1; fi
 # Playlist page: open a real playlist from the search results; its tracks (and their covers, when the page gives them) are read natively.
 tap_re() { # taps the centre of the first native view whose text matches the extended regex $1
-  adb exec-out uiautomator dump /dev/tty > "$out/ui-native.xml" 2>/dev/null || true
+  adb exec-out uiautomator dump /dev/tty > "$out/ui-native.xml" 2>>"$out/uiautomator-stderr.txt" || true
   local b; b=$(grep -oE "text=\"($1)\"[^>]*bounds=\"\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]" "$out/ui-native.xml" | head -1 | grep -oE '\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' | tr '][,' '  ')
   [ -n "$b" ] || return 1
   read -r a1 b1 a2 b2 <<< "$b"; adb shell input tap $(( (a1 + a2) / 2 )) $(( (b1 + b2) / 2 ))
@@ -354,8 +357,8 @@ tap_re() { # taps the centre of the first native view whose text matches the ext
 # Artist page: open the real Daft Punk artist from the saved search results (public page, no account): header, kind, back.
 artist_failed=0
 if tap_text "Daft Punk"; then
-  for i in $(seq 1 20); do adb exec-out uiautomator dump /dev/tty > "$out/ui-native-artist.xml" 2>/dev/null || true; grep -q 'content-desc="Retour"' "$out/ui-native-artist.xml" && grep -qE 'text="Artiste · [0-9]+ titres?"' "$out/ui-native-artist.xml" && break; sleep 3; done  # the final line, not the provisional "Artiste · chargement…" 
-  sleep 3; adb exec-out screencap -p > "$out/native-artist.png"; adb exec-out uiautomator dump /dev/tty > "$out/ui-native-artist.xml" 2>/dev/null || true
+  for i in $(seq 1 20); do adb exec-out uiautomator dump /dev/tty > "$out/ui-native-artist.xml" 2>>"$out/uiautomator-stderr.txt" || true; grep -q 'content-desc="Retour"' "$out/ui-native-artist.xml" && grep -qE 'text="Artiste · [0-9]+ titres?"' "$out/ui-native-artist.xml" && break; sleep 3; done  # the final line, not the provisional "Artiste · chargement…" 
+  sleep 3; adb exec-out screencap -p > "$out/native-artist.png"; adb exec-out uiautomator dump /dev/tty > "$out/ui-native-artist.xml" 2>>"$out/uiautomator-stderr.txt" || true
   echo "artist page: back=$(grep -c 'content-desc="Retour"' "$out/ui-native-artist.xml") kind=$(grep -oE 'text="Artiste · [0-9]+ titres?"' "$out/ui-native-artist.xml" | head -1) title=$(grep -c 'text="Daft Punk"' "$out/ui-native-artist.xml")" >> "$out/result.txt"
   grep -q 'content-desc="Retour"' "$out/ui-native-artist.xml" || { artist_failed=1; echo "FAIL: the artist page has no back button" >> "$out/result.txt"; }
   grep -q 'text="Daft Punk"' "$out/ui-native-artist.xml" || { artist_failed=1; echo "FAIL: the artist page does not show the artist's name" >> "$out/result.txt"; }
@@ -365,7 +368,7 @@ if tap_text "Daft Punk"; then
 else artist_failed=1; echo "FAIL: no Daft Punk artist row to open" >> "$out/result.txt"; fi
 adb logcat -c
 if tap_re '([^"]* · )?Playlist'; then
-  for i in $(seq 1 20); do adb exec-out uiautomator dump /dev/tty > "$out/ui-native-playlist.xml" 2>/dev/null || true; grep -q 'content-desc="Lire"' "$out/ui-native-playlist.xml" && break; sleep 2; done
+  for i in $(seq 1 20); do adb exec-out uiautomator dump /dev/tty > "$out/ui-native-playlist.xml" 2>>"$out/uiautomator-stderr.txt" || true; grep -q 'content-desc="Lire"' "$out/ui-native-playlist.xml" && break; sleep 2; done
   # the header comes from the card at once (no waiting on Spotify's page); then the tracks are read: wait for them
   prov=$(adb logcat -d -s MelodixNativeUi:I 2>/dev/null | grep -oE 'detail provisional ms=[0-9]+ href=/playlist/' | tail -1 | grep -oE 'ms=[0-9]+' | cut -d= -f2)
   echo "playlist page: provisional header shown ${prov:-none} ms after the tap" >> "$out/result.txt"
@@ -373,7 +376,7 @@ if tap_re '([^"]* · )?Playlist'; then
   for i in $(seq 1 20); do adb logcat -d -s MelodixNativeUi:I 2>/dev/null | grep 'detail covers' | grep '/playlist/' | grep -qE 'rows=[1-9]' && break; sleep 3; done
   sleep 2
   adb exec-out screencap -p > "$out/native-playlist.png"
-  adb exec-out uiautomator dump /dev/tty > "$out/ui-native-playlist.xml" 2>/dev/null || true
+  adb exec-out uiautomator dump /dev/tty > "$out/ui-native-playlist.xml" 2>>"$out/uiautomator-stderr.txt" || true
   pl=$(adb logcat -d -s MelodixNativeUi:I 2>/dev/null | grep 'detail covers' | grep '/playlist/' | tail -1 | grep -oE 'rows=[0-9]+ withCover=[0-9]+')
   echo "playlist page: ${pl:-no playlist read} lire=$(grep -c 'content-desc="Lire"' "$out/ui-native-playlist.xml")" >> "$out/result.txt"
   hero=$(adb logcat -d -s MelodixNativeUi:I 2>/dev/null | grep 'detail hero' | grep '/playlist/' | tail -1 | grep -oE 'image=.*')
@@ -402,12 +405,12 @@ if tap_re '([^"]* · )?Playlist'; then
 else echo "playlist page: no playlist among the search results" >> "$out/result.txt"; playlist_failed=1; fi
 # Library: open the native Bibliothèque tab; rows must be Spotify's own library items (playlists, albums, artists).
 dismiss_anr
-if native_tap "Bibliothèque"; then rec_panel tab-library; sleep 16; adb exec-out screencap -p > "$out/native-library.png"; adb exec-out uiautomator dump /dev/tty > "$out/ui-native-library.xml" 2>/dev/null || true; echo "native library texts: $(grep -oE 'text="[^"]{3,}"' "$out/ui-native-library.xml" | head -6 | tr '\n' ' ')" >> "$out/result.txt"; fi
+if native_tap "Bibliothèque"; then rec_panel tab-library; sleep 16; adb exec-out screencap -p > "$out/native-library.png"; adb exec-out uiautomator dump /dev/tty > "$out/ui-native-library.xml" 2>>"$out/uiautomator-stderr.txt" || true; echo "native library texts: $(grep -oE 'text="[^"]{3,}"' "$out/ui-native-library.xml" | head -6 | tr '\n' ' ')" >> "$out/result.txt"; fi
 # The CI emulator has no Spotify account, so there is no real library: the page must say so (not show another page's cards
 # or a loading placeholder forever). The filter's logic is covered by the JVM unit tests (native/test_native.sh); here only
 # the chips' presence and tap are checked.
 sleep 2
-adb exec-out uiautomator dump /dev/tty > "$out/ui-native-library-state.xml" 2>/dev/null || true
+adb exec-out uiautomator dump /dev/tty > "$out/ui-native-library-state.xml" 2>>"$out/uiautomator-stderr.txt" || true
 lib_msg=$(grep -c 'Connectez-vous à Spotify pour voir votre bibliothèque' "$out/ui-native-library-state.xml")
 lib_rows=$(grep -oE 'text="[^"]*· (Album|Playlist|Artiste)"' "$out/ui-native-library-state.xml" | wc -l)
 echo "library signed out: connect-message=$lib_msg rows=$lib_rows" >> "$out/result.txt"
@@ -424,13 +427,13 @@ echo "native library log: $(grep -h 'MelodixNativeUi' "$out/logcat-all.txt" 2>/d
 dismiss_anr
 native_tap "Accueil"; sleep 3
 rec_panel tab-home
-adb exec-out uiautomator dump /dev/tty > "$out/ui-native.xml" 2>/dev/null || true
+adb exec-out uiautomator dump /dev/tty > "$out/ui-native.xml" 2>>"$out/uiautomator-stderr.txt" || true
 rb=$(grep -oE 'content-desc="Ouvrir (album|playlist|artiste) [^"]*"[^>]*bounds="\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' "$out/ui-native.xml" \
   | grep -oE '\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' | tr '][,' '  ' | awk '{ cy = ($2 + $4) / 2; if (cy > 300 && cy < 1900) { print; exit } }')
 # Context menu: a long press on a card opens its menu (open, play, copy the link, share); Back closes it.
 if [ -n "$rb" ]; then read -r a1 b1 a2 b2 <<< "$rb"; lx=$(( (a1 + a2) / 2 )); ly=$(( (b1 + b2) / 2 ))
   adb shell input swipe $lx $ly $lx $ly 900; sleep 2
-  adb exec-out uiautomator dump /dev/tty > "$out/ui-native-sheet.xml" 2>/dev/null || true
+  adb exec-out uiautomator dump /dev/tty > "$out/ui-native-sheet.xml" 2>>"$out/uiautomator-stderr.txt" || true
   adb exec-out screencap -p > "$out/native-sheet.png"
   rec_panel sheet
   m_open=$(grep -c 'content-desc="Ouvrir"' "$out/ui-native-sheet.xml"); m_copy=$(grep -c 'content-desc="Copier le lien"' "$out/ui-native-sheet.xml"); m_share=$(grep -c 'content-desc="Partager"' "$out/ui-native-sheet.xml")
@@ -438,14 +441,14 @@ if [ -n "$rb" ]; then read -r a1 b1 a2 b2 <<< "$rb"; lx=$(( (a1 + a2) / 2 )); ly
   if [ "$m_open" -lt 1 ] || [ "$m_copy" -lt 1 ] || [ "$m_share" -lt 1 ]; then sheet_failed=1; echo "FAIL: long press on a card did not open its menu" >> "$out/result.txt"; fi
   # Copy the link for real: the menu closes, then pasting into the search field gives the item's public Spotify link.
   native_tap "Copier le lien"; sleep 1
-  adb exec-out uiautomator dump /dev/tty > "$out/ui-native-copied.xml" 2>/dev/null || true
+  adb exec-out uiautomator dump /dev/tty > "$out/ui-native-copied.xml" 2>>"$out/uiautomator-stderr.txt" || true
   echo "copy link: toast shown=$(grep -c 'Lien copié' "$out/ui-native-copied.xml") menu closed=$([ "$(grep -c 'content-desc="Copier le lien"' "$out/ui-native-copied.xml")" = 0 ] && echo yes || echo no)" >> "$out/result.txt"
   native_tap "Rechercher"; sleep 2
   native_tap "Effacer la recherche"; sleep 1   # an empty field: what is pasted is the copied link and nothing else
   field_tap; sleep 1; adb shell input keyevent 279; sleep 1
-  adb exec-out uiautomator dump /dev/tty > "$out/ui-native-pasted.xml" 2>/dev/null || true
+  adb exec-out uiautomator dump /dev/tty > "$out/ui-native-pasted.xml" 2>>"$out/uiautomator-stderr.txt" || true
   pasted=$(grep -oE 'text="https://open.spotify.com/(album|playlist|artist|track)/[A-Za-z0-9]+"' "$out/ui-native-pasted.xml" | head -1)
-  if [ -z "$pasted" ]; then adb shell input keycombination 113 50; sleep 1; adb exec-out uiautomator dump /dev/tty > "$out/ui-native-pasted.xml" 2>/dev/null || true
+  if [ -z "$pasted" ]; then adb shell input keycombination 113 50; sleep 1; adb exec-out uiautomator dump /dev/tty > "$out/ui-native-pasted.xml" 2>>"$out/uiautomator-stderr.txt" || true
     pasted=$(grep -oE 'text="https://open.spotify.com/(album|playlist|artist|track)/[A-Za-z0-9]+"' "$out/ui-native-pasted.xml" | head -1); fi
   echo "copy link, pasted into the search field: ${pasted:-none}" >> "$out/result.txt"
   [ -n "$pasted" ] || { sheet_failed=1; echo "FAIL: the copied link is not a Spotify item link" >> "$out/result.txt"; }
@@ -453,14 +456,14 @@ if [ -n "$rb" ]; then read -r a1 b1 a2 b2 <<< "$rb"; lx=$(( (a1 + a2) / 2 )); ly
   native_tap "Accueil"; sleep 3
   # Share for real: the system share sheet opens (another window has the focus) and carries the link.
   # The home may have gained a history shelf since the first press: find a card again before pressing.
-  adb exec-out uiautomator dump /dev/tty > "$out/ui-native.xml" 2>/dev/null || true
+  adb exec-out uiautomator dump /dev/tty > "$out/ui-native.xml" 2>>"$out/uiautomator-stderr.txt" || true
   rb2=$(grep -oE 'content-desc="Ouvrir (album|playlist|artiste) [^"]*"[^>]*bounds="\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' "$out/ui-native.xml" \
     | grep -oE '\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' | tr '][,' '  ' | awk '{ cy = ($2 + $4) / 2; if (cy > 300 && cy < 1900) { print; exit } }')
   if [ -n "$rb2" ]; then read -r a1 b1 a2 b2 <<< "$rb2"; lx=$(( (a1 + a2) / 2 )); ly=$(( (b1 + b2) / 2 )); fi
   adb shell input swipe $lx $ly $lx $ly 900; sleep 2
   native_tap "Partager"; sleep 3
   adb exec-out screencap -p > "$out/native-share.png"
-  adb exec-out uiautomator dump /dev/tty > "$out/ui-native-share.xml" 2>/dev/null || true
+  adb exec-out uiautomator dump /dev/tty > "$out/ui-native-share.xml" 2>>"$out/uiautomator-stderr.txt" || true
   share_focus=$(adb shell dumpsys window 2>/dev/null | grep -m1 'mCurrentFocus' | cut -c1-200)
   echo "share: focus=${share_focus} link-visible=$(grep -c 'open.spotify.com' "$out/ui-native-share.xml")" >> "$out/result.txt"
   if echo "$share_focus" | grep -q 'com.melodix.music.preview'; then sheet_failed=1; echo "FAIL: Partager did not open the system share sheet" >> "$out/result.txt"; fi
@@ -468,18 +471,18 @@ if [ -n "$rb" ]; then read -r a1 b1 a2 b2 <<< "$rb"; lx=$(( (a1 + a2) / 2 )); ly
   # Back closes the menu.
   adb shell input swipe $lx $ly $lx $ly 900; sleep 2
   adb shell input keyevent 4; sleep 2
-  adb exec-out uiautomator dump /dev/tty > "$out/ui-native-sheet-closed.xml" 2>/dev/null || true
+  adb exec-out uiautomator dump /dev/tty > "$out/ui-native-sheet-closed.xml" 2>>"$out/uiautomator-stderr.txt" || true
   if [ "$(grep -c 'content-desc="Copier le lien"' "$out/ui-native-sheet-closed.xml")" != 0 ]; then sheet_failed=1; echo "FAIL: Back did not close the context menu" >> "$out/result.txt"; fi
   adb shell input tap $lx $ly
 else sheet_failed=1; echo "FAIL: no card to open a context menu on" >> "$out/result.txt"; echo "detail: no album/playlist/artist card found on the native home" >> "$out/result.txt"; fi
 sleep 16
-adb exec-out screencap -p > "$out/native-detail.png"; adb exec-out uiautomator dump /dev/tty > "$out/ui-native-detail.xml" 2>/dev/null || true
+adb exec-out screencap -p > "$out/native-detail.png"; adb exec-out uiautomator dump /dev/tty > "$out/ui-native-detail.xml" 2>>"$out/uiautomator-stderr.txt" || true
 echo "native detail texts: $(grep -oE 'text="[^"]{3,}"' "$out/ui-native-detail.xml" | head -6 | tr '\n' ' ')" >> "$out/result.txt"
 # Android back from the detail must return to the library list (not leave the app).
 # A search typed earlier can leave the soft keyboard open: the first Back then only closes it, so hide it first.
 if adb shell dumpsys input_method 2>/dev/null | grep -q 'mInputShown=true'; then adb shell input keyevent 4; sleep 2; echo "back: soft keyboard was open, closed it first" >> "$out/result.txt"; fi
 adb shell input keyevent 4; sleep 4
-adb exec-out uiautomator dump /dev/tty > "$out/ui-after-detail-back.xml" 2>/dev/null || true
+adb exec-out uiautomator dump /dev/tty > "$out/ui-after-detail-back.xml" 2>>"$out/uiautomator-stderr.txt" || true
 echo "after detail back: library back row gone=$([ "$(grep -c 'content-desc="Retour"' "$out/ui-after-detail-back.xml")" = 0 ] && echo yes || echo no) library title=$(grep -c 'text="Bibliothèque"' "$out/ui-after-detail-back.xml") foreground=$(adb shell dumpsys window 2>/dev/null | grep -m1 -o 'com.melodix.music.preview/[^ ]*')" >> "$out/result.txt"
 # A regression gate, not a report: the detail's own back row must be gone after Android back.
 restart_failed=0; back_failed=0; if grep -q 'content-desc="Retour"' "$out/ui-after-detail-back.xml"; then back_failed=1; echo "FAIL: Android back from a detail did not leave it (detail still shown)" >> "$out/result.txt"; fi
@@ -487,9 +490,9 @@ restart_failed=0; back_failed=0; if grep -q 'content-desc="Retour"' "$out/ui-aft
 dismiss_anr
 # Back to the native home first (no Android back here: it would leave the app from the home screen).
 native_tap "Accueil"; sleep 6
-gear=$(adb exec-out uiautomator dump /dev/tty 2>/dev/null | grep -oE 'content-desc="Paramètres"[^>]*bounds="\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' | grep -oE '\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' | head -1 | tr '][,' '  ')
+gear=$(adb exec-out uiautomator dump /dev/tty 2>>"$out/uiautomator-stderr.txt" | grep -oE 'content-desc="Paramètres"[^>]*bounds="\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' | grep -oE '\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' | head -1 | tr '][,' '  ')
 if [ -n "$gear" ]; then read -r g1 h1 g2 h2 <<< "$gear"; adb shell input tap $(( (g1 + g2) / 2 )) $(( (h1 + h2) / 2 )); sleep 4; else echo "settings: gear content-desc not found on home" >> "$out/result.txt"; fi
-adb exec-out screencap -p > "$out/native-settings.png"; adb exec-out uiautomator dump /dev/tty > "$out/ui-native-settings.xml" 2>/dev/null || true
+adb exec-out screencap -p > "$out/native-settings.png"; adb exec-out uiautomator dump /dev/tty > "$out/ui-native-settings.xml" 2>>"$out/uiautomator-stderr.txt" || true
 # Root page: account card + the real categories. Each category opens a native sub-page (no fictitious rows).
 cp "$out/ui-native-settings.xml" "$out/ui-native-settings-root.xml"
 cats_missing=""
@@ -503,7 +506,7 @@ acc=$(grep -c 'text="Compte Spotify"' "$out/ui-native-settings.xml"); acc_out=$(
 echo "settings account card: title=$acc state-not-connected=$acc_out" >> "$out/result.txt"
 if [ "$acc" -lt 1 ] || [ "$acc_out" -lt 1 ]; then account_failed=1; echo "FAIL: Paramètres account card missing or wrong state (the CI emulator has no Spotify account)" >> "$out/result.txt"; fi
 tap_text "Moteur SpotiDuck" || echo "settings: Moteur SpotiDuck row not tapped" >> "$out/result.txt"; sleep 2
-adb exec-out uiautomator dump /dev/tty > "$out/ui-native-settings.xml" 2>/dev/null || true
+adb exec-out uiautomator dump /dev/tty > "$out/ui-native-settings.xml" 2>>"$out/uiautomator-stderr.txt" || true
 adb exec-out screencap -p > "$out/native-settings-engine.png"
 echo "native settings texts: $(grep -oE 'text="[^"]{3,}"' "$out/ui-native-settings.xml" | head -8 | tr '\n' ' ')" >> "$out/result.txt"
 # The audit of the page's own management functions, as the engine reports it (signed out: the Platform is not there, said so honestly).
@@ -519,7 +522,7 @@ if [ -n "$cb" ]; then read -r c1 d1 c2 d2 <<< "$cb"; adb shell input tap $(( (c1
 adb root >/dev/null 2>&1 || true; adb wait-for-device
 prefs=$(adb shell "cat /data/data/com.melodix.music.preview/shared_prefs/*.xml 2>/dev/null" | tr -d '\r' | grep -o 'name="DisableCanvas"[^/]*' | head -1)
 echo "canvas persisted after tap: ${prefs:-NOT FOUND}" >> "$out/result.txt"
-adb exec-out uiautomator dump /dev/tty > "$out/ui-canvas-after-tap.xml" 2>/dev/null || true
+adb exec-out uiautomator dump /dev/tty > "$out/ui-canvas-after-tap.xml" 2>>"$out/uiautomator-stderr.txt" || true
 echo "canvas state after tap: $(grep -oE 'text="(Activé|Désactivé)[^"]*"' "$out/ui-canvas-after-tap.xml" | head -1)" >> "$out/result.txt"
 # Restart: the switch must come back with the state set before the app is killed (read from the real preference).
 before_restart=$(grep -oE 'text="(Activé|Désactivé)[^"]*"' "$out/ui-canvas-after-tap.xml" | head -1)
@@ -532,11 +535,11 @@ adb shell am force-stop "$pkg"; sleep 2
 adb shell monkey -p "$pkg" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; sleep 20
 # The relaunched app may take a while to show its native home: retry the gear a few times before reading the switch.
 for try in 1 2 3; do
-  if native_tap "Paramètres"; then sleep 4; tap_text "Moteur SpotiDuck" || true; sleep 2; adb exec-out uiautomator dump /dev/tty > "$out/ui-canvas-after-restart.xml" 2>/dev/null || true; break; fi
+  if native_tap "Paramètres"; then sleep 4; tap_text "Moteur SpotiDuck" || true; sleep 2; adb exec-out uiautomator dump /dev/tty > "$out/ui-canvas-after-restart.xml" 2>>"$out/uiautomator-stderr.txt" || true; break; fi
   sleep 10
 done
 # After the relaunch the native home must be on screen (the WebView stays under it while logged out).
-adb exec-out uiautomator dump /dev/tty > "$out/ui-after-restart-home.xml" 2>/dev/null || true
+adb exec-out uiautomator dump /dev/tty > "$out/ui-after-restart-home.xml" 2>>"$out/uiautomator-stderr.txt" || true
 restart_home=$(grep -c 'text="Accueil"' "$out/ui-after-restart-home.xml" 2>/dev/null)
 echo "native home after restart: accueil tab=${restart_home:-0}" >> "$out/result.txt"
 rec_panel home-cache home-cache-restart; rec_panel home-live home-live-restart
@@ -548,7 +551,7 @@ echo "canvas after restart: switch=${after_restart:-none} pref=${restart_pref:-N
 if [ -z "$restart_pref" ] || ! echo "$restart_pref" | grep -q 'value="false"'; then restart_failed=1; echo "FAIL: DisableCanvas not kept across an app restart" >> "$out/result.txt"; fi
 back=$(grep -oE 'content-desc="Retour"[^>]*bounds="\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' "$out/ui-native-settings.xml" | grep -oE '\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' | head -1 | tr '][,' '  ')
 if [ -n "$back" ]; then read -r b1 c1 b2 c2 <<< "$back"; adb shell input tap $(( (b1 + b2) / 2 )) $(( (c1 + c2) / 2 )); sleep 3; fi
-adb exec-out uiautomator dump /dev/tty > "$out/ui-after-settings-back.xml" 2>/dev/null || true
+adb exec-out uiautomator dump /dev/tty > "$out/ui-after-settings-back.xml" 2>>"$out/uiautomator-stderr.txt" || true
 echo "after settings back: pane closed=$([ "$(grep -c 'text="Préférences du moteur"' "$out/ui-after-settings-back.xml")" = 0 ] && echo yes || echo no) native home tab present=$(grep -c 'text="Accueil"' "$out/ui-after-settings-back.xml")" >> "$out/result.txt"
 # Every other category opens its native sub-page with its real rows, and Retour comes back to the root.
 sub_check() { # $1 category, $2.. texts that must be on the sub-page
@@ -558,7 +561,7 @@ sub_check() { # $1 category, $2.. texts that must be on the sub-page
   sleep 2
   local k t miss found=""
   for k in 1 2 3 4 5 6 7; do # a long page is read in steps from its top down; each row is kept once it is seen
-    adb exec-out uiautomator dump /dev/tty > "$out/ui-settings-sub.xml" 2>/dev/null || true
+    adb exec-out uiautomator dump /dev/tty > "$out/ui-settings-sub.xml" 2>>"$out/uiautomator-stderr.txt" || true
     for t in "$@"; do case "$found" in *"[$t]"*) ;; *) grep -q "text=\"$t\"" "$out/ui-settings-sub.xml" && found="$found[$t]";; esac; done
     miss=""; for t in "$@"; do case "$found" in *"[$t]"*) ;; *) miss="$miss [$t]";; esac; done
     [ -z "$miss" ] && break
@@ -570,7 +573,7 @@ sub_check() { # $1 category, $2.. texts that must be on the sub-page
   for _ in 1 2 3 4; do adb shell input swipe 540 900 540 1900 300; sleep 1; done
   adb exec-out screencap -p > "$out/native-settings-$(echo "$cat" | tr -c 'A-Za-z\n' '_').png"
   native_tap "Retour"; sleep 2
-  adb exec-out uiautomator dump /dev/tty > "$out/ui-settings-back.xml" 2>/dev/null || true
+  adb exec-out uiautomator dump /dev/tty > "$out/ui-settings-back.xml" 2>>"$out/uiautomator-stderr.txt" || true
   if ! grep -q 'text="Moteur SpotiDuck"' "$out/ui-settings-back.xml"; then settings_failed=1; echo "FAIL: Retour from $cat did not return to Paramètres" >> "$out/result.txt"; fi
 }
 sub_check "À propos" "Version"
@@ -581,28 +584,28 @@ sub_check "Apparence" "Animations"
 sub_check "Lecteur"
 # Diagnostic (temporary, read-only): every watched screen has its retry row; the page lists what each screen really got
 sub_check "Diagnostic" "Relancer : Playlist" "Relancer : File d’attente" "Relancer : Recherche" "Détails techniques"
-adb exec-out uiautomator dump /dev/tty > "$out/ui-settings-root-again.xml" 2>/dev/null || true
+adb exec-out uiautomator dump /dev/tty > "$out/ui-settings-root-again.xml" 2>>"$out/uiautomator-stderr.txt" || true
 echo "settings back to root after sub-pages: $(grep -c 'text="Moteur SpotiDuck"' "$out/ui-settings-root-again.xml")" >> "$out/result.txt"
 native_tap "Retour"; sleep 2
 echo "legacy web listener removed: $(grep -c 'now-playing-widget' melodix-sd129/native/src/com/melodix/nativeui/MelodixNativeUi.java)" >> "$out/result.txt"
 if native_tap "Bibliothèque"; then sleep 8; adb exec-out screencap -p > "$out/native-library.png"; echo "native tab Bibliothèque: url $(tour state | grep -oE '"url":"[^"]*"')" >> "$out/result.txt"; fi
-adb exec-out uiautomator dump /dev/tty > "$out/ui-library-tools.xml" 2>/dev/null || true
+adb exec-out uiautomator dump /dev/tty > "$out/ui-library-tools.xml" 2>>"$out/uiautomator-stderr.txt" || true
 lib_tools=$(grep -oE 'content-desc="(Trier la bibliothèque|Rechercher dans la bibliothèque)"' "$out/ui-library-tools.xml" 2>/dev/null | wc -l | tr -d ' ') # the dump is one line: count matches, not lines
 echo "library search+sort controls: $lib_tools" >> "$out/result.txt"
 [ "$lib_tools" -ge 2 ] || { library_tools_failed=1; echo "FAIL: library search field or sort control missing" >> "$out/result.txt"; }
 if [ "$lib_tools" -ge 1 ] && native_tap "Trier la bibliothèque"; then
-  sleep 1; adb exec-out uiautomator dump /dev/tty > "$out/ui-library-sort-sheet.xml" 2>/dev/null || true
+  sleep 1; adb exec-out uiautomator dump /dev/tty > "$out/ui-library-sort-sheet.xml" 2>>"$out/uiautomator-stderr.txt" || true
   sort_opts=$(grep -oE 'text="(Récent|Alphabétique|Créateur)"' "$out/ui-library-sort-sheet.xml" | wc -l | tr -d ' ')
   echo "library sort sheet options: $sort_opts" >> "$out/result.txt"
   [ "$sort_opts" -ge 3 ] || { library_tools_failed=1; echo "FAIL: library sort sheet does not list its three orders" >> "$out/result.txt"; }
   tap_text "Alphabétique" || true; sleep 1
-  adb exec-out uiautomator dump /dev/tty > "$out/ui-library-sorted.xml" 2>/dev/null || true
+  adb exec-out uiautomator dump /dev/tty > "$out/ui-library-sorted.xml" 2>>"$out/uiautomator-stderr.txt" || true
   echo "library sort after choice: $(grep -oE 'text="Tri : [^"]*"' "$out/ui-library-sorted.xml" | head -1)" >> "$out/result.txt"
   grep -q 'text="Tri : A-Z"' "$out/ui-library-sorted.xml" || { library_tools_failed=1; echo "FAIL: chosen sort order not shown on the chip" >> "$out/result.txt"; }
 fi
 if native_tap "Accueil"; then sleep 8; adb exec-out screencap -p > "$out/native-home-again.png"; echo "native tab Accueil: url $(tour state | grep -oE '"url":"[^"]*"')" >> "$out/result.txt"; fi
 # The detail pages opened above (real albums/playlists) must now appear in the home's own "Consultés récemment" shelf.
-adb exec-out uiautomator dump /dev/tty > "$out/ui-home-viewed.xml" 2>/dev/null || true
+adb exec-out uiautomator dump /dev/tty > "$out/ui-home-viewed.xml" 2>>"$out/uiautomator-stderr.txt" || true
 viewed_hits=$(grep -c 'text="Consultés récemment"' "$out/ui-home-viewed.xml" 2>/dev/null); viewed_hits=${viewed_hits:-0}
 echo "home viewed shelf: $viewed_hits" >> "$out/result.txt"
 [ "$viewed_hits" -ge 1 ] || { home_viewed_failed=1; echo "FAIL: home lacks the Consultés récemment shelf after opening detail pages" >> "$out/result.txt"; }
@@ -611,9 +614,9 @@ echo "home viewed shelf: $viewed_hits" >> "$out/result.txt"
 #   B. MOCK PRESENT : a TEST-ONLY stand-in Platform is injected into the page to check Melodix's OWN wrapper (exact calls, Spotify's
 #                     refusal shown as a refusal, confirmation before a removal, timeout). It proves nothing about Spotify's real API.
 #   C. REAL API     : its signatures and behaviour need a signed-in account: NOT TESTABLE here, reported as such.
-mgmt_rows() { adb exec-out uiautomator dump /dev/tty > "$out/ui-mgmt.xml" 2>/dev/null || true
+mgmt_rows() { adb exec-out uiautomator dump /dev/tty > "$out/ui-mgmt.xml" 2>>"$out/uiautomator-stderr.txt" || true
   grep -oE 'content-desc="(Ajouter à la bibliothèque|Retirer de la bibliothèque|Suivre|Ne plus suivre|Retirer des titres aimés|Ajouter à la file d’attente|Ajouter à une playlist)"' "$out/ui-mgmt.xml" | wc -l | tr -d ' '; }
-press_card() { native_tap "Accueil"; sleep 3; adb exec-out uiautomator dump /dev/tty > "$out/ui-native.xml" 2>/dev/null || true
+press_card() { native_tap "Accueil"; sleep 3; adb exec-out uiautomator dump /dev/tty > "$out/ui-native.xml" 2>>"$out/uiautomator-stderr.txt" || true
   local cb; cb=$(grep -oE 'content-desc="Ouvrir (album|playlist|artiste) [^"]*"[^>]*bounds="\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' "$out/ui-native.xml" \
     | grep -oE '\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' | tr '][,' '  ' | awk '{ cy = ($2 + $4) / 2; if (cy > 300 && cy < 1900) { print; exit } }')
   [ -n "$cb" ] || return 1
@@ -652,7 +655,7 @@ if press_card; then
   mock_install true 'return null'; adb logcat -c
   if press_card; then
     if native_tap "Retirer de la bibliothèque" || native_tap "Ne plus suivre"; then sleep 2; fi
-    adb exec-out uiautomator dump /dev/tty > "$out/ui-mgmt-confirm.xml" 2>/dev/null || true
+    adb exec-out uiautomator dump /dev/tty > "$out/ui-mgmt-confirm.xml" 2>>"$out/uiautomator-stderr.txt" || true
     adb exec-out screencap -p > "$out/native-mgmt-confirm.png"
     grep -qE 'text="(Annuler|ANNULER)"' "$out/ui-mgmt-confirm.xml" || { mgmt_failed=1; echo "FAIL: removal shows no confirmation dialog" >> "$out/result.txt"; }
     tour eval 'JSON.stringify(window.__mc)' | grep -q '"remove"' && { mgmt_failed=1; echo "FAIL: removal executed before the confirmation" >> "$out/result.txt"; }
@@ -678,7 +681,7 @@ echo "player with a REAL track (real title, real duration, real audio): NOT TEST
 # controls and the window.act* commands) is injected, so the NATIVE mini-player and full player are driven through their real code:
 # what they read, what they show and which engine command each control calls. No audio plays; it proves nothing about real playback.
 pbox() { grep -oE "$2[^>]*bounds=\"\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]" "$1" | head -1 | grep -oE '\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' | tr '][,' '  '; }
-pdump() { adb exec-out uiautomator dump /dev/tty > "$out/ui-player.xml" 2>/dev/null || true; }
+pdump() { adb exec-out uiautomator dump /dev/tty > "$out/ui-player.xml" 2>>"$out/uiautomator-stderr.txt" || true; }
 tapbox() { local b q1 q2 q3 q4; b=$(pbox "$out/ui-player.xml" "$1"); [ -n "$b" ] || return 1
   read -r q1 q2 q3 q4 <<< "$b"; adb shell input tap $(( (q1 + q3) / 2 )) $(( (q2 + q4) / 2 )); }
 ptap() { pdump; tapbox "$1"; }
@@ -688,12 +691,24 @@ ptap() { pdump; tapbox "$1"; }
 pdump_until() {
   local i tmp="$out/ui-player.tmp.xml"
   for i in $(seq 1 "${2:-8}"); do
-    adb exec-out uiautomator dump /dev/tty > "$tmp" 2>/dev/null || true
+    adb exec-out uiautomator dump /dev/tty > "$tmp" 2>>"$out/uiautomator-stderr.txt" || true
     if grep -q '</hierarchy>' "$tmp" && grep -qF "$1" "$tmp"; then mv "$tmp" "$out/ui-player.xml"; return 0; fi
     sleep "${3:-2}"
   done
   mv "$tmp" "$out/ui-player.xml"; return 1
 }
+# Waits (bounded, 10 x 2 s) until the Preview activity is the resumed one again, after a restart by the script or the system.
+# It never fails by itself: the checks that follow still report a real failure, and wait_reason says what was seen.
+wait_resumed() {
+  local i
+  for i in $(seq 1 10); do
+    adb shell dumpsys activity activities 2>/dev/null | grep -q 'mResumedActivity.*com.melodix.music.preview' && return 0
+    sleep 2
+  done
+  return 1
+}
+# Is the Preview activity in the foreground? (diagnostic only)
+resumed_state() { if adb shell dumpsys activity activities 2>/dev/null | grep -q 'mResumedActivity.*com.melodix.music.preview'; then echo "oui"; else echo "non"; fi; }
 # What the last screen read showed (a few texts), for the diagnostic when a wait expires.
 screen_read() {
   if ! grep -q '</hierarchy>' "$out/ui-player.xml" 2>/dev/null; then echo "aucun relevé exploitable (erreur ADB ou sortie non XML)"; return; fi
@@ -703,7 +718,7 @@ screen_read() {
 }
 # The message for an expired wait: NOT VERIFIED, with the reason (no usable read, or the text never appeared and what was read).
 wait_reason() {
-  if ! grep -q '</hierarchy>' "$out/ui-player.xml" 2>/dev/null; then echo "NOT VERIFIED, aucun relevé exploitable après 8 tentatives (erreur ADB ou sortie non XML)"
+  if ! grep -q '</hierarchy>' "$out/ui-player.xml" 2>/dev/null; then echo "NOT VERIFIED, aucun relevé exploitable après 8 tentatives (erreur ADB ou sortie non XML ; activité au premier plan : $(resumed_state))"
   else echo "NOT VERIFIED, le texte attendu n'est pas apparu après 8 tentatives (16 s) ; écran lu : $(screen_read)"; fi
 }
 pcalls() { tour eval 'JSON.stringify(window.__mp.calls)'; }
@@ -712,10 +727,16 @@ pfail() { player_failed=1; echo "FAIL: player (MOCK engine): $*" >> "$out/result
 MOCK_PLAYER='(()=>{const d=(k)=>Object.defineProperty(window,k,{configurable:true,get:()=>window.__mp[k],set:()=>{}});window.__mp={track:"Mock Track",artist:"Mock Artist",cover:"",playing:true,calls:[]};["track","artist","cover","playing"].forEach(d);const box=document.createElement("div");box.id="__mockplayer";box.innerHTML="<div data-testid=\"playback-progressbar\"><input type=\"range\" value=\"60000\" max=\"200000\"></div><button data-testid=\"control-button-shuffle\" aria-checked=\"false\"></button><button data-testid=\"control-button-repeat\" aria-checked=\"false\"></button><div data-testid=\"now-playing-widget\"><div></div><div><button aria-checked=\"false\"></button></div></div>";document.body.prepend(box);const q=(s)=>document.querySelector(s);const rec=(c)=>window.__mp.calls.push(c);window.actPlayPause=()=>{rec("playpause");window.__mp.playing=!window.__mp.playing};window.actSkipForward=()=>rec("next");window.actSkipBack=()=>rec("prev");window.actSeek=(p)=>{rec("seek:"+Math.round(p));q("input[type=range]").setAttribute("value",String(p))};window.actShuffle=()=>{rec("shuffle");const b=q("[data-testid=control-button-shuffle]");b.setAttribute("aria-checked",b.getAttribute("aria-checked")==="true"?"false":"true")};window.actRepeat=()=>{rec("repeat");const b=q("[data-testid=control-button-repeat]");const v=b.getAttribute("aria-checked");b.setAttribute("aria-checked",v==="false"?"true":v==="true"?"mixed":"false")};window.actAddToFav=()=>{rec("fav");const b=q("[data-testid=now-playing-widget] > div:last-child > button");b.setAttribute("aria-checked",b.getAttribute("aria-checked")==="true"?"false":"true")};return 1})()'
 dismiss_anr
 tour eval "$MOCK_PLAYER" > "$out/mock-player-install.txt"; sleep 4
+wait_resumed || echo "info: activity not resumed after 20 s (diagnostic, the checks below still decide)" >> "$out/result.txt"
 if pdump_until 'text="Mock Track"' 8 2; then
   grep -q 'text="Mock Artist"' "$out/ui-player.xml" || pfail "the mini-player does not show the title and artist the engine reports"
 else pfail "the mini-player does not show the title and artist the engine reports: $(wait_reason)"; fi
 adb exec-out screencap -p > "$out/native-player-mock-mini.png"
+# The WebView is hidden under the native layer: the engine's state must still reach the native mini-player (new title, MOCK engine).
+tour eval 'window.__mp.track="Titre de contrôle";1' > /dev/null; sleep 3
+if pdump_until 'text="Titre de contrôle"' 6 2; then echo "mini-player follows the engine's track while the WebView is hidden: yes (MOCK)" >> "$out/result.txt"
+else pfail "the native mini-player does not follow the engine's track while the WebView is hidden: $(wait_reason)"; fi
+tour eval 'window.__mp.track="Mock Track";1' > /dev/null; sleep 2
 # Play/pause from the mini-player: the engine command is called, and the button follows the engine's new state.
 if pdump_until 'content-desc="Pause"' 8 2 && tapbox 'content-desc="Pause"'; then sleep 3; pdump
   pcalls | grep -q '"playpause"' || pfail "mini play/pause did not call actPlayPause"
@@ -935,7 +956,7 @@ if native_tap "Paramètres"; then sleep 5; adb exec-out screencap -p > "$out/nat
   echo "native gear: $(adb shell dumpsys activity activities | grep -m1 -oE 'topResumedActivity[^}]*|mResumedActivity[^}]*')" >> "$out/result.txt"; fi
 # ---- Native layer vs web layer: is the SpotiDuck WebView really hidden on native screens? (claude/native-ui)
 # The dump must show the native layer and must NOT show the Spotify web nav; the WebView container must be GONE.
-adb exec-out uiautomator dump /dev/tty > "$out/ui-native-visibility.xml" 2>/dev/null || true
+adb exec-out uiautomator dump /dev/tty > "$out/ui-native-visibility.xml" 2>>"$out/uiautomator-stderr.txt" || true
 echo "native layer present (tabs Accueil/Rechercher): $(grep -c 'text="Accueil"' "$out/ui-native-visibility.xml")/$(grep -c 'text="Rechercher"' "$out/ui-native-visibility.xml")" >> "$out/result.txt"
 # Empty-screen guard: the native Home must show real content (section titles or the greeting), not a blank layer.
 echo "native home has content: $(grep -cE 'text=\"(Bon|Bonjour|Bonsoir)|Trending|Popular|Se connecter' "$out/ui-native-visibility.xml")" >> "$out/result.txt"
@@ -946,7 +967,7 @@ orient_failed=0
 orient_fail() { orient_failed=1; echo "FAIL: orientation/lifecycle: $*" >> "$out/result.txt"; }
 native_here() { # the native layer is on screen (its bottom tabs, and no Spotify web nav) and the Preview is the resumed activity.
   # The native root is a view tag (setTag), which uiautomator does not export: the tabs are the readable marker.
-  adb exec-out uiautomator dump /dev/tty > "$1" 2>/dev/null || true
+  adb exec-out uiautomator dump /dev/tty > "$1" 2>>"$out/uiautomator-stderr.txt" || true
   [ "$(grep -c 'text="Accueil"' "$1")" -ge 1 ] && [ "$(grep -c 'text="Rechercher"' "$1")" -ge 1 ] && [ "$(grep -c 'global-nav-bar\|Skip to main content' "$1")" -eq 0 ] \
     && adb shell dumpsys activity activities | grep -m1 -oE 'topResumedActivity[^}]*|mResumedActivity[^}]*' | grep -q "$pkg"
 }
@@ -977,13 +998,13 @@ adb shell log -t melodix-smoke "EXPECTED_STOP $pkg"
 adb shell am force-stop $pkg; sleep 2
 adb logcat -c
 adb shell am start -W -n "$pkg/com.melodix.music.MainActivity" --es melodix_test_home stall > "$out/am-start-stall.txt"; sleep 35
-adb exec-out uiautomator dump /dev/tty > "$out/ui-home-stalled.xml" 2>/dev/null || true
+adb exec-out uiautomator dump /dev/tty > "$out/ui-home-stalled.xml" 2>>"$out/uiautomator-stderr.txt" || true
 adb exec-out screencap -p > "$out/native-home-stalled.png"
 grep -q 'toujours pas charg' "$out/ui-home-stalled.xml" || stall_fail "the stalled message is not shown after 25 s"
 rb=$(pbox "$out/ui-home-stalled.xml" 'text="Réessayer"')
 if [ -n "$rb" ]; then read -r r1 r2 r3 r4 <<< "$rb"; adb shell input tap $(( (r1 + r3) / 2 )) $(( (r2 + r4) / 2 )); sleep 4
   adb logcat -d -s MelodixNativeUi:I | grep -q 'toast Accueil relancé' || stall_fail "tapping Réessayer did not run the retry (no toast in the log)"
-  adb exec-out uiautomator dump /dev/tty > "$out/ui-home-stalled-retry.xml" 2>/dev/null || true
+  adb exec-out uiautomator dump /dev/tty > "$out/ui-home-stalled-retry.xml" 2>>"$out/uiautomator-stderr.txt" || true
   adb exec-out screencap -p > "$out/native-home-stalled-retry.png"
   grep -q 'text="Réessayer"' "$out/ui-home-stalled-retry.xml" || stall_fail "after the retry the stalled state is not shown (button gone)"
 else stall_fail "no Réessayer button in the stalled home"; fi
@@ -1007,7 +1028,7 @@ layout_pass() { # $1 = label of the screen configuration
     adb shell am force-stop $pkg; sleep 2
     adb shell am start -W -n "$pkg/com.melodix.music.MainActivity" --es melodix_layout_check $pane > /dev/null; sleep 14
     adb exec-out screencap -p > "$out/native-layout-$lab-$pane.png"
-    adb exec-out uiautomator dump /dev/tty > "$out/ui-native-layout-$lab-$pane.xml" 2>/dev/null || true
+    adb exec-out uiautomator dump /dev/tty > "$out/ui-native-layout-$lab-$pane.xml" 2>>"$out/uiautomator-stderr.txt" || true
   done
   lf="$out/ui-native-layout-$lab-full.xml"; lm="$out/ui-native-layout-$lab-mini.xml"
   chev=$(bounds_of "$lf" 'content-desc="Réduire le lecteur"'); play=$(bounds_of "$lf" 'content-desc="Lecture"')
@@ -1048,7 +1069,7 @@ adb shell wm size reset; adb shell wm density reset; sleep 4
 # Branding as the system itself shows it: the app info page draws the real adaptive icon (with the launcher mask) and the label.
 adb shell am start -a android.settings.APPLICATION_DETAILS_SETTINGS -d "package:$pkg" > /dev/null 2>&1; sleep 5
 adb exec-out screencap -p > "$out/branding-appinfo.png"
-adb exec-out uiautomator dump /dev/tty > "$out/ui-branding-appinfo.xml" 2>/dev/null || true
+adb exec-out uiautomator dump /dev/tty > "$out/ui-branding-appinfo.xml" 2>>"$out/uiautomator-stderr.txt" || true
 label_hits=$(grep -c 'text="Melodix Preview"' "$out/ui-branding-appinfo.xml"); duck_hits=$(grep -ci 'spotiduck' "$out/ui-branding-appinfo.xml")
 echo "branding app info: label 'Melodix Preview' shown=$label_hits SpotiDuck text=$duck_hits" >> "$out/result.txt"
 if [ "$label_hits" -lt 1 ] || [ "$duck_hits" -gt 0 ]; then branding_failed=1; echo "FAIL: the system shows a wrong app name (expected Melodix Preview, no SpotiDuck)" >> "$out/result.txt"; fi
