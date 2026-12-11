@@ -2536,7 +2536,7 @@ public final class MelodixNativeUi {
             + "var rows=document.querySelectorAll('[data-testid=tracklist-row]');"
             + "var sc=null;if(rows.length){var el=rows[0].parentElement;while(el&&el!==document.body){if(el.scrollHeight>el.clientHeight+20&&/(auto|scroll)/.test(getComputedStyle(el).overflowY)){sc=el;break;}el=el.parentElement;}}"
             + "if(!sc)sc=document.scrollingElement||document.documentElement;"
-            + "if(!w.__mlStarted){w.__mlStarted=1;w.__mlOrder=[];w.__mlMap={};sc.scrollTop=0;}"
+            + "if(w.__mlPath!==location.pathname||!w.__mlStarted){w.__mlPath=location.pathname;w.__mlStarted=1;w.__mlOrder=[];w.__mlMap={};sc.scrollTop=0;}"
             + "rows=document.querySelectorAll('[data-testid=tracklist-row]');"
             + "for(var i=0;i<rows.length;i++){var L=(rows[i].innerText||'').split('\\n').map(function(x){return x.trim()}).filter(function(x){return x&&x!=='E'&&!/^\\d+$/.test(x)&&!/^\\d+:\\d\\d$/.test(x)});"
             + "if(!L.length)continue;var t=L[0],u=L[1]||'';var key=t+'|'+u;"
@@ -2898,7 +2898,7 @@ public final class MelodixNativeUi {
         String dscreen = diagScreenOf(href);
         if (!dscreen.isEmpty()) { diagStart(dscreen); diagHrefs.put(dscreen, href); diag(dscreen, "en cours", 0, "page Spotify " + href.split("\\?")[0] + " (WebView)", "", "chargement en cours : 0 s", ""); }
         setWebPrerender(true);
-        js("window.__mlRows=null", null);
+        js("window.__mlStarted=0", null);
         detailFromSearch = TAB_SEARCH.equals(tab) && searchPane.getVisibility() == View.VISIBLE;
         detailFromHome = TAB_HOME.equals(tab) && pageArea.getVisibility() == View.VISIBLE;
         pageArea.setVisibility(View.GONE);
