@@ -679,31 +679,57 @@ echo "player with a REAL track (real title, real duration, real audio): NOT TEST
 # what they read, what they show and which engine command each control calls. No audio plays; it proves nothing about real playback.
 pbox() { grep -oE "$2[^>]*bounds=\"\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]" "$1" | head -1 | grep -oE '\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' | tr '][,' '  '; }
 pdump() { adb exec-out uiautomator dump /dev/tty > "$out/ui-player.xml" 2>/dev/null || true; }
-ptap() { pdump; local b q1 q2 q3 q4; b=$(pbox "$out/ui-player.xml" "$1"); [ -n "$b" ] || return 1
+tapbox() { local b q1 q2 q3 q4; b=$(pbox "$out/ui-player.xml" "$1"); [ -n "$b" ] || return 1
   read -r q1 q2 q3 q4 <<< "$b"; adb shell input tap $(( (q1 + q3) / 2 )) $(( (q2 + q4) / 2 )); }
+ptap() { pdump; tapbox "$1"; }
+# Waits (bounded) until a dump shows the text $1 (fixed string), $2 tries, $3 seconds apart. Each dump goes to a temporary file;
+# only a dump that shows $1 is kept as ui-player.xml. After the last try the last dump is kept too, and the function returns 1,
+# so a check can say "not visible after N tries" instead of reading a screen from a transition.
+pdump_until() {
+  local i tmp="$out/ui-player.tmp.xml"
+  for i in $(seq 1 "${2:-8}"); do
+    adb exec-out uiautomator dump /dev/tty > "$tmp" 2>/dev/null || true
+    if grep -q '</hierarchy>' "$tmp" && grep -qF "$1" "$tmp"; then mv "$tmp" "$out/ui-player.xml"; return 0; fi
+    sleep "${3:-2}"
+  done
+  mv "$tmp" "$out/ui-player.xml"; return 1
+}
+# What the last screen read showed (a few texts), for the diagnostic when a wait expires.
+screen_read() {
+  if ! grep -q '</hierarchy>' "$out/ui-player.xml" 2>/dev/null; then echo "aucun relevé exploitable (erreur ADB ou sortie non XML)"; return; fi
+  local t; t=$(grep -o 'text="[^"]\+"' "$out/ui-player.xml" | head -6 | tr '\n' ' ')
+  [ -n "$t" ] || t="aucun texte à l’écran"
+  echo "$t"
+}
+# The message for an expired wait: NOT VERIFIED, with the reason (no usable read, or the text never appeared and what was read).
+wait_reason() {
+  if ! grep -q '</hierarchy>' "$out/ui-player.xml" 2>/dev/null; then echo "NOT VERIFIED, aucun relevé exploitable après 8 tentatives (erreur ADB ou sortie non XML)"
+  else echo "NOT VERIFIED, le texte attendu n'est pas apparu après 8 tentatives (16 s) ; écran lu : $(screen_read)"; fi
+}
 pcalls() { tour eval 'JSON.stringify(window.__mp.calls)'; }
 player_failed=0
 pfail() { player_failed=1; echo "FAIL: player (MOCK engine): $*" >> "$out/result.txt"; }
 MOCK_PLAYER='(()=>{const d=(k)=>Object.defineProperty(window,k,{configurable:true,get:()=>window.__mp[k],set:()=>{}});window.__mp={track:"Mock Track",artist:"Mock Artist",cover:"",playing:true,calls:[]};["track","artist","cover","playing"].forEach(d);const box=document.createElement("div");box.id="__mockplayer";box.innerHTML="<div data-testid=\"playback-progressbar\"><input type=\"range\" value=\"60000\" max=\"200000\"></div><button data-testid=\"control-button-shuffle\" aria-checked=\"false\"></button><button data-testid=\"control-button-repeat\" aria-checked=\"false\"></button><div data-testid=\"now-playing-widget\"><div></div><div><button aria-checked=\"false\"></button></div></div>";document.body.prepend(box);const q=(s)=>document.querySelector(s);const rec=(c)=>window.__mp.calls.push(c);window.actPlayPause=()=>{rec("playpause");window.__mp.playing=!window.__mp.playing};window.actSkipForward=()=>rec("next");window.actSkipBack=()=>rec("prev");window.actSeek=(p)=>{rec("seek:"+Math.round(p));q("input[type=range]").setAttribute("value",String(p))};window.actShuffle=()=>{rec("shuffle");const b=q("[data-testid=control-button-shuffle]");b.setAttribute("aria-checked",b.getAttribute("aria-checked")==="true"?"false":"true")};window.actRepeat=()=>{rec("repeat");const b=q("[data-testid=control-button-repeat]");const v=b.getAttribute("aria-checked");b.setAttribute("aria-checked",v==="false"?"true":v==="true"?"mixed":"false")};window.actAddToFav=()=>{rec("fav");const b=q("[data-testid=now-playing-widget] > div:last-child > button");b.setAttribute("aria-checked",b.getAttribute("aria-checked")==="true"?"false":"true")};return 1})()'
 dismiss_anr
 tour eval "$MOCK_PLAYER" > "$out/mock-player-install.txt"; sleep 4
-pdump
-grep -q 'text="Mock Track"' "$out/ui-player.xml" && grep -q 'text="Mock Artist"' "$out/ui-player.xml" || pfail "the mini-player does not show the title and artist the engine reports"
+if pdump_until 'text="Mock Track"' 8 2; then
+  grep -q 'text="Mock Artist"' "$out/ui-player.xml" || pfail "the mini-player does not show the title and artist the engine reports"
+else pfail "the mini-player does not show the title and artist the engine reports: $(wait_reason)"; fi
 adb exec-out screencap -p > "$out/native-player-mock-mini.png"
 # Play/pause from the mini-player: the engine command is called, and the button follows the engine's new state.
-if ptap 'content-desc="Pause"'; then sleep 3; pdump
+if pdump_until 'content-desc="Pause"' 8 2 && tapbox 'content-desc="Pause"'; then sleep 3; pdump
   pcalls | grep -q '"playpause"' || pfail "mini play/pause did not call actPlayPause"
   adb logcat -d -s MelodixNativeUi:I | grep -q 'press play shown=' || pfail "the mini play/pause press was not shown at once (no press log)"
   grep -q 'content-desc="Lecture"' "$out/ui-player.xml" || pfail "the mini-player button did not follow the engine's paused state"
-else pfail "no Pause button on the mini-player while the engine reports playing"; fi
+else pfail "no Pause button on the mini-player while the engine reports playing: $(wait_reason)"; fi
 # A title and an artist too long for the card: the text stays inside its column, never under the heart / play / next buttons.
-tour eval 'window.__mp.track="A very long track title that certainly does not fit on one line of the mini-player";window.__mp.artist="An artist with a very long name, a first featuring and a second featuring";1' > /dev/null; sleep 3; pdump
+tour eval 'window.__mp.track="A very long track title that certainly does not fit on one line of the mini-player";window.__mp.artist="An artist with a very long name, a first featuring and a second featuring";1' > /dev/null; sleep 3; long_ok=1; pdump_until 'text="A very long track title' 8 2 || { long_ok=0; pfail "the long title check: $(wait_reason)"; }
 adb exec-out screencap -p > "$out/native-player-mock-mini-long.png"
 tb=$(pbox "$out/ui-player.xml" 'text="A very long track title[^"]*"'); hb=$(pbox "$out/ui-player.xml" 'content-desc="J’aime"')
-if [ -n "$tb" ] && [ -n "$hb" ]; then read -r t1 t2 t3 t4 <<< "$tb"; read -r h1 h2 h3 h4 <<< "$hb"
+if [ "$long_ok" = 1 ] && [ -n "$tb" ] && [ -n "$hb" ]; then read -r t1 t2 t3 t4 <<< "$tb"; read -r h1 h2 h3 h4 <<< "$hb"
   echo "player mock: long title spans x=$t1..$t3, the heart starts at x=$h1" >> "$out/result.txt"
   [ "$t3" -le "$h1" ] || pfail "a long title runs under the mini-player buttons (title ends at $t3, the heart starts at $h1)"
-else pfail "the long title or the mini heart was not found"; fi
+else [ "$long_ok" = 1 ] && pfail "the long title or the mini heart was not found"; fi
 tour eval 'window.__mp.track="Mock Track";window.__mp.artist="Mock Artist";1' > /dev/null; sleep 3
 # Open the full player from the mini-player, then each control.
 if ptap 'text="Mock Track"'; then sleep 3; pdump; adb exec-out screencap -p > "$out/native-player-mock-full.png"
