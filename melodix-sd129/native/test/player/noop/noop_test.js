@@ -12,7 +12,7 @@ const vm = require('vm');
 const { chromium } = require('playwright');
 
 const NATIVE = path.join(__dirname, '..', '..', '..');
-const PATCH = path.join(NATIVE, 'patches', 'player', 'act-precondition.diff');
+const PATCH = process.env.PATCH || path.join(NATIVE, 'patches', 'player', 'act-precondition.diff');
 const FIXTURE = 'file://' + path.join(__dirname, '..', 'fixture.html');
 
 const TARGET = {};
@@ -131,7 +131,8 @@ async function actWithRetry(page, name) {
   // Variante sans ce repli : doit renvoyer "noop" sans effet. Ne modifie pas le patch, c'est une mesure.
   {
     const full = TARGET.actShuffle;
-    const noPositional = full.slice(0, full.indexOf('||(function(){'));
+    const cut = full.indexOf('||(function(){');
+    const noPositional = cut < 0 ? full : full.slice(0, cut); // strict patch: nothing to cut
     const src = `(function(){if(typeof window.actShuffle!=="function")return "missing";if(!(${noPositional}))return "noop";window.actShuffle();return "ok";})()`;
     const page = await fresh(browser);
     await gap(page, 'shuffle', 0);
@@ -140,6 +141,19 @@ async function actWithRetry(page, name) {
     check(rv === 'noop' && b === await state(page), `(d) shuffle absent, variante sans repli positionnel: "${rv}" sans effet`);
     const rp = await page.evaluate(wrapper('actShuffle', CALL.actShuffle));
     check(rp === 'noop', `(d) shuffle absent, patch actuel (repli positionnel): "${rp}" attendu noop`);
+    await page.close();
+  }
+
+  // (e) Regression guard: the engine's shuffle uses Melodix.Platform.PlayerAPI when it exists, WITHOUT the DOM button.
+  // A guard that requires the button would block a working command. With PlayerAPI present and the button gone: "ok".
+  {
+    const page = await fresh(browser);
+    await gap(page, 'shuffle', 0);
+    await page.evaluate(() => { window.__toggled = 0; window.Melodix = { Platform: { PlayerAPI: { toggleShuffle() { window.__toggled++; } } } }; });
+    const r = await page.evaluate(wrapper('actShuffle', CALL.actShuffle));
+    const t = await page.evaluate(() => window.__toggled);
+    // The guard must let the command through ("ok"); the fixture's own actShuffle does not call PlayerAPI, so only the guard result is asserted.
+    check(r === 'ok', `(e) shuffle absent mais Platform.PlayerAPI present: la garde laisse passer ("${r}", attendu ok)`);
     await page.close();
   }
 

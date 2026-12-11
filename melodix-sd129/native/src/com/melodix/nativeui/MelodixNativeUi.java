@@ -3316,15 +3316,28 @@ public final class MelodixNativeUi {
 
     private static final java.util.regex.Pattern ACT_NAME = java.util.regex.Pattern.compile("window\\.(act\\w+)");
 
+    /** The DOM target SpotiDuck's own command uses (same selectors, no positional fallback). When it is absent the command
+     *  would do nothing, so act() returns "noop" instead of a false "ok". */
+    private static final java.util.Map<String, String> ACT_TARGET = new java.util.HashMap<String, String>();
+    static {
+        ACT_TARGET.put("actPlayPause", "document.querySelector('button[data-testid=\"control-button-playpause\"]')||window.pBtn");
+        ACT_TARGET.put("actShuffle", "window.Melodix&&window.Melodix.Platform&&window.Melodix.Platform.PlayerAPI||document.querySelector('button[data-testid=\"control-button-shuffle\"]')||document.querySelector('button[data-testid*=\"shuffle\"]')||document.querySelector('button[aria-label*=\"shuffle\" i]')");
+        ACT_TARGET.put("actRepeat", "window.Melodix&&window.Melodix.Platform&&window.Melodix.Platform.PlayerAPI||document.querySelector('button[data-testid=control-button-repeat]')");
+        ACT_TARGET.put("actAddToFav", "document.querySelector('div[data-testid=now-playing-widget]>div:last-child>button')");
+        ACT_TARGET.put("actSeek", "document.querySelector('div[data-testid=playback-progressbar] input[type=range]')");
+    }
+
     /** An engine command, then a fresh read of the player a moment later: the shown state follows at once, not at the next second.
      *  The engine's function must exist: when it does not, the command did not run and the optimistic display is put back to what
      *  the engine reports (no silent failure). The command text itself is unchanged. */
     private void act(final String call) {
         java.util.regex.Matcher m = ACT_NAME.matcher(call);
         final String name = m.find() ? m.group(1) : "";
-        js("(function(){if(typeof window." + name + "!==\"function\")return \"missing\";" + call + ";return \"ok\";})()", new ValueCallback<String>() {
+        String target = ACT_TARGET.get(name);
+        String guard = target == null ? "" : "if(!(" + target + "))return \"noop\";";
+        js("(function(){if(typeof window." + name + "!==\"function\")return \"missing\";" + guard + call + ";return \"ok\";})()", new ValueCallback<String>() {
             @Override public void onReceiveValue(String v) {
-                if (v != null && v.contains("\"ok\"")) return;
+                if (v != null && v.contains("\"ok\"")) return;  // "noop" and "missing" both mean: not run
                 holdPlay = 0; holdFav = 0; holdShuffle = 0; holdRepeat = 0; // the optimistic display is dropped
                 toast("Commande non exécutée par Spotify" + (name.isEmpty() ? "" : " (" + name + ")"));
                 js(STATE_JS, new ValueCallback<String>() { @Override public void onReceiveValue(String sv) {
