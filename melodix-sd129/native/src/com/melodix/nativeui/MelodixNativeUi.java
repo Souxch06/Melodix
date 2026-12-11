@@ -1605,7 +1605,7 @@ public final class MelodixNativeUi {
         controls.setGravity(Gravity.CENTER);
         controls.setPadding(0, dp(16), 0, dp(24));
         fullShuffle = new ToolIcon(activity, "shuffle");
-        fullShuffle.setScale(0.6f); // 24 dp glyph in its 40 dp target
+        fullShuffle.setScale(0.8f); // about 22 dp wide: shuffle is drawn wider than tall, so it needs a larger scale
         fullShuffle.setContentDescription("Al\u00e9atoire");
         fullShuffle.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { toggleShuffle(v); } });
         NextIcon prev = new NextIcon(activity);
@@ -1626,7 +1626,7 @@ public final class MelodixNativeUi {
         next.setClickable(true);
         next.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { act("window.actSkipForward&&window.actSkipForward()"); } });
         fullRepeat = new ToolIcon(activity, "repeat");
-        fullRepeat.setScale(0.6f);
+        fullRepeat.setScale(0.63f); // about 22 dp wide, like shuffle
         fullRepeat.setContentDescription("R\u00e9p\u00e9ter");
         fullRepeat.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { toggleRepeat(v); } });
         for (View c : new View[] { fullShuffle, prev, fullPlay, next, fullRepeat, fullHeart, miniHeart, miniPlay }) pressFx(c);
