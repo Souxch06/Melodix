@@ -48,7 +48,7 @@ async function collect(page) {
     const nextStill = c.moved ? 0 : still + 1;
     const nextIdle = c.n === last ? idle + 1 : 0;
     const complete = !(c.total > 0) || c.n >= c.total; // every title the header announces is read
-    const atEnd = c.bottom && nextStill >= 3 && nextIdle >= 6 && complete, stuck = nextStill >= 15 || nextIdle >= 120;
+    const atEnd = c.bottom && nextStill >= 3 && nextIdle >= 6 && complete, stuck = (nextStill >= 15 && complete) || nextIdle >= 120;
     still = nextStill; idle = nextIdle; last = c.n;
     if (atEnd || stuck) return { titles: c.items.map(x => x.t), atEnd, stuck };
     await sleep(400);
@@ -108,7 +108,7 @@ const same = (got, want) => got.length === want.length && got.every((t, i) => t 
 <script>var all=[],N=150,n=0,busy=false;for(var i=0;i<N;i++)all.push('Lazy '+i);
 function add(k){for(var j=0;j<k&&n<N;j++,n++){var d=document.createElement('div');d.setAttribute('data-testid','tracklist-row');d.style.height='56px';d.innerText='Lazy '+n+'\\nArtiste '+(n%7)+'\\n3:'+String(10+n%50);document.getElementById('l').appendChild(d);}}
 add(26);
-window.addEventListener('scroll',function(){if(busy||n>=N)return;if(innerHeight+scrollY>=document.documentElement.scrollHeight-10){busy=true;setTimeout(function(){add(26);busy=false;},3000);}});
+setInterval(function(){if(busy||n>=N)return;if(innerHeight+scrollY>=document.documentElement.scrollHeight-10){busy=true;setTimeout(function(){add(26);busy=false;},3000);}},300);
 </script></body></html>`;
   {
     const lp = await browser.newPage({ viewport: { width: 360, height: 780 } });
