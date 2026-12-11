@@ -2493,9 +2493,9 @@ public final class MelodixNativeUi {
             + "var sc=null;if(rows.length){var el=rows[0].parentElement;while(el&&el!==document.body){if(el.scrollHeight>el.clientHeight+20&&/(auto|scroll)/.test(getComputedStyle(el).overflowY)){sc=el;break;}el=el.parentElement;}}"
             + "if(!sc)sc=document.scrollingElement||document.documentElement;"
             + "var before=sc.scrollTop;sc.scrollTop=before+Math.max(200,Math.floor(sc.clientHeight*0.8));"
-            + "var bottom=sc.scrollTop<=before||sc.scrollTop+sc.clientHeight>=sc.scrollHeight-4;"
+            + "var moved=sc.scrollTop>before;var bottom=sc.scrollTop+sc.clientHeight>=sc.scrollHeight-4;"
             + "var items=Object.keys(w.__mlRows).map(function(k){return parseInt(k,10)}).sort(function(a,b){return a-b}).map(function(k){return w.__mlRows[k]});"
-            + "return JSON.stringify({n:items.length,bottom:bottom,items:items});})()";
+            + "return JSON.stringify({n:items.length,bottom:bottom,moved:moved,items:items});})()";
 
     private static final String ROW_PLAY_JS = "(function(h){var a=document.querySelector('main a[href^=\"'+h+'\"]');if(!a)return 'norow';"
             + "var r=a.closest('[data-testid=tracklist-row]')||a.closest('[role=row]');if(!r)return 'norow';"
@@ -2518,9 +2518,15 @@ public final class MelodixNativeUi {
             JSONArray items = c.optJSONArray("items");
             int n = c.optInt("n", 0);
             if (items != null && n > 0 && n != lastN) renderDetail(base, items);
-            int nextStill = n == lastN ? still + 1 : 0;
-            boolean done = (c.optBoolean("bottom") && nextStill >= 2) || nextStill >= 6 || tries >= 120;
-            if (!done) main.postDelayed(new Runnable() { @Override public void run() { collectTracks(tok, href, tries + 1, n, nextStill); } }, 400);
+            int nextStill = c.optBoolean("moved") ? 0 : still + 1;
+            boolean atEnd = c.optBoolean("bottom") && nextStill >= 2;
+            boolean stuck = nextStill >= 15 || tries >= 300;
+            if (atEnd || stuck) {
+                diag(diagScreenOf(href), "ok", n, "page Spotify " + href.split("\\?")[0] + " (WebView)", "",
+                        atEnd ? "liste lue jusqu’au bout : " + n + " titres" : "lecture arrêtée avant la fin (" + n + " titres lus) : la liste ne défile plus", "");
+                return;
+            }
+            main.postDelayed(new Runnable() { @Override public void run() { collectTracks(tok, href, tries + 1, n, nextStill); } }, 400);
         } });
     }
 
