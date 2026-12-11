@@ -1761,6 +1761,12 @@ public final class MelodixNativeUi {
             + "playing:window.playing===true,pos:r?+r.getAttribute('value')||0:0,dur:r?+r.getAttribute('max')||0:0,"
             + "shuffle:!!sh&&sh.getAttribute('aria-checked')==='true',repeat:rc==='mixed'?2:rc==='true'?1:0,fav:fc==='true'});})()";
 
+    /** One step of the home scroll: the largest scrollable block in <main> (else the page) moves down by most of a screen. */
+    private static final String HOME_SCROLL_JS = "(function(){var sc=null;var all=document.querySelectorAll('main *');"
+            + "for(var i=0;i<all.length;i++){var el=all[i];if(el.scrollHeight>el.clientHeight+40&&/(auto|scroll)/.test(getComputedStyle(el).overflowY)){if(!sc||el.scrollHeight>sc.scrollHeight)sc=el;}}"
+            + "if(!sc)sc=document.scrollingElement||document.documentElement;var before=sc.scrollTop;sc.scrollTop=before+Math.max(200,Math.floor(sc.clientHeight*0.8));"
+            + "return JSON.stringify({moved:sc.scrollTop>before,bottom:sc.scrollTop+sc.clientHeight>=sc.scrollHeight-4});})()";
+
     private static final String HOME_JS = "(function(){"
             + "function xt(e){var t=e.innerText,b=e.querySelector('[aria-label=\"Explicit\"],[aria-label=\"Explicite\"],[title=\"Explicit\"],[title=\"Explicite\"]');if(!b)return t;var x=(b.textContent||'').trim(),L=t.split('\\n');if(!x)return t;for(var i=1;i<L.length;i++){var y=L[i].trim();if(y.indexOf(x)===0&&y.length>x.length){L[i]=y.slice(x.length).trim();break;}}return L.join('\\n');}"
             + "var seen={},sh=[],tt={};"
@@ -3423,11 +3429,65 @@ public final class MelodixNativeUi {
                         }
                         // A read without sections does not replace the home already shown while a cache exists.
                         if (live || uiCache().getString("home", null) == null) { lastHome = v; renderHome(d); }
+                        if (live && !homeScanStarted && d != null) { homeScanStarted = true; startHomeScan(d); }
                     }
                 }
             });
         }
         main.postDelayed(new Runnable() { @Override public void run() { tick(); } }, 1000);
+    }
+
+    private boolean homeScanStarted;
+    private int homeScanTok;
+
+    /** Reads the whole home by scrolling it, like a playlist: sections are merged by title, so none is shown twice. */
+    private void startHomeScan(JSONObject first) {
+        final java.util.LinkedHashMap<String, JSONObject> seen = new java.util.LinkedHashMap<String, JSONObject>();
+        JSONArray sh = first.optJSONArray("shelves");
+        if (sh != null) for (int i = 0; i < sh.length(); i++) { JSONObject o = sh.optJSONObject(i); if (o != null) seen.put(o.optString("t") + "#" + i, o); }
+        final int tok = ++homeScanTok;
+        scanHome(tok, 0, -1, 0, seen, first);
+    }
+
+    private void scanHome(final int tok, final int tries, final int lastN, final int still, final java.util.LinkedHashMap<String, JSONObject> seen, final JSONObject base) {
+        if (tok != homeScanTok) return;
+        js(HOME_SCROLL_JS, new ValueCallback<String>() { @Override public void onReceiveValue(String v) {
+            if (tok != homeScanTok) return;
+            JSONObject c = parse(v);
+            final int nextStill = c != null && c.optBoolean("moved") ? 0 : still + 1;
+            main.postDelayed(new Runnable() { @Override public void run() {
+                if (tok != homeScanTok) return;
+                js(HOME_JS, new ValueCallback<String>() { @Override public void onReceiveValue(String rv) {
+                    if (tok != homeScanTok) return;
+                    JSONObject d = parse(rv);
+                    JSONArray sh = d == null ? null : d.optJSONArray("shelves");
+                    if (sh != null) for (int i = 0; i < sh.length(); i++) {
+                        JSONObject o = sh.optJSONObject(i); if (o == null) continue;
+                        boolean dup = false; // one section per title: a section read again while scrolling is not added twice
+                        for (JSONObject kept : seen.values()) if (o.optString("t").equals(kept.optString("t"))) { dup = true; break; }
+                        if (!dup) seen.put(o.optString("t") + "#" + seen.size(), o);
+                    }
+                    int n = seen.size();
+                    if (n != lastN) {
+                        try {
+                            JSONObject merged = new JSONObject(base.toString());
+                            JSONArray all = new JSONArray();
+                            for (JSONObject o : seen.values()) all.put(o);
+                            merged.put("shelves", all);
+                            renderHome(merged);
+                        } catch (Exception ignored) { }
+                    }
+                    boolean atEnd = c != null && c.optBoolean("bottom") && nextStill >= 3;
+                    boolean stuck = nextStill >= 15 || tries >= 60;
+                    if (atEnd || stuck) {
+                        diag("Accueil", "ok", n, "page Spotify / (WebView, lecture par défilement)", "",
+                                atEnd ? "lecture jusqu’en bas de page : " + n + " sections" : "lecture arrêtée avant la fin (" + n + " sections) : la page ne défile plus", "");
+                        return;
+                    }
+                    scanHome(tok, tries + 1, n, nextStill, seen, base);
+                } });
+            } }, 400);
+        } });
     }
 
     private static JSONObject parse(String v) {
