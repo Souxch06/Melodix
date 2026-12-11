@@ -1504,6 +1504,7 @@ public final class MelodixNativeUi {
         LinearLayout header = new LinearLayout(activity);
         header.setGravity(Gravity.CENTER_VERTICAL);
         ToolIcon down = new ToolIcon(activity, "chevron");
+        down.setScale(0.5f); // 24 dp glyph in 48 dp
         down.setContentDescription("R\u00e9duire le lecteur");
         down.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { showFull(false); } });
         header.addView(down, new LinearLayout.LayoutParams(dp(48), dp(48)));
@@ -1554,7 +1555,7 @@ public final class MelodixNativeUi {
         titleCol.addView(fullArtist, arl);
         titleRow.addView(titleCol, new LinearLayout.LayoutParams(0, -2, 1f));
         fullHeart = new ToolIcon(activity, "heart");
-        fullHeart.setScale(0.8f);
+        fullHeart.setScale(0.5f); // 24 dp glyph in its 48 dp target
         fullHeart.setContentDescription("J\u2019aime");
         fullHeart.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { toggleFav(v); } });
         titleRow.addView(fullHeart, new LinearLayout.LayoutParams(dp(48), dp(48)));
@@ -1604,10 +1605,12 @@ public final class MelodixNativeUi {
         controls.setGravity(Gravity.CENTER);
         controls.setPadding(0, dp(16), 0, dp(24));
         fullShuffle = new ToolIcon(activity, "shuffle");
+        fullShuffle.setScale(0.6f); // 24 dp glyph in its 40 dp target
         fullShuffle.setContentDescription("Al\u00e9atoire");
         fullShuffle.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { toggleShuffle(v); } });
         NextIcon prev = new NextIcon(activity);
         prev.setRotation(180f);
+        prev.setGlyph(0.6f); // 24 dp glyph in its 40 dp target
         prev.setContentDescription("Pr\u00e9c\u00e9dent");
         prev.setClickable(true);
         prev.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { act("window.actSkipBack&&window.actSkipBack()"); } });
@@ -1618,10 +1621,12 @@ public final class MelodixNativeUi {
         fullPlay.setClickable(true);
         fullPlay.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { togglePlay(v); } });
         NextIcon next = new NextIcon(activity);
+        next.setGlyph(0.6f);
         next.setContentDescription("Suivant");
         next.setClickable(true);
         next.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { act("window.actSkipForward&&window.actSkipForward()"); } });
         fullRepeat = new ToolIcon(activity, "repeat");
+        fullRepeat.setScale(0.6f);
         fullRepeat.setContentDescription("R\u00e9p\u00e9ter");
         fullRepeat.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { toggleRepeat(v); } });
         for (View c : new View[] { fullShuffle, prev, fullPlay, next, fullRepeat, fullHeart, miniHeart, miniPlay }) pressFx(c);
@@ -1636,6 +1641,7 @@ public final class MelodixNativeUi {
         LinearLayout bottom = new LinearLayout(activity);
         bottom.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
         ToolIcon share = new ToolIcon(activity, "share");
+        share.setScale(0.5f);
         share.setContentDescription("Partager");
         share.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
             String t = fullTitle.getText().toString(), a = fullArtist.getText().toString();
@@ -1646,6 +1652,7 @@ public final class MelodixNativeUi {
         } });
         // The engine's own queue page (Spotify's /queue), read into the native list like any playlist page.
         ToolIcon queue = new ToolIcon(activity, "queue");
+        queue.setScale(0.5f);
         queue.setContentDescription("File d\u2019attente");
         queue.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
             buzz(v); showFull(false); openDetail("/queue");
@@ -4080,11 +4087,13 @@ public final class MelodixNativeUi {
 
     static final class NextIcon extends View {
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private float glyph = 0.42f; // share of the view the glyph spans; the full player sets its own
+        void setGlyph(float g) { glyph = g; invalidate(); }
         NextIcon(Context c) {
             super(c); p.setColor(TEXT); p.setStyle(Paint.Style.FILL_AND_STROKE); p.setStrokeJoin(Paint.Join.ROUND);
         }
         @Override protected void onDraw(Canvas c) {
-            float w = getWidth(), h = getHeight(), s = Math.min(w, h) * 0.42f, x = (w - s) / 2, y = (h - s) / 2;
+            float w = getWidth(), h = getHeight(), s = Math.min(w, h) * glyph, x = (w - s) / 2, y = (h - s) / 2;
             p.setStrokeWidth(s * 0.08f);
             p.setPathEffect(new android.graphics.CornerPathEffect(s * 0.12f));
             Path t = new Path();
