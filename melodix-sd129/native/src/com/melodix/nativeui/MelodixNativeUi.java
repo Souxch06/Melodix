@@ -2558,7 +2558,9 @@ public final class MelodixNativeUi {
             + "if(!w.__mlMap[key]){var img=rows[i].querySelector('img');w.__mlMap[key]=1;w.__mlOrder.push({h:'',k:w.__mlOrder.length,t:t,s:u,i:img?img.src:''});}}"
             + "var before=sc.scrollTop;sc.scrollTop=before+Math.max(200,Math.floor(sc.clientHeight*0.8));"
             + "var moved=sc.scrollTop>before;var bottom=sc.scrollTop+sc.clientHeight>=sc.scrollHeight-4;"
-            + "return JSON.stringify({n:w.__mlOrder.length,bottom:bottom,moved:moved,items:w.__mlOrder,rowsOn:rows.length,sc:(sc.tagName||'')+'.'+String(sc.className||'').slice(0,40),st:Math.round(sc.scrollTop),sh:sc.scrollHeight,ch:sc.clientHeight});})()";
+            + "var tot=0;var hs=document.querySelectorAll('main span,main div,main p');for(var j=0;j<hs.length&&!tot;j++){var e=hs[j],tx=(e.textContent||'').trim();if(tx.length>60||e.closest('[data-testid=tracklist-row]'))continue;"
+            + "var m=/^(\\d[\\d\\s.,]*)\\s*(titres?|songs?|morceaux)\\b/i.exec(tx);if(m)tot=parseInt(m[1].replace(/\\D/g,''),10)||0;}"
+            + "return JSON.stringify({n:w.__mlOrder.length,total:tot,bottom:bottom,moved:moved,items:w.__mlOrder,rowsOn:rows.length,sc:(sc.tagName||'')+'.'+String(sc.className||'').slice(0,40),st:Math.round(sc.scrollTop),sh:sc.scrollHeight,ch:sc.clientHeight});})()";
 
     private static final String ROW_PLAY_JS = "(function(h){var a=document.querySelector('main a[href^=\"'+h+'\"]');if(!a)return 'norow';"
             + "var r=a.closest('[data-testid=tracklist-row]')||a.closest('[role=row]');if(!r)return 'norow';"
@@ -2583,12 +2585,14 @@ public final class MelodixNativeUi {
             if (items != null && n > 0 && n != lastN) renderDetail(base, items);
             int nextStill = c.optBoolean("moved") ? 0 : still + 1;
             int nextIdle = n == lastN ? idle + 1 : 0; // steps since the last new title
-            boolean atEnd = c.optBoolean("bottom") && nextStill >= 3 && nextIdle >= 6; // the bottom, and no new title while it loaded
+            int total = c.optInt("total", 0); // the count the playlist header announces, 0 when not shown
+            boolean complete = total <= 0 || n >= total;
+            boolean atEnd = c.optBoolean("bottom") && nextStill >= 3 && nextIdle >= 6 && complete; // the bottom, no new title while it loaded, and every announced title read
             boolean stuck = nextStill >= 15 || nextIdle >= 120; // the list does not move, or keeps moving with no new title for ~48 s
             if (atEnd || stuck) {
                 diag(diagScreenOf(href), "ok", n, "page Spotify " + href.split("\\?")[0] + " (WebView)", "",
                         (atEnd ? "liste lue jusqu’au bout : " + n + " titres (toute la liste parcourue)"
-                              : "lecture arrêtée (" + n + " titres lus) : la page ne charge plus de nouveaux titres")
+                              : "lecture arrêtée (" + n + " titres lus" + (total > 0 ? " sur " + total + " annoncés" : "") + ") : la page ne charge plus de nouveaux titres")
                         + " · diag: lignes à l’écran " + c.optInt("rowsOn") + ", conteneur " + c.optString("sc")
                         + ", défilement " + c.optInt("st") + "/" + c.optInt("sh") + " (affiché " + c.optInt("ch") + ")", "");
                 return;
