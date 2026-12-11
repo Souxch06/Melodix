@@ -738,13 +738,16 @@ public final class MelodixNativeUi {
     private void paintProgress(double pos, double dur) {
         View ft = (View) fullProgress.getParent();
         int w = ft.getWidth();
-        double f = dur > 0 ? Math.max(0, Math.min(1, pos / dur)) : 0;
+        // The engine reports milliseconds. A missing, non-numeric or negative value is not shown as a time: unknown total is "--:--".
+        boolean known = dur > 0 && !Double.isInfinite(dur) && !Double.isNaN(dur);
+        double at = Double.isNaN(pos) || pos < 0 ? 0 : (known ? Math.min(pos, dur) : pos);
+        double f = known ? at / dur : 0;
         ViewGroup.LayoutParams flp = fullProgress.getLayoutParams();
         flp.width = (int) (w * f);
         fullProgress.setLayoutParams(flp);
         fullThumb.setTranslationX((float) (w * f)); // the thumb's left edge sits at the track's left edge: its centre is 6 dp in
-        fullElapsed.setText(clockMs(pos));
-        fullRemaining.setText("-" + clockMs(Math.max(0, dur - pos)));
+        fullElapsed.setText(clockMs(at));
+        fullRemaining.setText(known ? "-" + clockMs(dur - at) : "--:--");
     }
 
     // ---------------------------------------------------------------- bottom bar
@@ -1507,7 +1510,8 @@ public final class MelodixNativeUi {
         caption.setGravity(Gravity.CENTER);
         caption.setLetterSpacing(0.1f);
         header.addView(caption, new LinearLayout.LayoutParams(0, -2, 1f));
-        header.addView(new View(activity), new LinearLayout.LayoutParams(dp(48), dp(48))); // balances the chevron: the caption stays centred
+        final View spacer = new View(activity);
+        header.addView(spacer, new LinearLayout.LayoutParams(dp(48), dp(48))); // balances the chevron: the caption stays centred
         p.addView(header, new LinearLayout.LayoutParams(-1, -2));
         fullArt = new ImageView(activity);
         fullArt.setScaleType(ImageView.ScaleType.CENTER_CROP);
@@ -1649,6 +1653,34 @@ public final class MelodixNativeUi {
         bottom.addView(share, new LinearLayout.LayoutParams(dp(48), dp(48)));
         bottom.addView(queue, new LinearLayout.LayoutParams(dp(48), dp(48)));
         p.addView(bottom, new LinearLayout.LayoutParams(-1, -2));
+        // Landscape: the cover needs the height, so the share and queue icons move up into the header and the controls tighten.
+        final boolean[] landscape = { false };
+        p.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+            @Override public void onLayoutChange(View vv, int ll, int tt, int rr, int bb, int ol, int ot, int oR, int oB) {
+                final boolean wide = rr - ll > bb - tt;
+                if (wide == landscape[0]) return;
+                landscape[0] = wide;
+                p.post(new Runnable() { @Override public void run() {
+                    if (wide) {
+                        p.removeView(bottom);
+                        header.removeView(spacer);
+                        header.addView(bottom, new LinearLayout.LayoutParams(-2, -2));
+                    } else {
+                        header.removeView(bottom);
+                        header.addView(spacer, new LinearLayout.LayoutParams(dp(48), dp(48)));
+                        p.addView(bottom, new LinearLayout.LayoutParams(-1, -2));
+                    }
+                    p.setPadding(dp(24), dp(8), dp(24), wide ? dp(8) : dp(16));
+                    controls.setPadding(0, wide ? 0 : dp(16), 0, wide ? dp(4) : dp(24));
+                    for (int k = 0; k < controls.getChildCount(); k++) {
+                        View cell = controls.getChildAt(k);
+                        cell.getLayoutParams().height = dp(wide ? 56 : 72);
+                        cell.setLayoutParams(cell.getLayoutParams());
+                    }
+                    p.requestLayout();
+                } });
+            }
+        });
         return p;
     }
 
@@ -2941,29 +2973,42 @@ public final class MelodixNativeUi {
                         "aucun titre lu après " + (DETAIL_TRIES / 4) + " s", signedOut() ? "compte non connecté : Spotify ne livre les titres de cette page qu’après connexion (bouton Se connecter)" : "la page n'a pas livré de titres : réseau, session ou page différente", String.valueOf(v));
                 if (n >= DETAIL_TRIES && (a == null || a.length() == 0)) setWebPrerender(false);
                 // About 15 s with no rows: say what is happening; the read goes on for minutes (DETAIL_TRIES) and replaces this when rows arrive.
-                if (!waitNoteShown && android.os.SystemClock.uptimeMillis() - openedAt >= 15000 && (a == null || a.length() == 0) && detailOpen && detailTrackBox != null && (libraryRows.getChildCount() == 0 || !detailCache.containsKey(href))) {
+                if (!waitNoteShown && android.os.SystemClock.uptimeMillis() - openedAt >= 15000 && (a == null || a.length() == 0) && detailOpen && (libraryRows.getChildCount() == 0 || !detailCache.containsKey(href))) {
                     waitNoteShown = true;
-                    clearBox(detailTrackBox);
-                    detailTrackBox.addView(empty("Contenu non lu depuis Spotify pour l\u2019instant : lecture en cours." + (signedOut() ? " Connectez-vous pour voir les titres." : "")));
+                    detailNote(href, "Contenu non lu depuis Spotify pour l\u2019instant : lecture en cours." + (signedOut() ? " Connectez-vous pour voir les titres." : ""), false);
                 }
                 if (n < DETAIL_TRIES) main.postDelayed(new Runnable() { @Override public void run() { pollDetail(tok, href, n + 1); } }, 250);
                 else if (libraryRows.getChildCount() == 0 || !detailCache.containsKey(href)) {
                     libraryStatus.setText(signedOut() ? "Connectez-vous à Spotify pour voir les titres de cette page." : "Contenu non lu depuis Spotify (d\u00e9lai d\u00e9pass\u00e9).");
-                    if (detailTrackBox != null && detailOpen) { // no placeholder rows pulsing for ever: a clear state and a way to try again
-                        clearBox(detailTrackBox);
-                        TextView retry = text("R\u00e9essayer", 14, 0xff000000, true);
-                        retry.setGravity(Gravity.CENTER);
-                        retry.setBackground(round(TEXT, 20));
-                        retry.setPadding(dp(24), dp(10), dp(24), dp(10));
-                        retry.setContentDescription("R\u00e9essayer la lecture de la page");
-                        retry.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View x) { openDetail(href); } });
-                        LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(-2, -2);
-                        rl.topMargin = dp(16);
-                        detailTrackBox.addView(retry, rl);
-                    }
+                    // no placeholder rows pulsing for ever: a clear state and a way to try again
+                    if (detailOpen) detailNote(href, signedOut() ? "Connectez-vous à Spotify pour voir les titres de cette page." : "Contenu non lu depuis Spotify (d\u00e9lai d\u00e9pass\u00e9).", true);
                 }
             }
         });
+    }
+
+    /** Shows a state in the open detail page: in its track box when the page has one, else in the list itself (no stale box). */
+    private void detailNote(final String href, String msg, boolean retry) {
+        LinearLayout box = detailTrackBox;
+        if (box == null || box.getParent() != libraryRows) {
+            clearBox(libraryRows);
+            box = new LinearLayout(activity);
+            box.setOrientation(LinearLayout.VERTICAL);
+            libraryRows.addView(box, new LinearLayout.LayoutParams(-1, -2));
+            detailTrackBox = box;
+        }
+        clearBox(box);
+        box.addView(empty(msg));
+        if (!retry) return;
+        TextView again = text("R\u00e9essayer", 14, 0xff000000, true);
+        again.setGravity(Gravity.CENTER);
+        again.setBackground(round(TEXT, 20));
+        again.setPadding(dp(24), dp(10), dp(24), dp(10));
+        again.setContentDescription("R\u00e9essayer la lecture de la page");
+        again.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View x) { openDetail(href); } });
+        LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(-2, -2);
+        rl.topMargin = dp(16);
+        box.addView(again, rl);
     }
 
     private String detailStaleKey = "";
@@ -3843,16 +3888,21 @@ public final class MelodixNativeUi {
                 c.drawLine(cx + a * 0.85f, cy + a * 0.55f, cx + a * 0.6f, cy + a * 0.82f, p); c.drawLine(cx + a * 0.85f, cy + a * 0.55f, cx + a * 0.6f, cy + a * 0.28f, p);
                 c.drawLine(cx + a * 0.85f, cy - a * 0.55f, cx + a * 0.6f, cy - a * 0.82f, p); c.drawLine(cx + a * 0.85f, cy - a * 0.55f, cx + a * 0.6f, cy - a * 0.28f, p);
             } else if ("repeat".equals(kind) || "repeat_one".equals(kind)) {
-                float a = s * 0.78f, hh = s * 0.42f;
-                c.drawLine(cx - a * 0.55f, cy - hh, cx + a * 0.75f, cy - hh, p);
-                c.drawLine(cx + a * 0.75f, cy - hh, cx + a * 0.75f, cy - hh * 0.1f, p);
-                c.drawLine(cx + a * 0.75f, cy - hh, cx + a * 0.5f, cy - hh - a * 0.28f, p);
-                c.drawLine(cx + a * 0.75f, cy - hh, cx + a * 0.5f, cy - hh + a * 0.28f, p);
-                c.drawLine(cx + a * 0.55f, cy + hh, cx - a * 0.75f, cy + hh, p);
-                c.drawLine(cx - a * 0.75f, cy + hh, cx - a * 0.75f, cy + hh * 0.1f, p);
-                c.drawLine(cx - a * 0.75f, cy + hh, cx - a * 0.5f, cy + hh - a * 0.28f, p);
-                c.drawLine(cx - a * 0.75f, cy + hh, cx - a * 0.5f, cy + hh + a * 0.28f, p);
-                if ("repeat_one".equals(kind)) c.drawLine(cx - a * 0.12f, cy - a * 0.2f, cx - a * 0.12f, cy + a * 0.2f, p);
+                float rw = s * 0.74f, rh = s * 0.4f, rr = rh * 0.9f;
+                c.drawRoundRect(new android.graphics.RectF(cx - rw, cy - rh, cx + rw, cy + rh), rr, rr, p); // the loop
+                Paint.Style keep = p.getStyle();
+                p.setStyle(Paint.Style.FILL);
+                Path top = new Path(); // arrowhead at the top right, pointing right
+                top.moveTo(cx + rw + s * 0.14f, cy - rh); top.lineTo(cx + rw - s * 0.2f, cy - rh - s * 0.24f); top.lineTo(cx + rw - s * 0.2f, cy - rh + s * 0.24f); top.close();
+                Path bottom = new Path(); // arrowhead at the bottom left, pointing left
+                bottom.moveTo(cx - rw - s * 0.14f, cy + rh); bottom.lineTo(cx - rw + s * 0.2f, cy + rh - s * 0.24f); bottom.lineTo(cx - rw + s * 0.2f, cy + rh + s * 0.24f); bottom.close();
+                c.drawPath(top, p); c.drawPath(bottom, p);
+                if ("repeat_one".equals(kind)) { // the "1" of repeat one, in the middle of the loop
+                    p.setStyle(Paint.Style.STROKE);
+                    c.drawLine(cx + s * 0.04f, cy - s * 0.22f, cx + s * 0.04f, cy + s * 0.22f, p);
+                    c.drawLine(cx + s * 0.04f, cy - s * 0.22f, cx - s * 0.1f, cy - s * 0.12f, p);
+                }
+                p.setStyle(keep);
             } else if ("heart".equals(kind) || "heart_on".equals(kind)) {
                 Path hp = new Path();
                 hp.moveTo(cx, cy + s * 0.72f);

@@ -684,7 +684,7 @@ ptap() { pdump; local b q1 q2 q3 q4; b=$(pbox "$out/ui-player.xml" "$1"); [ -n "
 pcalls() { tour eval 'JSON.stringify(window.__mp.calls)'; }
 player_failed=0
 pfail() { player_failed=1; echo "FAIL: player (MOCK engine): $*" >> "$out/result.txt"; }
-MOCK_PLAYER='(()=>{const d=(k)=>Object.defineProperty(window,k,{configurable:true,get:()=>window.__mp[k],set:()=>{}});window.__mp={track:"Mock Track",artist:"Mock Artist",cover:"",playing:true,calls:[]};["track","artist","cover","playing"].forEach(d);const box=document.createElement("div");box.id="__mockplayer";box.innerHTML="<div data-testid=\"playback-progressbar\"><input type=\"range\" value=\"30000000\" max=\"100000000\"></div><button data-testid=\"control-button-shuffle\" aria-checked=\"false\"></button><button data-testid=\"control-button-repeat\" aria-checked=\"false\"></button><div data-testid=\"now-playing-widget\"><div></div><div><button aria-checked=\"false\"></button></div></div>";document.body.prepend(box);const q=(s)=>document.querySelector(s);const rec=(c)=>window.__mp.calls.push(c);window.actPlayPause=()=>{rec("playpause");window.__mp.playing=!window.__mp.playing};window.actSkipForward=()=>rec("next");window.actSkipBack=()=>rec("prev");window.actSeek=(p)=>{rec("seek:"+Math.round(p));q("input[type=range]").setAttribute("value",String(p))};window.actShuffle=()=>{rec("shuffle");const b=q("[data-testid=control-button-shuffle]");b.setAttribute("aria-checked",b.getAttribute("aria-checked")==="true"?"false":"true")};window.actRepeat=()=>{rec("repeat");const b=q("[data-testid=control-button-repeat]");const v=b.getAttribute("aria-checked");b.setAttribute("aria-checked",v==="false"?"true":v==="true"?"mixed":"false")};window.actAddToFav=()=>{rec("fav");const b=q("[data-testid=now-playing-widget] > div:last-child > button");b.setAttribute("aria-checked",b.getAttribute("aria-checked")==="true"?"false":"true")};return 1})()'
+MOCK_PLAYER='(()=>{const d=(k)=>Object.defineProperty(window,k,{configurable:true,get:()=>window.__mp[k],set:()=>{}});window.__mp={track:"Mock Track",artist:"Mock Artist",cover:"",playing:true,calls:[]};["track","artist","cover","playing"].forEach(d);const box=document.createElement("div");box.id="__mockplayer";box.innerHTML="<div data-testid=\"playback-progressbar\"><input type=\"range\" value=\"60000\" max=\"200000\"></div><button data-testid=\"control-button-shuffle\" aria-checked=\"false\"></button><button data-testid=\"control-button-repeat\" aria-checked=\"false\"></button><div data-testid=\"now-playing-widget\"><div></div><div><button aria-checked=\"false\"></button></div></div>";document.body.prepend(box);const q=(s)=>document.querySelector(s);const rec=(c)=>window.__mp.calls.push(c);window.actPlayPause=()=>{rec("playpause");window.__mp.playing=!window.__mp.playing};window.actSkipForward=()=>rec("next");window.actSkipBack=()=>rec("prev");window.actSeek=(p)=>{rec("seek:"+Math.round(p));q("input[type=range]").setAttribute("value",String(p))};window.actShuffle=()=>{rec("shuffle");const b=q("[data-testid=control-button-shuffle]");b.setAttribute("aria-checked",b.getAttribute("aria-checked")==="true"?"false":"true")};window.actRepeat=()=>{rec("repeat");const b=q("[data-testid=control-button-repeat]");const v=b.getAttribute("aria-checked");b.setAttribute("aria-checked",v==="false"?"true":v==="true"?"mixed":"false")};window.actAddToFav=()=>{rec("fav");const b=q("[data-testid=now-playing-widget] > div:last-child > button");b.setAttribute("aria-checked",b.getAttribute("aria-checked")==="true"?"false":"true")};return 1})()'
 dismiss_anr
 tour eval "$MOCK_PLAYER" > "$out/mock-player-install.txt"; sleep 4
 pdump
@@ -731,8 +731,8 @@ if ptap 'text="Mock Track"'; then sleep 3; pdump; adb exec-out screencap -p > "$
   pdump; pb=$(pbox "$out/ui-player.xml" 'content-desc="Progression"')
   if [ -n "$pb" ]; then read -r s1 s2 s3 s4 <<< "$pb"; sy=$(( (s2 + s4) / 2 )); sw=$(( s3 - s1 ))
     adb shell input swipe $(( s1 + sw / 10 )) $sy $(( s1 + sw / 2 )) $sy 400; sleep 3
-    seekv=$(pcalls | grep -oE 'seek:[0-9]+' | tail -1 | cut -d: -f2); echo "player mock: seek to the middle of the bar -> ${seekv:-none} ms of 100000000" >> "$out/result.txt"
-    { [ -n "$seekv" ] && [ "$seekv" -ge 42500000 ] && [ "$seekv" -le 57500000 ]; } || pfail "seek position ${seekv:-none} is not near the middle of the bar"
+    seekv=$(pcalls | grep -oE 'seek:[0-9]+' | tail -1 | cut -d: -f2); echo "player mock: seek to the middle of the bar -> ${seekv:-none} ms of 200000" >> "$out/result.txt"
+    { [ -n "$seekv" ] && [ "$seekv" -ge 85000 ] && [ "$seekv" -le 115000 ]; } || pfail "seek position ${seekv:-none} is not near the middle of the bar"
   else pfail "no progress bar to drag"; fi
   # swipes on the cover: left = next, right = previous
   pdump; cb=$(pbox "$out/ui-player.xml" 'content-desc="Pochette"')
@@ -750,8 +750,8 @@ if ptap 'text="Mock Track"'; then sleep 3; pdump; adb exec-out screencap -p > "$
   lb=$(pbox "$out/ui-player.xml" 'content-desc="Progression"')
   if [ -n "$lb" ]; then read -r l1 l2 l3 l4 <<< "$lb"; ly=$(( (l2 + l4) / 2 )); lw=$(( l3 - l1 ))
     adb shell input swipe $(( l1 + lw / 10 )) $ly $(( l1 + lw * 7 / 10 )) $ly 400; sleep 3
-    seekl=$(pcalls | grep -oE 'seek:[0-9]+' | tail -1 | cut -d: -f2); echo "player mock landscape: drag to 70 % -> ${seekl:-none} ms of 100000000" >> "$out/result.txt"
-    { [ -n "$seekl" ] && [ "$seekl" -ge 62500000 ] && [ "$seekl" -le 77500000 ]; } || pfail "landscape: seek ${seekl:-none} is not near 70 % of the bar"
+    seekl=$(pcalls | grep -oE 'seek:[0-9]+' | tail -1 | cut -d: -f2); echo "player mock landscape: drag to 70 % -> ${seekl:-none} ms of 200000" >> "$out/result.txt"
+    { [ -n "$seekl" ] && [ "$seekl" -ge 125000 ] && [ "$seekl" -le 155000 ]; } || pfail "landscape: seek ${seekl:-none} is not near 70 % of the bar"
   else pfail "landscape: no progress bar"; fi
   adb exec-out screencap -p > "$out/native-player-mock-full-landscape.png"
   adb shell settings put system user_rotation 0; sleep 4
