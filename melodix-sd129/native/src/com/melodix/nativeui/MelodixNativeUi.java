@@ -2866,6 +2866,7 @@ public final class MelodixNativeUi {
         clearBox(libraryRows);
         libraryStatus.setText("");
         openedAt = android.os.SystemClock.uptimeMillis();
+        waitNoteShown = false;
         JSONObject cached = detailCache.get(href);
         JSONObject hint = hints.get(href);
         if (cached != null) renderDetail(cached, cached.optJSONArray("items"));
@@ -2924,6 +2925,12 @@ public final class MelodixNativeUi {
                 if (n >= DETAIL_TRIES && (a == null || a.length() == 0)) diag(diagScreenOf(href), "erreur", 0, "page Spotify " + href.split("\\?")[0] + " (WebView)",
                         "aucun titre lu après " + (DETAIL_TRIES / 4) + " s", signedOut() ? "compte non connecté : Spotify ne livre les titres de cette page qu’après connexion (bouton Se connecter)" : "la page n'a pas livré de titres : réseau, session ou page différente", String.valueOf(v));
                 if (n >= DETAIL_TRIES && (a == null || a.length() == 0)) setWebPrerender(false);
+                // About 15 s with no rows: say what is happening; the read goes on for minutes (DETAIL_TRIES) and replaces this when rows arrive.
+                if (!waitNoteShown && android.os.SystemClock.uptimeMillis() - openedAt >= 15000 && (a == null || a.length() == 0) && detailOpen && detailTrackBox != null && (libraryRows.getChildCount() == 0 || !detailCache.containsKey(href))) {
+                    waitNoteShown = true;
+                    clearBox(detailTrackBox);
+                    detailTrackBox.addView(empty("Contenu non lu depuis Spotify pour l\u2019instant : lecture en cours." + (signedOut() ? " Connectez-vous pour voir les titres." : "")));
+                }
                 if (n < DETAIL_TRIES) main.postDelayed(new Runnable() { @Override public void run() { pollDetail(tok, href, n + 1); } }, 250);
                 else if (libraryRows.getChildCount() == 0 || !detailCache.containsKey(href)) {
                     libraryStatus.setText(signedOut() ? "Connectez-vous à Spotify pour voir les titres de cette page." : "Contenu non lu depuis Spotify (d\u00e9lai d\u00e9pass\u00e9).");
@@ -2947,10 +2954,13 @@ public final class MelodixNativeUi {
     private String detailStaleKey = "";
     private boolean detailStaleReady;
     private long openedAt;
+    private boolean waitNoteShown; // the "lecture en cours" note after 15 s, once per opened page
     private long attachAt;
     /** "full" or "mini" when the app was started by the layout check (intent extra melodix_layout_check), else empty. */
     private String layoutCheck = "";
     private boolean homeStallTest; // test-only: see attach
+    private boolean homeLoaded, homeNoticeShown; // the home has sections; the stalled notice is already in
+    private int homeRender; // counts home renders: a reminder from an earlier render does nothing
     private boolean webPrerender;  // while a detail page loads: the Spotify page stays laid out, hidden under the native layer
     private boolean homeLiveLogged;
 
@@ -3368,7 +3378,8 @@ public final class MelodixNativeUi {
 
     /** No section after 25 s (no live answer, or no section read): say so and offer a retry, the same path as the diagnostic's. */
     private void stallNotice() {
-        if (android.os.SystemClock.uptimeMillis() - attachAt <= 25000) return;
+        if (homeNoticeShown) return;
+        homeNoticeShown = true;
         homeContent.addView(empty("Le contenu Spotify de l\u2019accueil n\u2019est toujours pas charg\u00e9. V\u00e9rifiez la connexion."));
         TextView again = text("R\u00e9essayer", 15, TEXT, true);
         again.setGravity(Gravity.CENTER);
@@ -3382,8 +3393,17 @@ public final class MelodixNativeUi {
         homeContent.addView(again, rp);
     }
 
+    /** Shows the stalled notice once the home has had 25 s since attach without sections (checked again then, not only at render). */
+    private void stallLater() {
+        final int token = ++homeRender;
+        long left = 25000 - (android.os.SystemClock.uptimeMillis() - attachAt);
+        main.postDelayed(new Runnable() { @Override public void run() { if (token == homeRender && !homeLoaded) stallNotice(); } }, Math.max(0, left) + 100);
+    }
+
     private void renderHome(JSONObject d) {
         clearBox(homeContent);
+        homeLoaded = false;
+        homeNoticeShown = false;
         int h = Calendar.getInstance().get(Calendar.HOUR_OF_DAY);
         LinearLayout head = new LinearLayout(activity);
         head.setGravity(Gravity.CENTER_VERTICAL);
@@ -3404,7 +3424,7 @@ public final class MelodixNativeUi {
             homeSkeleton();
             // No answer yet and no cache: after 25 s, say so and offer a retry. renderHome(null) runs only once at start,
             // so this checks again later, when the home is still empty.
-            stallNotice();
+            stallLater();
             main.postDelayed(new Runnable() { @Override public void run() { if (lastHome.isEmpty()) renderHome(null); } }, 26000);
             return;
         }
@@ -3422,9 +3442,10 @@ public final class MelodixNativeUi {
                 homeOk ? "" : "aucune section lue : page encore en chargement ou compte non connecté", "");
         if (shelves == null || shelves.length() == 0) {
             homeSkeleton();
-            stallNotice();
+            stallLater();
             return;
         }
+        homeLoaded = true;
         homeContent.addView(homeChips(), 1);
         java.util.LinkedHashMap<String, View> parts = new java.util.LinkedHashMap<String, View>();
         if (homeFilter.isEmpty()) {
