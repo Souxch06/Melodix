@@ -2483,6 +2483,20 @@ public final class MelodixNativeUi {
     // ---------------------------------------------------------------- playing a track from a list
     private int playToken;
     private boolean playAfterRender;
+    /** Spotify's track list renders only the rows on screen. Each call keeps the rows on screen (by aria-rowindex), scrolls the list
+     *  on by most of a screen, and says whether it reached the end. Nothing is invented: every row comes from the page. */
+    private static final String TRACK_SCROLL_JS = "(function(){var w=window;w.__mlRows=w.__mlRows||{};"
+            + "var rows=document.querySelectorAll('[data-testid=tracklist-row]');"
+            + "for(var i=0;i<rows.length;i++){var row=rows[i];var ri=parseInt(row.getAttribute('aria-rowindex')||'0',10);if(!ri)continue;"
+            + "if(!w.__mlRows[ri]){var L=(row.innerText||'').split('\\n').map(function(x){return x.trim()}).filter(function(x){return x&&x!=='E'&&!/^\\d+$/.test(x)&&!/^\\d+:\\d\\d$/.test(x)});"
+            + "var img=row.querySelector('img');w.__mlRows[ri]={h:'',k:ri,t:L[0]||'',s:L[1]||'',i:img?img.src:''};}}"
+            + "var sc=null;if(rows.length){var el=rows[0].parentElement;while(el&&el!==document.body){if(el.scrollHeight>el.clientHeight+20&&/(auto|scroll)/.test(getComputedStyle(el).overflowY)){sc=el;break;}el=el.parentElement;}}"
+            + "if(!sc)sc=document.scrollingElement||document.documentElement;"
+            + "var before=sc.scrollTop;sc.scrollTop=before+Math.max(200,Math.floor(sc.clientHeight*0.8));"
+            + "var bottom=sc.scrollTop<=before||sc.scrollTop+sc.clientHeight>=sc.scrollHeight-4;"
+            + "var items=Object.keys(w.__mlRows).map(function(k){return parseInt(k,10)}).sort(function(a,b){return a-b}).map(function(k){return w.__mlRows[k]});"
+            + "return JSON.stringify({n:items.length,bottom:bottom,items:items});})()";
+
     private static final String ROW_PLAY_JS = "(function(h){var a=document.querySelector('main a[href^=\"'+h+'\"]');if(!a)return 'norow';"
             + "var r=a.closest('[data-testid=tracklist-row]')||a.closest('[role=row]');if(!r)return 'norow';"
             + "r.dispatchEvent(new MouseEvent('dblclick',{bubbles:true,cancelable:true,view:window}));return 'ok';})(__H__)";
@@ -2490,9 +2504,29 @@ public final class MelodixNativeUi {
             + "var b=document.querySelector('[data-testid=play-button]');if(b){b.click();return 'ok';}return 'no-play-button';})(__H__)";
 
     /** Tapping a track plays it through Spotify's own page (same engine as every play button); the list stays on screen. */
+    /** Scrolls a playlist's track list and shows its rows as they appear, until the end of the list (or a bounded number of steps). */
+    private void collectTracks(final int tok, final String href, final int tries, final int lastN, final int still) {
+        if (tok != libToken || !detailOpen) return;
+        js(TRACK_SCROLL_JS, new ValueCallback<String>() { @Override public void onReceiveValue(String v) {
+            if (tok != libToken || !detailOpen) return;
+            JSONObject c = parse(v);
+            JSONObject base = detailCache.get(href);
+            if (c == null || base == null) {
+                if (tries < 120) main.postDelayed(new Runnable() { @Override public void run() { collectTracks(tok, href, tries + 1, lastN, still); } }, 400);
+                return;
+            }
+            JSONArray items = c.optJSONArray("items");
+            int n = c.optInt("n", 0);
+            if (items != null && n > 0 && n != lastN) renderDetail(base, items);
+            int nextStill = n == lastN ? still + 1 : 0;
+            boolean done = (c.optBoolean("bottom") && nextStill >= 2) || nextStill >= 6 || tries >= 120;
+            if (!done) main.postDelayed(new Runnable() { @Override public void run() { collectTracks(tok, href, tries + 1, n, nextStill); } }, 400);
+        } });
+    }
+
     /** A track row with no link (Spotify's current markup): play it through the page's own row, by its position in the list. */
     private void playRowIndex(final int k) {
-        js("(function(k){var r=document.querySelectorAll('[data-testid=tracklist-row]')[k];if(!r)return 'norow';"
+        js("(function(k){var r=document.querySelector('[data-testid=tracklist-row][aria-rowindex=\"'+k+'\"]')||document.querySelectorAll('[data-testid=tracklist-row]')[k];if(!r)return 'norow';"
             + "r.dispatchEvent(new MouseEvent('dblclick',{bubbles:true,cancelable:true,view:window}));return 'ok';})(" + k + ")", new ValueCallback<String>() { @Override public void onReceiveValue(String v) {
             if (v == null || !v.contains("\"ok\"")) toast("Titre introuvable sur la page : rechargez la playlist");
         } });
@@ -2808,6 +2842,7 @@ public final class MelodixNativeUi {
         String dscreen = diagScreenOf(href);
         if (!dscreen.isEmpty()) { diagStart(dscreen); diagHrefs.put(dscreen, href); diag(dscreen, "en cours", 0, "page Spotify " + href.split("\\?")[0] + " (WebView)", "", "chargement en cours : 0 s", ""); }
         setWebPrerender(true);
+        js("window.__mlRows=null", null);
         detailFromSearch = TAB_SEARCH.equals(tab) && searchPane.getVisibility() == View.VISIBLE;
         detailFromHome = TAB_HOME.equals(tab) && pageArea.getVisibility() == View.VISIBLE;
         pageArea.setVisibility(View.GONE);
@@ -2863,6 +2898,8 @@ public final class MelodixNativeUi {
                     if (before == null || !before.toString().equals(o.toString())) saveDetails();
                     // Shown from the cache already and unchanged: no second render (no flicker).
                     if (before == null || !before.toString().equals(o.toString()) || libraryRows.getChildCount() == 0) renderDetail(o, a);
+                    if (a.optJSONObject(0) != null && a.optJSONObject(0).optString("h").isEmpty())
+                        main.postDelayed(new Runnable() { @Override public void run() { collectTracks(tok, href, 0, -1, 0); } }, 500);
                     setWebPrerender(false); // the rows are shown: the page does not need its layout any more
                     if (playAfterRender) {
                         playAfterRender = false;
@@ -3150,7 +3187,7 @@ public final class MelodixNativeUi {
             + "var lines=row?xt(row).split('\\n').map(function(x){return x.trim()}).filter(function(x){return x&&x!=='E';}):[];"
             + "var img=row&&row.querySelector('img');"
             + "out.push({h:h,t:lines[0]||a.textContent.trim(),s:lines[1]||'',i:img?img.src:''});});"
-            + "if(!out.length)document.querySelectorAll('[data-testid=tracklist-row]').forEach(function(row,ix){if(out.length>=100)return;var L=xt(row).split('\\n').map(function(x){return x.trim()}).filter(function(x){return x&&x!=='E'&&!/^\\d+$/.test(x)&&!/^\\d+:\\d\\d$/.test(x)});var img=row.querySelector('img');out.push({h:'',k:ix,t:L[0]||'',s:L[1]||'',i:img?img.src:''});});"
+            + "if(!out.length)document.querySelectorAll('[data-testid=tracklist-row]').forEach(function(row,ix){if(out.length>=100)return;var L=xt(row).split('\\n').map(function(x){return x.trim()}).filter(function(x){return x&&x!=='E'&&!/^\\d+$/.test(x)&&!/^\\d+:\\d\\d$/.test(x)});var img=row.querySelector('img');out.push({h:'',k:parseInt(row.getAttribute('aria-rowindex')||String(ix),10),t:L[0]||'',s:L[1]||'',i:img?img.src:''});});"
             + "var al=[],as={};document.querySelectorAll('main a[href^=\"/album/\"]').forEach(function(a){"
             + "var h=(a.getAttribute('href')||'').split('?')[0];if(as[h]||al.length>=60)return;as[h]=1;"
             + "var card=a.closest('[data-encore-id=card]')||a.closest('[role=row]')||a.parentElement;"
