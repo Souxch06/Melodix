@@ -2588,7 +2588,7 @@ public final class MelodixNativeUi {
             int total = c.optInt("total", 0); // the count the playlist header announces, 0 when not shown
             boolean complete = total <= 0 || n >= total;
             boolean atEnd = c.optBoolean("bottom") && nextStill >= 3 && nextIdle >= (total > 0 ? 6 : 60) && complete; // the bottom, no new title while it loaded (~24 s when no count is announced), and every announced title read
-            boolean stuck = (nextStill >= 15 && complete && nextIdle >= 6) || nextIdle >= 120; // the list does not move once the announced count is read, or no new title for ~48 s
+            boolean stuck = (nextStill >= 15 && total > 0 && complete && nextIdle >= 6) || nextIdle >= 120; // the list does not move once the announced count is read, or no new title for ~48 s
             if (atEnd || stuck) {
                 diag(diagScreenOf(href), "ok", n, "page Spotify " + href.split("\\?")[0] + " (WebView)", "",
                         (atEnd ? "liste lue jusqu’au bout : " + n + " titres (toute la liste parcourue)"
