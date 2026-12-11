@@ -21,21 +21,36 @@ const TRACK_SCROLL_JS = javaConst('TRACK_SCROLL_JS');
 const FIXTURE = fs.readFileSync(path.join(__dirname, 'fixture.html'), 'utf8');
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
+// A non-virtualised page: every row is in the DOM. withLinks: the rows link to /track/ (the first reader), else the fallback.
+function trackPage(n, withLinks) {
+  let rows = '';
+  for (let i = 0; i < n; i++) {
+    const t = `Titre ${i}`, a = `Artiste ${i % 7}`, d = `${(i % 5) + 2}:${String(10 + (i % 50)).padStart(2, '0')}`;
+    const inner = `<div>${t}</div><div>${a}</div><div>${d}</div>`;
+    rows += withLinks
+      ? `<div data-testid="tracklist-row"><a href="/track/t${i}">${inner}</a></div>`
+      : `<div data-testid="tracklist-row">${inner}</div>`;
+  }
+  return `<!doctype html><html><body><main>${rows}</main></body></html>`;
+}
 function make(n, tag) {
   const a = [];
   for (let i = 0; i < n; i++) a.push({ title: `${tag}Titre ${i}`, artist: `Artiste ${i % 7}`, dur: `${(i % 5) + 2}:${String(10 + (i % 50)).padStart(2, '0')}` });
   return a;
 }
 // Same stop rules as collectTracks() in MelodixNativeUi.java
+// Same stop rule as collectTracks() in MelodixNativeUi.java: the bottom, with no new title for several steps.
+// No count cap: the number of steps depends only on the list. The delay between steps is the app's (400 ms): the page renders the rows after a scroll.
 async function collect(page) {
-  let still = 0, tries = 0;
+  let still = 0, idle = 0, last = -1;
   for (;;) {
     const c = JSON.parse(await page.evaluate(TRACK_SCROLL_JS));
     const nextStill = c.moved ? 0 : still + 1;
-    const atEnd = c.bottom && nextStill >= 2, stuck = nextStill >= 15 || tries >= 300;
-    still = nextStill;
+    const nextIdle = c.n === last ? idle + 1 : 0;
+    const atEnd = c.bottom && nextStill >= 3 && nextIdle >= 6, stuck = nextStill >= 15 || nextIdle >= 120;
+    still = nextStill; idle = nextIdle; last = c.n;
     if (atEnd || stuck) return { titles: c.items.map(x => x.t), atEnd, stuck };
-    tries++; await sleep(400);
+    await sleep(400);
   }
 }
 const same = (got, want) => got.length === want.length && got.every((t, i) => t === want[i]);
@@ -50,7 +65,7 @@ const same = (got, want) => got.length === want.length && got.every((t, i) => t 
   let failed = 0;
   const check = (ok, label) => { if (!ok) failed++; console.log(`${ok ? 'PASS' : 'FAIL'} ${label}`); };
 
-  for (const n of [10, 25, 50, 100, 250]) {
+  for (const n of [10, 25, 50, 100, 150, 250, 500, 2000, 2500]) {
     await setList(make(n, 'A'), '/playlist/size' + n); await sleep(100);
     const r = await collect(page);
     check(same(r.titles, make(n, 'A').map(x => x.title)) && r.atEnd, `single playlist of ${n} tracks: read ${r.titles.length}, end reached`);
@@ -86,6 +101,21 @@ const same = (got, want) => got.length === want.length && got.every((t, i) => t 
   const r6 = await collect(page);
   check(r6.titles.length === 60, `same title and artist, other durations: read ${r6.titles.length} (must be 60)`);
 
+  // Detail reader (DETAIL_JS, extracted from the source): every row of a page is read, whatever the count.
+  const DETAIL_JS = javaConst('DETAIL_JS');
+  for (const [label, pageHtml, want] of [
+    ['liens /track/ (150 lignes sur la page)', trackPage(150, true), 150],
+    ['repli sans lien (150 lignes sur la page)', trackPage(150, false), 150],
+    ['liens /track/ (2500 lignes sur la page)', trackPage(2500, true), 2500],
+  ]) {
+    const dp = await browser.newPage();
+    await dp.route('http://detail.test/**', r => r.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: pageHtml }));
+    await dp.goto('http://detail.test/page.html');
+    const d = JSON.parse(await dp.evaluate(DETAIL_JS)); // DETAIL_JS already returns a JSON string
+    const got = d.items.length;
+    check(got === want, `detail reader, ${label}: lu ${got} (attendu ${want}, sans plafond)`);
+    await dp.close();
+  }
   await browser.close();
   console.log(failed === 0 ? 'ALL PASS (MOCK fixture; not a Spotify validation)' : `${failed} FAILED (MOCK fixture)`);
   process.exit(failed ? 1 : 0);

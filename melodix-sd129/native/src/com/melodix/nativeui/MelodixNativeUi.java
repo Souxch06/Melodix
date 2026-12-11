@@ -2568,28 +2568,30 @@ public final class MelodixNativeUi {
 
     /** Tapping a track plays it through Spotify's own page (same engine as every play button); the list stays on screen. */
     /** Scrolls a playlist's track list and shows its rows as they appear, until the end of the list (or a bounded number of steps). */
-    private void collectTracks(final int tok, final String href, final int tries, final int lastN, final int still) {
+    private void collectTracks(final int tok, final String href, final int tries, final int lastN, final int still, final int idle) {
         if (tok != libToken || !detailOpen) return;
         js(TRACK_SCROLL_JS, new ValueCallback<String>() { @Override public void onReceiveValue(String v) {
             if (tok != libToken || !detailOpen) return;
             JSONObject c = parse(v);
             JSONObject base = detailCache.get(href);
             if (c == null || base == null) {
-                if (tries < 120) main.postDelayed(new Runnable() { @Override public void run() { collectTracks(tok, href, tries + 1, lastN, still); } }, 400);
+                if (tries < 120) main.postDelayed(new Runnable() { @Override public void run() { collectTracks(tok, href, tries + 1, lastN, still, idle); } }, 400);
                 return;
             }
             JSONArray items = c.optJSONArray("items");
             int n = c.optInt("n", 0);
             if (items != null && n > 0 && n != lastN) renderDetail(base, items);
             int nextStill = c.optBoolean("moved") ? 0 : still + 1;
-            boolean atEnd = c.optBoolean("bottom") && nextStill >= 3;
-            boolean stuck = nextStill >= 15 || tries >= 300;
+            int nextIdle = n == lastN ? idle + 1 : 0; // steps since the last new title
+            boolean atEnd = c.optBoolean("bottom") && nextStill >= 3 && nextIdle >= 6; // the bottom, and no new title while it loaded
+            boolean stuck = nextStill >= 15 || nextIdle >= 120; // the list does not move, or keeps moving with no new title for ~48 s
             if (atEnd || stuck) {
                 diag(diagScreenOf(href), "ok", n, "page Spotify " + href.split("\\?")[0] + " (WebView)", "",
-                        atEnd ? "liste lue jusqu’au bout : " + n + " titres" : "lecture arrêtée avant la fin (" + n + " titres lus) : la liste ne défile plus", "");
+                        atEnd ? "liste lue jusqu’au bout : " + n + " titres (toute la liste parcourue)"
+                              : "lecture arrêtée (" + n + " titres lus) : la page ne charge plus de nouveaux titres", "");
                 return;
             }
-            main.postDelayed(new Runnable() { @Override public void run() { collectTracks(tok, href, tries + 1, n, nextStill); } }, 400);
+            main.postDelayed(new Runnable() { @Override public void run() { collectTracks(tok, href, tries + 1, n, nextStill, nextIdle); } }, 400);
         } });
     }
 
@@ -2975,7 +2977,7 @@ public final class MelodixNativeUi {
                     // Shown from the cache already and unchanged: no second render (no flicker).
                     if (before == null || !before.toString().equals(o.toString()) || libraryRows.getChildCount() == 0) renderDetail(o, a);
                     if ((href.startsWith("/playlist/") || href.startsWith("/album/") || href.startsWith("/queue")) || (a.optJSONObject(0) != null && a.optJSONObject(0).optString("h").isEmpty()))
-                        main.postDelayed(new Runnable() { @Override public void run() { collectTracks(tok, href, 0, -1, 0); } }, 500);
+                        main.postDelayed(new Runnable() { @Override public void run() { collectTracks(tok, href, 0, -1, 0, 0); } }, 500);
                     setWebPrerender(false); // the rows are shown: the page does not need its layout any more
                     if (href.equals(playAfterRenderHref)) {
                         playAfterRenderHref = null;
@@ -3280,12 +3282,12 @@ public final class MelodixNativeUi {
     private static final String DETAIL_JS = "(function(){"
             + "function xt(e){var t=e.innerText,b=e.querySelector('[aria-label=\"Explicit\"],[aria-label=\"Explicite\"],[title=\"Explicit\"],[title=\"Explicite\"]');if(!b)return t;var x=(b.textContent||'').trim(),L=t.split('\\n');if(!x)return t;for(var i=1;i<L.length;i++){var y=L[i].trim();if(y.indexOf(x)===0&&y.length>x.length){L[i]=y.slice(x.length).trim();break;}}return L.join('\\n');}"
             + "var seen={},out=[];document.querySelectorAll('main a[href^=\"/track/\"]').forEach(function(a){"
-            + "var h=(a.getAttribute('href')||'').split('?')[0];if(seen[h]||out.length>=2000)return;seen[h]=1;"
+            + "var h=(a.getAttribute('href')||'').split('?')[0];if(seen[h])return;seen[h]=1;"
             + "var row=a.closest('[data-testid=tracklist-row]')||a.closest('[role=row]')||a.parentElement;"
             + "var lines=row?xt(row).split('\\n').map(function(x){return x.trim()}).filter(function(x){return x&&x!=='E';}):[];"
             + "var img=row&&row.querySelector('img');"
             + "out.push({h:h,t:lines[0]||a.textContent.trim(),s:lines[1]||'',i:img?img.src:''});});"
-            + "if(!out.length)document.querySelectorAll('[data-testid=tracklist-row]').forEach(function(row,ix){if(out.length>=2000)return;var L=xt(row).split('\\n').map(function(x){return x.trim()}).filter(function(x){return x&&x!=='E'&&!/^\\d+$/.test(x)&&!/^\\d+:\\d\\d$/.test(x)});var img=row.querySelector('img');out.push({h:'',k:ix,t:L[0]||'',s:L[1]||'',i:img?img.src:''});});"
+            + "if(!out.length)document.querySelectorAll('[data-testid=tracklist-row]').forEach(function(row,ix){var L=xt(row).split('\\n').map(function(x){return x.trim()}).filter(function(x){return x&&x!=='E'&&!/^\\d+$/.test(x)&&!/^\\d+:\\d\\d$/.test(x)});var img=row.querySelector('img');out.push({h:'',k:ix,t:L[0]||'',s:L[1]||'',i:img?img.src:''});});"
             + "var al=[],as={};document.querySelectorAll('main a[href^=\"/album/\"]').forEach(function(a){"
             + "var h=(a.getAttribute('href')||'').split('?')[0];if(as[h]||al.length>=60)return;as[h]=1;"
             + "var card=a.closest('[data-encore-id=card]')||a.closest('[role=row]')||a.parentElement;"
