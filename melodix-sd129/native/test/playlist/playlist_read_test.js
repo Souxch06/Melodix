@@ -48,7 +48,7 @@ async function collect(page) {
     const nextStill = c.moved ? 0 : still + 1;
     const nextIdle = c.n === last ? idle + 1 : 0;
     const complete = !(c.total > 0) || c.n >= c.total; // every title the header announces is read
-    const atEnd = c.bottom && nextStill >= 3 && nextIdle >= 6 && complete, stuck = (nextStill >= 15 && complete) || nextIdle >= 120;
+    const atEnd = c.bottom && nextStill >= 3 && nextIdle >= 6 && complete, stuck = (nextStill >= 15 && complete && nextIdle >= 6) || nextIdle >= 120;
     still = nextStill; idle = nextIdle; last = c.n;
     if (atEnd || stuck) return { titles: c.items.map(x => x.t), atEnd, stuck };
     await sleep(400);
