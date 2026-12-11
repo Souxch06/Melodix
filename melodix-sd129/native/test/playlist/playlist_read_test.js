@@ -79,6 +79,13 @@ const same = (got, want) => got.length === want.length && got.every((t, i) => t 
   const r5 = await collect(page);
   check(same(r5.titles, make(6, 'C').map(x => x.title)), `fast succession 50 -> 25 -> 6: read ${r5.titles.length}`);
 
+  // same title and artist, different durations (two versions of one song): both must be read
+  const dupList = [];
+  for (let i = 0; i < 60; i++) dupList.push({ title: 'Hey Jude', artist: 'The Beatles', dur: `${3 + (i % 4)}:${String(10 + i).padStart(2, '0')}` });
+  await setList(dupList, '/playlist/dup60'); await resetLikeOpenDetail(); await sleep(100);
+  const r6 = await collect(page);
+  check(r6.titles.length === 60, `same title and artist, other durations: read ${r6.titles.length} (must be 60)`);
+
   await browser.close();
   console.log(failed === 0 ? 'ALL PASS (MOCK fixture; not a Spotify validation)' : `${failed} FAILED (MOCK fixture)`);
   process.exit(failed ? 1 : 0);

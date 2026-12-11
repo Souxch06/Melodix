@@ -2541,7 +2541,7 @@ public final class MelodixNativeUi {
             + "if(w.__mlPath!==location.pathname||!w.__mlStarted){w.__mlPath=location.pathname;w.__mlStarted=1;w.__mlOrder=[];w.__mlMap={};sc.scrollTop=0;}"
             + "rows=document.querySelectorAll('[data-testid=tracklist-row]');"
             + "for(var i=0;i<rows.length;i++){var L=(rows[i].innerText||'').split('\\n').map(function(x){return x.trim()}).filter(function(x){return x&&x!=='E'&&!/^\\d+$/.test(x)&&!/^\\d+:\\d\\d$/.test(x)});"
-            + "if(!L.length)continue;var t=L[0],u=L[1]||'';var key=t+'|'+u;"
+            + "if(!L.length)continue;var t=L[0],u=L[1]||'';var D=(rows[i].innerText||'').split('\\n').map(function(x){return x.trim()}).filter(function(x){return /^\\d+:\\d\\d$/.test(x)})[0]||'';var key=t+'|'+u+'|'+D;"
             + "if(!w.__mlMap[key]){var img=rows[i].querySelector('img');w.__mlMap[key]=1;w.__mlOrder.push({h:'',k:w.__mlOrder.length,t:t,s:u,i:img?img.src:''});}}"
             + "var before=sc.scrollTop;sc.scrollTop=before+Math.max(200,Math.floor(sc.clientHeight*0.8));"
             + "var moved=sc.scrollTop>before;var bottom=sc.scrollTop+sc.clientHeight>=sc.scrollHeight-4;"
@@ -2569,7 +2569,7 @@ public final class MelodixNativeUi {
             int n = c.optInt("n", 0);
             if (items != null && n > 0 && n != lastN) renderDetail(base, items);
             int nextStill = c.optBoolean("moved") ? 0 : still + 1;
-            boolean atEnd = c.optBoolean("bottom") && nextStill >= 2;
+            boolean atEnd = c.optBoolean("bottom") && nextStill >= 3;
             boolean stuck = nextStill >= 15 || tries >= 300;
             if (atEnd || stuck) {
                 diag(diagScreenOf(href), "ok", n, "page Spotify " + href.split("\\?")[0] + " (WebView)", "",
@@ -2961,7 +2961,7 @@ public final class MelodixNativeUi {
                     if (before == null || !before.toString().equals(o.toString())) saveDetails();
                     // Shown from the cache already and unchanged: no second render (no flicker).
                     if (before == null || !before.toString().equals(o.toString()) || libraryRows.getChildCount() == 0) renderDetail(o, a);
-                    if (a.optJSONObject(0) != null && a.optJSONObject(0).optString("h").isEmpty())
+                    if ((href.startsWith("/playlist/") || href.startsWith("/album/") || href.startsWith("/queue")) || (a.optJSONObject(0) != null && a.optJSONObject(0).optString("h").isEmpty()))
                         main.postDelayed(new Runnable() { @Override public void run() { collectTracks(tok, href, 0, -1, 0); } }, 500);
                     setWebPrerender(false); // the rows are shown: the page does not need its layout any more
                     if (href.equals(playAfterRenderHref)) {
