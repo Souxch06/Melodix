@@ -803,6 +803,7 @@ public final class MelodixNativeUi {
         tab = t;
         android.util.Log.i("MelodixNativeUi", "selectTab resets detailOpen t=" + t);
         detailOpen = false; // a tab change leaves any open detail: back must not return to it
+        playAfterRenderHref = null;
         detailFromSearch = false;
         detailFromHome = false;
         paintNav();
@@ -1946,6 +1947,7 @@ public final class MelodixNativeUi {
                     runSearch(q);
                 }
                 else if (!searchFromCache) { searchFailed = true;
+                    clearBox(searchResults); // the skeleton rows must not pulse under the end message
                     diag("Recherche", "erreur", 0, "page Spotify /search (WebView)", "aucun résultat à l’attente maximale",
                             "la page de recherche n’a pas répondu : réseau ou session", o == null ? "" : o.toString()); searchStatus.setText("Aucun r\u00e9sultat Spotify pour \u00ab " + q + " \u00bb (d\u00e9lai d\u00e9pass\u00e9)."); }
             }
@@ -2502,7 +2504,7 @@ public final class MelodixNativeUi {
         if ("titre".equals(kind) || "album".equals(kind) || "playlist".equals(kind) || "artiste".equals(kind)) {
             sheetPanel.addView(sheetRow("play", "Lire", new Runnable() { @Override public void run() {
                 hideSheet();
-                if ("titre".equals(kind)) playTrack(href, false); else { playAfterRender = true; openDetail(href); }
+                if ("titre".equals(kind)) playTrack(href, false); else { playAfterRenderHref = href; openDetail(href); }
             } }));
         }
         sheetPanel.addView(sheetRow("link", "Copier le lien", new Runnable() { @Override public void run() {
@@ -2529,7 +2531,7 @@ public final class MelodixNativeUi {
 
     // ---------------------------------------------------------------- playing a track from a list
     private int playToken;
-    private boolean playAfterRender;
+    private String playAfterRenderHref; // the page a "Lire" asked for before it was read: only that page plays when it renders
     /** Spotify's track list renders only the rows on screen. Each call keeps the rows on screen (by aria-rowindex), scrolls the list
      *  on by most of a screen, and says whether it reached the end. Nothing is invented: every row comes from the page. */
     private static final String TRACK_SCROLL_JS = "(function(){var w=window;"
@@ -2659,11 +2661,12 @@ public final class MelodixNativeUi {
     }
 
     private void saveDetails() {
+        // The cache is in access order: the last entries are the most recent pages. Keep those 30 (a copy of the entries, so reading
+        // them does not change the order).
+        java.util.List<java.util.Map.Entry<String, JSONObject>> entries = new java.util.ArrayList<java.util.Map.Entry<String, JSONObject>>(detailCache.entrySet());
         JSONObject all = new JSONObject();
-        int n = 0;
-        for (java.util.Map.Entry<String, JSONObject> e : detailCache.entrySet()) {
-            if (n++ >= 30) break; // a few pages are enough for instant reopening
-            try { all.put(e.getKey(), e.getValue()); } catch (Exception ignored) { }
+        for (int i = Math.max(0, entries.size() - 30); i < entries.size(); i++) {
+            try { all.put(entries.get(i).getKey(), entries.get(i).getValue()); } catch (Exception ignored) { }
         }
         saveCache("details", all.toString());
     }
@@ -2850,7 +2853,7 @@ public final class MelodixNativeUi {
                 if (tok != libToken) return;
                 JSONObject o = parse(v);
                 JSONArray a = o == null ? null : o.optJSONArray("items");
-                if (a != null && a.length() > 0) { libFetchedAt = android.os.SystemClock.uptimeMillis();
+                if (a != null && (a.length() > 0 || (o != null && o.optBoolean("lib")))) { libFetchedAt = android.os.SystemClock.uptimeMillis();
                     diag("Bibliothèque", "ok", a.length(), "page Spotify /collection (WebView)", "", "", String.valueOf(v));
                     if (libItems == null || !a.toString().equals(libItems.toString())) { libItems = a; saveCache("library", a.toString()); renderLibrary(); } return; }
                 if (n >= 64 && (a == null || a.length() == 0)) diag("Bibliothèque", "erreur", 0, "page Spotify /collection (WebView)",
@@ -2869,7 +2872,7 @@ public final class MelodixNativeUi {
         if (settingsScroll.getVisibility() == View.VISIBLE) { settingsBack(); return true; }
         if (detailOpen) {
             detailOpen = false;
-            playAfterRender = false; // a play asked before the page was read does not follow the user to another screen
+            playAfterRenderHref = null; // a play asked before the page was read does not follow the user to another screen
             if (detailFromSearch) { // back to the results the user came from
                 detailFromSearch = false;
                 exit(libraryPane, new Runnable() { @Override public void run() { libraryPane.setVisibility(View.GONE); rest(libraryPane); } });
@@ -2892,6 +2895,11 @@ public final class MelodixNativeUi {
         // A search leaves the soft keyboard open: close it, so the first Back goes to the detail instead of the keyboard.
         InputMethodManager imm = (InputMethodManager) activity.getSystemService(Context.INPUT_METHOD_SERVICE);
         if (imm != null) imm.hideSoftInputFromWindow(root.getWindowToken(), 0);
+        if (!detailOpen) { // the origin is the page the user left: a detail opened from a detail keeps it
+            detailFromSearch = TAB_SEARCH.equals(tab) && searchPane.getVisibility() == View.VISIBLE;
+            detailFromHome = TAB_HOME.equals(tab) && pageArea.getVisibility() == View.VISIBLE;
+        }
+        if (!href.equals(playAfterRenderHref)) playAfterRenderHref = null; // another page: a pending play does not follow it
         detailOpen = true;
         android.util.Log.i("MelodixNativeUi", "openDetail set true href=" + href);
         detailHref = href;
@@ -2899,8 +2907,6 @@ public final class MelodixNativeUi {
         if (!dscreen.isEmpty()) { diagStart(dscreen); diagHrefs.put(dscreen, href); diag(dscreen, "en cours", 0, "page Spotify " + href.split("\\?")[0] + " (WebView)", "", "chargement en cours : 0 s", ""); }
         setWebPrerender(true);
         js("window.__mlStarted=0", null);
-        detailFromSearch = TAB_SEARCH.equals(tab) && searchPane.getVisibility() == View.VISIBLE;
-        detailFromHome = TAB_HOME.equals(tab) && pageArea.getVisibility() == View.VISIBLE;
         pageArea.setVisibility(View.GONE);
         // The detail is shown in the library pane; from the search, it covers the results.
         searchPane.setVisibility(View.GONE);
@@ -2958,8 +2964,8 @@ public final class MelodixNativeUi {
                     if (a.optJSONObject(0) != null && a.optJSONObject(0).optString("h").isEmpty())
                         main.postDelayed(new Runnable() { @Override public void run() { collectTracks(tok, href, 0, -1, 0); } }, 500);
                     setWebPrerender(false); // the rows are shown: the page does not need its layout any more
-                    if (playAfterRender) {
-                        playAfterRender = false;
+                    if (href.equals(playAfterRenderHref)) {
+                        playAfterRenderHref = null;
                         js("(function(){var b=document.querySelector('[data-testid=play-button]');if(b){b.click();return 'ok';}return 'no-play-button';})()", null);
                     }
                     return;
@@ -3186,7 +3192,7 @@ public final class MelodixNativeUi {
                     play.setClickable(true);
                     play.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View x) {
                         buzz(x);
-                        if (provisional) { playAfterRender = true; toast("Lecture d\u00e8s que la page est lue"); return; }
+                        if (provisional) { playAfterRenderHref = detailHref; toast("Lecture d\u00e8s que la page est lue"); return; }
                         js("(function(){var b=document.querySelector('[data-testid=play-button]');if(b){b.click();return 'ok';}return 'no-play-button';})()", null);
                     } });
                     pressFx(play);
@@ -3296,7 +3302,7 @@ public final class MelodixNativeUi {
             + "var lines=card?xt(card).split('\\n').map(function(x){return x.trim()}).filter(Boolean):[];"
             + "var img=card&&card.querySelector('img');var t=lines[0]||a.textContent.trim();var k=t+'|'+(lines[1]||'');if(seen[k])return;seen[k]=1;"
             + "out.push({h:h,t:t,s:lines[1]||'',i:img?img.src:''});});"
-            + "return JSON.stringify({path:location.pathname,items:out});})()";
+            + "return JSON.stringify({path:location.pathname,lib:/^\\/collection/.test(location.pathname)&&!!document.querySelector('main'),items:out});})()";
 
     // Spotify's own search page: result cards with their link, title, subtitle and cover (read only, nothing invented).
     private static final String SEARCH_JS = "(function(){"
@@ -3308,9 +3314,25 @@ public final class MelodixNativeUi {
             + "var img=card&&card.querySelector('img');var k=(lines[0]||a.textContent.trim())+'|'+(lines[1]||'');if(seen[k])return;seen[k]=1;out.push({h:h,t:lines[0]||a.textContent.trim(),s:lines[1]||'',i:img?img.src:''});});"
             + "return JSON.stringify({path:location.pathname,items:out});})()";
 
-    /** An engine command, then a fresh read of the player a moment later: the shown state follows at once, not at the next second. */
-    private void act(String call) {
-        js(call, null);
+    private static final java.util.regex.Pattern ACT_NAME = java.util.regex.Pattern.compile("window\\.(act\\w+)");
+
+    /** An engine command, then a fresh read of the player a moment later: the shown state follows at once, not at the next second.
+     *  The engine's function must exist: when it does not, the command did not run and the optimistic display is put back to what
+     *  the engine reports (no silent failure). The command text itself is unchanged. */
+    private void act(final String call) {
+        java.util.regex.Matcher m = ACT_NAME.matcher(call);
+        final String name = m.find() ? m.group(1) : "";
+        js("(function(){if(typeof window." + name + "!==\"function\")return \"missing\";" + call + ";return \"ok\";})()", new ValueCallback<String>() {
+            @Override public void onReceiveValue(String v) {
+                if (v != null && v.contains("\"ok\"")) return;
+                holdPlay = 0; holdFav = 0; holdShuffle = 0; holdRepeat = 0; // the optimistic display is dropped
+                toast("Commande non exécutée par Spotify" + (name.isEmpty() ? "" : " (" + name + ")"));
+                js(STATE_JS, new ValueCallback<String>() { @Override public void onReceiveValue(String sv) {
+                    JSONObject st = parse(sv);
+                    if (st != null && "open.spotify.com".equals(st.optString("host"))) updateMini(st);
+                } });
+            }
+        });
         main.postDelayed(new Runnable() { @Override public void run() {
             js(STATE_JS, new ValueCallback<String>() { @Override public void onReceiveValue(String v) {
                 JSONObject st = parse(v);
@@ -3374,11 +3396,13 @@ public final class MelodixNativeUi {
                 @Override public void onReceiveValue(String v) {
                     if (v != null && !v.equals(lastHome)) {
                         JSONObject d = parse(v);
-                        if (d != null && d.optJSONArray("shelves") != null && d.optJSONArray("shelves").length() > 0) {
+                        boolean live = d != null && d.optJSONArray("shelves") != null && d.optJSONArray("shelves").length() > 0;
+                        if (live) {
                             saveCache("home", v);
                             if (!homeLiveLogged) { homeLiveLogged = true; android.util.Log.i("MelodixNativeUi", "panel home-live ms=" + (android.os.SystemClock.uptimeMillis() - attachAt)); }
                         }
-                        lastHome = v; renderHome(d);
+                        // A read without sections does not replace the home already shown while a cache exists.
+                        if (live || uiCache().getString("home", null) == null) { lastHome = v; renderHome(d); }
                     }
                 }
             });
