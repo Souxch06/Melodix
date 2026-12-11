@@ -1459,8 +1459,8 @@ public final class MelodixNativeUi {
     private LinearLayout buildFullPane() {
         LinearLayout p = new LinearLayout(activity);
         p.setOrientation(LinearLayout.VERTICAL);
-        p.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[] { 0xff404040, BG }));
-        p.setPadding(dp(24), dp(8), dp(24), dp(32));
+        p.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[] { 0xff252c2f, 0xff101113 }));
+        p.setPadding(dp(24), dp(8), dp(24), dp(16));
         p.setClickable(true); // touches stay on the player, they do not reach the screen under it
         p.setOnTouchListener(new View.OnTouchListener() {
             private float x0, y0; private int axis; // 0 undecided, 1 vertical (close), 2 horizontal (skip, from the cover)
@@ -1507,13 +1507,7 @@ public final class MelodixNativeUi {
         caption.setGravity(Gravity.CENTER);
         caption.setLetterSpacing(0.1f);
         header.addView(caption, new LinearLayout.LayoutParams(0, -2, 1f));
-        // The engine's own queue page (Spotify's /queue), read into the native list like any playlist page.
-        ToolIcon queue = new ToolIcon(activity, "queue");
-        queue.setContentDescription("File d\u2019attente");
-        queue.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
-            buzz(v); showFull(false); openDetail("/queue");
-        } });
-        header.addView(queue, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        header.addView(new View(activity), new LinearLayout.LayoutParams(dp(48), dp(48))); // balances the chevron: the caption stays centred
         p.addView(header, new LinearLayout.LayoutParams(-1, -2));
         fullArt = new ImageView(activity);
         fullArt.setScaleType(ImageView.ScaleType.CENTER_CROP);
@@ -1563,7 +1557,7 @@ public final class MelodixNativeUi {
         trw.topMargin = dp(16);
         p.addView(titleRow, trw);
         FrameLayout track = new FrameLayout(activity);
-        track.setBackground(round(0x4dffffff, 2));
+        track.setBackground(round(0xff414244, 2));
         clip(track, 2);
         fullProgress = new View(activity);
         fullProgress.setBackgroundColor(TEXT);
@@ -1614,7 +1608,7 @@ public final class MelodixNativeUi {
         prev.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { act("window.actSkipBack&&window.actSkipBack()"); } });
         fullPlay = new PlayIcon(activity);
         fullPlay.setIconColor(0xff000000);
-        fullPlay.setBackground(round(TEXT, 36));
+        fullPlay.setBackground(round(TEXT, 28));
         fullPlay.setContentDescription("Lecture");
         fullPlay.setClickable(true);
         fullPlay.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { togglePlay(v); } });
@@ -1627,13 +1621,34 @@ public final class MelodixNativeUi {
         fullRepeat.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { toggleRepeat(v); } });
         for (View c : new View[] { fullShuffle, prev, fullPlay, next, fullRepeat, fullHeart, miniHeart, miniPlay }) pressFx(c);
         View[] row = { fullShuffle, prev, fullPlay, next, fullRepeat };
-        int[] side = { 48, 56, 72, 56, 48 }; // the play button is the largest control, as in Spotify
+        int[] side = { 40, 40, 56, 40, 40 }; // the play button is the largest control, as in the reference
         for (int k = 0; k < row.length; k++) {
             FrameLayout cell = new FrameLayout(activity);
             cell.addView(row[k], new FrameLayout.LayoutParams(dp(side[k]), dp(side[k]), Gravity.CENTER));
             controls.addView(cell, new LinearLayout.LayoutParams(0, dp(72), 1f));
         }
         p.addView(controls, new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout bottom = new LinearLayout(activity);
+        bottom.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
+        ToolIcon share = new ToolIcon(activity, "share");
+        share.setContentDescription("Partager");
+        share.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
+            String t = fullTitle.getText().toString(), a = fullArtist.getText().toString();
+            if (t.isEmpty()) { toast("Aucun titre à partager"); return; }
+            buzz(v);
+            Intent send = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, a.isEmpty() ? t : t + " — " + a).putExtra(Intent.EXTRA_SUBJECT, t);
+            activity.startActivity(Intent.createChooser(send, "Partager"));
+        } });
+        // The engine's own queue page (Spotify's /queue), read into the native list like any playlist page.
+        ToolIcon queue = new ToolIcon(activity, "queue");
+        queue.setContentDescription("File d\u2019attente");
+        queue.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
+            buzz(v); showFull(false); openDetail("/queue");
+        } });
+        pressFx(share); pressFx(queue);
+        bottom.addView(share, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        bottom.addView(queue, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        p.addView(bottom, new LinearLayout.LayoutParams(-1, -2));
         return p;
     }
 
