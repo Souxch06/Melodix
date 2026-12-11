@@ -728,6 +728,7 @@ MOCK_PLAYER='(()=>{const d=(k)=>Object.defineProperty(window,k,{configurable:tru
 dismiss_anr
 tour eval "$MOCK_PLAYER" > "$out/mock-player-install.txt"; sleep 4
 wait_resumed || echo "info: activity not resumed after 20 s (diagnostic, the checks below still decide)" >> "$out/result.txt"
+adb shell dumpsys activity activities 2>/dev/null | grep -m3 'mResumedActivity\|topResumedActivity' > "$out/resumed-line.txt" || echo "no resumed line in dumpsys" > "$out/resumed-line.txt"
 if pdump_until 'text="Mock Track"' 8 2; then
   grep -q 'text="Mock Artist"' "$out/ui-player.xml" || pfail "the mini-player does not show the title and artist the engine reports"
 else pfail "the mini-player does not show the title and artist the engine reports: $(wait_reason)"; fi
