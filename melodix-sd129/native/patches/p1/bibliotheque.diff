@@ -1,0 +1,20 @@
+--- a/melodix-sd129/native/src/com/melodix/nativeui/MelodixNativeUi.java
++++ b/melodix-sd129/native/src/com/melodix/nativeui/MelodixNativeUi.java
+@@ -2850,7 +2850,7 @@
+                 if (tok != libToken) return;
+                 JSONObject o = parse(v);
+                 JSONArray a = o == null ? null : o.optJSONArray("items");
+-                if (a != null && a.length() > 0) { libFetchedAt = android.os.SystemClock.uptimeMillis();
++                if (a != null && (a.length() > 0 || (o != null && o.optBoolean("lib")))) { libFetchedAt = android.os.SystemClock.uptimeMillis();
+                     diag("Bibliothèque", "ok", a.length(), "page Spotify /collection (WebView)", "", "", String.valueOf(v));
+                     if (libItems == null || !a.toString().equals(libItems.toString())) { libItems = a; saveCache("library", a.toString()); renderLibrary(); } return; }
+                 if (n >= 64 && (a == null || a.length() == 0)) diag("Bibliothèque", "erreur", 0, "page Spotify /collection (WebView)",
+@@ -3296,7 +3296,7 @@
+             + "var lines=card?xt(card).split('\\n').map(function(x){return x.trim()}).filter(Boolean):[];"
+             + "var img=card&&card.querySelector('img');var t=lines[0]||a.textContent.trim();var k=t+'|'+(lines[1]||'');if(seen[k])return;seen[k]=1;"
+             + "out.push({h:h,t:t,s:lines[1]||'',i:img?img.src:''});});"
+-            + "return JSON.stringify({path:location.pathname,items:out});})()";
++            + "return JSON.stringify({path:location.pathname,lib:/^\\/collection/.test(location.pathname)&&!!document.querySelector('main'),items:out});})()";
+ 
+     // Spotify's own search page: result cards with their link, title, subtitle and cover (read only, nothing invented).
+     private static final String SEARCH_JS = "(function(){"

@@ -1,0 +1,18 @@
+--- a/melodix-sd129/native/src/com/melodix/nativeui/MelodixNativeUi.java
++++ b/melodix-sd129/native/src/com/melodix/nativeui/MelodixNativeUi.java
+@@ -3391,11 +3391,13 @@
+                 @Override public void onReceiveValue(String v) {
+                     if (v != null && !v.equals(lastHome)) {
+                         JSONObject d = parse(v);
+-                        if (d != null && d.optJSONArray("shelves") != null && d.optJSONArray("shelves").length() > 0) {
++                        boolean live = d != null && d.optJSONArray("shelves") != null && d.optJSONArray("shelves").length() > 0;
++                        if (live) {
+                             saveCache("home", v);
+                             if (!homeLiveLogged) { homeLiveLogged = true; android.util.Log.i("MelodixNativeUi", "panel home-live ms=" + (android.os.SystemClock.uptimeMillis() - attachAt)); }
+                         }
+-                        lastHome = v; renderHome(d);
++                        // A read without sections does not replace the home already shown while a cache exists.
++                        if (live || uiCache().getString("home", null) == null) { lastHome = v; renderHome(d); }
+                     }
+                 }
+             });

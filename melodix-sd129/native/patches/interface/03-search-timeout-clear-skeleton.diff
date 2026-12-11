@@ -1,0 +1,11 @@
+--- a/melodix-sd129/native/src/com/melodix/nativeui/MelodixNativeUi.java
++++ b/melodix-sd129/native/src/com/melodix/nativeui/MelodixNativeUi.java
+@@ -1947,7 +1947,7 @@
+                 }
+                 else if (!searchFromCache) { searchFailed = true;
+                     diag("Recherche", "erreur", 0, "page Spotify /search (WebView)", "aucun résultat à l’attente maximale",
+-                            "la page de recherche n’a pas répondu : réseau ou session", o == null ? "" : o.toString()); searchStatus.setText("Aucun r\u00e9sultat Spotify pour \u00ab " + q + " \u00bb (d\u00e9lai d\u00e9pass\u00e9)."); }
++                            "la page de recherche n’a pas répondu : réseau ou session", o == null ? "" : o.toString()); clearBox(searchResults); searchStatus.setText("Aucun r\u00e9sultat Spotify pour \u00ab " + q + " \u00bb (d\u00e9lai d\u00e9pass\u00e9)."); }
+             }
+         });
+     }

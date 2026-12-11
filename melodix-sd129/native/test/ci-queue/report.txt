@@ -1,0 +1,34 @@
+Enquete CI, file d'attente /queue (M0 runs #213 a #216, jobs api34 + api36 = 8 jobs)
+Artefacts: /tmp/claude-0/x/ci-queue2/r<databaseId>/<api34|api36>/
+Runs: #213=48729976377  #214=48732380682  #215=48756099513  #216=48761624856  (#217=48773698784, #218=48808648810 : echec avant l'etape /queue)
+
+PREUVE
+1. Le test abandonne a 60 s : scripts/preview_side_by_side_smoke.sh l.829-835 = 20 tours de (pdump + sleep 3), soit ~60 s.
+2. L'application attend bien plus : MelodixNativeUi.java openDetail/pollDetail, DETAIL_TRIES = 720 x 250 ms = 180 s.
+   Le libelle "Chargement de la page Spotify… N s" est ecrit par l.2970 (n%8==0).
+3. native-queue.png (213 api34: "Chargement de la page Spotify… 92 s"; 214 api36: "… 92 s"; 216 api34: "… 96 s") :
+   skeletons seuls, aucune ligne de titre, mini-lecteur "Mock Track / Mock Artist" (moteur MOCK, pas les lignes de la file).
+   => la page /queue ne rend AUCUN titre, donc pas de titres MOCK sur /queue.
+4. result.txt de chaque job (213-216, api34 et api36) : "queue screen: skeleton-still-showing-after-60s" et
+   "FAIL: player (MOCK engine): the queue screen stayed on its loading placeholders for 60 s".
+5. Compte non connecte : result.txt "library signed out: connect-message=1 rows=0", "library signed out: login button=1",
+   "settings account card: ... state-not-connected=1", home "Se connecter". Le code (l.2973) dit que sans connexion Spotify ne livre
+   pas les titres, et affiche "Connectez-vous..." seulement apres DETAIL_TRIES (180 s).
+
+LIMITES DE L'ENQUETE (preuves manquantes)
+- logcat-all.txt n'est ecrit que par check_alive (l.61, a la mort du Preview) : il ne couvre pas l'etape /queue.
+  Dans les 12 jobs, 0 ligne "openDetail", 0 "press shuffle", dernier log MelodixNativeUi entre 07:12 et 15:35 : aucune trace de /queue cote logs.
+- ui-player.xml n'est pas le releve /queue : il est reecrit par les etapes suivantes (il montre l'onglet Bibliotheque et ses titres MOCK
+  Alpha Hits / Zeta Mix...). Le releve de la boucle /queue est perdu.
+- logcat-web: seulement une erreur de login (accounts.spotify.com/en/login?continue=...) a 07:10:43, rien sur /queue.
+
+CAUSE
+Prouvee : le test abandonne a 60 s une attente que l'application poursuit jusqu'a 180 s (le test est plus court que le budget de l'app).
+Hypothese (non prouvee) : les lignes de /queue ne viennent jamais parce que l'emulateur est deconnecte de Spotify
+(signe fort: "library signed out", "Se connecter"). Le code dit qu'une page sans connexion ne livre pas de titres.
+
+TEST POUR TRANCHER
+(a) Relancer l'etape /queue avec une attente de 200 s (DETAIL_TRIES x 250 ms + marge) et logguer `adb logcat -d -s MelodixNativeUi:I`
+    juste apres le tap : si la fin est "Connectez-vous a Spotify..." ou "Contenu non lu depuis Spotify (delai depasse)", la cause est la
+    non-connexion; si des lignes apparaissent, c'est seulement la lenteur (et le test de 60 s est trop court).
+(b) Dans la WebView, avant le tap, evaluer le DOM de /queue (DETAIL_JS) et noter path + nombre de lignes, ou verifier l'etat de connexion.

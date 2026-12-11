@@ -1,0 +1,18 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+.scroller{height:700px;overflow-y:auto;position:relative;width:360px}
+.spacer{position:relative}.win{position:absolute;left:0;right:0}
+</style></head><body><main><div class="scroller" id="s"><div class="spacer" id="sp"><div class="win" id="w"></div></div></div></main>
+<script>
+// MOCK fixture: a virtualised track list (only the rows near the viewport exist in the DOM), like the playlist page's list.
+var list=[],ROW=56,s=document.getElementById('s'),sp=document.getElementById('sp'),w=document.getElementById('w');
+function render(){
+  sp.style.height=(list.length*ROW)+'px';
+  var first=Math.max(0,Math.floor(s.scrollTop/ROW)-3), last=Math.min(list.length,Math.ceil((s.scrollTop+s.clientHeight)/ROW)+3);
+  w.style.top=(first*ROW)+'px'; w.innerHTML='';
+  for(var i=first;i<last;i++){var t=list[i],d=document.createElement('div');d.setAttribute('data-testid','tracklist-row');d.style.height=ROW+'px';
+    var im=document.createElement('img');im.src='cover'+i+'.jpg';d.appendChild(im);
+    d.innerText=t.title+'\n'+t.artist+'\n'+t.dur; w.appendChild(d);}
+}
+s.addEventListener('scroll',render);
+window.setPlaylist=function(l,path){list=l;history.pushState({},'',path);s.scrollTop=0;render();};
+</script></body></html>

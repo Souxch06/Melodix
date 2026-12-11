@@ -1,0 +1,32 @@
+--- a/melodix-sd129/native/src/com/melodix/nativeui/MelodixNativeUi.java
++++ b/melodix-sd129/native/src/com/melodix/nativeui/MelodixNativeUi.java
+@@ -2857,7 +2857,11 @@
+                 if (n >= 64 && (a == null || a.length() == 0)) diag("Bibliothèque", "erreur", 0, "page Spotify /collection (WebView)",
+                         "aucune ligne lue après 64 essais", signedOut() ? "compte non connecté : pas de bibliothèque" : "page non chargée ou structure changée", String.valueOf(v));
+                 if (n < 64) main.postDelayed(new Runnable() { @Override public void run() { pollLibrary(tok, n + 1); } }, 250);
+-                else if (libItems == null && !signedOut()) libraryStatus.setText("Votre biblioth\u00e8que est vide ou n\u2019est pas encore charg\u00e9e. Connectez-vous \u00e0 Spotify (\u00ab Se connecter \u00bb sur l\u2019accueil), puis actualisez.");
++                else if (libItems == null && !signedOut()) { libraryStatus.setText("Votre biblioth\u00e8que est vide ou n\u2019est pas encore charg\u00e9e. Connectez-vous \u00e0 Spotify (\u00ab Se connecter \u00bb sur l\u2019accueil), puis actualisez.");
++                    clearBox(libraryRows); // the skeleton stops at the deadline; the empty state offers a way to search
++                    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
++                    lp.topMargin = dp(8);
++                    libraryRows.addView(searchButton(), lp); }
+             }
+         });
+     }
+@@ -3591,6 +3595,16 @@
+     }
+ 
+     /** "Se connecter": opens Spotify's own login page in the WebView, exactly as the home's button always did. */
++    private View searchButton() {
++        TextView b = text("Rechercher", 15, 0xff000000, true);
++        b.setGravity(Gravity.CENTER);
++        b.setBackground(round(TEXT, 24));
++        b.setPadding(dp(28), dp(14), dp(28), dp(14));
++        b.setContentDescription("Rechercher sur Spotify");
++        b.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { selectTab(TAB_SEARCH); } });
++        return b;
++    }
++
+     private View loginButton() {
+         TextView b = text("Se connecter", 15, 0xff000000, true);
+         b.setGravity(Gravity.CENTER);

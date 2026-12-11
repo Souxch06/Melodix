@@ -1,0 +1,18 @@
+Enquete file d'attente /queue (M0 runs 214 a 218), lecture seule.
+Artefacts telecharges dans /tmp/claude-0/x/ci-queue/run<N>/m0-emulator-api{34,36}/
+
+result.txt "queue screen" (run 214 api34/api36, 215 api34/api36, 216 api34/api36):
+  queue screen: skeleton-still-showing-after-60s (...)
+  FAIL: player (MOCK engine): the queue screen stayed on its loading placeholders for 60 s
+Runs 217 et 218 : pas de ligne queue dans result.txt (echec avant l'etape ; 218 api34 : kill systeme du Preview).
+
+native-queue.png (run 215 api34, 10:03 sur la barre d'etat) :
+  libelle "Chargement de la page Spotify… 100 s" + 7 lignes skeleton, mini-lecteur "Mock Track / Mock Artist".
+native-queue.png (run 214 api36, 7:21) : "Chargement de la page Spotify… 92 s", skeleton.
+
+ui-player.xml : NON utilisable pour la file d'attente (ecrase plus tard par l'etape bibliotheque ;
+  contient "Bibliothèque", "Zeta Mix"...). Les ui-player.xml de 214/215/216 sont identiques (21043 o).
+
+logcat-all.txt : la fenetre couvre seulement la fin de l'essai (run 215 : 10:10:09 -> 10:13:20 ;
+  l'etape file d'attente est a ~10:01-10:04). Aucune ligne openDetail / pollDetail / "href=/queue"
+  dans les 10 logcat. Seules lignes MelodixNativeUi : attach, build, panel home-*, layout, toast.

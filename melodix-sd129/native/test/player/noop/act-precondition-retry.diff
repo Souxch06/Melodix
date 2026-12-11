@@ -1,0 +1,24 @@
+--- a/melodix-sd129/native/src/com/melodix/nativeui/MelodixNativeUi.java
++++ b/melodix-sd129/native/src/com/melodix/nativeui/MelodixNativeUi.java
+@@ -3325,7 +3325,9 @@
+         ACT_TARGET.put("actSeek", "document.querySelector('div[data-testid=playback-progressbar] input[type=range]')");
+     }
+ 
+-    private void act(final String call) {
++    private void act(final String call) { actTry(call, 0); }
++    /** Nouvel essai : une cible absente peut etre un re-rendu de Spotify en cours. Trois essais (0, 150, 300 ms) avant "noop". */
++    private void actTry(final String call, final int tries) {
+         java.util.regex.Matcher m = ACT_NAME.matcher(call);
+         final String name = m.find() ? m.group(1) : "";
+         String target = ACT_TARGET.get(name);
+@@ -3333,6 +3335,10 @@
+         js("(function(){if(typeof window." + name + "!==\"function\")return \"missing\";" + guard + call + ";return \"ok\";})()", new ValueCallback<String>() {
+             @Override public void onReceiveValue(String v) {
+                 if (v != null && v.contains("\"ok\"")) return;
++                if (v != null && v.contains("\"noop\"") && tries < 2) {
++                    new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(new Runnable() { @Override public void run() { actTry(call, tries + 1); } }, 150);
++                    return;
++                }
+                 holdPlay = 0; holdFav = 0; holdShuffle = 0; holdRepeat = 0; // the optimistic display is dropped
+                 toast("Commande non exécutée par Spotify" + (name.isEmpty() ? "" : " (" + name + ")"));
+                 js(STATE_JS, new ValueCallback<String>() { @Override public void onReceiveValue(String sv) {
