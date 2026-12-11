@@ -2558,7 +2558,7 @@ public final class MelodixNativeUi {
             + "if(!w.__mlMap[key]){var img=rows[i].querySelector('img');w.__mlMap[key]=1;w.__mlOrder.push({h:'',k:w.__mlOrder.length,t:t,s:u,i:img?img.src:''});}}"
             + "var before=sc.scrollTop;sc.scrollTop=before+Math.max(200,Math.floor(sc.clientHeight*0.8));"
             + "var moved=sc.scrollTop>before;var bottom=sc.scrollTop+sc.clientHeight>=sc.scrollHeight-4;"
-            + "return JSON.stringify({n:w.__mlOrder.length,bottom:bottom,moved:moved,items:w.__mlOrder});})()";
+            + "return JSON.stringify({n:w.__mlOrder.length,bottom:bottom,moved:moved,items:w.__mlOrder,rowsOn:rows.length,sc:(sc.tagName||'')+'.'+String(sc.className||'').slice(0,40),st:Math.round(sc.scrollTop),sh:sc.scrollHeight,ch:sc.clientHeight});})()";
 
     private static final String ROW_PLAY_JS = "(function(h){var a=document.querySelector('main a[href^=\"'+h+'\"]');if(!a)return 'norow';"
             + "var r=a.closest('[data-testid=tracklist-row]')||a.closest('[role=row]');if(!r)return 'norow';"
@@ -2587,8 +2587,10 @@ public final class MelodixNativeUi {
             boolean stuck = nextStill >= 15 || nextIdle >= 120; // the list does not move, or keeps moving with no new title for ~48 s
             if (atEnd || stuck) {
                 diag(diagScreenOf(href), "ok", n, "page Spotify " + href.split("\\?")[0] + " (WebView)", "",
-                        atEnd ? "liste lue jusqu’au bout : " + n + " titres (toute la liste parcourue)"
-                              : "lecture arrêtée (" + n + " titres lus) : la page ne charge plus de nouveaux titres", "");
+                        (atEnd ? "liste lue jusqu’au bout : " + n + " titres (toute la liste parcourue)"
+                              : "lecture arrêtée (" + n + " titres lus) : la page ne charge plus de nouveaux titres")
+                        + " · diag: lignes à l’écran " + c.optInt("rowsOn") + ", conteneur " + c.optString("sc")
+                        + ", défilement " + c.optInt("st") + "/" + c.optInt("sh") + " (affiché " + c.optInt("ch") + ")", "");
                 return;
             }
             main.postDelayed(new Runnable() { @Override public void run() { collectTracks(tok, href, tries + 1, n, nextStill, nextIdle); } }, 400);
