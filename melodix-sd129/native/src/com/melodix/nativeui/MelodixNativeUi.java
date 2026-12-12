@@ -579,7 +579,7 @@ public final class MelodixNativeUi {
         root.addView(libraryPane, new FrameLayout.LayoutParams(-1, -1));
 
         // Bottom gradient under the mini-player and the bar (Spotify MainLayout bottom_gradient).
-        View fade = new View(activity);
+        View fade = bottomFade = new View(activity);
         fade.setBackground(new GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP,
                 new int[]{0xff000000, 0xf5000000, 0x00000000}));
         FrameLayout.LayoutParams fp = new FrameLayout.LayoutParams(-1, dp(230), Gravity.BOTTOM);
@@ -661,8 +661,11 @@ public final class MelodixNativeUi {
     private int barsHeight;
     private int topInset;
     private int listClearance() { return barsHeight > 0 ? clearance(barsHeight, dp(16)) : dp(170); } // 170 dp until the first layout
+    private View bottomFade;
     private void applyClearance() {
         int c = listClearance();
+        // The fade ends where the list's end clearance ends: a last row or a Réessayer button at the end of a list is never dimmed (it was 96 % black up to 115 dp above the bar).
+        if (bottomFade != null && bottomFade.getLayoutParams().height != c) { bottomFade.getLayoutParams().height = c; bottomFade.requestLayout(); }
         if (homeContent != null) homeContent.setPadding(0, topInset + dp(8), 0, c);
         if (searchResults != null) searchResults.setPadding(0, 0, 0, c);
         if (libraryRows != null) libraryRows.setPadding(0, 0, 0, c);
