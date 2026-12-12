@@ -702,13 +702,13 @@ pdump_until() {
 wait_resumed() {
   local i
   for i in $(seq 1 10); do
-    adb shell dumpsys activity activities 2>/dev/null | grep -q 'mResumedActivity.*com.melodix.music.preview' && return 0
+    adb shell dumpsys activity activities 2>/dev/null | grep -E 'mResumedActivity|topResumedActivity' | grep -q 'com.melodix.music.preview' && return 0
     sleep 2
   done
   return 1
 }
 # Is the Preview activity in the foreground? (diagnostic only)
-resumed_state() { if adb shell dumpsys activity activities 2>/dev/null | grep -q 'mResumedActivity.*com.melodix.music.preview'; then echo "oui"; else echo "non"; fi; }
+resumed_state() { if adb shell dumpsys activity activities 2>/dev/null | grep -E 'mResumedActivity|topResumedActivity' | grep -q 'com.melodix.music.preview'; then echo "oui"; else echo "non"; fi; } # topResumedActivity is what this Android prints
 # What the last screen read showed (a few texts), for the diagnostic when a wait expires.
 screen_read() {
   if ! grep -q '</hierarchy>' "$out/ui-player.xml" 2>/dev/null; then echo "aucun relevé exploitable (erreur ADB ou sortie non XML)"; return; fi
