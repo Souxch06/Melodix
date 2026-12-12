@@ -875,7 +875,18 @@ public final class MelodixNativeUi {
         for (String[] f : HOME_FIXED) k.add(f[0]);
         JSONObject d = parse(lastHome.isEmpty() ? uiCache().getString("home", "") : lastHome);
         JSONArray sh = d == null ? null : d.optJSONArray("shelves");
-        for (int i = 0; sh != null && i < sh.length(); i++) { JSONObject o = sh.optJSONObject(i); if (o != null) k.add("s:" + o.optString("t")); }
+        k.addAll(shelfKeys(sh));
+        return k;
+    }
+    /** "s:" + title for each Spotify shelf; a later shelf with a title already used gets "#2", "#3"… so none is dropped. */
+    static java.util.List<String> shelfKeys(JSONArray sh) {
+        java.util.ArrayList<String> k = new java.util.ArrayList<String>();
+        for (int i = 0; sh != null && i < sh.length(); i++) {
+            JSONObject o = sh.optJSONObject(i);
+            String base = "s:" + (o == null ? "" : o.optString("t")), key = base;
+            for (int n = 2; k.contains(key); n++) key = base + "#" + n;
+            k.add(key);
+        }
         return k;
     }
     private static String homeLabel(String key) {
@@ -1767,22 +1778,34 @@ public final class MelodixNativeUi {
             + "if(!sc)sc=document.scrollingElement||document.documentElement;var before=sc.scrollTop;sc.scrollTop=before+Math.max(200,Math.floor(sc.clientHeight*0.8));"
             + "return JSON.stringify({moved:sc.scrollTop>before,bottom:sc.scrollTop+sc.clientHeight>=sc.scrollHeight-4});})()";
 
+    /** Spotify's home shelves. Each card goes to its innermost shelf container (a section, a component-shelf, a region,
+     *  an aria-labelled block, or a block with exactly one heading) that holds links beyond that card; shelves are told
+     *  apart by element, never by title, so untitled or same-titled shelves are all kept. One item per card (its first link).
+     *  20 items per shelf, as before: one horizontal row. No cap on the number of shelves. path: the scan merges only "/". */
     private static final String HOME_JS = "(function(){"
             + "function xt(e){var t=e.innerText,b=e.querySelector('[aria-label=\"Explicit\"],[aria-label=\"Explicite\"],[title=\"Explicit\"],[title=\"Explicite\"]');if(!b)return t;var x=(b.textContent||'').trim(),L=t.split('\\n');if(!x)return t;for(var i=1;i<L.length;i++){var y=L[i].trim();if(y.indexOf(x)===0&&y.length>x.length){L[i]=y.slice(x.length).trim();break;}}return L.join('\\n');}"
-            + "var seen={},sh=[],tt={};"
+            + "var L='a[href*=\"/playlist/\"],a[href*=\"/album/\"],a[href*=\"/artist/\"],a[href*=\"/show/\"],a[href*=\"/episode/\"]';"
+            + "var CS='section,[data-testid=\"component-shelf\"],[role=\"region\"],[aria-labelledby],[aria-label]';"
+            + "var sh=[],box=new Map(),done=new Set();"
             + "var user=!!document.querySelector('[data-testid=\"user-widget-link\"],[data-testid=\"user-widget-avatar\"]');"
             + "var login=!!document.querySelector('[data-testid=\"login-button\"]');"
-            + "document.querySelectorAll('main section').forEach(function(sec){if(sh.length>=12)return;"
-            + "var h=sec.querySelector('h2,[role=\"heading\"]');var t=((h&&h.textContent)||sec.getAttribute('aria-label')||'').replace(/\\s+/g,' ').trim()||'S\\u00e9lections Spotify';"
-            + "if(tt[t])return;tt[t]=1;var items=[];sec.querySelectorAll('a[href*=\"/playlist/\"],a[href*=\"/album/\"],a[href*=\"/artist/\"],a[href*=\"/show/\"],a[href*=\"/episode/\"]').forEach(function(a){"
-            + "var href=a.getAttribute('href');if(!href||seen[href]||items.length>=20)return;seen[href]=1;"
-            + "var card=a.closest('[data-encore-id=\"card\"]')||a.closest('[role=\"group\"]')||a.parentElement;var img=card&&card.querySelector('img');"
-            + "var lines=card?xt(card).split('\\n').map(function(x){return x.trim();}).filter(Boolean):[];"
+            + "function heads(el){return [].filter.call(el.querySelectorAll('h1,h2,h3,[role=\"heading\"]'),function(h){return !h.closest('[data-encore-id=\"card\"]');});}"
+            + "function shelfOf(c){var n=c.querySelectorAll(L).length;for(var el=c.parentElement;el&&el.tagName!=='MAIN'&&el!==document.body;el=el.parentElement){"
+            + "if(box.has(el))return el;if(el.querySelectorAll(L).length<=n)continue;if(el.matches(CS)||heads(el).length===1)return el;}return c.parentElement;}"
+            + "function title(el){var hs=heads(el);for(var i=0;i<hs.length;i++){var p=hs[i].parentElement,own=true;for(;p&&p!==el;p=p.parentElement)if(p.matches(CS)){own=false;break;}"
+            + "if(own&&hs[i].textContent.trim())return hs[i].textContent;}var lb=el.getAttribute('aria-labelledby'),le=lb&&document.getElementById(lb.split(' ')[0]);"
+            + "return (le&&le.textContent)||el.getAttribute('aria-label')||'';}"
+            + "document.querySelectorAll(L.split(',').map(function(s){return 'main '+s;}).join(',')).forEach(function(a){"
+            + "var href=a.getAttribute('href');if(!href)return;var card=a.closest('[data-encore-id=\"card\"]')||a.closest('[role=\"group\"]')||a.parentElement;"
+            + "if(!card||done.has(card))return;var el=shelfOf(card),s=box.get(el);"
+            + "if(!s){s={t:(title(el)||'').replace(/\\s+/g,' ').trim().slice(0,80)||'S\\u00e9lections Spotify',items:[],seen:{}};box.set(el,s);sh.push(s);}"
+            + "if(s.seen[href]||s.items.length>=20)return;s.seen[href]=1;done.add(card);var img=card.querySelector('img');"
+            + "var lines=xt(card).split('\\n').map(function(x){return x.trim();}).filter(Boolean);"
             + "var name=(a.textContent||a.getAttribute('aria-label')||'').replace(/\\s+/g,' ').trim()||lines[0]||'';"
-            + "items.push({t:name,s:lines.filter(function(x){return x!==name;})[0]||'',i:img?(img.currentSrc||img.src||''):'',h:href,"
-            + "round:/\\/artist\\//.test(href)});});if(items.length)sh.push({t:t.slice(0,80),items:items});});"
+            + "s.items.push({t:name,s:lines.filter(function(x){return x!==name;})[0]||'',i:img?(img.currentSrc||img.src||''):'',h:href,"
+            + "round:/\\/artist\\//.test(href)});});"
             + "var lib=window.mediaLib,pls=lib&&Array.isArray(lib.playlists)?lib.playlists.filter(function(p){return p&&p.name&&p.id;}).slice(0,7):[];"
-            + "return JSON.stringify({user:user,login:login,shelves:sh,quick:pls.map(function(p){var m=/^spotify:playlist:(\\w+)$/.exec(p.id);"
+            + "return JSON.stringify({user:user,login:login,path:location.pathname,shelves:sh.map(function(s){return {t:s.t,items:s.items};}),quick:pls.map(function(p){var m=/^spotify:playlist:(\\w+)$/.exec(p.id);"
             + "return {t:p.name,i:p.image||'',h:m?'/playlist/'+m[1]:''};}).filter(function(p){return p.h;})});})()";
 
     // ---------------------------------------------------------------- Search (native input, results read from Spotify's page)
@@ -3456,17 +3479,19 @@ public final class MelodixNativeUi {
         if (pageArea != null && pageArea.getVisibility() == View.VISIBLE) {
             js(HOME_JS, new ValueCallback<String>() {
                 @Override public void onReceiveValue(String v) {
-                    if (v != null && !v.equals(lastHome)) {
-                        JSONObject d = parse(v);
-                        boolean live = d != null && d.optJSONArray("shelves") != null && d.optJSONArray("shelves").length() > 0;
-                        if (live) {
-                            saveCache("home", v);
-                            if (!homeLiveLogged) { homeLiveLogged = true; android.util.Log.i("MelodixNativeUi", "panel home-live ms=" + (android.os.SystemClock.uptimeMillis() - attachAt)); }
-                        }
-                        // A read without sections does not replace the home already shown while a cache exists.
-                        if (live || uiCache().getString("home", null) == null) { lastHome = v; renderHome(d); }
-                        if (live && !homeScanStarted && d != null) { homeScanStarted = true; startHomeScan(d); }
+                    JSONObject d = parse(v);
+                    if (d == null || !"/".equals(d.optString("path", "/"))) return; // another Spotify page: not the home
+                    boolean live = d.optJSONArray("shelves") != null && d.optJSONArray("shelves").length() > 0;
+                    // A live read is merged into the sections already read (it only sees the part of the page on screen).
+                    String m = live ? mergeHome(d) : v;
+                    if (m == null || m.equals(lastHome)) return;
+                    if (live) {
+                        saveCache("home", m);
+                        if (!homeLiveLogged) { homeLiveLogged = true; android.util.Log.i("MelodixNativeUi", "panel home-live ms=" + (android.os.SystemClock.uptimeMillis() - attachAt)); }
                     }
+                    // A read without sections does not replace the home already shown while a cache exists.
+                    if (live || uiCache().getString("home", null) == null) { lastHome = m; renderHome(parse(m)); }
+                    if (live && !homeScanStarted) { homeScanStarted = true; homeScanTok++; scanHome(homeScanTok, 0, 0); }
                 }
             });
         }
@@ -3476,43 +3501,47 @@ public final class MelodixNativeUi {
     private boolean homeScanStarted;
     private int homeScanTok;
 
-    /** Reads the whole home by scrolling it, like a playlist: sections are merged by title, so none is shown twice. */
-    private void startHomeScan(JSONObject first) {
-        final java.util.LinkedHashMap<String, JSONObject> seen = new java.util.LinkedHashMap<String, JSONObject>();
-        JSONArray sh = first.optJSONArray("shelves");
-        if (sh != null) for (int i = 0; i < sh.length(); i++) { JSONObject o = sh.optJSONObject(i); if (o != null) seen.put(o.optString("t") + "#" + i, o); }
-        final int tok = ++homeScanTok;
-        scanHome(tok, 0, -1, 0, seen, first);
+    private final java.util.LinkedHashMap<String, JSONObject> homeSeen = new java.util.LinkedHashMap<String, JSONObject>();
+    private boolean homeSeenUser;
+
+    /** Adds a home read to the sections already read and returns the whole home (as evaluateJavascript would quote it).
+     *  A section is known by its title and first link, not its title alone: two shelves with one title are both kept;
+     *  a section read again keeps its place and takes the longer read. Signing in or out starts over. */
+    private String mergeHome(JSONObject d) {
+        if (d.optBoolean("user") != homeSeenUser) { homeSeen.clear(); homeSeenUser = d.optBoolean("user"); }
+        JSONArray sh = d.optJSONArray("shelves");
+        for (int i = 0; sh != null && i < sh.length(); i++) {
+            JSONObject o = sh.optJSONObject(i); if (o == null) continue;
+            JSONArray it = o.optJSONArray("items");
+            JSONObject first = it == null ? null : it.optJSONObject(0);
+            String key = o.optString("t") + "\n" + (first == null ? "" : first.optString("h"));
+            JSONObject kept = homeSeen.get(key);
+            if (kept == null || (it != null && kept.optJSONArray("items") != null && it.length() > kept.optJSONArray("items").length())) homeSeen.put(key, o);
+        }
+        try {
+            JSONArray all = new JSONArray();
+            for (JSONObject o : homeSeen.values()) all.put(o);
+            return JSONObject.quote(new JSONObject(d.toString()).put("shelves", all).toString());
+        } catch (Exception e) { return null; }
     }
 
-    private void scanHome(final int tok, final int tries, final int lastN, final int still, final java.util.LinkedHashMap<String, JSONObject> seen, final JSONObject base) {
+    /** Reads the whole home by scrolling it, like a playlist: each step's read is merged by mergeHome. */
+    private void scanHome(final int tok, final int tries, final int still) {
         if (tok != homeScanTok) return;
         js(HOME_SCROLL_JS, new ValueCallback<String>() { @Override public void onReceiveValue(String v) {
             if (tok != homeScanTok) return;
-            JSONObject c = parse(v);
+            final JSONObject c = parse(v);
             final int nextStill = c != null && c.optBoolean("moved") ? 0 : still + 1;
             main.postDelayed(new Runnable() { @Override public void run() {
                 if (tok != homeScanTok) return;
                 js(HOME_JS, new ValueCallback<String>() { @Override public void onReceiveValue(String rv) {
                     if (tok != homeScanTok) return;
                     JSONObject d = parse(rv);
-                    JSONArray sh = d == null ? null : d.optJSONArray("shelves");
-                    if (sh != null) for (int i = 0; i < sh.length(); i++) {
-                        JSONObject o = sh.optJSONObject(i); if (o == null) continue;
-                        boolean dup = false; // one section per title: a section read again while scrolling is not added twice
-                        for (JSONObject kept : seen.values()) if (o.optString("t").equals(kept.optString("t"))) { dup = true; break; }
-                        if (!dup) seen.put(o.optString("t") + "#" + seen.size(), o);
+                    if (d != null && "/".equals(d.optString("path", "/")) && d.optJSONArray("shelves") != null && d.optJSONArray("shelves").length() > 0) {
+                        String m = mergeHome(d);
+                        if (m != null && !m.equals(lastHome)) { lastHome = m; saveCache("home", m); renderHome(parse(m)); }
                     }
-                    int n = seen.size();
-                    if (n != lastN) {
-                        try {
-                            JSONObject merged = new JSONObject(base.toString());
-                            JSONArray all = new JSONArray();
-                            for (JSONObject o : seen.values()) all.put(o);
-                            merged.put("shelves", all);
-                            renderHome(merged);
-                        } catch (Exception ignored) { }
-                    }
+                    int n = homeSeen.size();
                     boolean atEnd = c != null && c.optBoolean("bottom") && nextStill >= 3;
                     boolean stuck = nextStill >= 15 || tries >= 60;
                     if (atEnd || stuck) {
@@ -3520,7 +3549,7 @@ public final class MelodixNativeUi {
                                 atEnd ? "lecture jusqu’en bas de page : " + n + " sections" : "lecture arrêtée avant la fin (" + n + " sections) : la page ne défile plus", "");
                         return;
                     }
-                    scanHome(tok, tries + 1, n, nextStill, seen, base);
+                    scanHome(tok, tries + 1, nextStill);
                 } });
             } }, 400);
         } });
@@ -3657,9 +3686,10 @@ public final class MelodixNativeUi {
             if (pa.length() > 1 && !homeHidden("artists")) parts.put("artists", historyShelf("Artistes écoutés", pa, 0));
         }
         int shown = 0;
+        java.util.List<String> keys = shelfKeys(shelves);
         for (int i = 0; i < shelves.length(); i++) {
             JSONObject s = filterShelf(shelves.optJSONObject(i));
-            if (s != null && !homeHidden("s:" + s.optString("t"))) { parts.put("s:" + s.optString("t"), shelf(s)); shown++; }
+            if (s != null && !homeHidden(keys.get(i))) { parts.put(keys.get(i), shelf(s)); shown++; }
         }
         java.util.ArrayList<String> avail = new java.util.ArrayList<String>(parts.keySet());
         java.util.List<String> ord = orderKeys(avail, prefArray("home_order"));
