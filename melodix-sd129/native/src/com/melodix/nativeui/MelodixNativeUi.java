@@ -2592,7 +2592,7 @@ public final class MelodixNativeUi {
             boolean stuck = (nextStill >= 15 && total > 0 && complete && nextIdle >= 6) || nextIdle >= 120; // the list does not move once the announced count is read, or no new title for ~48 s
             if (atEnd || stuck) {
                 diag(diagScreenOf(href), "ok", n, "page Spotify " + href.split("\\?")[0] + " (WebView)", "",
-                        (atEnd ? "liste lue jusqu’au bout : " + n + " titres (toute la liste parcourue)"
+                        (atEnd ? "liste lue jusqu’au bout : " + n + " titres (toute la liste parcourue)" + (total > 0 ? ", total annoncé par Spotify : " + total : ", aucun total annoncé")
                               : "lecture arrêtée (" + n + " titres lus" + (total > 0 ? " sur " + total + " annoncés" : "") + ") : la page ne charge plus de nouveaux titres")
                         + " · diag: lignes à l’écran " + c.optInt("rowsOn") + ", conteneur " + c.optString("sc")
                         + ", défilement " + c.optInt("st") + "/" + c.optInt("sh") + " (affiché " + c.optInt("ch") + ")", "");
