@@ -102,6 +102,18 @@ const same = (got, want) => got.length === want.length && got.every((t, i) => t 
   const r6 = await collect(page);
   check(r6.titles.length === 60, `same title and artist, other durations: read ${r6.titles.length} (must be 60)`);
 
+  // Identical rows (same title, artist and duration) that are different tracks: each row has its own aria-rowindex, so all 60 are read.
+  {
+    let rows = '';
+    for (let i = 1; i <= 60; i++) rows += `<div data-testid="tracklist-row" aria-rowindex="${i}"><div>Same</div><div>Same artist</div><div>3:30</div></div>`;
+    const dp = await browser.newPage({ viewport: { width: 360, height: 780 } });
+    await dp.route('http://dup.test/**', r => r.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: `<!doctype html><html><body><main>${rows}<div style="height:3000px"></div></main></body></html>` }));
+    await dp.goto('http://dup.test/page.html');
+    const r = await collect(dp);
+    check(r.titles.length === 60, `identical rows with aria-rowindex (different tracks): read ${r.titles.length} (must be 60)`);
+    await dp.close();
+  }
+
   // Lazy loading: the page shows 26 rows, the next rows arrive ~3 s after the bottom is reached, and the header announces 150.
   // The read must not end at 26: it waits for the announced count.
   const LAZY = `<!doctype html><html><body style="margin:0"><main><div style="height:300px">150 titres, 10 h</div><div id="l"></div><div id="f" style="height:800px"></div></main>

@@ -12,7 +12,8 @@ const vm = require('vm');
 const { chromium } = require('playwright');
 
 const NATIVE = path.join(__dirname, '..', '..', '..');
-const PATCH = process.env.PATCH || path.join(NATIVE, 'patches', 'player', 'act-precondition.diff');
+// Default: the strict patch, which is the guard shipped in the source. act-precondition.diff is superseded (positional fallback on shuffle).
+const PATCH = process.env.PATCH || path.join(NATIVE, 'patches', 'player', 'act-precondition-strict.diff');
 const FIXTURE = 'file://' + path.join(__dirname, '..', 'fixture.html');
 
 const TARGET = {};
