@@ -723,7 +723,12 @@ wait_reason() {
 }
 pcalls() { tour eval 'JSON.stringify(window.__mp.calls)'; }
 player_failed=0
-pfail() { player_failed=1; echo "FAIL: player (MOCK engine): $*" >> "$out/result.txt"; }
+player_unreadable=0
+# A check that could not read the screen (NOT VERIFIED) is kept apart from a real assertion: both keep the job red.
+pfail() {
+  if [[ "$*" == *"NOT VERIFIED"* ]]; then player_unreadable=$((player_unreadable+1)); echo "UNREADABLE (écran illisible, pas une assertion) : player (MOCK engine): $*" >> "$out/result.txt"
+  else player_failed=1; echo "FAIL: player (MOCK engine): $*" >> "$out/result.txt"; fi
+}
 MOCK_PLAYER='(()=>{const d=(k)=>Object.defineProperty(window,k,{configurable:true,get:()=>window.__mp[k],set:()=>{}});window.__mp={track:"Mock Track",artist:"Mock Artist",cover:"",playing:true,calls:[]};["track","artist","cover","playing"].forEach(d);const box=document.createElement("div");box.id="__mockplayer";box.innerHTML="<div data-testid=\"playback-progressbar\"><input type=\"range\" value=\"60000\" max=\"200000\"></div><button data-testid=\"control-button-shuffle\" aria-checked=\"false\"></button><button data-testid=\"control-button-repeat\" aria-checked=\"false\"></button><div data-testid=\"now-playing-widget\"><div></div><div><button aria-checked=\"false\"></button></div></div>";document.body.prepend(box);const q=(s)=>document.querySelector(s);const rec=(c)=>window.__mp.calls.push(c);window.actPlayPause=()=>{rec("playpause");window.__mp.playing=!window.__mp.playing};window.actSkipForward=()=>rec("next");window.actSkipBack=()=>rec("prev");window.actSeek=(p)=>{rec("seek:"+Math.round(p));q("input[type=range]").setAttribute("value",String(p))};window.actShuffle=()=>{rec("shuffle");const b=q("[data-testid=control-button-shuffle]");b.setAttribute("aria-checked",b.getAttribute("aria-checked")==="true"?"false":"true")};window.actRepeat=()=>{rec("repeat");const b=q("[data-testid=control-button-repeat]");const v=b.getAttribute("aria-checked");b.setAttribute("aria-checked",v==="false"?"true":v==="true"?"mixed":"false")};window.actAddToFav=()=>{rec("fav");const b=q("[data-testid=now-playing-widget] > div:last-child > button");b.setAttribute("aria-checked",b.getAttribute("aria-checked")==="true"?"false":"true")};return 1})()'
 dismiss_anr
 tour eval "$MOCK_PLAYER" > "$out/mock-player-install.txt"; sleep 4
@@ -1126,7 +1131,8 @@ if [ "$d_lire" -lt 1 ]; then detail_failed=1; echo "FAIL: detail page shows no L
 [ "${perf_failed:-0}" = 0 ] || fail "opening times above the test thresholds (see perf.txt)"
 [ "${artist_failed:-0}" = 0 ] || fail "native artist page failed"
 [ "${lib_mock_failed:-0}" = 0 ] || fail "native library against mock rows failed"
-[ "${player_failed:-0}" = 0 ] || fail "native player wiring against the mock engine failed"
+if [ "${player_failed:-0}" != 0 ]; then fail "native player wiring against the mock engine failed (a real assertion)"
+elif [ "${player_unreadable:-0}" != 0 ]; then fail "native player checks could not read the screen (${player_unreadable} NOT VERIFIED): this is not an assertion result, the job stays red"; fi
 [ "${mgmt_failed:-0}" = 0 ] || fail "management actions wrapper validation failed"
 [ "${library_tools_failed:-0}" = 0 ] || fail "library search/sort controls missing"
 [ "${splash_failed:-0}" = 0 ] || fail "icon/splash pixel check failed"
