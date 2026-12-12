@@ -102,6 +102,23 @@ const same = (got, want) => got.length === want.length && got.every((t, i) => t 
   const r6 = await collect(page);
   check(r6.titles.length === 60, `same title and artist, other durations: read ${r6.titles.length} (must be 60)`);
 
+  // Virtualised list in a page that scrolls at the document level (no list scroller): the reader must scroll the window and read all 150.
+  {
+    const WIN = `<!doctype html><html><body style="margin:0"><div style="height:200px">header 150 titres</div><div id="sp" style="position:relative"><div id="w" style="position:absolute;left:0;right:0"></div></div>
+<script>var N=150,R=56,list=[];for(var i=0;i<N;i++)list.push('Titre '+i);var sp=document.getElementById('sp'),w=document.getElementById('w');
+sp.style.height=(N*R)+'px';
+function render(){var first=Math.max(0,Math.floor((scrollY-200)/R)-3),last=Math.min(N,Math.ceil((scrollY-200+innerHeight)/R)+3);w.style.top=(first*R)+'px';w.innerHTML='';
+for(var k=first;k<last;k++){var d=document.createElement('div');d.setAttribute('data-testid','tracklist-row');d.style.height=R+'px';d.innerText=list[k]+'\\\\nArtiste '+(k%7)+'\\\\n3:'+(10+k%50);w.appendChild(d);}}
+addEventListener('scroll',render);render();
+</script></body></html>`;
+    const wp = await browser.newPage({ viewport: { width: 360, height: 780 } });
+    await wp.setContent(WIN);
+    await sleep(200);
+    const r = await collect(wp);
+    check(r.titles.length === 150 && r.atEnd, `virtualised list, window scroller (no list scroller): read ${r.titles.length} (must be 150, end reached)`);
+    await wp.close();
+  }
+
   // Identical rows (same title, artist and duration) that are different tracks: each row has its own aria-rowindex, so all 60 are read.
   {
     let rows = '';
