@@ -603,10 +603,16 @@ public final class MelodixNativeUi {
         settingsPane = buildSettingsPane();
         settingsScroll = new ScrollView(activity);
         settingsScroll.setBackgroundColor(BG);
-        ScrollView.LayoutParams spLp = new ScrollView.LayoutParams(-1, -2);
-        int spMax = dp(640); // cap content width on wide/landscape screens
-        if (activity.getResources().getDisplayMetrics().widthPixels > spMax) { spLp.width = spMax; spLp.gravity = Gravity.CENTER_HORIZONTAL; }
+        final ScrollView.LayoutParams spLp = new ScrollView.LayoutParams(-1, -2);
+        spLp.gravity = Gravity.CENTER_HORIZONTAL;
         settingsScroll.addView(settingsPane, spLp);
+        // Content width capped at 640 dp, re-evaluated at every layout: the width changes on rotation (the activity is not recreated).
+        settingsScroll.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+            @Override public void onLayoutChange(View v, int l, int t, int r, int b, int ol, int ot, int or, int ob) {
+                int want = Math.min(r - l, dp(640));
+                if (r > l && spLp.width != want) { spLp.width = want; settingsPane.setLayoutParams(spLp); }
+            }
+        });
         settingsScroll.setVisibility(View.GONE);
         root.addView(settingsScroll, new FrameLayout.LayoutParams(-1, -1));
         netBanner = text("Pas de connexion", 12, TEXT, true);
