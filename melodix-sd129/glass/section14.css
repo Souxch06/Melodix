@@ -1,0 +1,954 @@
+/* =========================================================================
+   SECTION 14: GREY GLASS (the look of Melodix Preview 1022526, measured on its emulator captures).
+   Last in the cascade: it redefines the colour tokens used above, so the Home, dock, mini-player,
+   full-screen player and Spotify pages share the grey Glass palette. Colours, gradients, radii only. */
+:root {
+    --mel-bg: #14141c;
+    --mel-text: #ffffff;
+    --mel-text-dim: #a3a3a8;
+    --mel-text-on-accent: #ffffff;
+    --mel-accent-a: #bdbdc2;
+    --mel-accent-grad: linear-gradient(135deg, #8c8c8f 0%, #5a5a5e 45%, #3a3a3e 100%);
+    --mel-accent-deep-wash-30: rgba(140, 140, 145, 0.30);
+    --mel-accent-wash-25: rgba(200, 200, 205, 0.25);
+    --mel-halo: rgba(255, 255, 255, 0.25);
+    --mel-glass-bg: rgba(38, 38, 44, 0.55);
+    --mel-glass-bg-strong: rgba(19, 19, 22, 0.92);
+    --mel-glass-border: rgba(255, 255, 255, 0.10);
+    --mel-glass-highlight: rgba(255, 255, 255, 0.08);
+    --mel-grad-a: #3a3a3e;
+    --mel-grad-b: #8c8c8f;
+}
+#mel-home {
+    background: linear-gradient(180deg, #525253 0%, #312f39 42%, #161629 78%, #13183b 100%);
+}
+.mel-header__avatar {
+    background: #1c1c20;
+    border: 1px solid var(--mel-glass-border);
+}
+.mel-greeting {
+    margin: 8px 16px 4px;
+    color: var(--mel-text);
+    font: 700 30px/1.15 system-ui, -apple-system, "Segoe UI", sans-serif;
+    letter-spacing: -0.01em;
+}
+.mel-login {
+    background: rgba(255, 255, 255, 0.92);
+    color: #121214;
+}
+.mel-card {
+    background: transparent;
+    border-color: transparent;
+    box-shadow: none;
+}
+.mel-card__art {
+    border-radius: 14px;
+    box-shadow: 0 10px 24px -12px rgba(0, 0, 0, 0.6);
+}
+#mel-dock {
+    background: rgba(19, 19, 22, 0.94);
+    border-color: var(--mel-glass-border);
+}
+#mel-dock button {
+    color: #939395;
+}
+#mel-dock button[aria-current="page"] {
+    background: #424247;
+    color: #ffffff;
+    box-shadow: none;
+}
+#mel-dock svg {
+    fill: currentColor;
+}
+#mel-mini {
+    background: rgba(22, 22, 25, 0.94);
+    border-color: var(--mel-glass-border);
+}
+#mel-mini::before {
+    background: #1c1c20;
+}
+#sf-fs-player .sf-fs-play,
+#sf-fs-player #sf-fs-play {
+    background-image: none !important;
+    background-color: transparent !important;
+    box-shadow: none !important;
+}
+#mel-dock {
+    border-radius: 30px;
+}
+#mel-dock button {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    min-height: 56px;
+    border-radius: 24px;
+}
+#mel-dock svg {
+    width: 24px;
+    height: 24px;
+}
+/* Identity of Melodix Preview (user's capture): green logo, quick tiles, overline, rich mini-player. */
+.mel-logo {
+    display: inline-block;
+    border-radius: 50%;
+    width: 48px;
+    height: 48px;
+    flex-basis: 48px;
+    background: radial-gradient(circle at 50% 45%, #10241a 0%, #0b120e 100%);
+    border: 0;
+    position: relative;
+}
+.mel-logo::after {
+    content: "";
+    position: absolute;
+    inset: 9px 6px;
+    background: #41d289;
+    -webkit-mask: url("data:image/webp;base64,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") center / contain no-repeat;
+    mask: url("data:image/webp;base64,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") center / contain no-repeat;
+}
+.mel-quick {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    margin: 12px 16px 8px;
+}
+.mel-quick__tile {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 56px;
+    padding: 0 10px 0 0;
+    overflow: hidden;
+    border: 0;
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.09);
+    color: var(--mel-text);
+    text-align: left;
+    font: 700 14px/1.2 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+.mel-quick__art {
+    flex: 0 0 56px;
+    width: 56px;
+    height: 56px;
+    background: #2a2a30 center / cover no-repeat;
+}
+.mel-quick__art--liked {
+    background: #151518 center / 26px no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='white' d='M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54z'/%3E%3C/svg%3E");
+}
+.mel-quick__name {
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+.mel-overline {
+    margin: 22px 16px 0;
+    color: #a3a3a8;
+    font: 700 13px/1.2 system-ui, -apple-system, "Segoe UI", sans-serif;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+}
+.mel-section h2 {
+    font-size: 26px;
+}
+/* :not([hidden]): a display value here would override the hidden attribute (seen on Android). */
+#mel-mini:not([hidden]) {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    text-align: left;
+}
+#mel-mini::before {
+    content: none;
+}
+.mel-mini__art {
+    flex: 0 0 48px;
+    width: 48px;
+    height: 48px;
+    border-radius: 8px;
+    background: #2a2a30 center / cover no-repeat;
+}
+.mel-mini__text {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+.mel-mini__title,
+.mel-mini__artist {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+.mel-mini__title {
+    font: 700 16px/1.25 system-ui, -apple-system, "Segoe UI", sans-serif;
+    color: var(--mel-text);
+}
+.mel-mini__artist {
+    font: 400 14px/1.25 system-ui, -apple-system, "Segoe UI", sans-serif;
+    color: var(--mel-text-dim);
+}
+#mel-mini {
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 92px);
+    height: 76px;
+    padding: 0 12px;
+    border-radius: 26px;
+}
+#mel-home {
+    padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 190px);
+}
+.mel-header__title {
+    font-weight: 500;
+    font-size: 30px;
+}
+.mel-card {
+    flex-basis: 156px;
+    width: 156px !important;
+    max-width: 156px !important;
+    padding: 6px;
+}
+.mel-card__title {
+    font-weight: 400;
+    font-size: 16px;
+}
+/* Mini-player with SpotiDuck's controls (prev / play-pause / next) and a seekable progress line. */
+/* :not([hidden]): a display value here would override the hidden attribute (seen on Android). */
+#mel-mini:not([hidden]) {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    height: 84px;
+    padding: 0 10px 8px 10px;
+    overflow: hidden;
+}
+.mel-mini__open {
+    display: flex;
+    flex: 1 1 auto;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+    min-height: 56px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    text-align: left;
+}
+.mel-mini__art {
+    flex-basis: 56px;
+    width: 56px;
+    height: 56px;
+    border-radius: 10px;
+}
+.mel-mini__controls {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: 2px;
+}
+.mel-mini__btn {
+    display: grid;
+    place-items: center;
+    width: 48px;
+    height: 48px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    color: #ffffff;
+    -webkit-tap-highlight-color: transparent;
+}
+.mel-mini__btn svg {
+    width: 32px;
+    height: 32px;
+    fill: currentColor;
+}
+.mel-mini__btn--play {
+    width: 56px;
+    height: 56px;
+    background: #f2f2f2;
+    color: #121214;
+}
+.mel-mini__btn:active {
+    transform: scale(0.92);
+}
+.mel-mini__progress {
+    position: absolute;
+    left: 24px;
+    right: 24px;
+    bottom: 6px;
+    height: 4px;
+    border-radius: 2px;
+    background: rgba(255, 255, 255, 0.18);
+}
+.mel-mini__progress::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: -14px;
+    bottom: -8px;
+}
+.mel-mini__fill {
+    height: 100%;
+    width: 0;
+    border-radius: 2px;
+    background: #f2f2f2;
+}
+#mel-mini {
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 92px);
+}
+/* Glass Search page (/search): title, Glass field, Spotify's categories in their own colours. */
+#mel-search {
+    position: fixed;
+    inset: 0;
+    z-index: 10003;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
+    padding: calc(env(safe-area-inset-top, 0px) + 16px) 0 calc(env(safe-area-inset-bottom, 0px) + 190px);
+    background: linear-gradient(180deg, #525253 0%, #312f39 42%, #161629 78%, #13183b 100%);
+    color: var(--mel-text);
+}
+#mel-search::-webkit-scrollbar {
+    width: 0;
+    height: 0;
+}
+.mel-search__title {
+    margin: 8px 16px 14px;
+    font: 700 30px/1.15 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+.mel-search__form {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 0 16px 20px;
+    min-height: 52px;
+    padding: 0 16px;
+    border: 1px solid var(--mel-glass-border);
+    border-radius: 16px;
+    background: rgba(255, 255, 255, 0.92);
+    color: #121214;
+}
+.mel-search__form svg {
+    flex: 0 0 24px;
+    width: 24px;
+    height: 24px;
+    fill: #121214;
+}
+.mel-search__input {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 44px;
+    border: 0;
+    outline: 0;
+    background: transparent;
+    color: #121214;
+    font: 500 16px/1.2 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+.mel-search__heading {
+    margin: 4px 16px 12px;
+    font: 700 22px/1.2 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+.mel-search__grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+    margin: 0 16px;
+}
+.mel-search__cat {
+    min-height: 92px;
+    padding: 12px;
+    border: 0;
+    border-radius: 12px;
+    background-color: #3a3a40;
+    color: #ffffff;
+    text-align: left;
+    vertical-align: top;
+    font: 700 16px/1.2 system-ui, -apple-system, "Segoe UI", sans-serif;
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+    overflow: hidden;
+    overflow-wrap: anywhere;
+}
+/* Transitions: pages fade up when shown, the mini-player slides in, dock tabs ease. */
+@keyframes melPageIn {
+    from { opacity: 0.0001; transform: translateY(10px); }
+    to { opacity: 1; transform: none; }
+}
+@keyframes melMiniIn {
+    from { opacity: 0.0001; transform: translateY(16px); }
+    to { opacity: 1; transform: none; }
+}
+#mel-home:not([hidden]),
+#mel-search:not([hidden]) {
+    animation: melPageIn 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+#mel-mini:not([hidden]) {
+    animation: melMiniIn 240ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+#mel-dock button {
+    transition: background-color 180ms ease, color 180ms ease;
+}
+@media (prefers-reduced-motion: reduce) {
+    #mel-home:not([hidden]),
+    #mel-search:not([hidden]),
+    #mel-mini:not([hidden]) {
+        animation: none;
+    }
+}
+/* Full-screen player, Melodix Preview identity: grey Glass gradient, "LECTURE EN COURS" label, white controls. */
+#sf-fs-player {
+    background: linear-gradient(180deg, #7a7a7d 0%, #3d3d42 38%, #18181c 72%, #0c0c0e 100%) !important;
+}
+#sf-fs-player .sf-fs-top {
+    position: relative;
+}
+#sf-fs-player .sf-fs-top::after {
+    content: "LECTURE EN COURS";
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    color: rgba(255, 255, 255, 0.72);
+    font: 700 13px/1 system-ui, -apple-system, "Segoe UI", sans-serif;
+    letter-spacing: 0.22em;
+    white-space: nowrap;
+    pointer-events: none;
+}
+#sf-fs-player #sf-fs-art {
+    border-radius: 28px !important;
+    box-shadow: 0 30px 60px -28px rgba(0, 0, 0, 0.8) !important;
+}
+#sf-fs-player .sf-fs-player-card {
+    background-color: transparent;
+    border-color: transparent;
+    box-shadow: none;
+}
+#sf-fs-player #sf-fs-title {
+    text-align: left;
+}
+#sf-fs-player .sf-fs-info {
+    text-align: left !important;
+}
+#sf-fs-player #sf-fs-bar-fill,
+#sf-fs-player #sf-fs-bar-handle {
+    background-image: none !important;
+    background-color: #ffffff !important;
+}
+#sf-fs-player .sf-fs-controls button,
+#sf-fs-player .sf-fs-play svg {
+    color: #ffffff !important;
+    fill: #ffffff !important;
+}
+/* Glass results page (/search/<query>): back button and the query field, then Spotify's results. */
+#mel-results {
+    position: fixed;
+    inset: 0;
+    z-index: 10003;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
+    padding: calc(env(safe-area-inset-top, 0px) + 16px) 0 calc(env(safe-area-inset-bottom, 0px) + 190px);
+    background: linear-gradient(180deg, #525253 0%, #312f39 42%, #161629 78%, #13183b 100%);
+    color: var(--mel-text);
+}
+#mel-results::-webkit-scrollbar {
+    width: 0;
+    height: 0;
+}
+#mel-results:not([hidden]) {
+    animation: melPageIn 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.mel-results__head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 8px 76px 12px 8px;
+}
+.mel-results__back {
+    flex: 0 0 44px;
+    width: 44px;
+    height: 44px;
+    display: grid;
+    place-items: center;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.10);
+    color: #ffffff;
+}
+.mel-results__back svg {
+    width: 24px;
+    height: 24px;
+    fill: currentColor;
+}
+.mel-results__form {
+    flex: 1 1 auto;
+    min-width: 0;
+    margin: 0;
+}
+#mel-results .mel-row {
+    background: transparent;
+    border-color: transparent;
+}
+/* Spotify's own top bar on pages Melodix does not cover: keep its menu button clear of the native gear. */
+#global-nav-bar {
+    padding-right: 64px !important;
+    box-sizing: border-box !important;
+}
+@media (prefers-reduced-motion: reduce) {
+    #mel-results:not([hidden]) {
+        animation: none;
+    }
+}
+/* ===== Melodix Preview layout, shared by every page (measured on the Preview 1022526 captures). ===== */
+.mel-page-head {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    min-height: 64px;
+    margin: 0 84px 18px 16px;
+    padding-top: calc(env(safe-area-inset-top, 0px) + 8px);
+}
+.mel-page-head .mel-logo {
+    flex: 0 0 52px;
+    width: 52px;
+    height: 52px;
+}
+.mel-page-head__title {
+    min-width: 0;
+    margin: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    color: var(--mel-text);
+    font: 500 27px/1.15 system-ui, -apple-system, "Segoe UI", sans-serif;
+    letter-spacing: -0.01em;
+}
+.mel-page-head__back {
+    flex: 0 0 52px;
+    width: 52px;
+    height: 52px;
+    display: grid;
+    place-items: center;
+    padding: 0;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: 16px;
+    background: rgba(255, 255, 255, 0.14);
+    color: #ffffff;
+}
+.mel-page-head__back svg {
+    width: 26px;
+    height: 26px;
+    fill: currentColor;
+}
+.mel-page,
+#mel-search,
+#mel-results {
+    padding-top: 0;
+}
+.mel-page {
+    position: fixed;
+    inset: 0;
+    z-index: 10003;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
+    padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 190px);
+    background: radial-gradient(120% 60% at 100% 55%, rgba(120, 120, 130, 0.22), transparent 60%),
+                linear-gradient(180deg, #5a5a5e 0%, #2f2e36 40%, #15152a 78%, #121a44 100%);
+    color: var(--mel-text);
+}
+.mel-page::-webkit-scrollbar {
+    width: 0;
+    height: 0;
+}
+.mel-page:not([hidden]) {
+    animation: melPageIn 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+#mel-home,
+#mel-search,
+#mel-results {
+    background: radial-gradient(120% 60% at 100% 55%, rgba(120, 120, 130, 0.22), transparent 60%),
+                linear-gradient(180deg, #5a5a5e 0%, #2f2e36 40%, #15152a 78%, #121a44 100%);
+}
+#mel-home > div > .mel-header {
+    padding-top: 0;
+}
+/* Search field: translucent Glass pill and a round search button beside it. */
+.mel-search__form {
+    gap: 12px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--mel-text);
+    margin: 0 16px 24px;
+}
+.mel-search__input {
+    min-height: 56px;
+    padding: 0 22px;
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    border-radius: 28px;
+    background: rgba(255, 255, 255, 0.10);
+    color: #ffffff;
+    font-weight: 600;
+}
+.mel-search__input::placeholder {
+    color: rgba(225, 222, 240, 0.62);
+}
+.mel-search__go {
+    flex: 0 0 56px;
+    width: 56px;
+    height: 56px;
+    display: grid;
+    place-items: center;
+    padding: 0;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.16);
+    color: #ffffff;
+}
+.mel-search__go svg {
+    width: 26px;
+    height: 26px;
+    fill: currentColor;
+}
+/* Library: category chips. */
+.mel-chips {
+    display: flex;
+    gap: 10px;
+    margin: 0 16px 22px;
+    overflow-x: auto;
+    scrollbar-width: none;
+}
+.mel-chips::-webkit-scrollbar {
+    width: 0;
+    height: 0;
+}
+.mel-chip {
+    flex: 0 0 auto;
+    min-height: 44px;
+    padding: 0 22px;
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    border-radius: 22px;
+    background: rgba(255, 255, 255, 0.10);
+    color: #ffffff;
+    font: 700 15px/1 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+.mel-chip[aria-pressed="true"] {
+    background: rgba(255, 255, 255, 0.26);
+}
+/* Playlist / album page. */
+.mel-detail__hero {
+    margin: 0 12px;
+    padding: 16px;
+    border-radius: 28px;
+    background: rgba(255, 255, 255, 0.07);
+}
+.mel-detail__art {
+    width: 72%;
+    aspect-ratio: 1 / 1;
+    margin: 0 auto;
+    display: grid;
+    place-items: center;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 18px;
+    background: rgba(255, 255, 255, 0.08) center / cover no-repeat;
+    color: rgba(255, 255, 255, 0.6);
+    font: 700 14px/1 system-ui, -apple-system, "Segoe UI", sans-serif;
+    letter-spacing: 0.2em;
+}
+.mel-detail__info {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    gap: 6px 12px;
+    margin: 26px 24px 18px;
+}
+.mel-detail__title {
+    grid-column: 1 / -1;
+    margin: 0;
+    color: #ffffff;
+    font: 700 34px/1.12 system-ui, -apple-system, "Segoe UI", sans-serif;
+    overflow-wrap: anywhere;
+}
+.mel-detail__meta {
+    margin: 0;
+    color: var(--mel-text-dim);
+    font: 400 15px/1.3 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+.mel-detail__actions {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+}
+.mel-detail__btn {
+    width: 52px;
+    height: 52px;
+    display: grid;
+    place-items: center;
+    padding: 0;
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.14);
+    color: #ffffff;
+}
+.mel-detail__btn--play {
+    width: 64px;
+    height: 64px;
+    background: #f2f2f2;
+    color: #121214;
+    box-shadow: 0 0 0 4px rgba(255, 255, 255, 0.12);
+}
+.mel-detail__btn svg {
+    width: 28px;
+    height: 28px;
+    fill: currentColor;
+}
+.mel-row--numbered {
+    background: transparent;
+    border-color: transparent;
+}
+/* Idle mini-player: logo art, dimmed disabled controls (no playback state shown). */
+.mel-mini__art.mel-logo {
+    border-radius: 12px;
+    background: #121214;
+}
+.mel-mini__btn:disabled {
+    opacity: 0.55;
+}
+@media (prefers-reduced-motion: reduce) {
+    .mel-page:not([hidden]) {
+        animation: none;
+    }
+}
+.mel-row--numbered .mel-row__meta {
+    order: -1;
+    flex: 0 0 22px;
+    text-align: center;
+    color: var(--mel-text-dim);
+}
+/* Dock and mini-player matched pixel by pixel to the Melodix Preview capture (1080 px wide phone):
+   bar lifted above the gesture bar, white icons with grey inactive labels, darker bar with a light edge,
+   taller active pill with a fine border, mini-player resting on the bar, bold white controls. */
+#mel-dock {
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 26px);
+    left: 16px;
+    right: 16px;
+    width: auto;
+    max-width: none;
+    transform: none;
+    padding: 6px;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 34px;
+    background: rgba(12, 12, 16, 0.95);
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+}
+#mel-dock button {
+    min-height: 54px;
+    border-radius: 28px;
+    color: #939395;
+    font: 700 13px/1.1 system-ui, -apple-system, "Segoe UI", sans-serif;
+    letter-spacing: 0;
+}
+#mel-dock button svg {
+    width: 26px;
+    height: 26px;
+    fill: #ffffff;
+}
+#mel-dock button[aria-current="page"] {
+    background: #3f4045;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    color: #ffffff;
+}
+#mel-mini {
+    left: 8px;
+    right: 8px;
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 98px);
+    border: 1px solid rgba(255, 255, 255, 0.10);
+    border-radius: 30px;
+    background: rgba(22, 22, 26, 0.96);
+}
+.mel-mini__btn svg {
+    width: 38px;
+    height: 38px;
+}
+.mel-mini__btn--play {
+    width: 60px;
+    height: 60px;
+    background: #f2f2f2;
+    color: #121214;
+}
+.mel-mini__btn--play svg {
+    width: 34px;
+    height: 34px;
+}
+/* Idle card: same look as the Preview (white controls); the buttons stay disabled. */
+.mel-mini__btn:disabled {
+    opacity: 1;
+}
+.mel-mini__progress {
+    left: 28px;
+    right: 28px;
+    bottom: 8px;
+    height: 5px;
+    background: rgba(255, 255, 255, 0.16);
+}
+#mel-home,
+#mel-search,
+#mel-results,
+.mel-page {
+    padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 230px);
+}
+/* Melodix Paramètres, ported from Melodix Preview GlassScreenStyler.settings / styleSettingRow / glyph / glow:
+   1 dp = 1 CSS px, Android 0xAARRGGBB colours as rgba, "sans-serif-medium" = weight 500. */
+.mel-settings {
+    padding: 0 16px;
+}
+.mel-settings__hero {                                   /* glow(a,0): 0x12 -> 0x05 -> 0 white, radius 20 */
+    margin: 0 0 6px;
+    padding: 16px;
+    border: 0;
+    border-radius: 20px;
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.071), rgba(255, 255, 255, 0.02), rgba(255, 255, 255, 0));
+}
+.mel-settings__kicker {                                 /* 12sp, 0x8cffffff, letter-spacing .14 */
+    margin: 0;
+    color: rgba(255, 255, 255, 0.549);
+    font: 400 12px/1.3 Roboto, system-ui, sans-serif;
+    letter-spacing: 0.14em;
+    white-space: pre;
+}
+.mel-settings__claim {                                  /* 26sp bold 0xfffafafa, top 8 */
+    margin: 8px 0 0;
+    color: #fafafa;
+    font: 700 26px/1.2 Roboto, system-ui, sans-serif;
+}
+.mel-settings__lead {                                   /* 13sp 0x99ffffff, top 6 */
+    margin: 6px 0 0;
+    color: rgba(255, 255, 255, 0.6);
+    font: 400 13px/1.3 Roboto, system-ui, sans-serif;
+}
+.mel-settings__section {                                /* eyebrow: 12sp 0x8cffffff .14 uppercase, padding 4/24/4/8 */
+    margin: 0;
+    padding: 24px 4px 8px;
+    color: rgba(255, 255, 255, 0.549);
+    font: 500 12px/1.3 Roboto, system-ui, sans-serif;
+    letter-spacing: 0.14em;
+}
+.mel-settings__row {                                    /* padding 16/12, min 72, glass 0x0f->0x0a r14 stroke 0x14, bottom 8 */
+    display: flex;
+    align-items: center;
+    width: 100%;
+    box-sizing: border-box;
+    min-height: 72px;
+    margin: 0 0 8px;
+    padding: 12px 16px;
+    border: 1px solid rgba(255, 255, 255, 0.078);
+    border-radius: 14px;
+    background: linear-gradient(135deg, rgba(255, 255, 255, 0.059), rgba(255, 255, 255, 0.039));
+    color: inherit;
+    text-align: left;
+    font: inherit;
+    -webkit-tap-highlight-color: transparent;
+}
+button.mel-settings__row:active {                       /* ripple 0x1fffffff */
+    background: linear-gradient(135deg, rgba(255, 255, 255, 0.122), rgba(255, 255, 255, 0.09));
+}
+.mel-settings__icon {                                   /* 40x40, glass 0x1f->0x14 r20, glyph 18sp bold, right 12 */
+    flex: 0 0 40px;
+    width: 40px;
+    height: 40px;
+    margin-right: 12px;
+    display: grid;
+    place-items: center;
+    border-radius: 20px;
+    background: linear-gradient(135deg, rgba(255, 255, 255, 0.122), rgba(255, 255, 255, 0.078));
+    color: #fafafa;
+    font: 700 18px/1 Roboto, system-ui, sans-serif;
+}
+.mel-settings__text {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+}
+.mel-settings__title {                                  /* 15sp medium 0xfffafafa, 2 lines */
+    color: #fafafa;
+    font: 500 15px/1.3 Roboto, system-ui, sans-serif;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+.mel-settings__sub {                                    /* 12sp 0x8cffffff, 3 lines */
+    margin-top: 2px;
+    color: rgba(255, 255, 255, 0.549);
+    font: 400 12px/1.35 Roboto, system-ui, sans-serif;
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+.mel-settings__value {                                  /* badge: 12sp, padding 12/8, r16, max 112, 2 lines */
+    flex: 0 0 auto;
+    max-width: 112px;
+    margin-left: 12px;
+    padding: 8px 12px;
+    box-sizing: border-box;
+    border: 1px solid rgba(255, 255, 255, 0.122);
+    border-radius: 16px;
+    background: rgba(255, 255, 255, 0.102);
+    color: rgba(255, 255, 255, 0.9);
+    font: 400 12px/1.3 Roboto, system-ui, sans-serif;
+    text-align: center;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+.mel-settings__value[data-state="on"] {                 /* ON: white pill, dark text, no stroke */
+    border-color: transparent;
+    background: #fafafa;
+    color: #0a0a0a;
+}
+.mel-settings__value[data-state="unavailable"] {        /* Indisponible: 0x0d fill, 0x66 text */
+    background: rgba(255, 255, 255, 0.051);
+    color: rgba(255, 255, 255, 0.4);
+}
+/* Background and header of Melodix Preview, sampled on its Paramètres capture: light grey top-left, dark band on
+   the left, grey glow on the right at mid height, navy bottom-left. Shared by every Melodix page. */
+#mel-home,
+#mel-search,
+#mel-results,
+.mel-page {
+    background:
+        radial-gradient(70% 32% at 0% 0%, rgba(112, 112, 114, 0.55), rgba(112, 112, 114, 0) 70%),
+        radial-gradient(60% 30% at 100% 55%, rgba(84, 83, 90, 0.75), rgba(84, 83, 90, 0) 70%),
+        radial-gradient(60% 28% at 0% 82%, rgba(24, 34, 98, 0.85), rgba(24, 34, 98, 0) 70%),
+        radial-gradient(32% 22% at 0% 56%, rgba(6, 4, 18, 0.9), rgba(6, 4, 18, 0) 70%),
+        linear-gradient(180deg, #4a4a4c 0%, #343339 30%, #26252c 55%, #151419 78%, #141418 100%);
+}
+.mel-page-head {
+    gap: 12px;
+    min-height: 56px;
+    margin-bottom: 16px;
+}
+.mel-page-head .mel-logo {
+    flex: 0 0 44px;
+    width: 44px;
+    height: 44px;
+}
+.mel-page-head .mel-logo::after {
+    inset: 8px 5px;
+}
+.mel-page-head__back {
+    flex: 0 0 48px;
+    width: 48px;
+    height: 48px;
+    border-radius: 14px;
+}
+.mel-page-head__title {
+    font: 500 24px/1.2 Roboto, system-ui, sans-serif;
+}

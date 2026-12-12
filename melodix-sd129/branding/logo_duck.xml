@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Launch splash logo, default cover and header logo of the widgets, the engine preferences and previews: the Melodix icon
+     (replaces SpotiDuck's duck). The launcher foreground keeps a wide safe margin for the launcher mask; here no mask crops it,
+     so it is drawn about 1.4x larger (percent of the view, whatever its size) and fills the round logo. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@drawable/ic_launcher_background" />
+    <item>
+        <inset android:drawable="@drawable/melodix_launcher_foreground" android:inset="-14%" />
+    </item>
+</layer-list>

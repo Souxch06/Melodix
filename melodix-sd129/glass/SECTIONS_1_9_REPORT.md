@@ -1,0 +1,165 @@
+# Sections 1-9 : filtrage (généré par build_block.py)
+
+- Règles retenues : 57 niveaux, keyframes retenus : 1.
+- Règles écartées : 160 (sélecteur absent de SpotiDuck 1.2.9, ou seulement disposition/interaction).
+
+- `body`
+- `.contentSpacing`
+- `#main-view+div, #main-view+div>div`
+- `#main-view+div>div>div>div:nth-child(2)>div`
+- `body.sf-mobile-shell:not(.sf-expanded):not(.sf-fs-open) #main-view+div>div>div>div:nth-child(2)>div`
+- `div[data-encore-id=banner]:not([class*="error" i]):not(:has([role="alert"])):not([role="alert"]), #onetrust-consent-sdk,`
+- `div[data-encore-id=banner]:has([role="alert"]), div[data-encore-id=banner][class*="error" i], div[data-encore-id=banner]`
+- `[role="tooltip"], [data-tippy-root]:has([role="tooltip"]), .tippy-box, [data-encore-id="tooltip"], .encore-announcement-`
+- `[data-tippy-root]:has([data-testid="context-menu"] p[data-encore-id="text"]), #global-nav-bar>div:first-of-type, #global`
+- `#Desktop_LeftSidebar_Id a[href*="/download"], #Desktop_LeftSidebar_Id button[aria-label*="Download"], nav:has(a[href*="/`
+- `section[data-testid=artist-page]>div>div:first-child:not([data-encore-id])`
+- `div[data-testid=tracklist-row]`
+- `[data-testid="tracklist-row"] [role="gridcell"][aria-colindex="1"]`
+- `[data-testid="tracklist-row"]`
+- `.npbtn svg`
+- `*`
+- `.os-scrollbar`
+- `[data-overlayscrollbars-viewport]`
+- `aside[data-testid="now-playing-bar"] > .encore-bright-accent-set, [data-testid="connect-bar"]`
+- `aside[data-testid="now-playing-bar"]`
+- `footer`
+- `aside[data-testid="now-playing-bar"]`
+- `aside[data-testid=now-playing-bar]>div:first-child`
+- `aside[data-testid=now-playing-bar]>div>div`
+- `aside[data-testid=now-playing-bar]>div>div:last-child>div`
+- `aside[data-testid=now-playing-bar]>div>div:last-child button`
+- `div[data-testid=general-controls]`
+- `div[data-testid=general-controls] button`
+- `div[data-testid=player-controls]`
+- `div[data-testid=now-playing-widget]`
+- `#global-nav-bar`
+- `#global-nav-bar > div:not([style*="justify-content: center"])`
+- `form[role=search]`
+- `.YourLibraryX header`
+- `aside[data-testid="now-playing-view"], aside[data-testid="right-sidebar"], #Desktop_PanelContainer_Id`
+- `.sf-hide-canvas button[data-testid*="canvas-button"]:not([aria-label*="artwork"]), .sf-hide-canvas button[data-testid*="`
+- `.sf-hide-canvas [data-testid*="canvas"], .sf-hide-canvas video[src*="canvaz"], .sf-hide-canvas .npv-background-video`
+- `.sf-video-bg aside[data-testid="now-playing-view"]:has(video) [data-testid="cover-art-image"]`
+- `body.sf-fullscreen-enabled.sf-expanded div:has(> #VideoPlayerCinema_ReactPortal):not(:has(video)) > div`
+- `body.sf-expanded div:has(> #VideoPlayerCinema_ReactPortal):has(video) > div, body.sf-expanded div:has(> #VideoPlayerCine`
+- `body.sf-fullscreen-enabled.sf-expanded aside[data-testid=now-playing-view] [data-testid=now-playing-widget]`
+- `body.sf-expanded aside[data-testid=now-playing-bar]`
+- `#sf-fs-bg`
+- `.sf-fs-top`
+- `.sf-fs-min`
+- `.sf-fs-min svg`
+- `.sf-fs-top-right`
+- `.sf-fs-top-right svg`
+- `.sf-fs-art-container`
+- `.sf-fs-player-card`
+- `.sf-fs-progress`
+- `.sf-fs-controls`
+- `#sf-fs-play-svg`
+- `.sf-fs-play:hover`
+- `.sf-fs-controls`
+- `.sf-fs-extra-controls`
+- `[data-tippy-root]:has([data-encore-id="typeList"]), [data-tippy-root]:has([class*="type-list"]), [role="dialog"]:has([da`
+- `#sf-fs-player > *:not(#sf-fs-bg)`
+- `.sf-fs-top`
+- `.sf-fs-art-container`
+- `.sf-fs-player-card`
+- `.sf-fs-progress`
+- `.sf-fs-controls`
+- `.sf-fs-extra-controls`
+- `#sf-fs-player`
+- `.sf-fs-top`
+- `.sf-fs-min svg`
+- `.sf-fs-top-right svg`
+- `.sf-fs-art-container::before`
+- `#sf-fs-art`
+- `.sf-fs-player-card`
+- `.sf-fs-info`
+- `.sf-fs-progress`
+- `.sf-fs-controls`
+- `.sf-fs-controls button svg, .sf-fs-extra-controls button svg, .sf-fs-controls button span, .sf-fs-extra-controls button `
+- `.sf-fs-play`
+- `#sf-fs-play-svg`
+- `#sf-fs-player`
+- `.sf-fs-top`
+- `.sf-fs-art-container`
+- `.sf-fs-art-container::before`
+- `#sf-fs-art`
+- `.sf-fs-player-card`
+- `:root`
+- `html, body`
+- `body`
+- `#main-view`
+- `#main-view .contentSpacing`
+- `#global-nav-bar button:active, #global-nav-bar [role="button"]:active, #Desktop_LeftSidebar_Id button:active, #Desktop_L`
+- `#Desktop_LeftSidebar_Id .YourLibraryX header`
+- `#Desktop_LeftSidebar_Id .sf-mobile-library-close`
+- `body.sf-library-open #Desktop_LeftSidebar_Id .sf-mobile-library-close`
+- `#main-view .contentSpacing`
+- `#sf-mobile-nav`
+- `#global-nav-bar form[role="search"]`
+- `#global-nav-bar button[aria-label*="Back" i], #global-nav-bar button[aria-label*="Forward" i]`
+- `#sf-mobile-nav`
+- `#sf-mobile-nav .sf-mobile-nav__item`
+- `#sf-mobile-nav .sf-mobile-nav__item span`
+- `#sf-mobile-nav .sf-mobile-nav__item:active`
+- `#sf-mobile-nav .sf-mobile-nav__item svg`
+- `#sf-mobile-nav .sf-mobile-nav__item[aria-current="page"]`
+- `body.sf-keyboard-open #sf-mobile-nav`
+- `body:not(.sf-library-open) #Desktop_LeftSidebar_Id`
+- `body.sf-library-open #Desktop_LeftSidebar_Id`
+- `body.sf-mobile-shell.sf-fs-open #sf-mobile-nav`
+- `body.sf-mobile-shell.sf-fs-open #sf-fs-player`
+- `body:not(.sf-fs-open) aside[data-testid="now-playing-bar"] > div:first-child`
+- `body:not(.sf-fs-open) aside[data-testid="now-playing-bar"] > div:nth-child(2)`
+- `body:not(.sf-fs-open) aside[data-testid="now-playing-bar"] > div:nth-child(n + 3)`
+- `body:not(.sf-fs-open) aside[data-testid="now-playing-bar"] [data-testid="now-playing-widget"]`
+- `body:not(.sf-fs-open) aside[data-testid="now-playing-bar"] [data-testid="general-controls"]`
+- `body:not(.sf-fs-open) aside[data-testid="now-playing-bar"] [data-testid="general-controls"] button:not([data-testid="con`
+- `body:not(.sf-fs-open) aside[data-testid="now-playing-bar"] [data-testid="playback-progressbar"], body:not(.sf-fs-open) a`
+- `body.sf-library-open aside[data-testid="now-playing-bar"]`
+- `body.sf-library-open #main-view`
+- `#global-nav-bar`
+- `body.sf-melodix-home-active #main-view, body.sf-melodix-home-style-probe #main-view, body.sf-melodix-home-active [data-s`
+- `body.sf-melodix-home-active #sf-melodix-home, body.sf-melodix-home-style-probe #sf-melodix-home`
+- `#sf-melodix-home`
+- `#sf-melodix-home::-webkit-scrollbar, #sf-melodix-home .sf-melodix-home__cards::-webkit-scrollbar`
+- `#sf-melodix-home .sf-melodix-home__header`
+- `#sf-melodix-home .sf-melodix-home__brand`
+- `#sf-melodix-home .sf-melodix-home__header h1`
+- `#sf-melodix-home .sf-melodix-home__section`
+- `#sf-melodix-home .sf-melodix-home__section-title`
+- `#sf-melodix-home .sf-melodix-home__cards`
+- `#sf-melodix-home .sf-melodix-home__card`
+- `#sf-melodix-home .sf-melodix-home__card:active`
+- `#sf-melodix-home .sf-melodix-home__card:focus-visible`
+- `#sf-melodix-home .sf-melodix-home__artwork`
+- `#sf-melodix-home .sf-melodix-home__title`
+- `#sf-melodix-home .sf-melodix-home__subtitle`
+- `#sf-melodix-home .sf-melodix-home__status`
+- `#sf-melodix-home .sf-melodix-home__status--error`
+- `#sf-melodix-home .sf-melodix-home__status-title`
+- `#sf-melodix-home .sf-melodix-home__status-body`
+- `#sf-melodix-home .sf-melodix-home__retry`
+- `#sf-melodix-home .sf-melodix-home__retry:focus-visible`
+- `#sf-melodix-home`
+- `#sf-melodix-home .sf-melodix-home__header`
+- `#sf-melodix-home .sf-melodix-home__header h1`
+- `#sf-melodix-home .sf-melodix-home__section`
+- `#sf-melodix-home .sf-melodix-home__card`
+- `#sf-melodix-home .sf-melodix-home__card:active`
+- `#sf-auth-status`
+- `#sf-auth-status strong`
+- `#sf-mobile-nav`
+- `#sf-auth-status`
+- `form[action*="login"] input[type="text"], form[action*="login"] input[type="email"], form[action*="login"] input[type="p`
+- `form[action*="login"] input:focus`
+- `button[type="submit"], input[type="submit"], [data-testid="login-button"]`
+- `button[type="submit"]:hover, input[type="submit"]:hover, [data-testid="login-button"]:hover`
+- `button[type="submit"]:active, input[type="submit"]:active`
+- `::-webkit-scrollbar`
+- `::-webkit-scrollbar-thumb`
+- `::-webkit-scrollbar-thumb:hover`
+- `::-webkit-scrollbar-track`
+- `:focus-visible`
+- `*, *::before, *::after`

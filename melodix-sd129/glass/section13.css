@@ -1,0 +1,35 @@
+/* =========================================================================
+   SECTION 13: FULL-SCREEN PLAYER, GLASS FINISH (SpotiDuck 1.2.9 #sf-fs-player; looks only).
+   SpotiDuck builds the player and wires every button (actSkipBack, actPlayPause, actSkipForward,
+   actShuffle, actAddToFav, actRepeat, openConnect, openQueue). Nothing here changes layout, size,
+   visibility or pointer events: colours, radii, borders and shadows only. */
+#sf-fs-player .sf-fs-player-card {
+    border-radius: 28px;
+    background-color: var(--mel-glass-bg);
+    border: 1px solid var(--mel-glass-border);
+    box-shadow: 0 18px 48px -20px var(--mel-scrim-55);
+}
+#sf-fs-player .sf-fs-prev,
+#sf-fs-player .sf-fs-next {
+    color: var(--mel-text) !important;
+    border-radius: 50% !important;
+}
+#sf-fs-player .sf-fs-prev:active,
+#sf-fs-player .sf-fs-next:active {
+    background-color: var(--mel-wash-09) !important;
+}
+#sf-fs-player .sf-fs-like-btn,
+#sf-fs-player .sf-fs-shuffle-btn,
+#sf-fs-player .sf-fs-repeat-btn {
+    color: var(--mel-text-dim) !important;
+}
+#sf-fs-player #sf-fs-title {
+    text-shadow: 0 2px 16px var(--mel-scrim-40);
+}
+#sf-fs-player .sf-fs-min:focus-visible,
+#sf-fs-player .sf-fs-top-right button:focus-visible,
+#sf-fs-player .sf-fs-controls button:focus-visible,
+#sf-fs-player .sf-fs-extra-controls button:focus-visible {
+    outline: 2px solid var(--mel-accent-a, #a855f7);
+    outline-offset: 2px;
+}

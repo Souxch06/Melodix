@@ -1,0 +1,60 @@
+name: Preview emulator smoke (side by side, update, cold start)
+# Real Android check of Preview APKs built by preview-apk.yml. No Spotify account. The Preview signing secrets
+# only sign a temporary test instrumentation (GlassTour), deleted after use; only screenshots and logs are uploaded.
+# Started by a push changing scripts/smoke-target.env (the two Preview build runs to compare).
+on:
+  push:
+    branches: ['claude/melodix-glass-deep-*']
+    paths: [scripts/smoke-target.env, scripts/preview_side_by_side_smoke.sh, scripts/devtools_survey.js, scripts/glass-tour/**, .github/workflows/preview-emulator-smoke.yml]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [34, 36]
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - name: Read the runs to compare
+        run: cat scripts/smoke-target.env >> "$GITHUB_ENV"
+      - name: Previous Preview APK
+        uses: actions/download-artifact@v4
+        with: { run-id: '${{ env.PREVIOUS_RUN }}', github-token: '${{ github.token }}', path: previous }
+      - name: New Preview APK
+        uses: actions/download-artifact@v4
+        with: { run-id: '${{ env.NEW_RUN }}', github-token: '${{ github.token }}', path: new }
+      - name: Pick the APKs
+        run: |
+          set -euo pipefail
+          p=$(find previous -name 'Melodix-Preview-*.apk' | head -1); n=$(find new -name 'Melodix-Preview-*.apk' | head -1)
+          test -n "$p" && test -n "$n"
+          (cd "$(dirname "$n")" && sha256sum -c "$(basename "$n").sha256")
+          echo "PREVIOUS_APK=$p" >> "$GITHUB_ENV"; echo "NEW_APK=$n" >> "$GITHUB_ENV"
+          echo "$NORMAL_APK_SHA256  $NORMAL_APK" | sha256sum -c -
+      - run: sudo chmod 666 /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        env:
+          # Only to sign the temporary test instrumentation (it must share the Preview's signer); never uploaded.
+          MELODIX_PREVIEW_KEYSTORE_B64: ${{ secrets.MELODIX_PREVIEW_KEYSTORE_B64 }}
+          MELODIX_PREVIEW_KEYSTORE_PASSWORD: ${{ secrets.MELODIX_PREVIEW_KEYSTORE_PASSWORD }}
+          MELODIX_PREVIEW_KEY_PASSWORD: ${{ secrets.MELODIX_PREVIEW_KEY_PASSWORD }}
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: '-no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot'
+          script: bash scripts/preview_side_by_side_smoke.sh "$NORMAL_APK" "$PREVIOUS_APK" "$NEW_APK"
+      - if: always()
+        uses: actions/upload-artifact@v4.6.2
+        with:
+          name: preview-smoke-api${{ matrix.api }}
+          path: smoke-evidence

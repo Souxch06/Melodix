@@ -1,0 +1,53 @@
+<!doctype html>
+<!-- MOCK ONLY. Ce n'est ni Spotify ni spotify_bridge.js. Les gardes des fonctions window.act* ci-dessous sont
+     transcrites de spotify_bridge.js (lignes 1588 a 1716) pour tester act() hors ligne. Ne valide jamais Spotify reel. -->
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>MOCK player fixture</title></head>
+<body>
+<div data-testid="now-playing-widget"><div><button id="fav" aria-checked="false"></button></div></div>
+<div data-testid="player-controls" id="controls">
+  <button data-testid="control-button-shuffle" id="shuffle" aria-checked="false"></button>
+  <button data-testid="control-button-skip-back" id="back"></button>
+  <button data-testid="control-button-playpause" id="pp" aria-label="Play"></button>
+  <button data-testid="control-button-skip-forward" id="fwd"></button>
+  <button data-testid="control-button-repeat" id="rep" aria-checked="false"></button>
+</div>
+<div data-testid="playback-progressbar"><input type="range" id="seek" min="0" max="0" value="0"></div>
+<script>
+window.__c = { pp: 0, fwd: 0, back: 0, seek: [], playing: false };
+const $ = (id) => document.getElementById(id);
+// Clics mock : la lecture et le repeat (off, all, one) suivent l'ordre suppose par la couche native.
+$('pp').addEventListener('click', () => { window.__c.pp++; window.__c.playing = !window.__c.playing; $('pp').setAttribute('aria-label', window.__c.playing ? 'Pause' : 'Play'); });
+$('fwd').addEventListener('click', () => window.__c.fwd++);
+$('back').addEventListener('click', () => window.__c.back++);
+$('shuffle').addEventListener('click', () => $('shuffle').setAttribute('aria-checked', $('shuffle').getAttribute('aria-checked') === 'true' ? 'false' : 'true'));
+$('rep').addEventListener('click', () => { const m = { false: 'true', true: 'mixed', mixed: 'false' }; $('rep').setAttribute('aria-checked', m[$('rep').getAttribute('aria-checked')]); });
+$('fav').addEventListener('click', () => $('fav').setAttribute('aria-checked', $('fav').getAttribute('aria-checked') === 'true' ? 'false' : 'true'));
+$('seek').addEventListener('change', (e) => window.__c.seek.push(+e.target.value));
+
+// Moteur MOCK. mode: 'present' | 'absent' | 'refuse' (les fonctions existent mais lancent une erreur).
+const NAMES = ['actPlayPause', 'actSkipBack', 'actSkipForward', 'actRepeat', 'actShuffle', 'actAddToFav', 'actSeek'];
+window.setEngine = function (mode) {
+  NAMES.forEach((n) => { delete window[n]; });
+  if (mode === 'absent') return;
+  const q = (s) => document.querySelector(s);
+  const refuse = () => { throw new Error('refused'); };
+  if (mode === 'refuse') {
+    NAMES.forEach((n) => { window[n] = refuse; });
+    return;
+  }
+  window.actPlayPause = function (play) { const pb = q('button[data-testid="control-button-playpause"]'); if (!pb) return; if (play == null) pb.click(); };
+  window.actSkipBack = function () { const b = q('button[data-testid=control-button-skip-back]'); if (b) b.click(); };
+  window.actSkipForward = function () { const b = q('button[data-testid=control-button-skip-forward]'); if (b) b.click(); };
+  window.actRepeat = function () { const b = q('button[data-testid=control-button-repeat]'); if (b) b.click(); };
+  window.actShuffle = function () { const b = q('button[data-testid="control-button-shuffle"]'); if (b) b.click(); };
+  window.actAddToFav = function () { const b = q('div[data-testid=now-playing-widget]>div:last-child>button'); if (b) b.click(); };
+  window.actSeek = function (pos) { const rg = q('div[data-testid=playback-progressbar] input[type=range]'); if (rg) { rg.value = pos; rg.dispatchEvent(new Event('change', { bubbles: true })); } };
+};
+window.setEngine('present');
+
+// Precondition non remplie : le test retire les controles (voir commands_test.js).
+window.removeControls = function () {
+  document.querySelectorAll('#controls button, [data-testid=now-playing-widget] button, [data-testid=playback-progressbar] input').forEach((el) => el.remove());
+};
+</script>
+</body></html>

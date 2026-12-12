@@ -1,0 +1,5 @@
+12-06 20:30:57.314   650   686 I ActivityManager: Start proc 2662:com.melodix.music.preview/u0a217 for top-activity {com.melodix.music.preview/com.melodix.music.MainActivity}
+12-06 20:32:10.062   650  1863 I ActivityManager: Force stopping com.melodix.music.preview appid=10217 user=0: from pid 4822
+12-06 20:32:10.066   650  1863 I ActivityManager: Killing 2662:com.melodix.music.preview/u0a217 (adj 0): stop com.melodix.music.preview due to from pid 4822
+12-06 20:32:10.098   444   444 I Zygote  : Process 2662 exited due to signal 9 (Killed)
+12-06 20:32:12.223   650   686 I ActivityManager: Start proc 4840:com.melodix.music.preview/u0a217 for next-top-activity {com.melodix.music.preview/com.melodix.music.MainActivity}

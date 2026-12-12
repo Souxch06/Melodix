@@ -1,0 +1,67 @@
+diff --git a/melodix-sd129/native/src/com/melodix/nativeui/MelodixNativeUi.java b/melodix-sd129/native/src/com/melodix/nativeui/MelodixNativeUi.java
+index 8c28c6d..f1efea2 100644
+--- a/melodix-sd129/native/src/com/melodix/nativeui/MelodixNativeUi.java
++++ b/melodix-sd129/native/src/com/melodix/nativeui/MelodixNativeUi.java
+@@ -803,6 +803,7 @@ public final class MelodixNativeUi {
+         tab = t;
+         android.util.Log.i("MelodixNativeUi", "selectTab resets detailOpen t=" + t);
+         detailOpen = false; // a tab change leaves any open detail: back must not return to it
++        playAfterRenderHref = null;
+         detailFromSearch = false;
+         detailFromHome = false;
+         paintNav();
+@@ -2502,7 +2503,7 @@ public final class MelodixNativeUi {
+         if ("titre".equals(kind) || "album".equals(kind) || "playlist".equals(kind) || "artiste".equals(kind)) {
+             sheetPanel.addView(sheetRow("play", "Lire", new Runnable() { @Override public void run() {
+                 hideSheet();
+-                if ("titre".equals(kind)) playTrack(href, false); else { playAfterRender = true; openDetail(href); }
++                if ("titre".equals(kind)) playTrack(href, false); else { playAfterRenderHref = href; openDetail(href); }
+             } }));
+         }
+         sheetPanel.addView(sheetRow("link", "Copier le lien", new Runnable() { @Override public void run() {
+@@ -2529,7 +2530,7 @@ public final class MelodixNativeUi {
+ 
+     // ---------------------------------------------------------------- playing a track from a list
+     private int playToken;
+-    private boolean playAfterRender;
++    private String playAfterRenderHref; // the page a "Lire" asked for before it was read: only that page plays when it renders
+     /** Spotify's track list renders only the rows on screen. Each call keeps the rows on screen (by aria-rowindex), scrolls the list
+      *  on by most of a screen, and says whether it reached the end. Nothing is invented: every row comes from the page. */
+     private static final String TRACK_SCROLL_JS = "(function(){var w=window;"
+@@ -2869,7 +2870,7 @@ public final class MelodixNativeUi {
+         if (settingsScroll.getVisibility() == View.VISIBLE) { settingsBack(); return true; }
+         if (detailOpen) {
+             detailOpen = false;
+-            playAfterRender = false; // a play asked before the page was read does not follow the user to another screen
++            playAfterRenderHref = null; // a play asked before the page was read does not follow the user to another screen
+             if (detailFromSearch) { // back to the results the user came from
+                 detailFromSearch = false;
+                 exit(libraryPane, new Runnable() { @Override public void run() { libraryPane.setVisibility(View.GONE); rest(libraryPane); } });
+@@ -2892,6 +2893,7 @@ public final class MelodixNativeUi {
+         // A search leaves the soft keyboard open: close it, so the first Back goes to the detail instead of the keyboard.
+         InputMethodManager imm = (InputMethodManager) activity.getSystemService(Context.INPUT_METHOD_SERVICE);
+         if (imm != null) imm.hideSoftInputFromWindow(root.getWindowToken(), 0);
++        if (!href.equals(playAfterRenderHref)) playAfterRenderHref = null; // another page: a pending play does not follow it
+         detailOpen = true;
+         android.util.Log.i("MelodixNativeUi", "openDetail set true href=" + href);
+         detailHref = href;
+@@ -2958,8 +2960,8 @@ public final class MelodixNativeUi {
+                     if (a.optJSONObject(0) != null && a.optJSONObject(0).optString("h").isEmpty())
+                         main.postDelayed(new Runnable() { @Override public void run() { collectTracks(tok, href, 0, -1, 0); } }, 500);
+                     setWebPrerender(false); // the rows are shown: the page does not need its layout any more
+-                    if (playAfterRender) {
+-                        playAfterRender = false;
++                    if (href.equals(playAfterRenderHref)) {
++                        playAfterRenderHref = null;
+                         js("(function(){var b=document.querySelector('[data-testid=play-button]');if(b){b.click();return 'ok';}return 'no-play-button';})()", null);
+                     }
+                     return;
+@@ -3186,7 +3188,7 @@ public final class MelodixNativeUi {
+                     play.setClickable(true);
+                     play.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View x) {
+                         buzz(x);
+-                        if (provisional) { playAfterRender = true; toast("Lecture d\u00e8s que la page est lue"); return; }
++                        if (provisional) { playAfterRenderHref = detailHref; toast("Lecture d\u00e8s que la page est lue"); return; }
+                         js("(function(){var b=document.querySelector('[data-testid=play-button]');if(b){b.click();return 'ok';}return 'no-play-button';})()", null);
+                     } });
+                     pressFx(play);

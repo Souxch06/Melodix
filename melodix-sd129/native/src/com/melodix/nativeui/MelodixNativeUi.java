@@ -1,0 +1,4198 @@
+package com.melodix.nativeui;
+
+import android.app.Activity;
+import android.content.Context;
+import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Outline;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.RectF;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Handler;
+import android.os.Looper;
+import android.text.TextUtils;
+import android.util.LruCache;
+import android.view.Gravity;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.ViewOutlineProvider;
+import android.view.WindowInsets;
+import android.webkit.ValueCallback;
+import android.webkit.WebView;
+import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.EditText;
+import android.net.Uri;
+import android.view.KeyEvent;
+import android.view.Window;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputMethodManager;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.util.Calendar;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/**
+ * Melodix native UI over SpotiDuck 1.2.9 (first delivery: frame, Home, mini-player, bottom bar).
+ *
+ * The SpotiDuck WebView (MainActivity.G) stays alive under this layer and keeps the engine: playback, MediaSession,
+ * notification. This layer only reads state through evaluateJavascript (Spotify's page and SpotiDuck's window.track,
+ * window.mediaLib…) and sends SpotiDuck's existing commands (window.actPlayPause / actSkipForward / actSkipBack).
+ * Screens not migrated yet show Spotify's web page. Original Melodix code: no Spotify code, font or icon is used.
+ */
+public final class MelodixNativeUi {
+    // Layout facts of Spotify Android's mobile UI (Encore dimens), re-implemented: spacing and touch targets.
+    private static final int BG = 0xff121212, SURFACE = 0xff1f1f1f, MINI = 0xff2a2a2a, TEXT = 0xffffffff,
+            SUBDUED = 0xffb3b3b3, NAV_INACTIVE = 0xffa7a7a7;
+    private static final String TAB_HOME = "home", TAB_SEARCH = "search", TAB_LIBRARY = "library";
+
+    private final Activity activity;
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final ExecutorService io = Executors.newFixedThreadPool(6);
+    private final LruCache<String, Bitmap> images = new LruCache<String, Bitmap>(24 * 1024 * 1024) {
+        @Override protected int sizeOf(String k, Bitmap b) { return b.getByteCount(); }
+    };
+    private FrameLayout root;
+    private LinearLayout homeContent;
+    private View pageArea;
+    private LinearLayout searchPane, searchResults;
+    private EditText searchInput;
+    private TextView searchStatus;
+    private int searchToken;
+    private LinearLayout libraryPane, libraryRows, libraryChips, libraryHead;
+    private JSONArray libItems;
+    private String libFilter = "", libQuery = "";
+    private TextView sortChip, newPlaylistChip;
+    private long capsProbedAt;
+    private LinearLayout libraryTools;
+    private boolean libGrid;
+    private TextView libraryStatus;
+    private int libToken;
+    private boolean detailOpen;
+    // True only after the user asks to log in: until then a WebView left on the login domain (after a restart) goes back to Spotify home, and the native home shows.
+    private boolean loginRequested;
+    private boolean homeRequested;
+    private String detailHref = "";
+    private boolean detailFromSearch;
+    private boolean detailFromHome;
+    private double fullDur;
+    private boolean seeking;
+    private double basePos, baseDur;
+    private long baseAt;
+    private boolean basePlaying;
+    /** While playing, the bars move 10 times a second from the last real position instead of jumping once a second. */
+    private final Runnable progressTick = new Runnable() { @Override public void run() {
+        if (!basePlaying || activity.isFinishing() || activity.isDestroyed()) return; // also ends with the activity
+        // Without a known duration the position is shown as the engine reported it: it is not advanced on a guess.
+        double pos = baseDur > 0 ? Math.min(basePos + (android.os.SystemClock.uptimeMillis() - baseAt), baseDur) : basePos; // milliseconds, as the engine reports them
+        paintMini(pos, baseDur);
+        if (!seeking && fullPane.getVisibility() == View.VISIBLE) paintProgress(pos, baseDur);
+        main.postDelayed(this, 100);
+    } };
+
+    /** A toggle's real state as the view's selected state (read by accessibility services and by the smoke test). */
+    private static void setOn(View v, boolean on) {
+        v.setSelected(on);
+    }
+
+    private void paintMini(double pos, double dur) {
+        View track = (View) miniProgress.getParent();
+        int w = track.getWidth();
+        ViewGroup.LayoutParams lp = miniProgress.getLayoutParams();
+        int want = dur > 0 ? (int) Math.max(0, Math.min(w, w * pos / dur)) : 0;
+        if (lp.width != want) { lp.width = want; miniProgress.setLayoutParams(lp); }
+    }
+    private double lastPos;
+    private View fullThumb;
+    private TextView fullElapsed, fullRemaining;
+    private ToolIcon fullHeart, fullShuffle, fullRepeat, miniHeart;
+    private FrameLayout fullCoverBox;
+    private static int GREEN = 0xff1ed760; // the accent: the user's choice in Réglages, read once at start
+    private static boolean animations = true;
+
+    /** Long titles scroll (Spotify does the same) instead of being cut. */
+    private static void marquee(TextView t) {
+        t.setSingleLine(true);
+        t.setEllipsize(TextUtils.TruncateAt.MARQUEE);
+        t.setMarqueeRepeatLimit(-1);
+        t.setHorizontallyScrolling(true);
+        t.setSelected(true);
+    }
+
+    /** {hue 0..360, saturation 0..1, value 0..1} of an opaque colour (plain Java: no framework call, testable on a JVM). */
+    static float[] hsv(int c) {
+        float r = ((c >> 16) & 255) / 255f, g = ((c >> 8) & 255) / 255f, b = (c & 255) / 255f;
+        float max = Math.max(r, Math.max(g, b)), min = Math.min(r, Math.min(g, b)), d = max - min, h;
+        if (d == 0) h = 0;
+        else if (max == r) h = 60f * (((g - b) / d) % 6f);
+        else if (max == g) h = 60f * ((b - r) / d + 2f);
+        else h = 60f * ((r - g) / d + 4f);
+        if (h < 0) h += 360f;
+        return new float[] { h, max == 0 ? 0 : d / max, max };
+    }
+
+    static int fromHsv(float h, float sat, float v) {
+        float c = v * sat, x = c * (1f - Math.abs((h / 60f) % 2f - 1f)), m = v - c, r, g, b;
+        int sector = ((int) (h / 60f)) % 6;
+        switch (sector) {
+            case 0: r = c; g = x; b = 0; break;
+            case 1: r = x; g = c; b = 0; break;
+            case 2: r = 0; g = c; b = x; break;
+            case 3: r = 0; g = x; b = c; break;
+            case 4: r = x; g = 0; b = c; break;
+            default: r = c; g = 0; b = x; break;
+        }
+        return 0xff000000 | (Math.round((r + m) * 255) << 16) | (Math.round((g + m) * 255) << 8) | Math.round((b + m) * 255);
+    }
+
+    /** The colour a cover is remembered by: the most saturated, most present hue family (a small blue sleeve on a grey
+     *  photo is blue), or the plain average when the cover has no real colour (greys, black and white). */
+    static int dominantColor(int[] px) {
+        double[] w = new double[12], rs = new double[12], gs = new double[12], bs = new double[12];
+        double ar = 0, ag = 0, ab = 0; int n = 0;
+        for (int c : px) {
+            if (((c >>> 24) & 255) < 200) continue;
+            int r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
+            ar += r; ag += g; ab += b; n++;
+            float[] f = hsv(c);
+            double wt = f[1] * f[1] * f[2];
+            int k = Math.min(11, (int) (f[0] / 30f));
+            w[k] += wt; rs[k] += r * wt; gs[k] += g * wt; bs[k] += b * wt;
+        }
+        if (n == 0) return 0xff303030;
+        int best = 0;
+        for (int k = 1; k < 12; k++) if (w[k] > w[best]) best = k;
+        if (w[best] < 0.02 * n) return 0xff000000 | ((int) (ar / n) << 16) | ((int) (ag / n) << 8) | (int) (ab / n);
+        return 0xff000000 | ((int) (rs[best] / w[best]) << 16) | ((int) (gs[best] / w[best]) << 8) | (int) (bs[best] / w[best]);
+    }
+
+    /** The colour with its brightness capped (hue and saturation kept): a backdrop that text and white controls stay readable on. */
+    static int tone(int color, float maxValue) {
+        float[] f = hsv(color);
+        return fromHsv(f[0], f[1], Math.min(f[2], maxValue));
+    }
+
+    /** The query moved to the front of the history (case-insensitive, no duplicate), cut to max entries; blank queries are ignored. */
+    static JSONArray pushRecent(JSONArray recents, String q, int max) {
+        JSONArray out = new JSONArray();
+        String t = q == null ? "" : q.trim();
+        if (t.isEmpty()) return recents == null ? out : recents;
+        out.put(t);
+        for (int i = 0; recents != null && i < recents.length() && out.length() < max; i++) {
+            String r = recents.optString(i);
+            if (!r.isEmpty() && !r.equalsIgnoreCase(t)) out.put(r);
+        }
+        return out;
+    }
+
+    /** A history of items, newest first, one entry per key (the link, or the title when there is none), at most max. */
+    static JSONArray pushHistory(JSONArray hist, JSONObject item, int max) {
+        JSONArray out = new JSONArray();
+        if (item == null || item.optString("t").isEmpty()) return hist == null ? out : hist;
+        String key = histKey(item);
+        out.put(item);
+        for (int i = 0; hist != null && i < hist.length() && out.length() < max; i++) {
+            JSONObject r = hist.optJSONObject(i);
+            if (r != null && !histKey(r).equals(key)) out.put(r);
+        }
+        return out;
+    }
+    private static String histKey(JSONObject o) { return o.optString("h").isEmpty() ? "t:" + o.optString("t") + "|" + o.optString("s") : o.optString("h"); }
+
+    /** The Spotify URI of an item from its page path ("/album/ID" gives "spotify:album:ID"); empty when the path is not an item page. */
+    static String uriOf(String href) {
+        if (href == null) return "";
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("^/(track|album|artist|playlist)/([A-Za-z0-9]+)").matcher(href.split("\\?")[0]);
+        return m.find() ? "spotify:" + m.group(1) + ":" + m.group(2) : "";
+    }
+
+    /** The public Spotify link of an item, from its page path; empty when the path is not an item page. */
+    static String shareLink(String href) {
+        if (href == null) return "";
+        String path = href.split("\\?")[0];
+        return path.matches("/(track|album|artist|playlist|show|episode)/[A-Za-z0-9]+") ? "https://open.spotify.com" + path : "";
+    }
+
+    /** What an item page is, from its path: album, playlist, artiste, titre, podcast; empty when unknown. */
+    static String kindOf(String href) {
+        if (href == null) return "";
+        return href.startsWith("/album/") ? "album" : href.startsWith("/playlist/") ? "playlist" : href.startsWith("/artist/") ? "artiste"
+                : href.startsWith("/track/") ? "titre" : (href.startsWith("/show/") || href.startsWith("/episode/")) ? "podcast" : "";
+    }
+
+    /** A position or duration as the engine reports it (milliseconds, as read from a real device) shown as m:ss. */
+    static String clockMs(double ms) { return clock(ms / 1000.0); }
+
+    private static String clock(double sec) {
+        int t = (int) Math.max(0, Math.round(sec));
+        return (t / 60) + ":" + (t % 60 < 10 ? "0" : "") + (t % 60);
+    }
+    private LinearLayout settingsPane;
+    private ScrollView settingsScroll; // the Paramètres page is taller than the screen: it scrolls
+    private LinearLayout fullPane;
+    private ImageView fullArt;
+    private TextView fullTitle, fullArtist;
+    private View fullProgress;
+    private PlayIcon fullPlay;
+    private String lastFullCover = "";
+    private LinearLayout mini;
+    private ImageView miniArt;
+    private TextView miniTitle, miniArtist;
+    private PlayIcon miniPlay;
+    private View miniProgress;
+    private LinearLayout nav;
+    private String tab = TAB_HOME;
+    private String lastHome = "";
+    private String homeFilter = "";
+
+    // shortcut: whole JSON strings in one small prefs file of the native layer (not SpotiDuck's prefs); fine for a few
+    // hundred kB, move to files if a cached page grows beyond that.
+    private android.content.SharedPreferences uiCache() { return activity.getSharedPreferences("melodix_native_ui_cache", Context.MODE_PRIVATE); }
+    private void saveCache(String key, String value) { uiCache().edit().putString(key, value).apply(); }
+    private String lastPath = "";
+    private String lastMiniCover = "";
+
+    private MelodixNativeUi(Activity a) { activity = a; }
+
+    /** Called once at the end of MainActivity.onCreate (smali hook). */
+    public static void attach(final Activity a) {
+        android.util.Log.i("MelodixNativeUi", "attach");
+        final MelodixNativeUi ui = new MelodixNativeUi(a);
+        ui.attachAt = android.os.SystemClock.uptimeMillis();
+        ui.diagStart("Accueil");
+        String lc = a.getIntent() == null ? null : a.getIntent().getStringExtra("melodix_layout_check");
+        if ("full".equals(lc) || "mini".equals(lc)) ui.layoutCheck = lc;
+        // Test launches only (set by the smoke, never by a normal launch): the home is shown with no section, the stalled state.
+        ui.homeStallTest = "stall".equals(a.getIntent() == null ? null : a.getIntent().getStringExtra("melodix_test_home"));
+        a.getWindow().getDecorView().post(new Runnable() { @Override public void run() { ui.build(); ui.tick(); } });
+        ui.interceptBack();
+        // The native layer replaces SpotiDuck's top button from the first frame (it flashed before the first tick).
+        final View bs = a.findViewById(a.getResources().getIdentifier("btnSettings", "id", a.getPackageName()));
+        if (bs != null) {
+            bs.setVisibility(View.GONE);
+            // SpotiDuck's own top button is hidden again the moment its code shows it, not at the next one-second tick (no flash over the gear).
+            bs.getViewTreeObserver().addOnGlobalLayoutListener(new android.view.ViewTreeObserver.OnGlobalLayoutListener() {
+                @Override public void onGlobalLayout() {
+                    if (bs.getVisibility() == View.VISIBLE && (ui.root == null || ui.root.getVisibility() == View.VISIBLE)) bs.setVisibility(View.GONE); // also before the native layer is built
+                }
+            });
+        }
+    }
+
+    // The Android back key reaches the window before any view, so the native back handling no longer depends on which view holds the focus.
+    private void interceptBack() {
+        final Window window = activity.getWindow();
+        final Window.Callback original = window.getCallback();
+        window.setCallback((Window.Callback) java.lang.reflect.Proxy.newProxyInstance(
+                Window.Callback.class.getClassLoader(), new Class<?>[] { Window.Callback.class },
+                new java.lang.reflect.InvocationHandler() {
+                    @Override public Object invoke(Object proxy, java.lang.reflect.Method m, Object[] args) throws Throwable {
+                        if ("dispatchKeyEvent".equals(m.getName()) && args != null && args[0] instanceof KeyEvent) {
+                            KeyEvent e = (KeyEvent) args[0];
+                            if (e.getKeyCode() == KeyEvent.KEYCODE_BACK) android.util.Log.i("MelodixNativeUi", "back action=" + e.getAction() + " detailOpen=" + detailOpen + " fullPane=" + (fullPane != null));
+                            if (e.getKeyCode() == KeyEvent.KEYCODE_BACK && e.getAction() == KeyEvent.ACTION_UP && fullPane != null && handleBack()) return Boolean.TRUE;
+                        }
+                        try { return m.invoke(original, args); }
+                        catch (java.lang.reflect.InvocationTargetException ex) { throw ex.getCause(); }
+                    }
+                }));
+    }
+
+    private int dp(float v) { return Math.round(v * activity.getResources().getDisplayMetrics().density); }
+
+    private WebView web() {
+        try {
+            Object w = activity.getClass().getField("G").get(activity);
+            return w instanceof WebView ? (WebView) w : null;
+        } catch (Exception e) { return null; }
+    }
+
+    private void js(String code, ValueCallback<String> cb) {
+        WebView w = web();
+        if (w != null) w.evaluateJavascript(code, cb);
+        else if (cb != null) main.post(new Runnable() { @Override public void run() { cb.onReceiveValue(null); } }); // no page now: the caller still gets its answer (null)
+    }
+
+    // ---------------------------------------------------------------- layout
+    private void build() {
+        android.util.Log.i("MelodixNativeUi", "build");
+        restoreCache();
+        libGrid = "grid".equals(prefStr("lib_layout", "list"));
+        animations = pref("animations", true);
+        try { GREEN = Color.parseColor(prefStr("accent", "#1ed760")); } catch (Exception e) { GREEN = 0xff1ed760; }
+        libFilter = prefStr("lib_filter", "");
+        libSort = prefStr("lib_sort", "recent");
+        ViewGroup content = (ViewGroup) activity.findViewById(android.R.id.content);
+        root = new FrameLayout(activity);
+        root.setTag("melodix-native-ui");
+        root.setBackgroundColor(BG);
+        root.setElevation(dp(20));
+        root.setClickable(true); // touches never reach the WebView under the native layer
+
+        ScrollView scroll = new ScrollView(activity);
+        scroll.setVerticalScrollBarEnabled(false);
+        homeContent = new LinearLayout(activity);
+        homeContent.setOrientation(LinearLayout.VERTICAL);
+        homeContent.setPadding(0, 0, 0, dp(170));
+        scroll.addView(homeContent, new ScrollView.LayoutParams(-1, -2));
+        pageArea = scroll;
+        root.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
+        searchPane = buildSearchPane();
+        searchPane.setVisibility(View.GONE);
+        root.addView(searchPane, new FrameLayout.LayoutParams(-1, -1));
+        libraryPane = buildLibraryPane();
+        libraryPane.setVisibility(View.GONE);
+        root.addView(libraryPane, new FrameLayout.LayoutParams(-1, -1));
+
+        // Bottom gradient under the mini-player and the bar (Spotify MainLayout bottom_gradient).
+        View fade = new View(activity);
+        fade.setBackground(new GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP,
+                new int[]{0xff000000, 0xf5000000, 0x00000000}));
+        FrameLayout.LayoutParams fp = new FrameLayout.LayoutParams(-1, dp(230), Gravity.BOTTOM);
+        root.addView(fade, fp);
+
+        LinearLayout bottom = new LinearLayout(activity);
+        bottom.setOrientation(LinearLayout.VERTICAL);
+        bottom.addView(buildMini(), new LinearLayout.LayoutParams(-1, -2));
+        bottom.addView(buildNav(), new LinearLayout.LayoutParams(-1, -2));
+        root.addView(bottom, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
+        fullPane = buildFullPane();
+        fullPane.setVisibility(View.GONE);
+        root.addView(fullPane, new FrameLayout.LayoutParams(-1, -1)); // above the bar: the full player covers the screen
+        mini.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { showFull(true); } });
+        settingsPane = buildSettingsPane();
+        settingsScroll = new ScrollView(activity);
+        settingsScroll.setBackgroundColor(BG);
+        settingsScroll.addView(settingsPane, new ScrollView.LayoutParams(-1, -2));
+        settingsScroll.setVisibility(View.GONE);
+        root.addView(settingsScroll, new FrameLayout.LayoutParams(-1, -1));
+        buildSheet();
+        root.addView(sheetLayer, new FrameLayout.LayoutParams(-1, -1)); // above every pane
+        final View bottomView = bottom;
+        root.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
+            @Override public WindowInsets onApplyWindowInsets(View v, WindowInsets in) {
+                bottomView.setPadding(0, 0, 0, in.getSystemWindowInsetBottom());
+                navInset = in.getSystemWindowInsetBottom();
+                pageAreaTop(in.getSystemWindowInsetTop());
+                return in;
+            }
+        });
+        root.setVisibility(View.VISIBLE); // Home shows at once; tick/showWeb decide afterwards
+        // Insert the native layer INSIDE SpotiDuck's webViewContainer, as a sibling of the WebView, not above the activity.
+        // The WebView stays attached and alive (playback continues); it is hidden by showWeb on native screens.
+        View wvc = webContainer();
+        if (wvc instanceof ViewGroup) ((ViewGroup) wvc).addView(root, new FrameLayout.LayoutParams(-1, -1));
+        else content.addView(root, new FrameLayout.LayoutParams(-1, -1));
+        android.util.Log.i("MelodixNativeUi", "root added to content: " + (content != null));
+        root.requestApplyInsets();
+        // Android back: close the native pane on top (full player, Réglages, detail), then go back to Accueil; only then leave the app.
+        root.setFocusable(true);
+        root.setFocusableInTouchMode(true);
+        root.setOnKeyListener(new View.OnKeyListener() {
+            @Override public boolean onKey(View v, int keyCode, KeyEvent e) {
+                if (keyCode != KeyEvent.KEYCODE_BACK || e.getAction() != KeyEvent.ACTION_UP) return false;
+                return handleBack();
+            }
+        });
+        String home = uiCache().getString("home", null);
+        renderHome(home == null ? null : parse(home)); // last home at once; Spotify's live home replaces it on the next tick
+        panel(home == null ? "home-skeleton" : "home-cache", attachAt);
+        // Diagnostic: real sizes after layout (logged for the CI evidence).
+        root.post(new Runnable() { @Override public void run() {
+            android.util.Log.i("MelodixNativeUi", "layout root=" + root.getWidth() + "x" + root.getHeight()
+                    + " vis=" + root.getVisibility() + " parent=" + (root.getParent() == null ? "none" : root.getParent().getClass().getSimpleName())
+                    + " scroll=" + ((View) pageArea).getWidth() + "x" + ((View) pageArea).getHeight()
+                    + " home=" + homeContent.getWidth() + "x" + homeContent.getHeight() + " children=" + homeContent.getChildCount()
+                    + " rootIndex=" + (root.getParent() instanceof ViewGroup ? ((ViewGroup) root.getParent()).indexOfChild(root) + "/" + ((ViewGroup) root.getParent()).getChildCount() : -1));
+        } });
+    }
+
+    private void pageAreaTop(int top) {
+        if (homeContent != null) homeContent.setPadding(0, top + dp(8), 0, dp(170));
+        if (searchPane != null) searchPane.setPadding(dp(16), top + dp(8), dp(16), 0);
+        if (libraryPane != null) libraryPane.setPadding(dp(16), top + dp(8), dp(16), 0);
+        if (settingsPane != null) settingsPane.setPadding(dp(16), top + dp(8), dp(16), dp(24));
+        if (fullPane != null) fullPane.setPadding(dp(24), top + dp(8), dp(24), dp(32));
+    }
+
+    private TextView text(String s, float sp, int color, boolean bold) {
+        TextView t = new TextView(activity);
+        t.setText(s);
+        t.setTextSize(sp);
+        t.setTextColor(color);
+        t.setTypeface(Typeface.create("sans-serif", bold ? Typeface.BOLD : Typeface.NORMAL));
+        t.setSingleLine(true);
+        t.setEllipsize(TextUtils.TruncateAt.END);
+        t.setIncludeFontPadding(false);
+        return t;
+    }
+
+    /** A pane entering: fades in while sliding in from dx pixels to the right (0 = fade only). */
+    private static void enter(View v, float dx) {
+        v.animate().cancel();
+        if (!animations) { v.setAlpha(1f); v.setTranslationX(0f); return; }
+        v.setAlpha(0f);
+        v.setTranslationX(dx);
+        v.animate().alpha(1f).translationX(0f).setDuration(200).setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
+    }
+
+    /** A page leaving: it slides a little to the right while fading, then `done` hides it (skipped when animations are off). */
+    private void exit(final View v, final Runnable done) {
+        if (!animations) { done.run(); return; }
+        v.animate().cancel();
+        v.animate().alpha(0f).translationX(dp(28)).setDuration(140).withEndAction(new Runnable() { @Override public void run() {
+            if (!detailOpen) done.run(); // a detail opened again meanwhile keeps its pane
+        } }).start();
+    }
+
+    private static void rest(View v) { v.animate().cancel(); v.setAlpha(1f); v.setTranslationX(0f); }
+
+    /** Rows of a list appear one after the other (first ten only). View animations: they do not collide with pressFx. */
+    private static void stagger(View row, int i) {
+        if (i >= 10 || !animations) return;
+        android.view.animation.AlphaAnimation a = new android.view.animation.AlphaAnimation(0f, 1f);
+        a.setDuration(180);
+        a.setStartOffset(i * 25L);
+        a.setFillBefore(true);
+        row.startAnimation(a);
+    }
+
+    private static void pressFx(View v) {
+        v.setOnTouchListener(new View.OnTouchListener() {
+            @Override public boolean onTouch(View t, MotionEvent e) {
+                int a = e.getActionMasked();
+                if (a == MotionEvent.ACTION_DOWN) t.animate().scaleX(0.96f).scaleY(0.96f).setDuration(80).start();
+                else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) t.animate().scaleX(1f).scaleY(1f).setDuration(120).start();
+                return false; // the click still happens
+            }
+        });
+    }
+
+    private GradientDrawable round(int color, float radiusDp) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(color);
+        g.setCornerRadius(dp(radiusDp));
+        return g;
+    }
+
+    private void clip(View v, final float radiusDp) {
+        v.setOutlineProvider(new ViewOutlineProvider() {
+            @Override public void getOutline(View view, Outline o) { o.setRoundRect(0, 0, view.getWidth(), view.getHeight(), dp(radiusDp)); }
+        });
+        v.setClipToOutline(true);
+    }
+
+    // ---------------------------------------------------------------- mini-player
+    private View buildMini() {
+        mini = new LinearLayout(activity);
+        mini.setOrientation(LinearLayout.VERTICAL);
+        mini.setBackground(round(MINI, 8));
+        mini.setVisibility(View.GONE);
+        mini.setElevation(dp(4));
+        LinearLayout row = new LinearLayout(activity);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(8), dp(8), dp(4), dp(8));
+        miniArt = new ImageView(activity);
+        miniArt.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        miniArt.setBackground(round(SURFACE, 4));
+        miniArt.setContentDescription("Pochette du titre");
+        clip(miniArt, 4);
+        row.addView(miniArt, new LinearLayout.LayoutParams(dp(48), dp(48))); // cover_art_max_size 54 dp [res]
+        LinearLayout info = new LinearLayout(activity);
+        info.setOrientation(LinearLayout.VERTICAL);
+        info.setPadding(dp(10), 0, dp(8), 0);
+        miniTitle = text("", 14, TEXT, true);
+        marquee(miniTitle);
+        miniArtist = text("", 13, 0xffd0d0d0, false);
+        marquee(miniArtist);
+        info.addView(miniTitle);
+        LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(-2, -2);
+        ap.topMargin = dp(3);
+        info.addView(miniArtist, ap);
+        row.addView(info, new LinearLayout.LayoutParams(0, -2, 1f));
+        miniHeart = new ToolIcon(activity, "heart");
+        miniHeart.setScale(0.6f);
+        miniHeart.setContentDescription("J\u2019aime");
+        miniHeart.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { toggleFav(v); } });
+        row.addView(miniHeart, new LinearLayout.LayoutParams(dp(48), dp(48))); // 48 dp touch target, as the other mini controls
+        miniPlay = new PlayIcon(activity);
+        miniPlay.setContentDescription("Lecture");
+        miniPlay.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { togglePlay(v); }
+        });
+        // Touch target 48dp around a 40dp play glyph (mini_primary_button_size 40dp [res]).
+        row.addView(miniPlay, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        // Next track: the real SpotiDuck command (window.actSkipForward), 24dp glyph (mini_secondary_button_size [res]).
+        NextIcon next = new NextIcon(activity);
+        next.setContentDescription("Suivant");
+        next.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { act("window.actSkipForward&&window.actSkipForward()"); }
+        });
+        row.addView(next, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        mini.addView(row, new LinearLayout.LayoutParams(-1, -2));
+        // Swipe the card like Spotify's carousel: left = next track, right = previous (the real SpotiDuck commands).
+        mini.setOnTouchListener(new View.OnTouchListener() {
+            private float x0, y0; private boolean drag;
+            @Override public boolean onTouch(View v, MotionEvent e) {
+                switch (e.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN: x0 = e.getRawX(); y0 = e.getRawY(); drag = false; return false;
+                    case MotionEvent.ACTION_MOVE: {
+                        float dx = e.getRawX() - x0, dy = e.getRawY() - y0;
+                        if (!drag && Math.abs(dx) > dp(12) && Math.abs(dx) > Math.abs(dy) * 1.5f) { drag = true; v.setPressed(false); }
+                        if (drag) { v.setTranslationX(dx * 0.6f); return true; }
+                        return false;
+                    }
+                    case MotionEvent.ACTION_UP: case MotionEvent.ACTION_CANCEL: {
+                        if (!drag) return false;
+                        float dx = e.getRawX() - x0;
+                        v.setPressed(false);
+                        v.animate().translationX(0f).setDuration(180).start();
+                        if (e.getActionMasked() == MotionEvent.ACTION_UP && Math.abs(dx) > dp(80)) {
+                            buzz(v);
+                            act(dx < 0 ? "window.actSkipForward&&window.actSkipForward()" : "window.actSkipBack&&window.actSkipBack()");
+                        }
+                        drag = false;
+                        return true;
+                    }
+                    default: return false;
+                }
+            }
+        });
+        FrameLayout track = new FrameLayout(activity);
+        track.setBackgroundColor(0x4dffffff);
+        miniProgress = new View(activity);
+        miniProgress.setBackgroundColor(TEXT);
+        track.addView(miniProgress, new FrameLayout.LayoutParams(0, -1));
+        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(-1, dp(2));
+        tp.leftMargin = dp(8); tp.rightMargin = dp(8); tp.bottomMargin = dp(2);
+        mini.addView(track, tp);
+        FrameLayout wrap = new FrameLayout(activity);
+        wrap.setPadding(dp(8), 0, dp(8), 0);
+        wrap.addView(mini, new FrameLayout.LayoutParams(-1, -2));
+        return wrap;
+    }
+
+    /** The end of an optimistic display: the engine either confirmed it or did not (then the control goes back). Logged for the tests. */
+    private static void settled(String what, Object shown, Object engine) {
+        android.util.Log.i("MelodixNativeUi", "settled " + what + " shown=" + shown + " engine=" + engine + (String.valueOf(shown).equals(String.valueOf(engine)) ? " confirmed" : " reverted"));
+    }
+
+    private void paintPlaying(boolean playing) {
+        miniPlay.setPlaying(playing);
+        miniPlay.setContentDescription(playing ? "Pause" : "Lecture");
+        fullPlay.setPlaying(playing);
+        fullPlay.setContentDescription(playing ? "Pause" : "Lecture");
+    }
+    private void paintShuffle(boolean on) { fullShuffle.setTint(on ? GREEN : TEXT); setOn(fullShuffle, on); }
+    private void paintRepeat(int rp) {
+        fullRepeat.setKind(rp == 2 ? "repeat_one" : "repeat");
+        fullRepeat.setTint(rp > 0 ? GREEN : TEXT);
+        setOn(fullRepeat, rp > 0);
+    }
+    private void paintFav(boolean fav) {
+        fullHeart.setKind(fav ? "heart_on" : "heart");
+        fullHeart.setTint(fav ? GREEN : TEXT);
+        setOn(fullHeart, fav); setOn(miniHeart, fav);
+        fullHeart.setContentDescription(fav ? "Retirer des titres aim\u00e9s" : "J\u2019aime");
+        miniHeart.setKind(fav ? "heart_on" : "heart");
+        miniHeart.setTint(fav ? GREEN : TEXT);
+        miniHeart.setContentDescription(fav ? "Retirer des titres aim\u00e9s" : "J\u2019aime");
+    }
+    /** A small pop on the control that was pressed, so a press is never visually inert. */
+    private void pop(View v) {
+        if (!animations) return;
+        v.animate().cancel();
+        v.setScaleX(0.8f); v.setScaleY(0.8f);
+        v.animate().scaleX(1f).scaleY(1f).setDuration(220).setInterpolator(new android.view.animation.OvershootInterpolator(2.2f)).start();
+    }
+    private void togglePlay(View v) {
+        buzz(v);
+        curPlaying = !curPlaying; holdPlay = android.os.SystemClock.uptimeMillis() + 1500;
+        android.util.Log.i("MelodixNativeUi", "press play shown=" + curPlaying);
+        paintPlaying(curPlaying); pop(v);
+        main.removeCallbacks(progressTick);
+        basePlaying = curPlaying; baseAt = android.os.SystemClock.uptimeMillis();
+        if (basePlaying) main.postDelayed(progressTick, 100);
+        act("window.actPlayPause&&window.actPlayPause(null)");
+    }
+    private void toggleShuffle(View v) {
+        buzz(v);
+        curShuffle = !curShuffle; holdShuffle = android.os.SystemClock.uptimeMillis() + 1500;
+        android.util.Log.i("MelodixNativeUi", "press shuffle shown=" + curShuffle);
+        paintShuffle(curShuffle); pop(v);
+        act("window.actShuffle&&window.actShuffle()");
+    }
+    private void toggleRepeat(View v) {
+        buzz(v);
+        curRepeat = (curRepeat + 1) % 3; holdRepeat = android.os.SystemClock.uptimeMillis() + 1500; // the engine's own order: off, all, one
+        android.util.Log.i("MelodixNativeUi", "press repeat shown=" + curRepeat);
+        paintRepeat(curRepeat); pop(v);
+        act("window.actRepeat&&window.actRepeat()");
+    }
+    private void toggleFav(View v) {
+        buzz(v);
+        curFav = !curFav; holdFav = android.os.SystemClock.uptimeMillis() + 1500;
+        android.util.Log.i("MelodixNativeUi", "press fav shown=" + curFav);
+        paintFav(curFav); pop(v);
+        act("window.actAddToFav&&window.actAddToFav()");
+    }
+
+    private void updateMini(JSONObject s) {
+        String title = s.optString("track", "");
+        if (title.isEmpty() && !layoutCheck.isEmpty()) {
+            // Layout check (test launch only): the player panes stay on screen in their honest empty state, with no track and no
+            // data, so their geometry and controls can be captured. Nothing is played or simulated.
+            mini.setVisibility(View.VISIBLE);
+            if ("full".equals(layoutCheck) && fullPane.getVisibility() != View.VISIBLE) showFull(true);
+            return;
+        }
+        if (title.isEmpty()) { // nothing playing: no mini-player, and no full player showing a track that is gone
+            mini.setVisibility(View.GONE);
+            if (fullPane.getVisibility() == View.VISIBLE) showFull(false);
+            return;
+        }
+        if (mini.getVisibility() != View.VISIBLE) {
+            mini.setVisibility(View.VISIBLE);
+            mini.setTranslationY(dp(24)); mini.setAlpha(0f);
+            mini.animate().translationY(0f).alpha(1f).setDuration(220).start();
+        }
+        miniTitle.setText(title);
+        miniArtist.setText(s.optString("artist", ""));
+        if (!title.equals(lastLoggedTrack)) { lastLoggedTrack = title; android.util.Log.i("MelodixNativeUi", "state " + s); } // what the engine reported for this track
+        if (s.optBoolean("playing", false)) recordPlayed(title, s.optString("artist", ""), s.optString("cover", ""));
+        long now = android.os.SystemClock.uptimeMillis();
+        boolean ep = s.optBoolean("playing", false);
+        if (now >= holdPlay || ep == curPlaying) { if (holdPlay != 0) settled("play", curPlaying, ep); holdPlay = 0; curPlaying = ep; }
+        boolean playing = curPlaying;
+        paintPlaying(playing);
+        double pos = s.optDouble("pos", 0), dur = s.optDouble("dur", 0);
+        fullDur = dur;
+        lastPos = pos;
+        basePos = pos; baseDur = dur; baseAt = android.os.SystemClock.uptimeMillis(); basePlaying = playing;
+        main.removeCallbacks(progressTick);
+        paintMini(pos, dur);
+        if (playing) main.postDelayed(progressTick, 100);
+        String cover = s.optString("cover", "");
+        if (!cover.equals(lastMiniCover)) {
+            lastMiniCover = cover;
+            load(miniArt, cover, 48, new ValueCallback<Bitmap>() {
+                @Override public void onReceiveValue(Bitmap b) {
+                    int[] px = new int[16 * 16];
+                    Bitmap small = Bitmap.createScaledBitmap(b, 16, 16, true);
+                    small.getPixels(px, 0, 16, 0, 0, 16, 16);
+                    int c = dominantColor(px);
+                    mini.setBackground(round(tone(c, 0.34f), 8));
+                    fullPane.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[] { tone(c, 0.55f), tone(c, 0.22f), BG }));
+                }
+            }, true, title);
+        }
+        // Full player: the same real SpotiDuck state as the mini-player.
+        if (animations && !title.equals(String.valueOf(fullTitle.getText())) && fullPane.getVisibility() == View.VISIBLE) {
+            fullTitle.setAlpha(0f); fullArtist.setAlpha(0f);
+            fullTitle.animate().alpha(1f).setDuration(220).start(); fullArtist.animate().alpha(1f).setDuration(220).start();
+        }
+        fullTitle.setText(title);
+        fullArtist.setText(s.optString("artist", ""));
+        if (!seeking) paintProgress(pos, dur);
+        if (!cover.equals(lastFullCover)) { lastFullCover = cover; load(fullArt, cover, 360, null, true); }
+        // The toggles show the state read from the player (green = on); a press is shown at once and the engine's answer settles it.
+        boolean es = s.optBoolean("shuffle");
+        if (now >= holdShuffle || es == curShuffle) { if (holdShuffle != 0) settled("shuffle", curShuffle, es); holdShuffle = 0; curShuffle = es; }
+        paintShuffle(curShuffle);
+        int er = s.optInt("repeat", 0);
+        if (now >= holdRepeat || er == curRepeat) { if (holdRepeat != 0) settled("repeat", curRepeat, er); holdRepeat = 0; curRepeat = er; }
+        paintRepeat(curRepeat);
+        boolean ef = s.optBoolean("fav");
+        if (now >= holdFav || ef == curFav) { if (holdFav != 0) settled("fav", curFav, ef); holdFav = 0; curFav = ef; }
+        paintFav(curFav);
+        // The cover shrinks a little while paused and grows back when playing, as in Spotify.
+        float coverScale = playing || !pref("player_shrink", true) ? 1f : 0.88f;
+        if (Math.abs(fullArt.getScaleX() - coverScale) > 0.001f && fullPane.getVisibility() == View.VISIBLE) fullArt.animate().scaleX(coverScale).scaleY(coverScale).setDuration(260).start();
+        else if (fullPane.getVisibility() != View.VISIBLE) { fullArt.setScaleX(coverScale); fullArt.setScaleY(coverScale); }
+    }
+
+    /** Progress bar, thumb and the two times of the full player, for a position inside a track of dur seconds. */
+    /** The thumb grows while the finger is on the seek bar, so the point being set is easy to see; it returns to 12 dp on release. */
+    private void growThumb(boolean on) {
+        float k = on ? 1.5f : 1f;
+        if (animations) fullThumb.animate().scaleX(k).scaleY(k).setDuration(120).start();
+        else { fullThumb.setScaleX(k); fullThumb.setScaleY(k); }
+    }
+
+    private void paintProgress(double pos, double dur) {
+        View ft = (View) fullProgress.getParent();
+        int w = ft.getWidth();
+        // The engine reports milliseconds. A missing, non-numeric or negative value is not shown as a time: unknown total is "--:--".
+        boolean known = dur > 0 && !Double.isInfinite(dur) && !Double.isNaN(dur);
+        double at = Double.isNaN(pos) || pos < 0 ? 0 : (known ? Math.min(pos, dur) : pos);
+        double f = known ? at / dur : 0;
+        ViewGroup.LayoutParams flp = fullProgress.getLayoutParams();
+        flp.width = (int) (w * f);
+        fullProgress.setLayoutParams(flp);
+        fullThumb.setTranslationX((float) (w * f)); // the thumb's left edge sits at the track's left edge: its centre is 6 dp in
+        fullElapsed.setText(clockMs(at));
+        fullRemaining.setText(known ? "-" + clockMs(dur - at) : "--:--");
+    }
+
+    // ---------------------------------------------------------------- bottom bar
+    private View buildNav() {
+        nav = new LinearLayout(activity);
+        // Like Spotify, the bottom bar steps aside while the keyboard is open instead of covering the results.
+        root.getViewTreeObserver().addOnGlobalLayoutListener(new android.view.ViewTreeObserver.OnGlobalLayoutListener() {
+            @Override public void onGlobalLayout() {
+                android.graphics.Rect r = new android.graphics.Rect();
+                root.getWindowVisibleDisplayFrame(r);
+                boolean ime = root.getRootView().getHeight() - r.bottom > dp(200);
+                int want = ime ? View.GONE : View.VISIBLE;
+                if (nav.getVisibility() != want) nav.setVisibility(want);
+            }
+        });
+        nav.setPadding(0, dp(6), 0, dp(4));
+        String[][] tabs = {{TAB_HOME, "Accueil"}, {TAB_SEARCH, "Rechercher"}, {TAB_LIBRARY, "Bibliothèque"}};
+        for (final String[] t : tabs) {
+            LinearLayout b = new LinearLayout(activity);
+            b.setOrientation(LinearLayout.VERTICAL);
+            b.setGravity(Gravity.CENTER);
+            b.setTag(t[0]);
+            b.setMinimumHeight(dp(56));
+            b.setContentDescription(t[1]);
+            NavIcon icon = new NavIcon(activity, t[0]);
+            b.addView(icon, new LinearLayout.LayoutParams(dp(26), dp(26)));
+            TextView l = text(t[1], 10, NAV_INACTIVE, false);
+            l.setGravity(Gravity.CENTER);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+            lp.topMargin = dp(4);
+            b.addView(l, lp);
+            b.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { buzz(v); selectTab(t[0]); } });
+            nav.addView(b, new LinearLayout.LayoutParams(0, -2, 1f));
+        }
+        paintNav();
+        return nav;
+    }
+
+    private void paintNav() {
+        for (int i = 0; i < nav.getChildCount(); i++) {
+            LinearLayout b = (LinearLayout) nav.getChildAt(i);
+            boolean on = tab.equals(b.getTag());
+            ((NavIcon) b.getChildAt(0)).setActive(on);
+            TextView l = (TextView) b.getChildAt(1);
+            l.setTextColor(on ? TEXT : NAV_INACTIVE);
+            l.setTypeface(Typeface.create("sans-serif", on ? Typeface.BOLD : Typeface.NORMAL));
+            b.setSelected(on);
+        }
+    }
+
+    private void selectTab(String t) {
+        final long t0 = android.os.SystemClock.uptimeMillis();
+        tab = t;
+        android.util.Log.i("MelodixNativeUi", "selectTab resets detailOpen t=" + t);
+        detailOpen = false; // a tab change leaves any open detail: back must not return to it
+        playAfterRenderHref = null;
+        detailFromSearch = false;
+        detailFromHome = false;
+        paintNav();
+        if (TAB_HOME.equals(t)) { if (!"/".equals(lastPath)) navigate("/"); showWeb(false); }
+        else if (TAB_SEARCH.equals(t)) { showWeb(false); if (!lastPath.startsWith("/search")) navigate("/search"); logSearchLayout("tab"); }
+        else if (TAB_LIBRARY.equals(t)) { showWeb(false); loadLibrary(); }
+        else { showWeb(true); }
+        View shownPane = TAB_HOME.equals(t) ? (View) pageArea : TAB_SEARCH.equals(t) ? (View) searchPane : TAB_LIBRARY.equals(t) ? (View) libraryPane : null;
+        if (shownPane != null && shownPane.getVisibility() == View.VISIBLE) { rest(libraryPane); enter(shownPane, 0f); }
+        panel("tab-" + t, t0);
+    }
+
+    /**
+     * show=true : page Spotify web (connexion, pages non migrées) → WebView visible, couche native cachée.
+     * show=false : écran natif Melodix → WebView réellement masquée (GONE, pas recouverte), couche native affichée.
+     * The WebView itself is never destroyed or paused: playback keeps running underneath.
+     */
+    private TextView accountSub, accountBtn;
+
+    private void rerenderHome() { renderHome(parse(lastHome.isEmpty() ? uiCache().getString("home", null) : lastHome)); }
+
+    private JSONArray history(String key) {
+        try { String v = uiCache().getString(key, null); return v == null ? new JSONArray() : new JSONArray(v); } catch (Exception e) { return new JSONArray(); }
+    }
+    private void record(String key, JSONObject item) {
+        saveCache(key, pushHistory(history(key), item, 20).toString());
+    }
+    private String lastPlayedKey = "", lastLoggedTrack = "", searchRetried = "";
+    // What the controls show. A press changes the display at once; the engine's own answer is read right after and, from then on, wins:
+    // a refused command is shown reverting within a second, never as done. hold* = until when the shown state is kept against a stale read.
+    private boolean curPlaying, curShuffle, curFav;
+    private int curRepeat;
+    private long holdPlay, holdShuffle, holdRepeat, holdFav;
+    private void recordPlayed(String title, String artist, String cover) {
+        String k = title + "|" + artist;
+        if (k.equals(lastPlayedKey)) return;
+        lastPlayedKey = k;
+        try { record("played", new JSONObject().put("t", title).put("s", artist).put("i", cover)); } catch (Exception ignored) { }
+    }
+    /** Opens the native search on a title and artist: the real way to reach a song played before (no link is read for it). */
+    private void searchFor(String q) {
+        selectTab(TAB_SEARCH);
+        searchInput.setText(q);
+        searchInput.setSelection(q.length());
+        runSearch(q);
+    }
+    private static final String[][] HOME_FIXED = { { "resume", "Reprendre la lecture" }, { "recent", "Écoutés récemment" },
+            { "viewed", "Consultés récemment" }, { "artists", "Artistes écoutés" } };
+
+    /** Keys of the sections to show, in the user's saved order; keys not saved yet follow in their default order. */
+    static java.util.List<String> orderKeys(java.util.List<String> available, JSONArray saved) {
+        java.util.ArrayList<String> out = new java.util.ArrayList<String>();
+        for (int i = 0; saved != null && i < saved.length(); i++) { String k = saved.optString(i); if (available.contains(k) && !out.contains(k)) out.add(k); }
+        for (String k : available) if (!out.contains(k)) out.add(k);
+        return out;
+    }
+
+    private JSONArray prefArray(String key) {
+        try { return new JSONArray(prefStr(key, "[]")); } catch (Exception e) { return new JSONArray(); }
+    }
+    private boolean homeHidden(String key) {
+        JSONArray h = prefArray("home_hidden");
+        for (int i = 0; i < h.length(); i++) if (key.equals(h.optString(i))) return true;
+        return false;
+    }
+    /** Every section the user can place: the four personal ones, then Spotify's own shelves as last read. */
+    private java.util.List<String> homeKeys() {
+        java.util.ArrayList<String> k = new java.util.ArrayList<String>();
+        for (String[] f : HOME_FIXED) k.add(f[0]);
+        JSONObject d = parse(lastHome.isEmpty() ? uiCache().getString("home", "") : lastHome);
+        JSONArray sh = d == null ? null : d.optJSONArray("shelves");
+        for (int i = 0; sh != null && i < sh.length(); i++) { JSONObject o = sh.optJSONObject(i); if (o != null) k.add("s:" + o.optString("t")); }
+        return k;
+    }
+    private static String homeLabel(String key) {
+        for (String[] f : HOME_FIXED) if (f[0].equals(key)) return f[1];
+        return key.startsWith("s:") ? key.substring(2) : key;
+    }
+    private void moveHome(String key, int by) {
+        java.util.List<String> ord = orderKeys(homeKeys(), prefArray("home_order"));
+        int i = ord.indexOf(key), j = i + by;
+        if (i < 0 || j < 0 || j >= ord.size()) return;
+        ord.remove(i); ord.add(j, key);
+        settingsPrefs().edit().putString("home_order", new JSONArray(ord).toString()).apply();
+        rerenderHome(); renderSettings();
+    }
+    private void toggleHome(String key) {
+        JSONArray h = prefArray("home_hidden"), n = new JSONArray();
+        boolean was = false;
+        for (int i = 0; i < h.length(); i++) { if (key.equals(h.optString(i))) was = true; else n.put(h.optString(i)); }
+        if (!was) n.put(key);
+        settingsPrefs().edit().putString("home_hidden", n.toString()).apply();
+        rerenderHome(); renderSettings();
+    }
+
+    /** Distinct artists of the songs played here, newest first: a suggestion made only from the user's own listening. */
+    private JSONArray playedArtists() {
+        JSONArray pl = playedHistory(), out = new JSONArray();
+        java.util.HashSet<String> seen = new java.util.HashSet<String>();
+        for (int i = 0; i < pl.length() && out.length() < 12; i++) {
+            JSONObject o = pl.optJSONObject(i);
+            String a = o == null ? "" : o.optString("s").split(",")[0].trim();
+            if (a.isEmpty() || !seen.add(norm(a))) continue;
+            try { out.put(new JSONObject().put("t", a).put("s", "Artiste").put("i", o.optString("i")).put("round", true)); } catch (Exception ignored) { }
+        }
+        return out;
+    }
+
+    private JSONArray playedHistory() { return history("played"); }
+    private JSONArray viewedHistory() { return history("viewed"); }
+
+    private void refreshAccount() {
+        if (accountSub == null) return;
+        JSONObject d = parse(lastHome);
+        boolean out = d != null && !d.optBoolean("user") && d.optBoolean("login");
+        boolean in = d != null && d.optBoolean("user");
+        accountSub.setText(in ? "Connect\u00e9" : out ? "Non connect\u00e9" : "\u00c9tat inconnu (accueil pas encore lu)");
+        accountBtn.setVisibility(out ? View.VISIBLE : View.GONE);
+    }
+
+    private void showSettings(boolean show) {
+        long t0 = android.os.SystemClock.uptimeMillis();
+        if (show) { settingsPage = "root"; renderSettings(); settingsScroll.scrollTo(0, 0); }
+        settingsScroll.setVisibility(show ? View.VISIBLE : View.GONE);
+        if (show) enter(settingsScroll, dp(40)); else rest(settingsScroll);
+        if (show) panel("settings", t0);
+    }
+
+    // ---------------------------------------------------------------- Réglages: categories and native sub-pages. Every row is real:
+    // the engine's Canvas flag, the engine's own preferences screen, and Melodix's own settings and data.
+    private String settingsPage = "root";
+    private String libSort = "recent";
+
+    private android.content.SharedPreferences settingsPrefs() { return activity.getSharedPreferences("melodix_native_settings", Context.MODE_PRIVATE); }
+    private boolean pref(String key, boolean def) { return settingsPrefs().getBoolean(key, def); }
+    private String prefStr(String key, String def) { return settingsPrefs().getString(key, def); }
+
+    /** A tap's haptic feedback, unless the user turned it off in Réglages > Lecteur. */
+    private void buzz(View v) { buzz(v, android.view.HapticFeedbackConstants.VIRTUAL_KEY); }
+    private void buzz(View v, int kind) { if (pref("haptics", true)) v.performHapticFeedback(kind); }
+
+    private LinearLayout buildSettingsPane() {
+        LinearLayout p = new LinearLayout(activity);
+        p.setOrientation(LinearLayout.VERTICAL);
+        p.setBackgroundColor(BG);
+        p.setPadding(dp(16), dp(8), dp(16), dp(24));
+        return p;
+    }
+
+    private void openSettingsPage(String page) {
+        settingsPage = page;
+        renderSettings();
+        settingsScroll.scrollTo(0, 0);
+        if (settingsScroll.getVisibility() == View.VISIBLE) enter(settingsScroll, dp(40));
+    }
+
+    /** Back inside Réglages: a sub-page returns to the categories, the categories close the pane. */
+    private void settingsBack() {
+        if ("root".equals(settingsPage)) showSettings(false); else openSettingsPage("root");
+    }
+
+    private static String settingsTitle(String page) {
+        return "engine".equals(page) ? "Moteur SpotiDuck" : "home".equals(page) ? "Accueil" : "library".equals(page) ? "Bibliothèque"
+                : "appearance".equals(page) ? "Apparence" : "player".equals(page) ? "Lecteur" : "data".equals(page) ? "Données et stockage" : "about".equals(page) ? "À propos" : "diagnostic".equals(page) ? "Diagnostic" : "Réglages";
+    }
+
+    private void renderSettings() {
+        final LinearLayout p = settingsPane;
+        clearBox(p);
+        LinearLayout bar = new LinearLayout(activity);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        ToolIcon back = new ToolIcon(activity, "back");
+        back.setContentDescription("Retour");
+        back.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { settingsBack(); } });
+        bar.addView(back, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        TextView title = text(settingsTitle(settingsPage), 20, TEXT, true);
+        title.setPadding(dp(8), 0, 0, 0);
+        bar.addView(title);
+        LinearLayout.LayoutParams barl = new LinearLayout.LayoutParams(-1, dp(56));
+        barl.leftMargin = -dp(10); // the arrow's own padding lines it up with the rows
+        p.addView(bar, barl);
+        if (!SUB_PAGES.contains(settingsPage)) { settingsRoot(p); return; }
+        // A sub-page is one group card: rounded surface, native dividers between its rows, section headers inside it.
+        LinearLayout card = new LinearLayout(activity);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(round(SURFACE, 16));
+        card.setPadding(dp(16), dp(6), dp(16), dp(6));
+        LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(-1, -2);
+        cl.topMargin = dp(8); cl.bottomMargin = dp(16);
+        p.addView(card, cl);
+        if ("engine".equals(settingsPage)) settingsEngine(card);
+        else if ("home".equals(settingsPage)) settingsHome(card);
+        else if ("library".equals(settingsPage)) settingsLibrary(card);
+        else if ("player".equals(settingsPage)) settingsPlayer(card);
+        else if ("data".equals(settingsPage)) settingsData(card);
+        else if ("appearance".equals(settingsPage)) settingsAppearance(card);
+        else if ("about".equals(settingsPage)) settingsAbout(card);
+        else settingsDiagnostic(card);
+        // A 1 dp line between rows and headers only: a note is a paragraph, so no line touches it.
+        for (int i = card.getChildCount() - 1; i > 0; i--) {
+            if ("note".equals(card.getChildAt(i).getTag()) || "note".equals(card.getChildAt(i - 1).getTag())) continue;
+            View line = new View(activity);
+            line.setBackgroundColor(0x1affffff);
+            card.addView(line, i, new LinearLayout.LayoutParams(-1, dp(1)));
+        }
+    }
+
+    static final java.util.List<String> SUB_PAGES = java.util.Arrays.asList("engine", "home", "library", "player", "data", "appearance", "about", "diagnostic");
+
+    private void settingsRoot(LinearLayout p) {
+        addAccountCard(p);
+        p.addView(settingsSection("Catégories"));
+        p.addView(categoryRow("Moteur SpotiDuck", "Canvas et préférences avancées du moteur", "engine", new GearIcon(activity)));
+        p.addView(categoryRow("Accueil", "Sections affichées sur l’accueil", "home", new ToolIcon(activity, "grid")));
+        p.addView(categoryRow("Bibliothèque", "Tri et affichage par défaut", "library", new ToolIcon(activity, "list")));
+        p.addView(categoryRow("Apparence", "Couleur d’accent et animations", "appearance", new ToolIcon(activity, "heart")));
+        p.addView(categoryRow("Lecteur", "Pochette et retour haptique", "player", new ToolIcon(activity, "play")));
+        p.addView(categoryRow("Données et stockage", "Cache d’images : " + formatBytes(dirSize(imageDir())) + ", historiques", "data", new ToolIcon(activity, "history")));
+        p.addView(categoryRow("À propos", "Version " + versionName(), "about", new ToolIcon(activity, "open")));
+        if (pref("diagnostic", true)) p.addView(categoryRow("Diagnostic", "Chargements, données et erreurs (temporaire)", "diagnostic", new ToolIcon(activity, "refresh")));
+    }
+
+    private void addAccountCard(LinearLayout p) {
+        // Account: the real state read from Spotify's page (signed in or not) and the real login action.
+        LinearLayout card = new LinearLayout(activity);
+        card.setGravity(Gravity.CENTER_VERTICAL);
+        card.setBackground(round(0xff1f1f1f, 8));
+        card.setPadding(dp(12), dp(12), dp(12), dp(12));
+        FrameLayout avatar = new FrameLayout(activity);
+        avatar.setBackground(round(0xff2a2a2a, 24));
+        ToolIcon who = new ToolIcon(activity, "user");
+        who.setClickable(false);
+        avatar.addView(who, new FrameLayout.LayoutParams(dp(48), dp(48)));
+        card.addView(avatar, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        LinearLayout acol = new LinearLayout(activity);
+        acol.setOrientation(LinearLayout.VERTICAL);
+        acol.setPadding(dp(12), 0, dp(8), 0);
+        acol.addView(text("Compte Spotify", 16, TEXT, true));
+        accountSub = text("", 13, SUBDUED, false);
+        acol.addView(accountSub);
+        card.addView(acol, new LinearLayout.LayoutParams(0, -2, 1f));
+        accountBtn = text("Se connecter", 14, 0xff000000, true);
+        accountBtn.setGravity(Gravity.CENTER);
+        accountBtn.setBackground(round(TEXT, 20));
+        accountBtn.setPadding(dp(16), dp(8), dp(16), dp(8));
+        accountBtn.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
+            showSettings(false);
+            loginRequested = true;
+            showWeb(true); // the official Spotify login page, in the WebView
+            js("(function(){var b=document.querySelector('[data-testid=\"login-button\"]');if(b)b.click();})()", null);
+        } });
+        card.addView(accountBtn);
+        LinearLayout.LayoutParams cardl = new LinearLayout.LayoutParams(-1, -2);
+        cardl.topMargin = dp(8); cardl.bottomMargin = dp(8);
+        p.addView(card, cardl);
+        refreshAccount();
+    }
+
+    private String versionName() {
+        try { return activity.getPackageManager().getPackageInfo(activity.getPackageName(), 0).versionName; }
+        catch (android.content.pm.PackageManager.NameNotFoundException e) { return "inconnue"; }
+    }
+
+    private void settingsEngine(LinearLayout p) {
+        // Canvas (SpotiDuck 1.2.9, DisableCanvas): the real switch is AndBridge.setCanvasDisabled, which sets the engine
+        // flag (AppSingleton.S) and persists the preference; its state is read from that same flag.
+        final TextView canvas = text(canvasLabel(), 13, SUBDUED, false);
+        final LinearLayout canvasRow = (LinearLayout) settingsRow("Canvas", "", null);
+        canvasRow.addView(canvas);
+        final android.widget.Switch sw = styledSwitch(!canvasDisabled());
+        LinearLayout canvasLine = new LinearLayout(activity);
+        canvasLine.setGravity(Gravity.CENTER_VERTICAL);
+        canvasLine.addView(canvasRow, new LinearLayout.LayoutParams(0, -2, 1f));
+        canvasLine.addView(sw);
+        canvasLine.setClickable(true);
+        canvasLine.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
+            boolean on = canvasDisabled();
+            js("window.AndBridge&&window.AndBridge.setCanvasDisabled(" + (!on) + ")", null);
+            main.postDelayed(new Runnable() { @Override public void run() { canvas.setText(canvasLabel()); sw.setChecked(!canvasDisabled()); } }, 600);
+        } });
+        p.addView(canvasLine);
+        p.addView(settingsRow("Préférences du moteur", "Proxy, bloqueur de publicités, lecture automatique, veille, langue", new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                activity.startActivity(new Intent().setClassName(activity, "com.melodix.music.SettingsActivity"));
+            }
+        }));
+        p.addView(settingsSection("Gestion de la musique"));
+        final TextView caps = (TextView) note("Détection des fonctions du moteur…");
+        p.addView(caps);
+        js(CAPS_JS, new ValueCallback<String>() { @Override public void onReceiveValue(String v) {
+            JSONObject c = parse(v);
+            if (c == null || !c.optBoolean("platform")) { caps.setText("L’interface interne de Spotify n’est pas encore chargée (ouvrez l’accueil connecté), aucune action de gestion n’est proposée."); return; }
+            caps.setText("Détectées dans la page Spotify : bibliothèque (ajouter, retirer, état) " + (c.optBoolean("libAdd") && c.optBoolean("libRemove") && c.optBoolean("libContains") ? "disponible" : "indisponible")
+                    + " · ajout à une playlist " + (c.optBoolean("plAdd") ? "disponible" : "indisponible")
+                    + " · création de playlist " + (c.optBoolean("plCreate") ? "disponible" : "indisponible")
+                    + " · file d’attente " + (c.optBoolean("queueAdd") ? "disponible" : "indisponible")
+                    + ". Une action n’apparaît dans les menus que si sa fonction existe ; la réponse de Spotify est toujours affichée telle quelle.");
+        } });
+        p.addView(note("Ces réglages sont ceux du moteur SpotiDuck, conservé tel quel : Melodix les ouvre sans les modifier."));
+    }
+
+    private void settingsHome(LinearLayout p) {
+        p.addView(settingsSection("Sections de l’accueil"));
+        java.util.List<String> ord = orderKeys(homeKeys(), prefArray("home_order"));
+        for (final String k : ord) {
+            LinearLayout line = new LinearLayout(activity);
+            line.setGravity(Gravity.CENTER_VERTICAL);
+            line.addView(settingsRow(homeLabel(k), k.startsWith("s:") ? "Sélection Spotify" : "Basée sur votre activité", null), new LinearLayout.LayoutParams(0, -2, 1f));
+            for (int d = -1; d <= 1; d += 2) {
+                final int by = d;
+                TextView arrow = text(d < 0 ? "▲" : "▼", 16, TEXT, false);
+                arrow.setGravity(Gravity.CENTER);
+                arrow.setContentDescription((d < 0 ? "Monter " : "Descendre ") + homeLabel(k));
+                arrow.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { buzz(v); moveHome(k, by); } });
+                line.addView(arrow, new LinearLayout.LayoutParams(dp(40), dp(48)));
+            }
+            android.widget.Switch sw = styledSwitch(!homeHidden(k));
+            sw.setContentDescription("Afficher " + homeLabel(k));
+            sw.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { buzz(v); toggleHome(k); } });
+            line.addView(sw);
+            p.addView(line);
+        }
+        p.addView(settingsRow("Rétablir l’ordre", "Toutes les sections visibles, dans l’ordre d’origine", new View.OnClickListener() { @Override public void onClick(View v) {
+            settingsPrefs().edit().remove("home_order").remove("home_hidden").apply(); rerenderHome(); renderSettings(); toast("Accueil rétabli");
+        } }));
+        p.addView(note("Les sélections Spotify apparaissent ici après leur premier chargement. Les sections « récemment » et « Artistes écoutés » viennent de votre activité dans Melodix, enregistrée sur cet appareil."));
+    }
+
+    private void settingsLibrary(LinearLayout p) {
+        p.addView(choiceRow("Tri par défaut", new String[] { "Récent", "Alphabétique", "Créateur" }, new String[] { "recent", "alpha", "creator" }, "lib_sort", "recent", new Runnable() {
+            @Override public void run() { libSort = prefStr("lib_sort", "recent"); if (libraryPane.getVisibility() == View.VISIBLE) renderLibrary(); }
+        }));
+        p.addView(choiceRow("Affichage par défaut", new String[] { "Liste", "Grille" }, new String[] { "list", "grid" }, "lib_layout", "list", new Runnable() {
+            @Override public void run() { libGrid = "grid".equals(prefStr("lib_layout", "list")); if (libraryPane.getVisibility() == View.VISIBLE) renderLibrary(); }
+        }));
+    }
+
+    private void settingsAppearance(LinearLayout p) {
+        p.addView(choiceRow("Couleur d’accent", new String[] { "Vert", "Bleu", "Rose", "Orange", "Violet" },
+                new String[] { "#1ed760", "#3d91f4", "#f573a0", "#ff9f43", "#a78bfa" }, "accent", "#1ed760", new Runnable() { @Override public void run() {
+            try { GREEN = Color.parseColor(prefStr("accent", "#1ed760")); } catch (Exception e) { GREEN = 0xff1ed760; }
+            rerenderHome(); toast("Couleur appliquée aux nouveaux écrans, partout au prochain lancement");
+        } }));
+        p.addView(switchRow("Animations", "Transitions d’écrans et apparition des listes ; désactivées, tout s’affiche d’un coup", "animations", true, new Runnable() { @Override public void run() {
+            animations = pref("animations", true);
+        } }));
+    }
+
+    private void settingsPlayer(LinearLayout p) {
+        p.addView(switchRow("Pochette réduite en pause", "La pochette du lecteur rétrécit quand la lecture est en pause", "player_shrink", true, null));
+        p.addView(switchRow("Retour haptique", "Une vibration légère sur les boutons et les gestes", "haptics", true, null));
+    }
+
+    private void settingsData(final LinearLayout p) {
+        p.addView(switchRow("Diagnostic temporaire", "Affiche l’écran Diagnostic dans Réglages ; à retirer après résolution", "diagnostic", true, null));
+        p.addView(settingsRow("Cache d’images", formatBytes(dirSize(imageDir())) + " sur cet appareil", null));
+        p.addView(settingsRow("Historiques", recents.length() + " recherches, " + playedHistory().length() + " écoutes, " + viewedHistory().length() + " pages consultées", null));
+        p.addView(actionRow("Vider le cache d’images", "Les pochettes seront téléchargées à nouveau", false, new Runnable() { @Override public void run() {
+            deleteTree(imageDir()); images.evictAll(); toast("Cache d’images vidé"); renderSettings();
+        } }));
+        p.addView(actionRow("Effacer l’historique de recherche", "Recherches récentes et leurs résultats enregistrés", false, new Runnable() { @Override public void run() {
+            recents = new JSONArray(); searchCache = new JSONObject(); persistSearch(); showSearchHome(); toast("Historique de recherche effacé"); renderSettings();
+        } }));
+        p.addView(actionRow("Effacer les historiques d’écoute et de consultation", "Vide les sections de l’accueil", false, new Runnable() { @Override public void run() {
+            saveCache("played", "[]"); saveCache("viewed", "[]"); rerenderHome(); toast("Historiques effacés"); renderSettings();
+        } }));
+        p.addView(actionRow("Réinitialiser les réglages Melodix", "Rend leurs valeurs d’origine aux réglages de ces pages (le moteur n’est pas touché)", true, new Runnable() { @Override public void run() {
+            settingsPrefs().edit().clear().apply();
+            libSort = "recent"; libGrid = false; libFilter = ""; animations = true; GREEN = 0xff1ed760; rerenderHome(); toast("Réglages réinitialisés"); renderSettings();
+        } }));
+    }
+
+    /** Read-only report of this session's real loads. Nothing is simulated: a screen never tried shows "jamais tenté". */
+    private void settingsDiagnostic(LinearLayout p) {
+        p.addView(note("Lecture seule : chaque ligne vient d’un chargement réel de cette session. Rien n’est simulé. Écran temporaire, désactivable dans Données et stockage."));
+        p.addView(note("Historique (stockage local) : " + recents.length() + " recherches, " + playedHistory().length() + " écoutes, " + viewedHistory().length() + " pages consultées."));
+        for (final String screen : DIAG_SCREENS) {
+            TextView head = text(screen, 16, TEXT, true);
+            head.setPadding(0, dp(18), 0, dp(4));
+            p.addView(head);
+            JSONObject r = diagRecords.get(screen);
+            String body;
+            if (r == null) body = "jamais tenté dans cette session";
+            else {
+                body = r.optString("state") + " · " + r.optInt("count") + " élément(s) · " + r.optString("source")
+                        + (r.optLong("ms") >= 0 ? " · " + r.optLong("ms") + " ms" : "")
+                        + (r.optString("error").isEmpty() ? "" : "\nErreur : " + r.optString("error"))
+                        + (r.optString("reason").isEmpty() ? "" : "\nMotif : " + r.optString("reason"))
+                        + "\nDernière tentative : " + new java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.FRANCE).format(new java.util.Date(r.optLong("at")))
+                        + (diagDetails ? "\nTexte reçu (début) : " + r.optString("raw") : "");
+            }
+            p.addView(note(body));
+            p.addView(actionRow("Relancer : " + screen, "nouvelle tentative de ce chargement", false, new Runnable() { @Override public void run() { diagRetry(screen); } }));
+        }
+        p.addView(actionRow("Copier le diagnostic", "copie l’état de chaque écran dans le presse-papiers", false, new Runnable() { @Override public void run() { copyDiagnostic(); } }));
+        p.addView(actionRow("Détails techniques", diagDetails ? "masquer le texte reçu" : "afficher le début du texte reçu", false,
+                new Runnable() { @Override public void run() { diagDetails = !diagDetails; renderSettings(); } }));
+    }
+
+    /** The whole diagnostic as plain text, for pasting into a message. Same records as the page; nothing is invented. */
+    private void copyDiagnostic() {
+        StringBuilder sb = new StringBuilder("Diagnostic Melodix\n");
+        sb.append("Historique : ").append(recents.length()).append(" recherches, ").append(playedHistory().length())
+          .append(" écoutes, ").append(viewedHistory().length()).append(" pages consultées.\n");
+        for (String screen : DIAG_SCREENS) {
+            JSONObject r = diagRecords.get(screen);
+            sb.append(screen).append(" : ");
+            if (r == null) sb.append("jamais tenté dans cette session\n");
+            else {
+                sb.append(r.optString("state")).append(" · ").append(r.optInt("count")).append(" élément(s) · ").append(r.optString("source"));
+                if (r.optLong("ms") >= 0) sb.append(" · ").append(r.optLong("ms")).append(" ms");
+                if (!r.optString("error").isEmpty()) sb.append(" · Erreur : ").append(r.optString("error"));
+                if (!r.optString("reason").isEmpty()) sb.append(" · Motif : ").append(r.optString("reason"));
+                if (!r.optString("raw").isEmpty()) sb.append("\n   Réponse de la page : ").append(r.optString("raw"));
+                sb.append("\n");
+            }
+        }
+        android.content.ClipboardManager cm = (android.content.ClipboardManager) activity.getSystemService(Context.CLIPBOARD_SERVICE);
+        cm.setPrimaryClip(android.content.ClipData.newPlainText("Diagnostic Melodix", sb.toString()));
+        toast("Diagnostic copié");
+    }
+
+    private void diagRetry(String screen) {
+        if (screen.equals("Accueil")) { navigate("/"); toast("Accueil relancé"); return; }
+        showSettings(false);
+        if (screen.equals("Bibliothèque") || screen.equals("Titres likés")) { loadLibrary(true); return; }
+        if (screen.equals("Recherche")) { if (lastQuery != null && !lastQuery.isEmpty()) runSearch(lastQuery); else toast("Aucune recherche à relancer"); return; }
+        String href = screen.equals("File d’attente") ? "/queue" : diagHrefs.get(screen);
+        if (href == null) toast("Aucune page ouverte à relancer");
+        else openDetail(href);
+    }
+
+    private void settingsAbout(LinearLayout p) {
+        p.addView(settingsRow("Version", versionName(), null));
+        p.addView(settingsRow("Application", activity.getPackageName(), null));
+        p.addView(settingsRow("Moteur", "SpotiDuck 1.2.9, conservé tel quel (lecture, session, MediaSession)", null));
+    }
+
+    private View note(String s) {
+        TextView t = text(s, 13, SUBDUED, false);
+        t.setTag("note"); // read by renderSettings: notes get no separator
+        t.setSingleLine(false);
+        t.setPadding(0, dp(20), 0, 0);
+        return t;
+    }
+
+    private void toast(String s) { android.util.Log.i("MelodixNativeUi", "toast " + s); android.widget.Toast.makeText(activity, s, android.widget.Toast.LENGTH_SHORT).show(); }
+
+    private android.widget.Switch styledSwitch(boolean checked) {
+        android.widget.Switch sw = new android.widget.Switch(activity);
+        sw.setClickable(false);
+        sw.setFocusable(false);
+        sw.setChecked(checked);
+        int[][] st = { { android.R.attr.state_checked }, {} };
+        sw.setThumbTintList(new android.content.res.ColorStateList(st, new int[] { 0xffffffff, 0xffb3b3b3 }));
+        sw.setTrackTintList(new android.content.res.ColorStateList(st, new int[] { GREEN, 0xff535353 }));
+        return sw;
+    }
+
+    /** A settings category: an icon in a tinted tile, title and subtitle, and a real chevron. The whole row opens its page. */
+    private View categoryRow(String title, String sub, final String page, View glyph) {
+        LinearLayout line = new LinearLayout(activity);
+        line.setGravity(Gravity.CENTER_VERTICAL);
+        line.setMinimumHeight(dp(68));
+        line.setPadding(0, dp(10), 0, dp(10));
+        FrameLayout tile = new FrameLayout(activity);
+        tile.setBackground(round(SURFACE, 10));
+        tile.addView(glyph, new FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER));
+        line.addView(tile, new LinearLayout.LayoutParams(dp(40), dp(40)));
+        LinearLayout col = new LinearLayout(activity);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(dp(14), 0, dp(8), 0);
+        col.addView(text(title, 16, TEXT, false));
+        TextView subText = text(sub, 13, SUBDUED, false);
+        subText.setSingleLine(false);
+        subText.setMaxLines(2);
+        col.addView(subText);
+        line.addView(col, new LinearLayout.LayoutParams(0, -2, 1f));
+        ToolIcon chevron = new ToolIcon(activity, "chevron"); // drawn pointing down: turned to point to the page
+        chevron.setRotation(-90f);
+        chevron.setTint(SUBDUED);
+        chevron.setClickable(false);
+        line.addView(chevron, new LinearLayout.LayoutParams(dp(20), dp(20)));
+        line.setClickable(true);
+        line.setContentDescription(title);
+        line.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { openSettingsPage(page); } });
+        pressFx(line);
+        return line;
+    }
+
+    private View switchRow(String title, String sub, final String key, boolean def, final Runnable after) {
+        final boolean[] on = { pref(key, def) };
+        LinearLayout line = new LinearLayout(activity);
+        line.setGravity(Gravity.CENTER_VERTICAL);
+        line.addView(settingsRow(title, sub, null), new LinearLayout.LayoutParams(0, -2, 1f));
+        final android.widget.Switch sw = styledSwitch(on[0]);
+        line.addView(sw);
+        line.setClickable(true);
+        line.setContentDescription(title);
+        final boolean fallback = def;
+        line.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
+            boolean now = !pref(key, fallback);
+            settingsPrefs().edit().putBoolean(key, now).apply();
+            sw.setChecked(now);
+            buzz(v);
+            if (after != null) after.run();
+        } });
+        return line;
+    }
+
+    private View choiceRow(final String title, final String[] labels, final String[] values, final String key, final String def, final Runnable after) {
+        String cur = prefStr(key, def);
+        int idx = 0;
+        for (int i = 0; i < values.length; i++) if (values[i].equals(cur)) idx = i;
+        final int selected = idx;
+        return settingsRow(title, labels[idx], new View.OnClickListener() { @Override public void onClick(View v) {
+            showChoiceSheet(title, labels, selected, new IntAction() { @Override public void run(int i) {
+                settingsPrefs().edit().putString(key, values[i]).apply();
+                if (after != null) after.run();
+                renderSettings();
+            } });
+        } });
+    }
+
+    private View actionRow(String title, String sub, boolean destructive, final Runnable action) {
+        LinearLayout row = new LinearLayout(activity);
+        row.setOrientation(LinearLayout.VERTICAL);
+        row.setPadding(0, dp(14), 0, dp(14));
+        row.setMinimumHeight(dp(60));
+        TextView tt = text(title, 16, destructive ? 0xffe8736b : TEXT, false);
+        tt.setSingleLine(false); tt.setEllipsize(null); // a long label wraps instead of being cut with an ellipsis
+        row.addView(tt);
+        TextView v = text(sub, 13, SUBDUED, false);
+        v.setSingleLine(false);
+        row.addView(v);
+        row.setClickable(true);
+        row.setContentDescription(title);
+        row.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View x) { buzz(x); action.run(); } });
+        pressFx(row);
+        return row;
+    }
+
+    interface IntAction { void run(int i); }
+
+    /** A small choice menu (bottom sheet): one row per label, the current one marked. */
+    private void showChoiceSheet(String title, String[] labels, int selected, final IntAction action) {
+        final long t0 = android.os.SystemClock.uptimeMillis();
+        clearBox(sheetPanel);
+        sheetPanel.setPadding(dp(16), dp(16), dp(16), dp(8) + navInset);
+        TextView h = text(title, 18, TEXT, true);
+        h.setPadding(0, 0, 0, dp(8));
+        sheetPanel.addView(h);
+        for (int i = 0; i < labels.length; i++) {
+            final int k = i;
+            LinearLayout row = new LinearLayout(activity);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setMinimumHeight(dp(52));
+            row.addView(text(labels[i], 16, i == selected ? GREEN : TEXT, i == selected), new LinearLayout.LayoutParams(0, -2, 1f));
+            if (i == selected) row.addView(text("✓", 18, GREEN, true));
+            row.setContentDescription(labels[i]);
+            row.setClickable(true);
+            row.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { buzz(v); hideSheet(); action.run(k); } });
+            pressFx(row);
+            sheetPanel.addView(row, new LinearLayout.LayoutParams(-1, -2));
+        }
+        presentSheet();
+        panel("sheet", t0);
+    }
+
+    private void presentSheet() {
+        sheetPanel.animate().cancel();
+        sheetScrim.animate().cancel();
+        sheetLayer.setVisibility(View.VISIBLE);
+        sheetScrim.setAlpha(0f);
+        sheetScrim.animate().alpha(1f).setDuration(150).start();
+        sheetPanel.setTranslationY(dp(400));
+        sheetPanel.animate().translationY(0f).setDuration(220).setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
+    }
+
+    private java.io.File imageDir() { return new java.io.File(activity.getCacheDir(), "melodix-img"); }
+
+    static long dirSize(java.io.File d) {
+        long n = 0;
+        java.io.File[] fs = d == null ? null : d.listFiles();
+        for (int i = 0; fs != null && i < fs.length; i++) n += fs[i].isDirectory() ? dirSize(fs[i]) : fs[i].length();
+        return n;
+    }
+
+    static void deleteTree(java.io.File d) {
+        java.io.File[] fs = d == null ? null : d.listFiles();
+        for (int i = 0; fs != null && i < fs.length; i++) { if (fs[i].isDirectory()) deleteTree(fs[i]); fs[i].delete(); }
+    }
+
+    /** A byte count for people: 0 o, 512 o, 1,5 Ko, 3,2 Mo (French decimal comma). */
+    static String formatBytes(long b) {
+        if (b < 1024) return b + " o";
+        if (b < 1024 * 1024) return String.format(java.util.Locale.FRANCE, "%.1f Ko", b / 1024.0).replace(' ', ' ');
+        return String.format(java.util.Locale.FRANCE, "%.1f Mo", b / (1024.0 * 1024.0)).replace(' ', ' ');
+    }
+
+    private TextView settingsSection(String title) {
+        TextView t = text(title, 16, TEXT, true);
+        t.setPadding(0, dp(24), 0, dp(4));
+        return t;
+    }
+
+    // Reads the engine's own canvas flag (AppSingleton.S, public static in SpotiDuck 1.2.9). A missing field is a failure, not a default.
+    private static boolean canvasDisabled() {
+        try {
+            return Class.forName("com.melodix.music.AppSingleton").getField("S").getBoolean(null);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException("AppSingleton.S not readable: the engine changed", e);
+        }
+    }
+
+    private String canvasLabel() {
+        return canvasDisabled() ? "D\u00e9sactiv\u00e9 (moteur SpotiDuck)" : "Activ\u00e9 (moteur SpotiDuck)";
+    }
+
+    private LinearLayout settingsRow(String label, String value, View.OnClickListener onClick) {
+        LinearLayout row = new LinearLayout(activity);
+        row.setOrientation(LinearLayout.VERTICAL);
+        row.setPadding(0, dp(14), 0, dp(14));
+        row.addView(text(label, 16, TEXT, false));
+        TextView v = text(value, 13, SUBDUED, false);
+        v.setSingleLine(false);
+        if (!value.isEmpty()) row.addView(v); // an empty line left a gap under "Canvas"
+        if (onClick == null) return row;
+        // A row that opens something gets Spotify's chevron on the right.
+        LinearLayout line = new LinearLayout(activity);
+        line.setGravity(Gravity.CENTER_VERTICAL);
+        line.addView(row, new LinearLayout.LayoutParams(0, -2, 1f));
+        line.addView(text("\u203a", 24, SUBDUED, false));
+        line.setMinimumHeight(dp(60));
+        line.setClickable(true);
+        line.setOnClickListener(onClick);
+        return line;
+    }
+
+    // The full player slides up from the mini-player and back down, as in Spotify Android.
+    private void showFull(boolean show) {
+        float h = root.getHeight() > 0 ? root.getHeight() : dp(800);
+        fullPane.animate().cancel();
+        if (show) {
+            fullPane.setTranslationY(h);
+            fullPane.setVisibility(View.VISIBLE);
+            fullPane.post(new Runnable() { @Override public void run() { if (!seeking) paintProgress(lastPos, fullDur); } }); // bar and thumb right from the first frame
+            fullPane.animate().translationY(0f).setDuration(250).start();
+        } else if (fullPane.getVisibility() == View.VISIBLE) {
+            fullPane.animate().translationY(h).setDuration(200).withEndAction(new Runnable() {
+                @Override public void run() { fullPane.setVisibility(View.GONE); fullPane.setTranslationY(0f); }
+            }).start();
+        }
+    }
+
+    // Full-screen player: cover, title, artist, progress, play/pause, previous and next through SpotiDuck's own commands.
+    private LinearLayout buildFullPane() {
+        LinearLayout p = new LinearLayout(activity);
+        p.setOrientation(LinearLayout.VERTICAL);
+        p.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[] { 0xff252c2f, 0xff101113 }));
+        p.setPadding(dp(24), dp(8), dp(24), dp(16));
+        p.setClickable(true); // touches stay on the player, they do not reach the screen under it
+        p.setOnTouchListener(new View.OnTouchListener() {
+            private float x0, y0; private int axis; // 0 undecided, 1 vertical (close), 2 horizontal (skip, from the cover)
+            private boolean onCover;
+            @Override public boolean onTouch(View v, MotionEvent e) {
+                switch (e.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN:
+                        x0 = e.getRawX(); y0 = e.getRawY(); axis = 0;
+                        onCover = fullCoverBox != null && e.getY() >= fullCoverBox.getTop() && e.getY() <= fullCoverBox.getBottom();
+                        return true;
+                    case MotionEvent.ACTION_MOVE: {
+                        float dx = e.getRawX() - x0, dy = e.getRawY() - y0;
+                        if (axis == 0 && (Math.abs(dx) > dp(12) || Math.abs(dy) > dp(12))) axis = onCover && Math.abs(dx) > Math.abs(dy) * 1.3f ? 2 : 1;
+                        if (axis == 1 && dy > 0) v.setTranslationY(dy);
+                        if (axis == 2) { fullArt.setTranslationX(dx * 0.7f); fullArt.setAlpha(1f - Math.min(0.5f, Math.abs(dx) / (4f * dp(100)))); }
+                        return true;
+                    }
+                    case MotionEvent.ACTION_UP: case MotionEvent.ACTION_CANCEL: {
+                        float dx = e.getRawX() - x0, dy = e.getRawY() - y0;
+                        boolean up = e.getActionMasked() == MotionEvent.ACTION_UP;
+                        if (axis == 1 && up && dy > dp(140)) showFull(false);
+                        else v.animate().translationY(0f).setDuration(180).start();
+                        if (axis == 2) {
+                            fullArt.animate().translationX(0f).alpha(1f).setDuration(200).start();
+                            if (up && Math.abs(dx) > dp(90)) {
+                                buzz(v);
+                                act(dx < 0 ? "window.actSkipForward&&window.actSkipForward()" : "window.actSkipBack&&window.actSkipBack()");
+                            }
+                        }
+                        axis = 0;
+                        return true;
+                    }
+                    default: return true;
+                }
+            }
+        });
+        LinearLayout header = new LinearLayout(activity);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        ToolIcon down = new ToolIcon(activity, "chevron");
+        down.setScale(0.5f); // 24 dp glyph in 48 dp
+        down.setContentDescription("R\u00e9duire le lecteur");
+        down.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { showFull(false); } });
+        header.addView(down, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        TextView caption = text("LECTURE EN COURS", 11, TEXT, true);
+        caption.setGravity(Gravity.CENTER);
+        caption.setLetterSpacing(0.1f);
+        header.addView(caption, new LinearLayout.LayoutParams(0, -2, 1f));
+        final View spacer = new View(activity);
+        header.addView(spacer, new LinearLayout.LayoutParams(dp(48), dp(48))); // balances the chevron: the caption stays centred
+        p.addView(header, new LinearLayout.LayoutParams(-1, -2));
+        fullArt = new ImageView(activity);
+        fullArt.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        fullArt.setBackground(round(SURFACE, 8));
+        clip(fullArt, 8);
+        fullArt.setElevation(dp(16));
+        fullArt.setContentDescription("Pochette");
+        // The cover takes the room left between the header and the title: square, as large as fits, centred. A short or narrow
+        // screen shrinks it instead of pushing the controls off screen.
+        final FrameLayout coverBox = new FrameLayout(activity);
+        coverBox.setClipChildren(false);
+        coverBox.setClipToPadding(false);
+        coverBox.setPadding(0, dp(12), 0, dp(12));
+        coverBox.addView(fullArt, new FrameLayout.LayoutParams(dp(200), dp(200), Gravity.CENTER));
+        coverBox.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+            @Override public void onLayoutChange(View v, int l, int t, int r, int b, int ol, int ot, int or, int ob) {
+                int side = Math.min(r - l, b - t - dp(16));
+                FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) fullArt.getLayoutParams();
+                int top = side > 0 ? (int) ((b - t - dp(24) - side) * 0.3f) : 0; // the spare height sits mostly under the cover, as in Spotify
+                if (side > 0 && (lp.width != side || lp.topMargin != top)) {
+                    lp.width = side; lp.height = side; lp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL; lp.topMargin = Math.max(0, top);
+                    fullArt.post(new Runnable() { @Override public void run() { fullArt.requestLayout(); } });
+                }
+            }
+        });
+        fullCoverBox = coverBox;
+        p.addView(coverBox, new LinearLayout.LayoutParams(-1, 0, 1f));
+        LinearLayout titleRow = new LinearLayout(activity);
+        titleRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout titleCol = new LinearLayout(activity);
+        titleCol.setOrientation(LinearLayout.VERTICAL);
+        fullTitle = text("", 24, TEXT, true);
+        marquee(fullTitle);
+        titleCol.addView(fullTitle);
+        fullArtist = text("", 16, SUBDUED, false);
+        marquee(fullArtist);
+        LinearLayout.LayoutParams arl = new LinearLayout.LayoutParams(-1, -2);
+        arl.topMargin = dp(4);
+        titleCol.addView(fullArtist, arl);
+        titleRow.addView(titleCol, new LinearLayout.LayoutParams(0, -2, 1f));
+        fullHeart = new ToolIcon(activity, "heart");
+        fullHeart.setScale(0.5f); // 24 dp glyph in its 48 dp target
+        fullHeart.setContentDescription("J\u2019aime");
+        fullHeart.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { toggleFav(v); } });
+        titleRow.addView(fullHeart, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        LinearLayout.LayoutParams trw = new LinearLayout.LayoutParams(-1, -2);
+        trw.topMargin = dp(16);
+        p.addView(titleRow, trw);
+        FrameLayout track = new FrameLayout(activity);
+        track.setBackground(round(0xff414244, 2));
+        clip(track, 2);
+        fullProgress = new View(activity);
+        fullProgress.setBackgroundColor(TEXT);
+        track.addView(fullProgress, new FrameLayout.LayoutParams(0, -1));
+        FrameLayout hit = new FrameLayout(activity); // 48dp touch area (the touch target size) around the 4dp visible bar and its thumb
+        FrameLayout.LayoutParams tkl = new FrameLayout.LayoutParams(-1, dp(4), Gravity.CENTER_VERTICAL);
+        tkl.leftMargin = dp(6); tkl.rightMargin = dp(6); // room for the thumb at both ends: it is never cut
+        hit.addView(track, tkl);
+        hit.setContentDescription("Progression");
+        fullThumb = new View(activity);
+        fullThumb.setBackground(round(TEXT, 6));
+        hit.addView(fullThumb, new FrameLayout.LayoutParams(dp(12), dp(12), Gravity.CENTER_VERTICAL | Gravity.START));
+        // Seek: drag the thumb; on release SpotiDuck's own progress control (window.actSeek) moves to that point of the track.
+        hit.setOnTouchListener(new View.OnTouchListener() {
+            @Override public boolean onTouch(View v, MotionEvent e) {
+                if (fullDur <= 0 || v.getWidth() <= 0) return true;
+                double f = Math.max(0, Math.min(1, (e.getX() - dp(6)) / Math.max(1, v.getWidth() - dp(12))));
+                int a = e.getActionMasked();
+                if (a == MotionEvent.ACTION_DOWN) { seeking = true; fullElapsed.setTextColor(TEXT); v.getParent().requestDisallowInterceptTouchEvent(true); growThumb(true); }
+                if (seeking) paintProgress(f * fullDur, fullDur);
+                if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) { fullElapsed.setTextColor(0xffd0d0d0); growThumb(false); }
+                if (a == MotionEvent.ACTION_UP) { seeking = false; act("window.actSeek&&window.actSeek(" + (f * fullDur) + ")"); }
+                if (a == MotionEvent.ACTION_CANCEL) seeking = false;
+                return true;
+            }
+        });
+        LinearLayout.LayoutParams trl = new LinearLayout.LayoutParams(-1, dp(48));
+        trl.topMargin = dp(12);
+        p.addView(hit, trl);
+        LinearLayout times = new LinearLayout(activity);
+        fullElapsed = text("0:00", 12, 0xffd0d0d0, false);
+        fullRemaining = text("-0:00", 12, 0xffd0d0d0, false);
+        fullRemaining.setGravity(Gravity.END);
+        times.addView(fullElapsed, new LinearLayout.LayoutParams(0, -2, 1f));
+        times.addView(fullRemaining, new LinearLayout.LayoutParams(0, -2, 1f));
+        times.setPadding(dp(6), 0, dp(6), 0);
+        p.addView(times, new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout controls = new LinearLayout(activity);
+        controls.setGravity(Gravity.CENTER);
+        controls.setPadding(0, dp(16), 0, dp(24));
+        fullShuffle = new ToolIcon(activity, "shuffle");
+        fullShuffle.setScale(0.8f); // about 22 dp wide: shuffle is drawn wider than tall, so it needs a larger scale
+        fullShuffle.setContentDescription("Al\u00e9atoire");
+        fullShuffle.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { toggleShuffle(v); } });
+        NextIcon prev = new NextIcon(activity);
+        prev.setRotation(180f);
+        prev.setGlyph(0.6f); // 24 dp glyph in its 40 dp target
+        prev.setContentDescription("Pr\u00e9c\u00e9dent");
+        prev.setClickable(true);
+        prev.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { act("window.actSkipBack&&window.actSkipBack()"); } });
+        fullPlay = new PlayIcon(activity);
+        fullPlay.setIconColor(0xff000000);
+        fullPlay.setBackground(round(TEXT, 28));
+        fullPlay.setContentDescription("Lecture");
+        fullPlay.setClickable(true);
+        fullPlay.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { togglePlay(v); } });
+        NextIcon next = new NextIcon(activity);
+        next.setGlyph(0.6f);
+        next.setContentDescription("Suivant");
+        next.setClickable(true);
+        next.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { act("window.actSkipForward&&window.actSkipForward()"); } });
+        fullRepeat = new ToolIcon(activity, "repeat");
+        fullRepeat.setScale(0.63f); // about 22 dp wide, like shuffle
+        fullRepeat.setContentDescription("R\u00e9p\u00e9ter");
+        fullRepeat.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { toggleRepeat(v); } });
+        for (View c : new View[] { fullShuffle, prev, fullPlay, next, fullRepeat, fullHeart, miniHeart, miniPlay }) pressFx(c);
+        View[] row = { fullShuffle, prev, fullPlay, next, fullRepeat };
+        int[] side = { 40, 40, 56, 40, 40 }; // the play button is the largest control, as in the reference
+        for (int k = 0; k < row.length; k++) {
+            FrameLayout cell = new FrameLayout(activity);
+            cell.addView(row[k], new FrameLayout.LayoutParams(dp(side[k]), dp(side[k]), Gravity.CENTER));
+            controls.addView(cell, new LinearLayout.LayoutParams(0, dp(72), 1f));
+        }
+        p.addView(controls, new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout bottom = new LinearLayout(activity);
+        bottom.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
+        ToolIcon share = new ToolIcon(activity, "share");
+        share.setScale(0.5f);
+        share.setContentDescription("Partager");
+        share.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
+            String t = fullTitle.getText().toString(), a = fullArtist.getText().toString();
+            if (t.isEmpty()) { toast("Aucun titre à partager"); return; }
+            buzz(v);
+            Intent send = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, a.isEmpty() ? t : t + " — " + a).putExtra(Intent.EXTRA_SUBJECT, t);
+            activity.startActivity(Intent.createChooser(send, "Partager"));
+        } });
+        // The engine's own queue page (Spotify's /queue), read into the native list like any playlist page.
+        ToolIcon queue = new ToolIcon(activity, "queue");
+        queue.setScale(0.5f);
+        queue.setContentDescription("File d\u2019attente");
+        queue.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
+            buzz(v); showFull(false); openDetail("/queue");
+        } });
+        pressFx(share); pressFx(queue);
+        bottom.addView(share, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        bottom.addView(queue, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        p.addView(bottom, new LinearLayout.LayoutParams(-1, -2));
+        // Landscape: the cover needs the height, so the share and queue icons move up into the header and the controls tighten.
+        final boolean[] landscape = { false };
+        p.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+            @Override public void onLayoutChange(View vv, int ll, int tt, int rr, int bb, int ol, int ot, int oR, int oB) {
+                final boolean wide = rr - ll > bb - tt;
+                if (wide == landscape[0]) return;
+                landscape[0] = wide;
+                p.post(new Runnable() { @Override public void run() {
+                    if (wide) {
+                        p.removeView(bottom);
+                        header.removeView(spacer);
+                        header.addView(bottom, new LinearLayout.LayoutParams(-2, -2));
+                    } else {
+                        header.removeView(bottom);
+                        header.addView(spacer, new LinearLayout.LayoutParams(dp(48), dp(48)));
+                        p.addView(bottom, new LinearLayout.LayoutParams(-1, -2));
+                    }
+                    p.setPadding(dp(24), dp(8), dp(24), wide ? dp(8) : dp(16));
+                    controls.setPadding(0, wide ? 0 : dp(16), 0, wide ? dp(4) : dp(24));
+                    for (int k = 0; k < controls.getChildCount(); k++) {
+                        View cell = controls.getChildAt(k);
+                        cell.getLayoutParams().height = dp(wide ? 56 : 72);
+                        cell.setLayoutParams(cell.getLayoutParams());
+                    }
+                    p.requestLayout();
+                } });
+            }
+        });
+        return p;
+    }
+
+    /** Detail pages only: while on, the Spotify page is laid out (transparent, untouchable) under the native layer, so it renders
+     *  its track rows. Audio, session and MediaSession are not touched: the WebView keeps running as before. */
+    private void setWebPrerender(boolean on) {
+        webPrerender = on;
+        if (root == null || root.getVisibility() != View.VISIBLE) return; // only while the native layer is on screen
+        View wv = webContainer();
+        if (!(wv instanceof ViewGroup)) return;
+        ViewGroup g = (ViewGroup) wv;
+        for (int i = 0; i < g.getChildCount(); i++) {
+            View c = g.getChildAt(i);
+            if (c == root) continue;
+            if (on) { c.setVisibility(View.VISIBLE); c.setAlpha(0f); c.setEnabled(false); }
+            else { c.setAlpha(1f); c.setEnabled(true); c.setVisibility(View.GONE); }
+        }
+        if (on) root.bringToFront(); // the native layer stays on top, so the hidden page never takes a touch
+    }
+
+    private void showWeb(boolean show) {
+        if (show) webPrerender = false;
+        // The native root lives INSIDE webViewContainer: hiding the container would hide the native layer too (0x0 layout).
+        // So the container stays VISIBLE and only its web children (WebView, web navigation) are hidden.
+        View wv = webContainer();
+        if (wv instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) wv;
+            for (int i = 0; i < g.getChildCount(); i++) {
+                View c = g.getChildAt(i);
+                if (c == root) continue;
+                if (!show && webPrerender) { c.setVisibility(View.VISIBLE); c.setAlpha(0f); c.setEnabled(false); }
+                else { c.setAlpha(1f); c.setEnabled(true); c.setVisibility(show ? View.VISIBLE : View.GONE); }
+            }
+            wv.setVisibility(View.VISIBLE);
+        }
+        pageArea.setVisibility(show || !TAB_HOME.equals(tab) ? View.GONE : View.VISIBLE);
+        // SpotiDuck's own top-right button (btnSettings) sits outside the WebView container: hide it under the native layer.
+        View bs = activity.findViewById(activity.getResources().getIdentifier("btnSettings", "id", activity.getPackageName()));
+        if (bs != null) bs.setVisibility(show ? View.VISIBLE : View.GONE);
+        if (libraryPane != null) libraryPane.setVisibility(!show && TAB_LIBRARY.equals(tab) ? View.VISIBLE : View.GONE);
+        if (searchPane != null) {
+            searchPane.setVisibility(!show && TAB_SEARCH.equals(tab) ? View.VISIBLE : View.GONE);
+            searchPane.requestLayout(); // a pane that was GONE measures 0x0 until a layout pass runs
+        }
+        root.setVisibility(show ? View.GONE : View.VISIBLE);
+        root.setBackgroundColor(BG);
+        root.setClickable(!show);
+    }
+
+    /** SpotiDuck's webViewContainer (activity_main.xml): hides the WebView and all of its web navigation with it. */
+    private View webContainer() {
+        int id = activity.getResources().getIdentifier("webViewContainer", "id", activity.getPackageName());
+        return id == 0 ? null : activity.findViewById(id);
+    }
+
+    private void navigate(String path) {
+        js("(function(p){var a=document.querySelector('a[href=\"'+p+'\"]');if(a){a.click();return;}"
+                + "if(location.pathname!==p){history.pushState(history.state,'',p);dispatchEvent(new PopStateEvent('popstate',{state:history.state}));}})("
+                + JSONObject.quote(path) + ")", null);
+    }
+
+    // ---------------------------------------------------------------- data from Spotify's page and SpotiDuck
+    private static final String STATE_JS = "(function(){window.__melNativeUi=1;"
+            + "var r=document.querySelector('div[data-testid=playback-progressbar] input[type=range]');"
+            + "var sh=document.querySelector('button[data-testid=\"control-button-shuffle\"]'),rp=document.querySelector('button[data-testid=\"control-button-repeat\"]'),"
+            + "fv=document.querySelector('div[data-testid=\"now-playing-widget\"] > div:last-child > button');"
+            + "var rc=rp?rp.getAttribute('aria-checked'):'false',fc=fv?fv.getAttribute('aria-checked'):'false';"
+            + "return JSON.stringify({host:location.host,path:location.pathname,track:typeof window.track==='string'?window.track:'',"
+            + "artist:typeof window.artist==='string'?window.artist:'',cover:typeof window.cover==='string'?window.cover:'',"
+            + "playing:window.playing===true,pos:r?+r.getAttribute('value')||0:0,dur:r?+r.getAttribute('max')||0:0,"
+            + "shuffle:!!sh&&sh.getAttribute('aria-checked')==='true',repeat:rc==='mixed'?2:rc==='true'?1:0,fav:fc==='true'});})()";
+
+    /** One step of the home scroll: the largest scrollable block in <main> (else the page) moves down by most of a screen. */
+    private static final String HOME_SCROLL_JS = "(function(){var sc=null;var all=document.querySelectorAll('main *');"
+            + "for(var i=0;i<all.length;i++){var el=all[i];if(el.scrollHeight>el.clientHeight+40&&/(auto|scroll)/.test(getComputedStyle(el).overflowY)){if(!sc||el.scrollHeight>sc.scrollHeight)sc=el;}}"
+            + "if(!sc)sc=document.scrollingElement||document.documentElement;var before=sc.scrollTop;sc.scrollTop=before+Math.max(200,Math.floor(sc.clientHeight*0.8));"
+            + "return JSON.stringify({moved:sc.scrollTop>before,bottom:sc.scrollTop+sc.clientHeight>=sc.scrollHeight-4});})()";
+
+    private static final String HOME_JS = "(function(){"
+            + "function xt(e){var t=e.innerText,b=e.querySelector('[aria-label=\"Explicit\"],[aria-label=\"Explicite\"],[title=\"Explicit\"],[title=\"Explicite\"]');if(!b)return t;var x=(b.textContent||'').trim(),L=t.split('\\n');if(!x)return t;for(var i=1;i<L.length;i++){var y=L[i].trim();if(y.indexOf(x)===0&&y.length>x.length){L[i]=y.slice(x.length).trim();break;}}return L.join('\\n');}"
+            + "var seen={},sh=[],tt={};"
+            + "var user=!!document.querySelector('[data-testid=\"user-widget-link\"],[data-testid=\"user-widget-avatar\"]');"
+            + "var login=!!document.querySelector('[data-testid=\"login-button\"]');"
+            + "document.querySelectorAll('main section').forEach(function(sec){if(sh.length>=12)return;"
+            + "var h=sec.querySelector('h2,[role=\"heading\"]');var t=((h&&h.textContent)||sec.getAttribute('aria-label')||'').replace(/\\s+/g,' ').trim()||'S\\u00e9lections Spotify';"
+            + "if(tt[t])return;tt[t]=1;var items=[];sec.querySelectorAll('a[href*=\"/playlist/\"],a[href*=\"/album/\"],a[href*=\"/artist/\"],a[href*=\"/show/\"],a[href*=\"/episode/\"]').forEach(function(a){"
+            + "var href=a.getAttribute('href');if(!href||seen[href]||items.length>=20)return;seen[href]=1;"
+            + "var card=a.closest('[data-encore-id=\"card\"]')||a.closest('[role=\"group\"]')||a.parentElement;var img=card&&card.querySelector('img');"
+            + "var lines=card?xt(card).split('\\n').map(function(x){return x.trim();}).filter(Boolean):[];"
+            + "var name=(a.textContent||a.getAttribute('aria-label')||'').replace(/\\s+/g,' ').trim()||lines[0]||'';"
+            + "items.push({t:name,s:lines.filter(function(x){return x!==name;})[0]||'',i:img?(img.currentSrc||img.src||''):'',h:href,"
+            + "round:/\\/artist\\//.test(href)});});if(items.length)sh.push({t:t.slice(0,80),items:items});});"
+            + "var lib=window.mediaLib,pls=lib&&Array.isArray(lib.playlists)?lib.playlists.filter(function(p){return p&&p.name&&p.id;}).slice(0,7):[];"
+            + "return JSON.stringify({user:user,login:login,shelves:sh,quick:pls.map(function(p){var m=/^spotify:playlist:(\\w+)$/.exec(p.id);"
+            + "return {t:p.name,i:p.image||'',h:m?'/playlist/'+m[1]:''};}).filter(function(p){return p.h;})});})()";
+
+    // ---------------------------------------------------------------- Search (native input, results read from Spotify's page)
+    private LinearLayout buildSearchPane() {
+        LinearLayout p = new LinearLayout(activity);
+        p.setOrientation(LinearLayout.VERTICAL);
+        p.setBackgroundColor(BG);
+        searchInput = new EditText(activity);
+        searchInput.setSingleLine(true);
+        searchInput.setHint("Que voulez-vous \u00e9couter ?");
+        searchInput.setHintTextColor(0xff6a6a6a);
+        searchInput.setTextColor(0xff121212);
+        searchInput.setTextSize(16);
+        searchInput.setPadding(dp(16), 0, dp(16), 0);
+        searchInput.setBackground(round(0xffffffff, 4));
+        searchInput.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
+        searchInput.setOnEditorActionListener(new TextView.OnEditorActionListener() {
+            @Override public boolean onEditorAction(TextView v, int actionId, KeyEvent e) {
+                if (actionId != EditorInfo.IME_ACTION_SEARCH) return false;
+                String q = v.getText().toString().trim();
+                if (!q.isEmpty() && (!q.equals(lastQuery) || searchFailed)) runSearch(q);
+                return true;
+            }
+        });
+        p.addView(text("Rechercher", 24, TEXT, true), new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout field = new LinearLayout(activity);
+        field.setGravity(Gravity.CENTER_VERTICAL);
+        field.setBackground(round(0xffffffff, 6));
+        field.setPadding(dp(12), 0, dp(4), 0);
+        NavIcon glass = new NavIcon(activity, TAB_SEARCH);
+        glass.setColor(0xff121212);
+        field.addView(glass, new LinearLayout.LayoutParams(dp(22), dp(22)));
+        searchInput.setBackground(null);
+        searchInput.setPadding(dp(10), 0, dp(4), 0);
+        field.addView(searchInput, new LinearLayout.LayoutParams(0, -1, 1f));
+        final TextView clear = text("\u2715", 18, 0xff121212, false);
+        clear.setGravity(Gravity.CENTER);
+        clear.setContentDescription("Effacer la recherche");
+        clear.setVisibility(View.GONE);
+        clear.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
+            searchInput.setText(""); // the text watcher shows the search home (history or hint)
+        } });
+        field.addView(clear, new LinearLayout.LayoutParams(dp(44), -1));
+        searchInput.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence c, int a, int b, int d) {}
+            @Override public void onTextChanged(CharSequence c, int a, int b, int d) {}
+            @Override public void afterTextChanged(android.text.Editable e) {
+                clear.setVisibility(e.length() > 0 ? View.VISIBLE : View.GONE);
+                main.removeCallbacks(typedSearch);
+                if (e.toString().trim().isEmpty()) { lastQuery = ""; showSearchHome(); }
+                else if (e.toString().trim().length() >= 2) main.postDelayed(typedSearch, 450);
+            }
+        });
+        LinearLayout.LayoutParams fl = new LinearLayout.LayoutParams(-1, dp(48));
+        fl.topMargin = dp(16);
+        p.addView(field, fl);
+        searchStatus = text("Recherchez un titre, un artiste, un album ou une playlist.", 14, SUBDUED, false);
+        searchStatus.setSingleLine(false);
+        searchStatus.setPadding(0, dp(16), 0, dp(8));
+        p.addView(searchStatus);
+        searchResults = new LinearLayout(activity);
+        searchResults.setOrientation(LinearLayout.VERTICAL);
+        searchResults.setPadding(0, 0, 0, dp(170));
+        ScrollView sc = new ScrollView(activity);
+        sc.setVerticalScrollBarEnabled(false);
+        sc.addView(searchResults, new ScrollView.LayoutParams(-1, -2));
+        p.addView(sc, new LinearLayout.LayoutParams(-1, 0, 1f));
+        showSearchHome();
+        return p;
+    }
+
+    private void logSearchLayout(final String when) {
+        main.postDelayed(new Runnable() { @Override public void run() {
+            android.util.Log.i("MelodixNativeUi", "search " + when + " root=" + root.getVisibility() + " " + root.getWidth() + "x" + root.getHeight()
+                    + " pane=" + searchPane.getVisibility() + " " + searchPane.getWidth() + "x" + searchPane.getHeight()
+                    + " input=" + searchInput.getVisibility() + " " + searchInput.getWidth() + "x" + searchInput.getHeight()
+                    + " scroll=" + pageArea.getVisibility() + " tab=" + tab);
+        } }, 800);
+    }
+
+    private final Runnable typedSearch = new Runnable() { @Override public void run() {
+        String q = searchInput.getText().toString().trim();
+        if (q.length() >= 2 && !q.equals(lastQuery)) runSearch(q);
+    } };
+    private String lastQuery = "";
+    private JSONArray recents = new JSONArray();
+    private JSONObject searchCache = new JSONObject();
+    private boolean searchFromCache;
+    private String searchCachedKey = "";
+    private String searchStaleKey = "";
+    private boolean searchStaleReady, searchFailed;
+
+    /** The first links of a page, as one string: two reads with the same key are the same page content. */
+    private static String fingerprint(JSONObject o) {
+        JSONArray a = o == null ? null : o.optJSONArray("items");
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; a != null && i < a.length() && i < 6; i++) { JSONObject r = a.optJSONObject(i); if (r != null) b.append(r.optString("h")).append('|'); }
+        return b.toString();
+    }
+
+    private void runSearch(final String q) {
+        main.removeCallbacks(typedSearch);
+        lastQuery = q;
+        diagStart("Recherche");
+        searchFailed = false;
+        searchStaleReady = false;
+        logSearchLayout("submit");
+        final int tok = ++searchToken;
+        openedAt = android.os.SystemClock.uptimeMillis();
+        JSONArray cached = searchCache.optJSONArray(q.toLowerCase());
+        searchFromCache = cached != null && cached.length() > 0;
+        searchCachedKey = searchFromCache ? cached.toString() : "";
+        // Spotify's own search box: open /search, type the query with the page's input events, press Enter.
+        // (Changing the URL alone did not re-render Spotify's results.)
+        navigate("/search");
+        if (searchFromCache) { renderSearch(cached); searchStatus.setText(""); shown("search-cache"); } // the last results at once, refreshed below
+        else { clearBox(searchResults); searchStatus.setText("Recherche \u00ab " + q + " \u00bb\u2026"); skeleton(searchResults); }
+        // What the page shows right now is not a result of this query: remember it, and reject it while Spotify's URL already changed
+        // but its content did not. (JS calls run in order: this read happens before the navigation below.)
+        js(SEARCH_JS, new ValueCallback<String>() { @Override public void onReceiveValue(String v) {
+            if (tok != searchToken) return;
+            searchStaleKey = fingerprint(parse(v));
+            searchStaleReady = true;
+        } });
+        fillSearch(tok, q, 0);
+    }
+
+    private void fillSearch(final int tok, final String q, final int n) {
+        js(FILL_SEARCH_JS.replace("__Q__", JSONObject.quote(q)), new ValueCallback<String>() {
+            @Override public void onReceiveValue(String v) {
+                if (tok != searchToken) return;
+                android.util.Log.i("MelodixNativeUi", "search fill=" + v + " n=" + n);
+                if (v != null && v.contains("ok")) {
+                    main.postDelayed(new Runnable() { @Override public void run() { pollSearch(tok, q, 0); } }, 300);
+                } else if (n < 30) {
+                    main.postDelayed(new Runnable() { @Override public void run() { fillSearch(tok, q, n + 1); } }, 200);
+                } else searchStatus.setText("Recherche Spotify indisponible (champ introuvable).");
+            }
+        });
+    }
+
+    // Writes the query into Spotify's real search input and fires the input/keyboard events its app listens to.
+    private static final String FILL_SEARCH_JS = "(function(q){var i=document.querySelector('input[data-testid=search-input],input[type=search],input[placeholder*=Rechercher],input[placeholder*=Search]');"
+            + "if(!i)return 'noinput';var s=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;s.call(i,q);"
+            + "i.dispatchEvent(new Event('input',{bubbles:true}));i.dispatchEvent(new Event('change',{bubbles:true}));"
+            + "i.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',keyCode:13,which:13,bubbles:true}));return 'ok';})(__Q__)";
+
+    private void pollSearch(final int tok, final String q, final int n) {
+        js(SEARCH_JS, new ValueCallback<String>() {
+            @Override public void onReceiveValue(String v) {
+                if (tok != searchToken) return;
+                JSONObject o = parse(v);
+                android.util.Log.i("MelodixNativeUi", "search poll n=" + n + " path=" + (o == null ? "none" : o.optString("path"))
+                        + " items=" + (o == null || o.optJSONArray("items") == null ? 0 : o.optJSONArray("items").length()));
+                JSONArray a = o == null ? null : o.optJSONArray("items");
+                boolean mine = false;
+                try { mine = o != null && java.net.URLDecoder.decode(o.optString("path"), "UTF-8").toLowerCase().contains(q.toLowerCase()); }
+                catch (Exception e) { mine = false; }
+                if (!searchStaleReady) { main.postDelayed(new Runnable() { @Override public void run() { pollSearch(tok, q, n); } }, 100); return; }
+                if (mine && a != null && a.length() > 0 && !fingerprint(o).equals(searchStaleKey)) {
+                    diag("Recherche", "ok", a.length(), "page Spotify /search (WebView)", "", "", o.toString());
+                    String key = a.toString();
+                    saveSearch(q, a);
+                    if (!searchFromCache || !key.equals(searchCachedKey)) { renderSearch(a); shown("search"); }
+                    searchFromCache = false;
+                    searchRetried = "";
+                    searchStatus.setText("");
+                    return;
+                }
+                if (n < 80) main.postDelayed(new Runnable() { @Override public void run() { pollSearch(tok, q, n + 1); } }, 250);
+                else if (!searchFromCache && !q.equals(searchRetried)) { // Spotify's page did not answer in 20 s: one more try, said so
+                    searchRetried = q;
+                    searchStatus.setText("Nouvelle tentative\u2026");
+                    android.util.Log.i("MelodixNativeUi", "search retry for " + q);
+                    runSearch(q);
+                }
+                else if (!searchFromCache) { searchFailed = true;
+                    clearBox(searchResults); // the skeleton rows must not pulse under the end message
+                    diag("Recherche", "erreur", 0, "page Spotify /search (WebView)", "aucun résultat à l’attente maximale",
+                            "la page de recherche n’a pas répondu : réseau ou session", o == null ? "" : o.toString()); searchStatus.setText("Aucun r\u00e9sultat Spotify pour \u00ab " + q + " \u00bb (d\u00e9lai d\u00e9pass\u00e9)."); }
+            }
+        });
+    }
+
+    private static JSONArray parseArray(String v) {
+        try {
+            if (v == null || "null".equals(v)) return null;
+            return new JSONArray(new JSONArray("[" + v + "]").getString(0));
+        } catch (Exception e) { return null; }
+    }
+
+    private void renderSearch(JSONArray a) { renderRows(searchResults, a); }
+
+    /** The search page without a query: the user's own recent searches (each opens its cached results at once), or the hint. */
+    private void showSearchHome() {
+        clearBox(searchResults);
+        ++searchToken; // a search still running must not paint over this page
+        if (recents.length() == 0) { searchStatus.setText("Recherchez un titre, un artiste, un album ou une playlist."); return; }
+        searchStatus.setText("");
+        TextView h = text("Recherches r\u00e9centes", 18, TEXT, true);
+        h.setPadding(0, dp(8), 0, dp(8));
+        searchResults.addView(h);
+        for (int i = 0; i < recents.length(); i++) {
+            final String q = recents.optString(i);
+            LinearLayout row = new LinearLayout(activity);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            ToolIcon ic = new ToolIcon(activity, "history");
+            ic.setClickable(false);
+            row.addView(ic, new LinearLayout.LayoutParams(dp(40), dp(40)));
+            TextView t = text(q, 16, TEXT, false);
+            t.setPadding(dp(8), 0, 0, 0);
+            row.addView(t, new LinearLayout.LayoutParams(0, -2, 1f));
+            ToolIcon x = new ToolIcon(activity, "close");
+            x.setContentDescription("Retirer " + q);
+            x.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
+                JSONArray keep = new JSONArray();
+                for (int j = 0; j < recents.length(); j++) if (!recents.optString(j).equalsIgnoreCase(q)) keep.put(recents.optString(j));
+                recents = keep;
+                persistSearch();
+                showSearchHome();
+            } });
+            row.addView(x, new LinearLayout.LayoutParams(dp(40), dp(40)));
+            row.setClickable(true);
+            row.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
+                searchInput.setText(q);
+                searchInput.setSelection(q.length());
+                runSearch(q);
+            } });
+            pressFx(row);
+            searchResults.addView(row, new LinearLayout.LayoutParams(-1, dp(48)));
+        }
+        JSONArray played = playedHistory();
+        if (played.length() > 0) {
+            TextView ph = text("\u00c9cout\u00e9s r\u00e9cemment", 18, TEXT, true);
+            ph.setPadding(0, dp(20), 0, dp(8));
+            searchResults.addView(ph);
+            for (int i = 0; i < played.length() && i < 6; i++) {
+                final JSONObject it = played.optJSONObject(i);
+                if (it == null) continue;
+                LinearLayout row = new LinearLayout(activity);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                ImageView art = new ImageView(activity);
+                art.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                art.setBackground(round(SURFACE, 4));
+                clip(art, 4);
+                loadTitled(art, it.optString("i"), 40, it.optString("t"));
+                row.addView(art, new LinearLayout.LayoutParams(dp(40), dp(40)));
+                LinearLayout col = new LinearLayout(activity);
+                col.setOrientation(LinearLayout.VERTICAL);
+                col.setPadding(dp(12), 0, 0, 0);
+                col.addView(text(it.optString("t"), 15, TEXT, false));
+                col.addView(text(it.optString("s"), 13, SUBDUED, false));
+                row.addView(col, new LinearLayout.LayoutParams(0, -2, 1f));
+                row.setClickable(true);
+                row.setContentDescription("Rechercher " + it.optString("t"));
+                row.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
+                    buzz(v);
+                    searchFor((it.optString("t") + " " + it.optString("s")).trim());
+                } });
+                pressFx(row);
+                searchResults.addView(row, new LinearLayout.LayoutParams(-1, dp(56)));
+            }
+        }
+        TextView clearAll = text("Effacer l\u2019historique", 14, SUBDUED, true);
+        clearAll.setGravity(Gravity.CENTER);
+        clearAll.setPadding(0, dp(20), 0, dp(20));
+        clearAll.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
+            recents = new JSONArray();
+            searchCache = new JSONObject();
+            persistSearch();
+            showSearchHome();
+        } });
+        searchResults.addView(clearAll, new LinearLayout.LayoutParams(-1, -2));
+    }
+
+    private void persistSearch() {
+        saveCache("recent", recents.toString());
+        saveCache("sres", searchCache.toString());
+    }
+
+    /** Remembers a search that really returned rows: its query joins the history, its rows are kept for an instant reopening. */
+    private void saveSearch(String q, JSONArray rows) {
+        recents = pushRecent(recents, q, 8);
+        JSONObject keep = new JSONObject();
+        try {
+            for (int i = 0; i < recents.length(); i++) {
+                String k = recents.optString(i).toLowerCase();
+                JSONArray r = k.equals(q.toLowerCase()) ? rows : searchCache.optJSONArray(k);
+                if (r != null) keep.put(k, r);
+            }
+        } catch (Exception ignored) { }
+        searchCache = keep;
+        persistSearch();
+    }
+
+    private void renderRows(LinearLayout box, JSONArray a) { renderRows(box, a, true, false); }
+
+    private void renderRows(LinearLayout box, JSONArray a, boolean showKind) { renderRows(box, a, showKind, false); }
+
+    /** numbered: the tracks of an album or playlist; a track without a cover shows its number, as in Spotify's album pages. */
+    private void renderRows(LinearLayout box, JSONArray a, boolean showKind, boolean numbered) {
+        clearBox(box);
+        for (int i = 0; i < a.length(); i++) {
+            JSONObject r = a.optJSONObject(i);
+            if (r == null) continue;
+            final String href = r.optString("h");
+            LinearLayout row = new LinearLayout(activity);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(0, dp(8), 0, dp(8));
+            ImageView img = new ImageView(activity);
+            img.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            boolean noCover = r.optString("i").isEmpty();
+            if (noCover) img.setVisibility(View.GONE);
+            else loadTitled(img, r.optString("i"), 56, r.optString("t"));
+            if (href.startsWith("/artist/")) clip(img, 28); else clip(img, 4);
+            int side = numbered ? 48 : 56;
+            if (numbered && noCover) {
+                TextView num = text(String.valueOf(i + 1), 14, SUBDUED, false);
+                num.setGravity(Gravity.CENTER);
+                row.addView(num, new LinearLayout.LayoutParams(dp(28), dp(36)));
+            } else if (noCover && !r.optString("t").isEmpty()) {
+                // The page gave no cover for this item: its initial in a grey tile keeps the row aligned with the others.
+                String t0 = r.optString("t");
+                TextView tile = text(t0.substring(0, t0.offsetByCodePoints(0, 1)).toUpperCase(), 22, SUBDUED, true);
+                tile.setGravity(Gravity.CENTER);
+                tile.setBackground(round(0xff2a2a2a, href.startsWith("/artist/") ? 28 : 4));
+                row.addView(tile, new LinearLayout.LayoutParams(dp(side), dp(side)));
+            } else row.addView(img, new LinearLayout.LayoutParams(dp(side), dp(side)));
+            LinearLayout col = new LinearLayout(activity);
+            col.setOrientation(LinearLayout.VERTICAL);
+            col.addView(text(r.optString("t"), 16, TEXT, false));
+            // The type comes from the real Spotify link (/artist/, /album/, /playlist/, /track/), not from the text.
+            String kind = href.startsWith("/artist/") ? "Artiste" : href.startsWith("/album/") ? "Album"
+                    : href.startsWith("/playlist/") ? "Playlist" : href.startsWith("/track/") ? "Titre" : "";
+            String sub = r.optString("s");
+            // Spotify's own English type label ("Artist", "Song"…) would repeat the French kind.
+            if (sub.matches("(?i)artist|song|album|playlist|single|ep|podcast")) sub = "";
+            if (showKind) sub = subtitleWithKind(sub, kind);
+            col.addView(text(sub, 13, SUBDUED, false));
+            LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(0, -2, 1f);
+            cp.leftMargin = dp(12);
+            row.addView(col, cp);
+            row.setClickable(true);
+            final boolean playsHere = numbered && detailOpen;
+            final String rowTitle = r.optString("t"), rowArtist = r.optString("s");
+            row.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
+                if (href.startsWith("/track/")) playTrack(href, playsHere);
+                else if (href.isEmpty() && !rowTitle.isEmpty()) playRowByTitle(rowTitle, rowArtist);
+                else openDetail(href);
+            } });
+            attachMenu(row, r.optString("t"), r.optString("s"), r.optString("i"), href);
+            pressFx(row);
+            box.addView(row, new LinearLayout.LayoutParams(-1, -2));
+            stagger(row, i);
+        }
+    }
+
+    // ---------------------------------------------------------------- Library (Spotify's own /collection page, read from the hidden WebView)
+    private LinearLayout buildLibraryPane() {
+        LinearLayout p = new LinearLayout(activity);
+        p.setOrientation(LinearLayout.VERTICAL);
+        p.setBackgroundColor(BG);
+        LinearLayout head = libraryHead = new LinearLayout(activity);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        TextView title = text("Biblioth\u00e8que", 22, TEXT, true);
+        title.setPadding(0, dp(8), 0, dp(12));
+        head.addView(title, new LinearLayout.LayoutParams(0, -2, 1f));
+        final ToolIcon layoutToggle = new ToolIcon(activity, "grid");
+        layoutToggle.setContentDescription("Affichage en grille");
+        layoutToggle.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
+            libGrid = !libGrid;
+            layoutToggle.setKind(libGrid ? "list" : "grid");
+            layoutToggle.setContentDescription(libGrid ? "Affichage en liste" : "Affichage en grille");
+            renderLibrary();
+        } });
+        head.addView(layoutToggle, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        ToolIcon refresh = new ToolIcon(activity, "refresh");
+        refresh.setContentDescription("Actualiser");
+        refresh.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
+            if (detailOpen && !detailHref.isEmpty()) openDetail(detailHref); else loadLibrary(true);
+        } });
+        head.addView(refresh, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        p.addView(head);
+        libraryChips = new LinearLayout(activity);
+        libraryChips.setPadding(0, 0, 0, dp(12));
+        String[][] chips = { { "Playlists", "/playlist/" }, { "Albums", "/album/" }, { "Artistes", "/artist/" } };
+        for (final String[] c : chips) {
+            TextView chip = text(c[0], 14, TEXT, false);
+            chip.setTag(c[1]);
+            chip.setContentDescription("Filtre " + c[0]);
+            chip.setGravity(Gravity.CENTER);
+            chip.setPadding(dp(16), 0, dp(16), 0);
+            chip.setClickable(true);
+            chip.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
+                libFilter = toggleKind(libFilter, c[1]);
+                settingsPrefs().edit().putString("lib_filter", libFilter).apply();
+                renderLibrary();
+            } });
+            LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(-2, dp(32));
+            cl.rightMargin = dp(8);
+            libraryChips.addView(chip, cl);
+        }
+        p.addView(libraryChips);
+        libraryTools = new LinearLayout(activity);
+        libraryTools.setGravity(Gravity.CENTER_VERTICAL);
+        libraryTools.setPadding(0, 0, 0, dp(12));
+        final EditText find = new EditText(activity);
+        find.setSingleLine(true);
+        find.setHint("Rechercher dans votre bibliothèque");
+        find.setContentDescription("Rechercher dans la bibliothèque");
+        find.setHintTextColor(0xffa0a0a0);
+        find.setTextColor(TEXT);
+        find.setTextSize(14);
+        find.setPadding(dp(12), 0, dp(12), 0);
+        find.setBackground(round(0xff2a2a2a, 6));
+        find.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence c, int a, int b, int d) { }
+            @Override public void onTextChanged(CharSequence c, int a, int b, int d) { }
+            @Override public void afterTextChanged(android.text.Editable e) { libQuery = e.toString(); renderLibrary(); }
+        });
+        libraryTools.addView(find, new LinearLayout.LayoutParams(0, dp(40), 1f));
+        sortChip = text("Tri : Récent", 13, TEXT, false);
+        sortChip.setGravity(Gravity.CENTER);
+        sortChip.setPadding(dp(14), 0, dp(14), 0);
+        sortChip.setBackground(round(0xff2a2a2a, 16));
+        sortChip.setContentDescription("Trier la bibliothèque");
+        sortChip.setClickable(true);
+        sortChip.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
+            final String[] modes = { "recent", "alpha", "creator" };
+            int cur = "alpha".equals(libSort) ? 1 : "creator".equals(libSort) ? 2 : 0;
+            showChoiceSheet("Trier la bibliothèque", new String[] { "Récent", "Alphabétique", "Créateur" }, cur, new IntAction() { @Override public void run(int i) {
+                libSort = modes[i];
+                settingsPrefs().edit().putString("lib_sort", libSort).apply();
+                renderLibrary();
+            } });
+        } });
+        LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(-2, dp(34));
+        sl.leftMargin = dp(8);
+        libraryTools.addView(sortChip, sl);
+        newPlaylistChip = text("+ Playlist", 13, TEXT, false);
+        newPlaylistChip.setGravity(Gravity.CENTER);
+        newPlaylistChip.setPadding(dp(14), 0, dp(14), 0);
+        newPlaylistChip.setBackground(round(0xff2a2a2a, 16));
+        newPlaylistChip.setContentDescription("Créer une playlist");
+        newPlaylistChip.setVisibility(View.GONE); // shown only once the engine reports it can create playlists
+        newPlaylistChip.setClickable(true);
+        newPlaylistChip.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { createPlaylistDialog(); } });
+        LinearLayout.LayoutParams nl = new LinearLayout.LayoutParams(-2, dp(34));
+        nl.leftMargin = dp(8);
+        libraryTools.addView(newPlaylistChip, nl);
+        p.addView(libraryTools);
+        styleChips();
+        libraryStatus = text("", 14, SUBDUED, false);
+        libraryStatus.setSingleLine(false);
+        p.addView(libraryStatus);
+        libraryRows = new LinearLayout(activity);
+        libraryRows.setOrientation(LinearLayout.VERTICAL);
+        libraryRows.setPadding(0, 0, 0, dp(170));
+        ScrollView sc = new ScrollView(activity);
+        sc.setVerticalScrollBarEnabled(false);
+        sc.addView(libraryRows, new ScrollView.LayoutParams(-1, -2));
+        p.addView(sc, new LinearLayout.LayoutParams(-1, 0, 1f));
+        return p;
+    }
+
+    /** Columns of the library grid for a screen width: about 170 dp per tile, from 2 (phone) to 5 (tablet). */
+    static int gridColumns(int widthDp) { return Math.max(2, Math.min(5, widthDp / 170)); }
+
+    private void renderGrid(LinearLayout box, JSONArray a) {
+        clearBox(box);
+        final int cols = gridColumns((int) (activity.getResources().getDisplayMetrics().widthPixels / activity.getResources().getDisplayMetrics().density));
+        LinearLayout line = null;
+        for (int i = 0; i < a.length(); i++) {
+            final JSONObject r = a.optJSONObject(i);
+            if (r == null) continue;
+            if (i % cols == 0) {
+                line = new LinearLayout(activity);
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+                lp.bottomMargin = dp(16);
+                box.addView(line, lp);
+            }
+            LinearLayout card = new LinearLayout(activity);
+            card.setOrientation(LinearLayout.VERTICAL);
+            final boolean artist = r.optString("h").startsWith("/artist/");
+            final ImageView art = new ImageView(activity);
+            art.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            art.setBackground(round(SURFACE, artist ? 200 : 4));
+            clip(art, artist ? 200 : 4);
+            final View pic = r.optString("i").startsWith("https://") ? art : initialTile(r.optString("t"), artist ? 200 : 4);
+            card.addView(pic, new LinearLayout.LayoutParams(-1, dp(160)));
+            pic.addOnLayoutChangeListener(new View.OnLayoutChangeListener() { // square tiles, as wide as their column
+                @Override public void onLayoutChange(View v, int l, int t, int rr, int b, int ol, int ot, int or, int ob) {
+                    int w = rr - l; ViewGroup.LayoutParams lp = v.getLayoutParams();
+                    if (w > 0 && lp.height != w) { lp.height = w; v.post(new Runnable() { @Override public void run() { pic.requestLayout(); } }); }
+                }
+            });
+            loadTitled(art, r.optString("i"), 180, r.optString("t"));
+            TextView t = text(r.optString("t"), 14, TEXT, false);
+            LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(-1, -2);
+            tp.topMargin = dp(8);
+            card.addView(t, tp);
+            card.addView(text(r.optString("s"), 12, SUBDUED, false));
+            card.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { openDetail(r.optString("h")); } });
+            attachMenu(card, r.optString("t"), r.optString("s"), r.optString("i"), r.optString("h"));
+            pressFx(card);
+            LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(0, -2, 1f);
+            if (i % cols != cols - 1) cp.rightMargin = dp(12);
+            line.addView(card, cp);
+        }
+        for (int pad = a.length() % cols; pad != 0 && pad < cols && line != null; pad++) line.addView(new View(activity), new LinearLayout.LayoutParams(0, 1, 1f)); // keeps the last row's tiles the width of the others
+    }
+
+    // A removed view that still runs an animation stays on screen until it ends: the pulsing skeleton rows never end,
+    // so their animation is stopped before they are removed.
+    private static void clearBox(ViewGroup box) {
+        for (int i = 0; i < box.getChildCount(); i++) box.getChildAt(i).clearAnimation();
+        box.removeAllViews();
+    }
+
+    // ---------------------------------------------------------------- context menu (long press on a card or a row)
+    private FrameLayout sheetLayer;
+    private LinearLayout sheetPanel;
+    private View sheetScrim;
+    private int navInset;
+
+    private void buildSheet() {
+        sheetLayer = new FrameLayout(activity);
+        sheetLayer.setVisibility(View.GONE);
+        sheetScrim = new View(activity);
+        sheetScrim.setBackgroundColor(0x99000000);
+        sheetScrim.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { hideSheet(); } });
+        sheetLayer.addView(sheetScrim, new FrameLayout.LayoutParams(-1, -1));
+        sheetPanel = new LinearLayout(activity);
+        sheetPanel.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(0xff282828);
+        float r = dp(16);
+        bg.setCornerRadii(new float[] { r, r, r, r, 0, 0, 0, 0 });
+        sheetPanel.setBackground(bg);
+        sheetPanel.setClickable(true);
+        sheetLayer.addView(sheetPanel, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
+    }
+
+    private boolean sheetShown() { return sheetLayer != null && sheetLayer.getVisibility() == View.VISIBLE; }
+
+    private void hideSheet() {
+        if (!sheetShown()) return;
+        sheetPanel.animate().cancel();
+        sheetScrim.animate().alpha(0f).setDuration(150).start();
+        sheetPanel.animate().translationY(sheetPanel.getHeight()).setDuration(180).withEndAction(new Runnable() {
+            @Override public void run() { sheetLayer.setVisibility(View.GONE); }
+        }).start();
+    }
+
+    private View sheetRow(String icon, final String label, final Runnable action) {
+        LinearLayout row = new LinearLayout(activity);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setMinimumHeight(dp(56));
+        ToolIcon ic = new ToolIcon(activity, icon);
+        ic.setClickable(false);
+        row.addView(ic, new LinearLayout.LayoutParams(dp(40), dp(40)));
+        TextView t = text(label, 16, TEXT, false);
+        t.setPadding(dp(16), 0, 0, 0);
+        row.addView(t, new LinearLayout.LayoutParams(0, -2, 1f));
+        row.setContentDescription(label);
+        row.setClickable(true);
+        row.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
+            buzz(v);
+            action.run();
+        } });
+        pressFx(row);
+        return row;
+    }
+
+    /** Long press on an item: its menu (open, play, copy the link, share). Only items with a real Spotify page get one. */
+    private void attachMenu(View v, final String title, final String sub, final String cover, final String href) {
+        rememberHint(href, title, sub, cover);
+        if (shareLink(href).isEmpty()) return;
+        v.setOnLongClickListener(new View.OnLongClickListener() { @Override public boolean onLongClick(View l) {
+            buzz(l, android.view.HapticFeedbackConstants.LONG_PRESS);
+            showSheet(title, sub, cover, href);
+            return true;
+        } });
+    }
+
+    // ---------------------------------------------------------------- Library management, only through what the page really exposes
+    // SpotiDuck's bridge captures Spotify's own web Platform (window.Melodix.Platform, the object that already drives shuffle and
+    // repeat). Nothing is assumed about it: its functions are tested for presence first, an action is offered only when its
+    // function exists, and the library state of an item is read from the engine (contains) before the toggle is shown.
+    // Every call reports Spotify's own answer; a refusal or an error is shown as such, never as a success.
+    private static final String CAPS_JS = "(function(){var P=window.Melodix&&window.Melodix.Platform;"
+            + "function f(o,n){return !!o&&typeof o[n]==='function';}"
+            + "return JSON.stringify({platform:!!P,libAdd:f(P&&P.LibraryAPI,'add'),libRemove:f(P&&P.LibraryAPI,'remove'),libContains:f(P&&P.LibraryAPI,'contains'),"
+            + "plAdd:f(P&&P.PlaylistAPI,'add'),plCreate:f(P&&P.RootlistAPI,'createPlaylist'),queueAdd:f(P&&P.PlayerAPI,'addToQueue')});})()";
+
+    interface OpDone { void done(boolean ok, JSONObject result); }
+    private int opToken;
+
+    /** Runs a Platform call in the page and waits (up to 8 s) for its promise: ok with the value, or the engine's own error. */
+    private void engineOp(final String expr, final OpDone cb) {
+        final int tok = ++opToken;
+        android.util.Log.i("MelodixNativeUi", "engineOp call " + expr);
+        final OpDone raw = cb;
+        final OpDone logged = new OpDone() { @Override public void done(boolean ok, JSONObject r) {
+            android.util.Log.i("MelodixNativeUi", "engineOp result ok=" + ok + " " + (r == null ? "null" : r.toString()));
+            raw.done(ok, r);
+        } };
+        js("(function(){window.__melRes=null;try{var P=window.Melodix.Platform;Promise.resolve(" + expr + ").then(function(v){window.__melRes=JSON.stringify({ok:1,v:v===undefined?null:v});},"
+                + "function(e){window.__melRes=JSON.stringify({ok:0,e:String(e&&e.message||e)});});}catch(e){window.__melRes=JSON.stringify({ok:0,e:String(e)});}return 'started';})()", null);
+        pollOp(tok, 0, logged);
+    }
+
+    private void pollOp(final int tok, final int n, final OpDone cb) {
+        main.postDelayed(new Runnable() { @Override public void run() {
+            js("window.__melRes", new ValueCallback<String>() { @Override public void onReceiveValue(String v) {
+                JSONObject r = parse(v);
+                if (r != null) { cb.done(r.optInt("ok") == 1, r); return; }
+                if (n >= 32) { JSONObject t = new JSONObject(); try { t.put("e", "pas de réponse de Spotify"); } catch (Exception ignored) { } cb.done(false, t); return; }
+                pollOp(tok, n + 1, cb);
+            } });
+        } }, 250);
+    }
+
+    private void confirm(String title, String message, String yes, final Runnable action) {
+        android.app.AlertDialog d = new android.app.AlertDialog.Builder(activity).setTitle(title).setMessage(message)
+                .setPositiveButton(yes, new android.content.DialogInterface.OnClickListener() { @Override public void onClick(android.content.DialogInterface d, int w) { action.run(); } })
+                .setNegativeButton("Annuler", null).show();
+        d.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setTextColor(0xffe8736b); // shortcut: every caller removes something; a non-destructive confirm needs a flag
+    }
+
+    /** An item with no https picture shows its initial on a grey tile, as the search rows do. */
+    private TextView initialTile(String title, float radiusDp) {
+        String t0 = title.trim();
+        TextView tile = text(t0.isEmpty() ? "" : t0.substring(0, t0.offsetByCodePoints(0, 1)).toUpperCase(), 40, SUBDUED, true);
+        tile.setGravity(Gravity.CENTER);
+        tile.setBackground(round(0xff2a2a2a, radiusDp));
+        clip(tile, radiusDp);
+        return tile;
+    }
+
+    /** Adds the management rows a given item really supports to its open menu. */
+    private void addManageRows(final String title, final String href, final String kind) {
+        final String uri = uriOf(href);
+        if (uri.isEmpty()) return;
+        js(CAPS_JS, new ValueCallback<String>() { @Override public void onReceiveValue(String v) {
+            final JSONObject caps = parse(v);
+            android.util.Log.i("MelodixNativeUi", "caps " + v);
+            if (caps == null || !sheetShown()) return;
+            if ("titre".equals(kind) && caps.optBoolean("queueAdd")) {
+                sheetPanel.addView(sheetRow("queue", "Ajouter à la file d\u2019attente", new Runnable() { @Override public void run() {
+                    hideSheet(); toast("Ajout à la file…");
+                    engineOp("P.PlayerAPI.addToQueue([{uri:" + JSONObject.quote(uri) + "}])", new OpDone() { @Override public void done(boolean ok, JSONObject r) {
+                        toast(ok ? "Ajouté à la file d\u2019attente" : "Spotify a refusé : " + r.optString("e"));
+                    } });
+                } }));
+            }
+            if ("titre".equals(kind) && caps.optBoolean("plAdd") && !signedOut()) addToPlaylistRow(title, uri);
+            if (caps.optBoolean("libContains") && caps.optBoolean("libAdd") && caps.optBoolean("libRemove")) {
+                engineOp("P.LibraryAPI.contains(" + JSONObject.quote(uri) + ")", new OpDone() { @Override public void done(boolean ok, JSONObject r) {
+                    org.json.JSONArray a = r == null ? null : r.optJSONArray("v");
+                    if (!ok || a == null || a.length() != 1 || !sheetShown()) return; // the engine did not answer: no toggle is shown
+                    final boolean saved = a.optBoolean(0);
+                    String what = "artiste".equals(kind) ? (saved ? "Ne plus suivre" : "Suivre")
+                            : "titre".equals(kind) ? (saved ? "Retirer des titres aim\u00e9s" : "J\u2019aime")
+                            : (saved ? "Retirer de la biblioth\u00e8que" : "Ajouter \u00e0 la biblioth\u00e8que");
+                    sheetPanel.addView(sheetRow("heart", what, new Runnable() { @Override public void run() {
+                        hideSheet();
+                        final Runnable go = new Runnable() { @Override public void run() {
+                            toast("En cours…");
+                            engineOp("P.LibraryAPI." + (saved ? "remove" : "add") + "({uris:[" + JSONObject.quote(uri) + "]})", new OpDone() { @Override public void done(boolean ok2, JSONObject r2) {
+                                if (ok2) { toast(saved ? "Retiré" : "Ajouté"); libFetchedAt = 0; if (libraryPane.getVisibility() == View.VISIBLE && !detailOpen) loadLibrary(true); }
+                                else toast("Spotify a refusé : " + r2.optString("e"));
+                            } });
+                        } };
+                        if (saved) confirm(what, "« " + title + " » sera retiré de votre bibliothèque Spotify.", "Retirer", go); else go.run();
+                    } }));
+                } });
+            }
+        } });
+    }
+
+    /** "Ajouter à une playlist": the playlists of the user's library; Spotify says if one cannot take the track. */
+    private void addToPlaylistRow(final String title, final String trackUri) {
+        final JSONArray pls = filterLibraryItems(libItems, "/playlist/");
+        if (pls.length() == 0) return;
+        sheetPanel.addView(sheetRow("list", "Ajouter à une playlist", new Runnable() { @Override public void run() {
+            hideSheet();
+            final String[] names = new String[Math.min(pls.length(), 12)];
+            for (int i = 0; i < names.length; i++) names[i] = pls.optJSONObject(i).optString("t");
+            showChoiceSheet("Ajouter « " + title + " » à", names, -1, new IntAction() { @Override public void run(final int i) {
+                final String target = uriOf(pls.optJSONObject(i).optString("h"));
+                if (target.isEmpty()) return;
+                toast("Ajout à " + names[i] + "…");
+                engineOp("P.PlaylistAPI.add(" + JSONObject.quote(target) + ",[" + JSONObject.quote(trackUri) + "],{})", new OpDone() { @Override public void done(boolean ok, JSONObject r) {
+                    toast(ok ? "Ajouté à " + names[i] : "Spotify a refusé : " + r.optString("e"));
+                } });
+            } });
+        } }));
+    }
+
+    private void showSheet(final String title, String sub, String cover, final String href) {
+        final long t0 = android.os.SystemClock.uptimeMillis();
+        final String kind = kindOf(href);
+        final String link = shareLink(href);
+        clearBox(sheetPanel);
+        sheetPanel.setPadding(dp(16), dp(16), dp(16), dp(8) + navInset);
+        LinearLayout head = new LinearLayout(activity);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        ImageView art = new ImageView(activity);
+        art.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        art.setBackground(round(SURFACE, 4));
+        clip(art, "artiste".equals(kind) ? 28 : 4);
+        loadTitled(art, cover, 56, title);
+        head.addView(art, new LinearLayout.LayoutParams(dp(56), dp(56)));
+        LinearLayout col = new LinearLayout(activity);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(dp(12), 0, 0, 0);
+        col.addView(text(title, 16, TEXT, true));
+        String subline = (sub == null || sub.isEmpty()) ? kind : sub;
+        if (!subline.isEmpty()) col.addView(text(subline, 13, SUBDUED, false));
+        head.addView(col, new LinearLayout.LayoutParams(0, -2, 1f));
+        sheetPanel.addView(head, new LinearLayout.LayoutParams(-1, -2));
+        View divider = new View(activity);
+        divider.setBackgroundColor(0x33ffffff);
+        LinearLayout.LayoutParams dl = new LinearLayout.LayoutParams(-1, dp(1));
+        dl.topMargin = dp(12); dl.bottomMargin = dp(4);
+        sheetPanel.addView(divider, dl);
+        sheetPanel.addView(sheetRow("open", "Ouvrir", new Runnable() { @Override public void run() {
+            hideSheet();
+            if ("titre".equals(kind)) open(href); else openDetail(href);
+        } }));
+        if ("titre".equals(kind) || "album".equals(kind) || "playlist".equals(kind) || "artiste".equals(kind)) {
+            sheetPanel.addView(sheetRow("play", "Lire", new Runnable() { @Override public void run() {
+                hideSheet();
+                if ("titre".equals(kind)) playTrack(href, false); else { playAfterRenderHref = href; openDetail(href); }
+            } }));
+        }
+        sheetPanel.addView(sheetRow("link", "Copier le lien", new Runnable() { @Override public void run() {
+            hideSheet();
+            android.content.ClipboardManager cm = (android.content.ClipboardManager) activity.getSystemService(Context.CLIPBOARD_SERVICE);
+            if (cm != null) cm.setPrimaryClip(android.content.ClipData.newPlainText(title, link));
+            android.widget.Toast.makeText(activity, "Lien copi\u00e9", android.widget.Toast.LENGTH_SHORT).show();
+        } }));
+        sheetPanel.addView(sheetRow("share", "Partager", new Runnable() { @Override public void run() {
+            hideSheet();
+            Intent send = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, link).putExtra(Intent.EXTRA_SUBJECT, title);
+            activity.startActivity(Intent.createChooser(send, "Partager"));
+        } }));
+        addManageRows(title, href, kind);
+        sheetPanel.animate().cancel();
+        sheetScrim.animate().cancel();
+        sheetLayer.setVisibility(View.VISIBLE);
+        sheetScrim.setAlpha(0f);
+        sheetScrim.animate().alpha(1f).setDuration(150).start();
+        sheetPanel.setTranslationY(dp(400));
+        sheetPanel.animate().translationY(0f).setDuration(220).setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
+        panel("sheet", t0);
+    }
+
+    // ---------------------------------------------------------------- playing a track from a list
+    private int playToken;
+    private String playAfterRenderHref; // the page a "Lire" asked for before it was read: only that page plays when it renders
+    /** Spotify's track list renders only the rows on screen. Each call keeps the rows on screen (by aria-rowindex), scrolls the list
+     *  on by most of a screen, and says whether it reached the end. Nothing is invented: every row comes from the page. */
+    private static final String TRACK_SCROLL_JS = "(function(){var w=window;"
+            + "var rows=document.querySelectorAll('[data-testid=tracklist-row]');"
+            + "var sc=null;if(rows.length){var el=rows[0].parentElement;while(el&&el!==document.body){if(el.scrollHeight>el.clientHeight+20&&/(auto|scroll)/.test(getComputedStyle(el).overflowY)){sc=el;break;}el=el.parentElement;}}"
+            + "if(!sc)sc=document.scrollingElement||document.documentElement;"
+            + "if(w.__mlPath!==location.pathname||!w.__mlStarted){w.__mlPath=location.pathname;w.__mlStarted=1;w.__mlOrder=[];w.__mlMap={};sc.scrollTop=0;}"
+            + "rows=document.querySelectorAll('[data-testid=tracklist-row]');"
+            + "for(var i=0;i<rows.length;i++){var L=(rows[i].innerText||'').split('\\n').map(function(x){return x.trim()}).filter(function(x){return x&&x!=='E'&&!/^\\d+$/.test(x)&&!/^\\d+:\\d\\d$/.test(x)});"
+            + "if(!L.length)continue;var t=L[0],u=L[1]||'';var D=(rows[i].innerText||'').split('\\n').map(function(x){return x.trim()}).filter(function(x){return /^\\d+:\\d\\d$/.test(x)})[0]||'';var ri=rows[i].getAttribute('aria-rowindex');var key=ri?'r'+ri:t+'|'+u+'|'+D;"
+            + "if(!w.__mlMap[key]){var img=rows[i].querySelector('img');w.__mlMap[key]=1;w.__mlOrder.push({h:'',k:w.__mlOrder.length,t:t,s:u,i:img?img.src:''});}}"
+            + "var before=sc.scrollTop;sc.scrollTop=before+Math.max(200,Math.floor(sc.clientHeight*0.8));"
+            + "var moved=sc.scrollTop>before;var bottom=sc.scrollTop+sc.clientHeight>=sc.scrollHeight-4;"
+            + "var tot=0;var hs=document.querySelectorAll('main span,main div,main p');for(var j=0;j<hs.length&&!tot;j++){var e=hs[j],tx=(e.textContent||'').trim();if(tx.length>60||e.closest('[data-testid=tracklist-row]'))continue;"
+            + "var m=/^(\\d[\\d\\s.,]*)\\s*(titres?|songs?|morceaux)\\b/i.exec(tx);if(m)tot=parseInt(m[1].replace(/\\D/g,''),10)||0;}"
+            + "return JSON.stringify({n:w.__mlOrder.length,total:tot,bottom:bottom,moved:moved,items:w.__mlOrder,rowsOn:rows.length,sc:(sc.tagName||'')+'.'+String(sc.className||'').slice(0,40),st:Math.round(sc.scrollTop),sh:sc.scrollHeight,ch:sc.clientHeight});})()";
+
+    private static final String ROW_PLAY_JS = "(function(h){var a=document.querySelector('main a[href^=\"'+h+'\"]');if(!a)return 'norow';"
+            + "var r=a.closest('[data-testid=tracklist-row]')||a.closest('[role=row]');if(!r)return 'norow';"
+            + "r.dispatchEvent(new MouseEvent('dblclick',{bubbles:true,cancelable:true,view:window}));return 'ok';})(__H__)";
+    private static final String TRACK_PAGE_PLAY_JS = "(function(h){if(location.pathname!==h)return 'wrongpage';"
+            + "var b=document.querySelector('[data-testid=play-button]');if(b){b.click();return 'ok';}return 'no-play-button';})(__H__)";
+
+    /** Tapping a track plays it through Spotify's own page (same engine as every play button); the list stays on screen. */
+    /** Scrolls a playlist's track list and shows its rows as they appear, until the end of the list (or a bounded number of steps). */
+    private void collectTracks(final int tok, final String href, final int tries, final int lastN, final int still, final int idle) {
+        if (tok != libToken || !detailOpen) return;
+        js(TRACK_SCROLL_JS, new ValueCallback<String>() { @Override public void onReceiveValue(String v) {
+            if (tok != libToken || !detailOpen) return;
+            JSONObject c = parse(v);
+            JSONObject base = detailCache.get(href);
+            if (c == null || base == null) {
+                if (tries < 120) main.postDelayed(new Runnable() { @Override public void run() { collectTracks(tok, href, tries + 1, lastN, still, idle); } }, 400);
+                return;
+            }
+            JSONArray items = c.optJSONArray("items");
+            int n = c.optInt("n", 0);
+            if (items != null && n > 0 && n != lastN) renderDetail(base, items);
+            int nextStill = c.optBoolean("moved") ? 0 : still + 1;
+            int nextIdle = n == lastN ? idle + 1 : 0; // steps since the last new title
+            int total = c.optInt("total", 0); // the count the playlist header announces, 0 when not shown
+            boolean complete = total <= 0 || n >= total;
+            boolean atEnd = c.optBoolean("bottom") && nextStill >= 3 && nextIdle >= (total > 0 ? 6 : 60) && complete; // the bottom, no new title while it loaded (~24 s when no count is announced), and every announced title read
+            boolean stuck = (nextStill >= 15 && total > 0 && complete && nextIdle >= 6) || nextIdle >= 120; // the list does not move once the announced count is read, or no new title for ~48 s
+            if (atEnd || stuck) {
+                diag(diagScreenOf(href), "ok", n, "page Spotify " + href.split("\\?")[0] + " (WebView)", "",
+                        (atEnd ? "liste lue jusqu’au bout : " + n + " titres (toute la liste parcourue)"
+                              : "lecture arrêtée (" + n + " titres lus" + (total > 0 ? " sur " + total + " annoncés" : "") + ") : la page ne charge plus de nouveaux titres")
+                        + " · diag: lignes à l’écran " + c.optInt("rowsOn") + ", conteneur " + c.optString("sc")
+                        + ", défilement " + c.optInt("st") + "/" + c.optInt("sh") + " (affiché " + c.optInt("ch") + ")", "");
+                return;
+            }
+            main.postDelayed(new Runnable() { @Override public void run() { collectTracks(tok, href, tries + 1, n, nextStill, nextIdle); } }, 400);
+        } });
+    }
+
+    /** A track row with no link (Spotify's current markup): play the page's own row with the same title and artist. */
+    private void playRowByTitle(final String title, final String artist) {
+        js("(function(t,u){var rows=document.querySelectorAll('[data-testid=tracklist-row]');"
+            + "for(var i=0;i<rows.length;i++){var L=(rows[i].innerText||'').split('\\n').map(function(x){return x.trim()}).filter(function(x){return x&&x!=='E'&&!/^\\d+$/.test(x)&&!/^\\d+:\\d\\d$/.test(x)});"
+            + "if(L[0]===t&&(L[1]||'')===u){rows[i].dispatchEvent(new MouseEvent('dblclick',{bubbles:true,cancelable:true,view:window}));return 'ok';}}"
+            + "return 'norow';})(" + JSONObject.quote(title) + "," + JSONObject.quote(artist) + ")", new ValueCallback<String>() { @Override public void onReceiveValue(String v) {
+            if (v == null || !v.contains("\"ok\"")) toast("Titre introuvable sur la page : faites défiler la playlist puis réessayez");
+        } });
+    }
+
+    private void playTrack(final String href, boolean inDetail) {
+        final int tok = ++playToken;
+        final String h = href.split("\\?")[0];
+        if (inDetail) {
+            js(ROW_PLAY_JS.replace("__H__", JSONObject.quote(h)), new ValueCallback<String>() { @Override public void onReceiveValue(String v) {
+                if (tok != playToken) return;
+                if (v == null || !v.contains("\"ok\"")) { navigate(h); clickPlay(tok, h, 0); }
+            } });
+        } else { navigate(h); clickPlay(tok, h, 0); }
+    }
+
+    private void clickPlay(final int tok, final String h, final int n) {
+        js(TRACK_PAGE_PLAY_JS.replace("__H__", JSONObject.quote(h)), new ValueCallback<String>() { @Override public void onReceiveValue(String v) {
+            if (tok != playToken) return;
+            if (v != null && v.contains("\"ok\"")) {
+                // The hidden page is now the track's: bring back the page the open list was read from.
+                if (detailOpen && detailHref != null && !detailHref.isEmpty()) main.postDelayed(new Runnable() { @Override public void run() { if (tok == playToken) navigate(detailHref); } }, 900);
+                return;
+            }
+            if (n < 40) main.postDelayed(new Runnable() { @Override public void run() { clickPlay(tok, h, n + 1); } }, 250);
+        } });
+    }
+
+    private void skeleton(LinearLayout box) {
+        clearBox(box);
+        for (int i = 0; i < 7; i++) {
+            LinearLayout row = new LinearLayout(activity);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(0, dp(8), 0, dp(8));
+            View art = new View(activity);
+            art.setBackground(round(0xff2a2a2a, 4));
+            row.addView(art, new LinearLayout.LayoutParams(dp(56), dp(56)));
+            LinearLayout col = new LinearLayout(activity);
+            col.setOrientation(LinearLayout.VERTICAL);
+            View l1 = new View(activity), l2 = new View(activity);
+            l1.setBackground(round(0xff2a2a2a, 4));
+            l2.setBackground(round(0xff242424, 4));
+            col.addView(l1, new LinearLayout.LayoutParams(dp(180 - i * 9), dp(12)));
+            LinearLayout.LayoutParams p2 = new LinearLayout.LayoutParams(dp(110), dp(10));
+            p2.topMargin = dp(8);
+            col.addView(l2, p2);
+            LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(-2, -2);
+            cp.leftMargin = dp(12);
+            row.addView(col, cp);
+            android.view.animation.AlphaAnimation pulse = new android.view.animation.AlphaAnimation(1f, 0.4f);
+            pulse.setDuration(700);
+            pulse.setRepeatMode(android.view.animation.Animation.REVERSE);
+            pulse.setRepeatCount(android.view.animation.Animation.INFINITE);
+            row.startAnimation(pulse);
+            box.addView(row, new LinearLayout.LayoutParams(-1, -2));
+        }
+    }
+
+    private void restoreCache() {
+        try {
+            String lib = uiCache().getString("library", null);
+            if (lib != null) libItems = new JSONArray(lib);
+            String rc = uiCache().getString("recent", null);
+            if (rc != null) recents = new JSONArray(rc);
+            String sc = uiCache().getString("sres", null);
+            if (sc != null) searchCache = new JSONObject(sc);
+            String det = uiCache().getString("details", null);
+            if (det != null) {
+                JSONObject all = new JSONObject(det);
+                java.util.Iterator<String> it = all.keys();
+                while (it.hasNext()) { String k = it.next(); detailCache.put(k, all.getJSONObject(k)); }
+            }
+        } catch (Exception e) { android.util.Log.w("MelodixNativeUi", "cache unreadable, ignored", e); }
+    }
+
+    private void saveDetails() {
+        // The cache is in access order: the last entries are the most recent pages. Keep those 30 (a copy of the entries, so reading
+        // them does not change the order).
+        java.util.List<java.util.Map.Entry<String, JSONObject>> entries = new java.util.ArrayList<java.util.Map.Entry<String, JSONObject>>(detailCache.entrySet());
+        JSONObject all = new JSONObject();
+        for (int i = Math.max(0, entries.size() - 30); i < entries.size(); i++) {
+            try { all.put(entries.get(i).getKey(), entries.get(i).getValue()); } catch (Exception ignored) { }
+        }
+        saveCache("details", all.toString());
+    }
+
+    private void styleChips() {
+        for (int i = 0; i < libraryChips.getChildCount(); i++) {
+            TextView c = (TextView) libraryChips.getChildAt(i);
+            boolean on = startsWithAny((String) c.getTag(), libFilter);
+            c.setBackground(round(on ? GREEN : 0xff2a2a2a, 16));
+            c.setTextColor(on ? 0xff000000 : TEXT);
+        }
+    }
+
+    /** The library rows whose Spotify link starts with the prefix ("/album/"...); every row for an empty prefix. */
+    static boolean startsWithAny(String h, String prefixes) {
+        for (String p : prefixes.split(",")) if (!p.isEmpty() && h.startsWith(p)) return true;
+        return false;
+    }
+
+    /** The kinds filter with one kind switched on or off (several can be on together, e.g. "/playlist/,/album/"). */
+    static String toggleKind(String filter, String kind) {
+        StringBuilder b = new StringBuilder();
+        boolean had = false;
+        for (String p : filter.split(",")) {
+            if (p.isEmpty()) continue;
+            if (p.equals(kind)) { had = true; continue; }
+            if (b.length() > 0) b.append(',');
+            b.append(p);
+        }
+        if (!had) { if (b.length() > 0) b.append(','); b.append(kind); }
+        return b.toString();
+    }
+
+    static JSONArray filterLibraryItems(JSONArray items, String prefix) {
+        JSONArray out = new JSONArray();
+        for (int i = 0; items != null && i < items.length(); i++) {
+            JSONObject r = items.optJSONObject(i);
+            if (r != null && (prefix.isEmpty() || startsWithAny(r.optString("h"), prefix))) out.put(r);
+        }
+        return out;
+    }
+
+    private static String norm(String x) {
+        return java.text.Normalizer.normalize(x == null ? "" : x, java.text.Normalizer.Form.NFD).replaceAll("\\p{M}", "").toLowerCase(java.util.Locale.ROOT).trim();
+    }
+
+    /** Library rows whose title or creator contains the query (accents and case ignored); all of them for an empty query. */
+    static JSONArray searchLibraryItems(JSONArray items, String q) {
+        String n = norm(q);
+        if (n.isEmpty()) return items;
+        JSONArray out = new JSONArray();
+        for (int i = 0; items != null && i < items.length(); i++) {
+            JSONObject r = items.optJSONObject(i);
+            if (r != null && (norm(r.optString("t")).contains(n) || norm(r.optString("s")).contains(n))) out.put(r);
+        }
+        return out;
+    }
+
+    /** The picture of an artist page: the page's own og:image when its description shows it belongs to this page, else the card's picture. */
+    static String artistImage(JSONObject o, JSONObject hint) {
+        String name = o.optString("name"), desc = o.optString("desc"), og = o.optString("ogimg");
+        if (!og.isEmpty() && !name.isEmpty() && norm(desc).contains(norm(name))) return og;
+        String img = o.optString("provisional").equals("true") ? o.optString("image") : "";
+        if (!img.isEmpty()) return img;
+        return hint == null ? "" : hint.optString("image");
+    }
+
+    /** The subtitle with the item's kind added, unless the subtitle already says it ("Playlist · Alice" + Playlist stays as it is). */
+    static String subtitleWithKind(String sub, String kind) {
+        if (kind == null || kind.isEmpty()) return sub;
+        if (sub == null || sub.isEmpty()) return kind;
+        for (String part : sub.split("\u00b7")) if (norm(part).equals(norm(kind))) return sub;
+        return sub + " \u00b7 " + kind;
+    }
+
+    /** The creator in a library subtitle such as "Playlist · Alice" or "Album · Bob": what follows the last "·" (the whole text when none). */
+    static String creatorOf(String sub) {
+        if (sub == null) return "";
+        int i = sub.lastIndexOf('\u00b7');
+        return (i < 0 ? sub : sub.substring(i + 1)).trim();
+    }
+
+    /** "recent" keeps Spotify's own order; "alpha" sorts by title; "creator" by the subtitle (creator, artist) then title. */
+    static JSONArray sortLibraryItems(JSONArray items, final String mode) {
+        if (items == null || "recent".equals(mode) || items.length() < 2) return items;
+        java.util.ArrayList<JSONObject> l = new java.util.ArrayList<JSONObject>();
+        for (int i = 0; i < items.length(); i++) { JSONObject r = items.optJSONObject(i); if (r != null) l.add(r); }
+        java.util.Collections.sort(l, new java.util.Comparator<JSONObject>() {
+            @Override public int compare(JSONObject a, JSONObject b) {
+                int c = "creator".equals(mode) ? norm(creatorOf(a.optString("s"))).compareTo(norm(creatorOf(b.optString("s")))) : 0;
+                return c != 0 ? c : norm(a.optString("t")).compareTo(norm(b.optString("t")));
+            }
+        });
+        JSONArray out = new JSONArray();
+        for (JSONObject r : l) out.put(r);
+        return out;
+    }
+
+    /** True when Spotify's home shows its login button and no signed-in widget (the account is not connected). */
+    private boolean signedOut() {
+        JSONObject d = parse(lastHome);
+        return d != null && !d.optBoolean("user") && d.optBoolean("login");
+    }
+
+    private void probeCreate() {
+        if (newPlaylistChip == null || android.os.SystemClock.uptimeMillis() - capsProbedAt < 30000) return;
+        capsProbedAt = android.os.SystemClock.uptimeMillis();
+        js(CAPS_JS, new ValueCallback<String>() { @Override public void onReceiveValue(String v) {
+            JSONObject c = parse(v);
+            newPlaylistChip.setVisibility(c != null && c.optBoolean("plCreate") && !signedOut() ? View.VISIBLE : View.GONE);
+        } });
+    }
+
+    private void createPlaylistDialog() {
+        final EditText name = new EditText(activity);
+        name.setSingleLine(true);
+        name.setHint("Nom de la playlist");
+        new android.app.AlertDialog.Builder(activity).setTitle("Nouvelle playlist").setView(name)
+                .setPositiveButton("Créer", new android.content.DialogInterface.OnClickListener() { @Override public void onClick(android.content.DialogInterface d, int w) {
+                    final String n = name.getText().toString().trim();
+                    if (n.isEmpty()) { toast("Donnez un nom à la playlist"); return; }
+                    toast("Création…");
+                    engineOp("P.RootlistAPI.createPlaylist(" + JSONObject.quote(n) + ")", new OpDone() { @Override public void done(boolean ok, JSONObject r) {
+                        if (ok) { toast("Playlist « " + n + " » créée"); loadLibrary(true); }
+                        else toast("Spotify a refusé : " + r.optString("e"));
+                    } });
+                } }).setNegativeButton("Annuler", null).show();
+    }
+
+    private void renderLibrary() {
+        diag("Titres likés", libItems != null && !signedOut() ? "ok" : "vide", libItems != null && !signedOut() ? 1 : 0, "entrée locale ajoutée à la bibliothèque lue", "",
+                signedOut() ? "compte non connecté : entrée absente (volontaire)" : libItems == null ? "bibliothèque non encore lue" : "", "");
+        probeCreate();
+        styleChips();
+        if (sortChip != null) sortChip.setText("Tri : " + ("alpha".equals(libSort) ? "A-Z" : "creator".equals(libSort) ? "Créateur" : "Récent")); // also while nothing is loaded
+        if (libItems == null) return;
+        JSONArray shown = sortLibraryItems(searchLibraryItems(filterLibraryItems(libItems, libFilter), libQuery), libSort);
+        if (sortChip != null) sortChip.setText("Tri : " + ("alpha".equals(libSort) ? "A-Z" : "creator".equals(libSort) ? "Créateur" : "Récent"));
+        if (libFilter.isEmpty() && libQuery.trim().isEmpty() && libItems.length() > 0 && !signedOut() && "recent".equals(libSort)) {
+            // Favourites first: Spotify's own "Liked Songs" page, read like any playlist page.
+            try {
+                JSONArray withLiked = new JSONArray().put(new JSONObject().put("t", "Titres likés").put("s", "Playlist · vos favoris").put("h", "/collection/tracks").put("i", ""));
+                for (int i = 0; i < shown.length(); i++) if (!"/collection/tracks".equals(shown.optJSONObject(i).optString("h"))) withLiked.put(shown.optJSONObject(i));
+                shown = withLiked;
+            } catch (Exception ignored) { }
+        }
+        if (libGrid) renderGrid(libraryRows, shown); else renderRows(libraryRows, shown);
+        shown("library");
+        libraryStatus.setText(shown.length() == 0 ? (libQuery.trim().isEmpty() ? "Aucun élément de ce type dans votre bibliothèque." : "Aucun résultat pour « " + libQuery.trim() + " » dans votre bibliothèque.") : "");
+    }
+
+    private long libFetchedAt;
+
+    private void loadLibrary() { loadLibrary(false); }
+
+    /** force=false: a list read less than 45 s ago is only shown again, no new navigation of Spotify's page. */
+    private void loadLibrary(boolean force) {
+        android.util.Log.i("MelodixNativeUi", "loadLibrary resets detailOpen");
+        detailOpen = false;
+        final int tok = ++libToken;
+        clearBox(libraryRows);
+        libraryChips.setVisibility(View.VISIBLE);
+        if (libraryTools != null) libraryTools.setVisibility(View.VISIBLE);
+        libraryHead.setVisibility(View.VISIBLE);
+        rest(libraryPane);
+        libraryPane.setBackgroundColor(BG);
+        libraryStatus.setText("");
+        openedAt = android.os.SystemClock.uptimeMillis();
+        if (libItems != null) renderLibrary();
+        else if (signedOut()) {
+            libraryStatus.setText("Connectez-vous \u00e0 Spotify pour voir votre biblioth\u00e8que.");
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+            lp.topMargin = dp(8); // the pane already pads its sides: the button lines up with the text above it
+            libraryRows.addView(loginButton(), lp);
+        }
+        else skeleton(libraryRows);
+        boolean fresh = !force && libItems != null && android.os.SystemClock.uptimeMillis() - libFetchedAt < 45000;
+        if (!fresh) { diagStart("Bibliothèque"); navigate("/collection"); pollLibrary(tok, 0); }
+    }
+
+    private void pollLibrary(final int tok, final int n) {
+        js(LIBRARY_JS, new ValueCallback<String>() {
+            @Override public void onReceiveValue(String v) {
+                if (tok != libToken) return;
+                JSONObject o = parse(v);
+                JSONArray a = o == null ? null : o.optJSONArray("items");
+                if (a != null && (a.length() > 0 || (o != null && o.optBoolean("lib")))) { libFetchedAt = android.os.SystemClock.uptimeMillis();
+                    diag("Bibliothèque", "ok", a.length(), "page Spotify /collection (WebView)", "", "", String.valueOf(v));
+                    if (libItems == null || !a.toString().equals(libItems.toString())) { libItems = a; saveCache("library", a.toString()); renderLibrary(); } return; }
+                if (n >= 64 && (a == null || a.length() == 0)) diag("Bibliothèque", "erreur", 0, "page Spotify /collection (WebView)",
+                        "aucune ligne lue après 64 essais", signedOut() ? "compte non connecté : pas de bibliothèque" : "page non chargée ou structure changée", String.valueOf(v));
+                if (n < 64) main.postDelayed(new Runnable() { @Override public void run() { pollLibrary(tok, n + 1); } }, 250);
+                else if (libItems == null && !signedOut()) libraryStatus.setText("Votre biblioth\u00e8que est vide ou n\u2019est pas encore charg\u00e9e. Connectez-vous \u00e0 Spotify (\u00ab Se connecter \u00bb sur l\u2019accueil), puis actualisez.");
+            }
+        });
+    }
+
+    // Playlist / album detail, native: Spotify's own page is loaded in the hidden WebView and its real tracks are read.
+    private boolean handleBack() {
+        android.util.Log.i("MelodixNativeUi", "handleBack detailOpen=" + detailOpen);
+        if (sheetShown()) { hideSheet(); return true; }
+        if (fullPane.getVisibility() == View.VISIBLE) { showFull(false); return true; }
+        if (settingsScroll.getVisibility() == View.VISIBLE) { settingsBack(); return true; }
+        if (detailOpen) {
+            detailOpen = false;
+            playAfterRenderHref = null; // a play asked before the page was read does not follow the user to another screen
+            if (detailFromSearch) { // back to the results the user came from
+                detailFromSearch = false;
+                exit(libraryPane, new Runnable() { @Override public void run() { libraryPane.setVisibility(View.GONE); rest(libraryPane); } });
+                searchPane.setVisibility(View.VISIBLE);
+                enter(searchPane, 0f);
+            } else if (detailFromHome) { // back to the home page the user came from
+                detailFromHome = false;
+                exit(libraryPane, new Runnable() { @Override public void run() { libraryPane.setVisibility(View.GONE); rest(libraryPane); } });
+                pageArea.setVisibility(View.VISIBLE);
+                enter(pageArea, 0f);
+            } else { loadLibrary(); enter(libraryPane, 0f); } // the list fades back in, as the other returns do
+            return true;
+        }
+        if (!TAB_HOME.equals(tab)) { selectTab(TAB_HOME); return true; }
+        return false;
+    }
+
+    private void openDetail(final String href) {
+        root.requestFocus(); // the Android back key reaches the native layer only while it holds the focus
+        // A search leaves the soft keyboard open: close it, so the first Back goes to the detail instead of the keyboard.
+        InputMethodManager imm = (InputMethodManager) activity.getSystemService(Context.INPUT_METHOD_SERVICE);
+        if (imm != null) imm.hideSoftInputFromWindow(root.getWindowToken(), 0);
+        if (!detailOpen) { // the origin is the page the user left: a detail opened from a detail keeps it
+            detailFromSearch = TAB_SEARCH.equals(tab) && searchPane.getVisibility() == View.VISIBLE;
+            detailFromHome = TAB_HOME.equals(tab) && pageArea.getVisibility() == View.VISIBLE;
+        }
+        if (!href.equals(playAfterRenderHref)) playAfterRenderHref = null; // another page: a pending play does not follow it
+        detailOpen = true;
+        android.util.Log.i("MelodixNativeUi", "openDetail set true href=" + href);
+        detailHref = href;
+        String dscreen = diagScreenOf(href);
+        if (!dscreen.isEmpty()) { diagStart(dscreen); diagHrefs.put(dscreen, href); diag(dscreen, "en cours", 0, "page Spotify " + href.split("\\?")[0] + " (WebView)", "", "chargement en cours : 0 s", ""); }
+        setWebPrerender(true);
+        js("window.__mlStarted=0", null);
+        pageArea.setVisibility(View.GONE);
+        // The detail is shown in the library pane; from the search, it covers the results.
+        searchPane.setVisibility(View.GONE);
+        libraryPane.setVisibility(View.VISIBLE);
+        enter(libraryPane, dp(40));
+        if (libraryTools != null) libraryTools.setVisibility(View.GONE);
+        libraryChips.setVisibility(View.GONE); // the filters and the list's title belong to the list, not to an album or playlist page
+        libraryHead.setVisibility(View.GONE);
+        final int tok = ++libToken;
+        clearBox(libraryRows);
+        libraryStatus.setText("");
+        openedAt = android.os.SystemClock.uptimeMillis();
+        waitNoteShown = false;
+        JSONObject cached = detailCache.get(href);
+        JSONObject hint = hints.get(href);
+        if (cached != null) renderDetail(cached, cached.optJSONArray("items"));
+        else if (hint != null) { // the page's own header at once (from the card), its tracks follow
+            renderDetail(hint, new JSONArray());
+            android.util.Log.i("MelodixNativeUi", "detail provisional ms=" + (android.os.SystemClock.uptimeMillis() - openedAt) + " href=" + href);
+        }
+        else skeleton(libraryRows);
+        // The page shown before this one is not this detail: remember its content, and reject it while the URL already changed
+        // but the content did not (JS calls run in order: this read happens before the navigation).
+        detailStaleReady = false;
+        js(DETAIL_JS, new ValueCallback<String>() { @Override public void onReceiveValue(String v) {
+            if (tok != libToken) return;
+            detailStaleKey = fingerprint(parse(v));
+            detailStaleReady = true;
+        } });
+        navigate(href);
+        main.postDelayed(new Runnable() { @Override public void run() { pollDetail(tok, href, 0); } }, 300);
+    }
+
+    /** Polls of a detail page: 250 ms each, so 720 is about 3 minutes of waiting for Spotify's own answer. */
+    static final int DETAIL_TRIES = 720;
+
+    private void pollDetail(final int tok, final String href, final int n) {
+        js(DETAIL_JS, new ValueCallback<String>() {
+            @Override public void onReceiveValue(String v) {
+                if (tok != libToken) return;
+                JSONObject o = parse(v);
+                JSONArray a = o == null ? null : o.optJSONArray("items");
+                if (o != null && !href.split("\\?")[0].equals(o.optString("path"))) a = null; // still the previous page
+                if (!detailStaleReady) {
+                    if (n < DETAIL_TRIES) { main.postDelayed(new Runnable() { @Override public void run() { pollDetail(tok, href, n + 1); } }, 100); return; }
+                    detailStaleReady = true; // the reference read never answered: go on without the stale check, and let the budget decide
+                }
+                if (a != null && fingerprint(o).equals(detailStaleKey)) a = null; // the URL changed, the content did not yet
+                if (a != null && a.length() > 0) {
+                    diag(diagScreenOf(href), "ok", a.length(), "page Spotify " + href.split("\\?")[0] + " (WebView)", "", "", String.valueOf(v));
+                    JSONObject before = detailCache.put(href, o);
+                    if (before == null || !before.toString().equals(o.toString())) saveDetails();
+                    // Shown from the cache already and unchanged: no second render (no flicker).
+                    if (before == null || !before.toString().equals(o.toString()) || libraryRows.getChildCount() == 0) renderDetail(o, a);
+                    if ((href.startsWith("/playlist/") || href.startsWith("/album/") || href.startsWith("/queue")) || (a.optJSONObject(0) != null && a.optJSONObject(0).optString("h").isEmpty()))
+                        main.postDelayed(new Runnable() { @Override public void run() { collectTracks(tok, href, 0, -1, 0, 0); } }, 500);
+                    setWebPrerender(false); // the rows are shown: the page does not need its layout any more
+                    if (href.equals(playAfterRenderHref)) {
+                        playAfterRenderHref = null;
+                        js("(function(){var b=document.querySelector('[data-testid=play-button]');if(b){b.click();return 'ok';}return 'no-play-button';})()", null);
+                    }
+                    return;
+                }
+                // Spotify can take minutes to render a playlist on a slow network: keep reading (rows show as soon as they exist),
+                // and say how long it has been waiting, instead of giving up after about 16 s.
+                if (n % 8 == 0 && (a == null || a.length() == 0) && detailOpen) libraryStatus.setText("Chargement de la page Spotify… " + (n / 4) + " s");
+                if (n % 4 == 0 && (a == null || a.length() == 0) && !diagScreenOf(href).isEmpty())
+                    diag(diagScreenOf(href), "en cours", 0, "page Spotify " + href.split("\\?")[0] + " (WebView)", "", "chargement en cours : " + (n / 4) + " s", String.valueOf(v));
+                if (n >= DETAIL_TRIES && (a == null || a.length() == 0)) diag(diagScreenOf(href), "erreur", 0, "page Spotify " + href.split("\\?")[0] + " (WebView)",
+                        "aucun titre lu après " + (DETAIL_TRIES / 4) + " s", signedOut() ? "compte non connecté : Spotify ne livre les titres de cette page qu’après connexion (bouton Se connecter)" : "la page n'a pas livré de titres : réseau, session ou page différente", String.valueOf(v));
+                if (n >= DETAIL_TRIES && (a == null || a.length() == 0)) setWebPrerender(false);
+                // About 15 s with no rows: say what is happening; the read goes on for minutes (DETAIL_TRIES) and replaces this when rows arrive.
+                if (!waitNoteShown && android.os.SystemClock.uptimeMillis() - openedAt >= 15000 && (a == null || a.length() == 0) && detailOpen && (libraryRows.getChildCount() == 0 || !detailCache.containsKey(href))) {
+                    waitNoteShown = true;
+                    detailNote(href, "Contenu non lu depuis Spotify pour l\u2019instant : lecture en cours." + (signedOut() ? " Connectez-vous pour voir les titres." : ""), false);
+                }
+                if (n < DETAIL_TRIES) main.postDelayed(new Runnable() { @Override public void run() { pollDetail(tok, href, n + 1); } }, 250);
+                else if (libraryRows.getChildCount() == 0 || !detailCache.containsKey(href)) {
+                    libraryStatus.setText(signedOut() ? "Connectez-vous à Spotify pour voir les titres de cette page." : "Contenu non lu depuis Spotify (d\u00e9lai d\u00e9pass\u00e9).");
+                    // no placeholder rows pulsing for ever: a clear state and a way to try again
+                    if (detailOpen) detailNote(href, signedOut() ? "Connectez-vous à Spotify pour voir les titres de cette page." : "Contenu non lu depuis Spotify (d\u00e9lai d\u00e9pass\u00e9).", true);
+                }
+            }
+        });
+    }
+
+    /** Shows a state in the open detail page: in its track box when the page has one, else in the list itself (no stale box). */
+    private void detailNote(final String href, String msg, boolean retry) {
+        LinearLayout box = detailTrackBox;
+        if (box == null || box.getParent() != libraryRows) {
+            clearBox(libraryRows);
+            box = new LinearLayout(activity);
+            box.setOrientation(LinearLayout.VERTICAL);
+            libraryRows.addView(box, new LinearLayout.LayoutParams(-1, -2));
+            detailTrackBox = box;
+        }
+        clearBox(box);
+        box.addView(empty(msg));
+        if (!retry) return;
+        TextView again = text("R\u00e9essayer", 14, 0xff000000, true);
+        again.setGravity(Gravity.CENTER);
+        again.setBackground(round(TEXT, 20));
+        again.setPadding(dp(24), dp(10), dp(24), dp(10));
+        again.setContentDescription("R\u00e9essayer la lecture de la page");
+        again.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View x) { openDetail(href); } });
+        LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(-2, -2);
+        rl.topMargin = dp(16);
+        box.addView(again, rl);
+    }
+
+    private String detailStaleKey = "";
+    private boolean detailStaleReady;
+    private long openedAt;
+    private boolean waitNoteShown; // the "lecture en cours" note after 15 s, once per opened page
+    private long attachAt;
+    /** "full" or "mini" when the app was started by the layout check (intent extra melodix_layout_check), else empty. */
+    private String layoutCheck = "";
+    private boolean homeStallTest; // test-only: see attach
+    private boolean homeLoaded, homeNoticeShown; // the home has sections; the stalled notice is already in
+    private int homeRender; // counts home renders: a reminder from an earlier render does nothing
+    private boolean webPrerender;  // while a detail page loads: the Spotify page stays laid out, hidden under the native layer
+    private boolean homeLiveLogged;
+
+    /** Logs the time from t0 to the next frame drawn after a panel was opened (what the user perceives of the opening itself). */
+    private void panel(final String name, final long t0) {
+        final android.view.ViewTreeObserver vto = root.getViewTreeObserver();
+        vto.addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener() {
+            @Override public boolean onPreDraw() {
+                if (vto.isAlive()) vto.removeOnPreDrawListener(this);
+                android.util.Log.i("MelodixNativeUi", "panel " + name + " ms=" + (android.os.SystemClock.uptimeMillis() - t0));
+                return true;
+            }
+        });
+    }
+    // ---------------------------------------------------------------- Diagnostic (temporary, read-only): what each screen really received, from where, how long, and why it may be empty.
+    static final String[] DIAG_SCREENS = { "Accueil", "Recherche", "Bibliothèque", "Titres likés", "Playlist", "Album", "Artiste", "File d’attente" };
+    private final java.util.HashMap<String, JSONObject> diagRecords = new java.util.HashMap<String, JSONObject>();
+    private final java.util.HashMap<String, Long> diagStarts = new java.util.HashMap<String, Long>();
+    private final java.util.HashMap<String, String> diagHrefs = new java.util.HashMap<String, String>();
+    private boolean diagDetails;
+
+    private void diagStart(String screen) { diagStarts.put(screen, android.os.SystemClock.uptimeMillis()); }
+
+    /** One record per screen, overwritten by each attempt: state ok / vide / erreur, count, source, duration, error, reason, raw excerpt. */
+    private void diag(String screen, String state, int count, String source, String error, String reason, String raw) {
+        if (screen == null || screen.isEmpty()) return;
+        Long t0 = diagStarts.get(screen);
+        try {
+            diagRecords.put(screen, new JSONObject().put("state", state).put("count", count).put("source", source)
+                    .put("ms", t0 == null ? -1L : android.os.SystemClock.uptimeMillis() - t0).put("error", error).put("reason", reason)
+                    .put("raw", raw.length() > 4000 ? raw.substring(0, 4000) : raw).put("at", System.currentTimeMillis()));
+        } catch (Exception ignored) { }
+    }
+
+    /** The diagnostic screen a page belongs to, from its Spotify link; empty when the link is not one of the watched pages. */
+    static String diagScreenOf(String href) {
+        String h = href == null ? "" : href.split("\\?")[0];
+        return h.startsWith("/playlist/") ? "Playlist" : h.startsWith("/album/") ? "Album" : h.startsWith("/artist/") ? "Artiste"
+                : h.startsWith("/queue") ? "File d’attente" : "";
+    }
+
+    private void shown(String what) { android.util.Log.i("MelodixNativeUi", "shown " + what + " ms=" + (android.os.SystemClock.uptimeMillis() - openedAt)); }
+
+    /** What a card already tells about the page it opens (title, subtitle, cover): shown at once while the page itself is read. */
+    private final java.util.HashMap<String, JSONObject> hints = new java.util.HashMap<String, JSONObject>();
+    private LinearLayout detailTrackBox;
+    private void rememberHint(String href, String title, String sub, String cover) {
+        if (href == null || !href.matches("/(album|artist|playlist)/.*") || title == null || title.isEmpty() || hints.size() > 400) return;
+        try { hints.put(href, new JSONObject().put("name", title).put("sub", sub == null ? "" : sub).put("image", cover == null ? "" : cover).put("provisional", true)); } catch (Exception ignored) { }
+    }
+
+    /** Pages read so far, newest used last; at most 40 are kept (memory and the saved copy stay bounded). */
+    private final java.util.LinkedHashMap<String, JSONObject> detailCache = new java.util.LinkedHashMap<String, JSONObject>(16, 0.75f, true) {
+        @Override protected boolean removeEldestEntry(java.util.Map.Entry<String, JSONObject> eldest) { return size() > 40; }
+    };
+
+    private void renderDetail(JSONObject o, JSONArray a) {
+        int withCover = 0;
+        for (int k = 0; k < a.length(); k++) { JSONObject r = a.optJSONObject(k); if (r != null && !r.optString("i").isEmpty()) withCover++; }
+        android.util.Log.i("MelodixNativeUi", "detail covers rows=" + a.length() + " withCover=" + withCover + " href=" + detailHref);
+        {
+            {
+                {
+                    clearBox(libraryRows);
+                    if (detailHref != null && detailHref.startsWith("/artist/")) {
+                        // Same left edge as the rows below: libraryRows already has the page margin, so the heading adds no horizontal inset.
+                        TextView popular = text("Titres populaires", 20, TEXT, true);
+                        popular.setPadding(0, dp(12), 0, dp(4));
+                        LinearLayout popRow = new LinearLayout(activity);
+                        popRow.setPadding(0, 0, 0, 0);
+                        popRow.addView(popular, new LinearLayout.LayoutParams(-1, -2));
+                        libraryRows.addView(popRow);
+                    }
+                    final LinearLayout trackBox = new LinearLayout(activity);
+                    trackBox.setOrientation(LinearLayout.VERTICAL);
+                    libraryRows.addView(trackBox, new LinearLayout.LayoutParams(-1, -2));
+                    final JSONArray allTracks = a;
+                    final boolean provisional = o.optBoolean("provisional");
+                    detailTrackBox = trackBox;
+                    renderRows(trackBox, a, false, true);
+                    if (provisional) skeleton(trackBox);
+                    else if (a.length() == 0) trackBox.addView(empty("Aucun titre lisible sur cette page pour le moment."));
+                    shown("detail");
+                    JSONArray albums = o.optJSONArray("albums");
+                    if (albums != null && albums.length() > 0) {
+                        TextView disco = text("Discographie", 20, TEXT, true);
+                        disco.setPadding(0, dp(20), 0, dp(8)); // same left edge as the album rows below
+                        libraryRows.addView(disco);
+                        LinearLayout albumBox = new LinearLayout(activity);
+                        albumBox.setOrientation(LinearLayout.VERTICAL);
+                        renderRows(albumBox, albums);
+                        libraryRows.addView(albumBox, new LinearLayout.LayoutParams(-1, -2));
+                    }
+                    // Spotify-style header: back, large centred cover, title, track count and the round green play button.
+                    LinearLayout header = new LinearLayout(activity);
+                    header.setOrientation(LinearLayout.VERTICAL);
+                    ToolIcon back = new ToolIcon(activity, "back");
+                    back.setContentDescription("Retour");
+                    back.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View x) { handleBack(); } });
+                    header.addView(back, new LinearLayout.LayoutParams(dp(44), dp(44)));
+                    final boolean artistPage = detailHref != null && detailHref.startsWith("/artist/");
+                    String head = artistPage ? artistImage(o, hints.get(detailHref)) : o.optString("image", ""); // never an album cover as an artist's picture
+                    android.util.Log.i("MelodixNativeUi", "detail hero href=" + detailHref + " image=" + head);
+                    if (artistPage && head.isEmpty() && !o.optString("name", "").isEmpty()) { // no picture on the page: the initial on a round tile, like the search rows
+                        TextView tile = text(o.optString("name").substring(0, 1).toUpperCase(), 72, TEXT, true);
+                        tile.setGravity(Gravity.CENTER);
+                        tile.setBackground(round(SURFACE, 200));
+                        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(dp(200), dp(200));
+                        tp.gravity = Gravity.CENTER_HORIZONTAL; tp.topMargin = dp(8); tp.bottomMargin = dp(20);
+                        header.addView(tile, tp);
+                    }
+                    if (!head.isEmpty()) {
+                        ImageView hero = new ImageView(activity);
+                        hero.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                        hero.setElevation(dp(12));
+                        if (artistPage) clip(hero, 200); // a round picture, as Spotify draws artists
+                        load(hero, head, 240, new ValueCallback<Bitmap>() {
+                            @Override public void onReceiveValue(Bitmap b) {
+                                if (!detailOpen) return;
+                                int c = Bitmap.createScaledBitmap(b, 1, 1, true).getPixel(0, 0); // average colour of the cover
+                                int dark = Color.rgb(Color.red(c) * 6 / 10, Color.green(c) * 6 / 10, Color.blue(c) * 6 / 10);
+                                libraryPane.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[] { dark, BG, BG }));
+                            }
+                        }, false, o.optString("name"));
+                        LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(dp(artistPage ? 200 : 240), dp(artistPage ? 200 : 240));
+                        hp.gravity = Gravity.CENTER_HORIZONTAL; hp.topMargin = dp(8); hp.bottomMargin = dp(20);
+                        header.addView(hero, hp);
+                    }
+                    String name = o.optString("name", "");
+                    if (!name.isEmpty() && !provisional && detailHref != null && detailHref.matches("/(album|artist|playlist)/.*")) {
+                        try { record("viewed", new JSONObject().put("t", name).put("s", detailHref.startsWith("/album/") ? "Album" : detailHref.startsWith("/artist/") ? "Artiste" : "Playlist")
+                                .put("i", head).put("h", detailHref).put("round", detailHref.startsWith("/artist/"))); } catch (Exception ignored) { }
+                    }
+                    if (!name.isEmpty()) {
+                        TextView nt = text(name, 24, TEXT, true);
+                        nt.setSingleLine(false);
+                        nt.setMaxLines(2);
+                        header.addView(nt);
+                    }
+                    // Spotify's own one-line description of the page (artist listeners, album artist and year, playlist owner).
+                    String desc = provisional ? o.optString("sub", "").trim() : o.optString("desc", "").trim();
+                    // Only when it names this very page: the meta tag of a page left behind must never describe the new one.
+                    if (!desc.isEmpty() && !name.isEmpty() && norm(desc).contains(norm(name))) {
+                        TextView dt = text(desc, 13, SUBDUED, false);
+                        dt.setSingleLine(false);
+                        dt.setMaxLines(3);
+                        dt.setEllipsize(TextUtils.TruncateAt.END);
+                        dt.setPadding(0, dp(6), 0, 0);
+                        header.addView(dt);
+                    }
+                    LinearLayout bar = new LinearLayout(activity);
+                    bar.setGravity(Gravity.CENTER_VERTICAL);
+                    String hk = detailHref == null ? "" : detailHref;
+                    String kindLabel = hk.startsWith("/album/") ? "Album" : hk.startsWith("/playlist/") ? "Playlist" : hk.startsWith("/artist/") ? "Artiste" : hk.startsWith("/queue") ? "File d\u2019attente" : "";
+                    String countText = provisional ? (kindLabel.isEmpty() ? "Chargement\u2026" : kindLabel + " \u00b7 chargement\u2026")
+                            : (kindLabel.isEmpty() ? "" : kindLabel + " \u00b7 ") + a.length() + (a.length() > 1 ? " titres" : " titre");
+                    bar.addView(text(countText, 13, SUBDUED, false), new LinearLayout.LayoutParams(0, -2, 1f));
+                    // Play the open playlist or album with Spotify's own play button in the hidden page (real playback, same engine).
+                    PlayIcon play = new PlayIcon(activity);
+                    play.setIconColor(0xff000000);
+                    play.setBackground(round(GREEN, 28));
+                    play.setContentDescription("Lire");
+                    play.setClickable(true);
+                    play.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View x) {
+                        buzz(x);
+                        if (provisional) { playAfterRenderHref = detailHref; toast("Lecture d\u00e8s que la page est lue"); return; }
+                        js("(function(){var b=document.querySelector('[data-testid=play-button]');if(b){b.click();return 'ok';}return 'no-play-button';})()", null);
+                    } });
+                    pressFx(play);
+                    bar.addView(play, new LinearLayout.LayoutParams(dp(56), dp(56)));
+                    LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(-1, -2);
+                    bl.topMargin = dp(8); bl.bottomMargin = dp(12);
+                    header.addView(bar, bl);
+                    // Real actions on the open page: its public Spotify link, copied or shared.
+                    final String pageLink = shareLink(hk);
+                    if (!pageLink.isEmpty()) {
+                        LinearLayout acts = new LinearLayout(activity);
+                        String[] names = { "Partager", "Copier le lien" };
+                        for (int ai = 0; ai < 2; ai++) {
+                            final boolean share = ai == 0;
+                            TextView ch = text(names[ai], 13, TEXT, false);
+                            ch.setGravity(Gravity.CENTER);
+                            ch.setPadding(dp(14), 0, dp(14), 0);
+                            ch.setBackground(round(0xff2a2a2a, 16));
+                            ch.setContentDescription(names[ai]);
+                            ch.setClickable(true);
+                            final String pageName = name;
+                            ch.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
+                                buzz(v);
+                                if (share) activity.startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, pageLink).putExtra(Intent.EXTRA_SUBJECT, pageName), "Partager"));
+                                else {
+                                    android.content.ClipboardManager cm = (android.content.ClipboardManager) activity.getSystemService(Context.CLIPBOARD_SERVICE);
+                                    if (cm != null) cm.setPrimaryClip(android.content.ClipData.newPlainText(pageName, pageLink));
+                                    toast("Lien copié");
+                                }
+                            } });
+                            pressFx(ch);
+                            LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(-2, dp(32));
+                            cl.rightMargin = dp(8);
+                            acts.addView(ch, cl);
+                        }
+                        header.addView(acts, new LinearLayout.LayoutParams(-2, -2));
+                    }
+                    // Search inside this page's tracks (already loaded: nothing is fetched).
+                    if (a.length() >= 8) {
+                        EditText inner = new EditText(activity);
+                        inner.setSingleLine(true);
+                        inner.setHint("Rechercher dans cette page");
+                        inner.setContentDescription("Rechercher dans cette page");
+                        inner.setHintTextColor(0xffa0a0a0);
+                        inner.setTextColor(TEXT);
+                        inner.setTextSize(14);
+                        inner.setPadding(dp(12), 0, dp(12), 0);
+                        inner.setBackground(round(0xff2a2a2a, 6));
+                        inner.addTextChangedListener(new android.text.TextWatcher() {
+                            @Override public void beforeTextChanged(CharSequence c, int x, int y, int z) { }
+                            @Override public void onTextChanged(CharSequence c, int x, int y, int z) { }
+                            @Override public void afterTextChanged(android.text.Editable e) {
+                                String q = e.toString();
+                                JSONArray hit = searchLibraryItems(allTracks, q);
+                                renderRows(trackBox, hit, false, true);
+                                if (hit.length() == 0) trackBox.addView(empty("Aucun titre ne correspond à « " + q.trim() + " »."));
+                            }
+                        });
+                        LinearLayout.LayoutParams il = new LinearLayout.LayoutParams(-1, dp(40));
+                        il.topMargin = dp(12);
+                        header.addView(inner, il);
+                    }
+                    libraryRows.addView(header, 0);
+                    root.requestFocus(); // rows added after the tap take no focus: the Android back key needs the root to hold it
+                    libraryStatus.setText("");
+                }
+            }
+        }
+    }
+
+    // Tracks of the open playlist or album, read from Spotify's own page (title, subtitle, link).
+    private static final String DETAIL_JS = "(function(){"
+            + "function xt(e){var t=e.innerText,b=e.querySelector('[aria-label=\"Explicit\"],[aria-label=\"Explicite\"],[title=\"Explicit\"],[title=\"Explicite\"]');if(!b)return t;var x=(b.textContent||'').trim(),L=t.split('\\n');if(!x)return t;for(var i=1;i<L.length;i++){var y=L[i].trim();if(y.indexOf(x)===0&&y.length>x.length){L[i]=y.slice(x.length).trim();break;}}return L.join('\\n');}"
+            + "var seen={},out=[];document.querySelectorAll('main a[href^=\"/track/\"]').forEach(function(a){"
+            + "var h=(a.getAttribute('href')||'').split('?')[0];if(seen[h])return;seen[h]=1;"
+            + "var row=a.closest('[data-testid=tracklist-row]')||a.closest('[role=row]')||a.parentElement;"
+            + "var lines=row?xt(row).split('\\n').map(function(x){return x.trim()}).filter(function(x){return x&&x!=='E';}):[];"
+            + "var img=row&&row.querySelector('img');"
+            + "out.push({h:h,t:lines[0]||a.textContent.trim(),s:lines[1]||'',i:img?img.src:''});});"
+            + "if(!out.length)document.querySelectorAll('[data-testid=tracklist-row]').forEach(function(row,ix){var L=xt(row).split('\\n').map(function(x){return x.trim()}).filter(function(x){return x&&x!=='E'&&!/^\\d+$/.test(x)&&!/^\\d+:\\d\\d$/.test(x)});var img=row.querySelector('img');out.push({h:'',k:ix,t:L[0]||'',s:L[1]||'',i:img?img.src:''});});"
+            + "var al=[],as={};document.querySelectorAll('main a[href^=\"/album/\"]').forEach(function(a){"
+            + "var h=(a.getAttribute('href')||'').split('?')[0];if(as[h]||al.length>=60)return;as[h]=1;"
+            + "var card=a.closest('[data-encore-id=card]')||a.closest('[role=row]')||a.parentElement;"
+            + "var lines=card?xt(card).split('\\n').map(function(x){return x.trim()}).filter(Boolean):[];"
+            + "var img=card&&card.querySelector('img');al.push({h:h,t:lines[0]||a.textContent.trim(),s:lines[1]||'',i:img?img.src:''});});"
+            + "var h1=document.querySelector('main h1');var hi=null,cdn=/scdn\\.co\\/image\\/|mosaic\\.scdn\\.co/;"
+            + "document.querySelectorAll('main img[src^=\"https://\"]').forEach(function(im){var u=im.currentSrc||im.src||'';if(!hi&&cdn.test(u))hi=im;});"
+            + "var md=document.querySelector('meta[property=\"og:description\"]'),oi=document.querySelector('meta[property=\"og:image\"]');"
+            + "var cnt={mainTrack:document.querySelectorAll('main a[href^=\"/track/\"]').length,testidRow:document.querySelectorAll('[data-testid=tracklist-row]').length,roleRow:document.querySelectorAll('[role=row]').length,allTrack:document.querySelectorAll('a[href^=\"/track/\"]').length};"
+            + "return JSON.stringify({cnt:cnt,path:location.pathname,desc:md?(md.getAttribute('content')||''):'',ogimg:oi?(oi.getAttribute('content')||''):'',name:h1?h1.textContent.trim():'',image:hi?(hi.currentSrc||hi.src):'',items:out,albums:al});})()";
+
+    // Playlists, albums and artists listed on Spotify's library page (link, title, subtitle, cover); nothing invented.
+    // Signed in, Spotify lists the library in "Your Library" rows (aria-labelledby="listrow-title-spotify:playlist:ID"),
+    // outside <main>: read those first, then the page's own links (signed out, the collection page).
+    private static final String LIBRARY_JS = "(function(){"
+            + "function xt(e){var t=e.innerText,b=e.querySelector('[aria-label=\"Explicit\"],[aria-label=\"Explicite\"],[title=\"Explicit\"],[title=\"Explicite\"]');if(!b)return t;var x=(b.textContent||'').trim(),L=t.split('\\n');if(!x)return t;for(var i=1;i<L.length;i++){var y=L[i].trim();if(y.indexOf(x)===0&&y.length>x.length){L[i]=y.slice(x.length).trim();break;}}return L.join('\\n');}"
+            + "var seen={},out=[];"
+            + "document.querySelectorAll('[aria-labelledby*=\"listrow-title-spotify:\"]').forEach(function(r){"
+            + "var m=/listrow-title-(spotify:(playlist|album|artist|show|collection):([\\w:]+))/.exec(r.getAttribute('aria-labelledby')||'');if(!m||out.length>=60)return;"
+            + "var h=m[2]==='collection'?'/collection/tracks':'/'+m[2]+'/'+m[3];if(seen[h])return;seen[h]=1;"
+            + "var te=document.getElementById('listrow-title-'+m[1]),se=document.getElementById('listrow-subtitle-'+m[1]);"
+            + "var img=r.querySelector('img');var t=te?te.textContent.trim():'';if(!t)return;"
+            + "out.push({h:h,t:t,s:se?xt(se).replace(/\\s+/g,' ').trim():'',i:img?img.src:''});});"
+            + "if(/^\\/collection/.test(location.pathname))document.querySelectorAll('main a[href]').forEach(function(a){"
+            + "var h=(a.getAttribute('href')||'').split('?')[0];if(!/^\\/(playlist|album|artist)\\//.test(h)||seen[h]||out.length>=60)return;seen[h]=1;"
+            + "var card=a.closest('[data-encore-id=card]')||a.closest('[role=row]')||a.parentElement;"
+            + "var lines=card?xt(card).split('\\n').map(function(x){return x.trim()}).filter(Boolean):[];"
+            + "var img=card&&card.querySelector('img');var t=lines[0]||a.textContent.trim();var k=t+'|'+(lines[1]||'');if(seen[k])return;seen[k]=1;"
+            + "out.push({h:h,t:t,s:lines[1]||'',i:img?img.src:''});});"
+            + "return JSON.stringify({path:location.pathname,lib:/^\\/collection/.test(location.pathname)&&!!document.querySelector('main'),items:out});})()";
+
+    // Spotify's own search page: result cards with their link, title, subtitle and cover (read only, nothing invented).
+    private static final String SEARCH_JS = "(function(){"
+            + "function xt(e){var t=e.innerText,b=e.querySelector('[aria-label=\"Explicit\"],[aria-label=\"Explicite\"],[title=\"Explicit\"],[title=\"Explicite\"]');if(!b)return t;var x=(b.textContent||'').trim(),L=t.split('\\n');if(!x)return t;for(var i=1;i<L.length;i++){var y=L[i].trim();if(y.indexOf(x)===0&&y.length>x.length){L[i]=y.slice(x.length).trim();break;}}return L.join('\\n');}"
+            + "var seen={},out=[];document.querySelectorAll('main a[href]').forEach(function(a){"
+            + "var h=(a.getAttribute('href')||'').split('?')[0];if(!/^\\/(track|album|artist|playlist|show)\\//.test(h)||seen[h]||out.length>=30)return;seen[h]=1;"
+            + "var card=a.closest('[data-encore-id=card]')||a.closest('[role=row]')||a.parentElement;"
+            + "var lines=card?xt(card).split('\\n').map(function(x){return x.trim()}).filter(Boolean):[];"
+            + "var img=card&&card.querySelector('img');var k=(lines[0]||a.textContent.trim())+'|'+(lines[1]||'');if(seen[k])return;seen[k]=1;out.push({h:h,t:lines[0]||a.textContent.trim(),s:lines[1]||'',i:img?img.src:''});});"
+            + "return JSON.stringify({path:location.pathname,items:out});})()";
+
+    private static final java.util.regex.Pattern ACT_NAME = java.util.regex.Pattern.compile("window\\.(act\\w+)");
+
+    /** The DOM target SpotiDuck's own command uses (same selectors, no positional fallback). When it is absent the command
+     *  would do nothing, so act() returns "noop" instead of a false "ok". */
+    private static final java.util.Map<String, String> ACT_TARGET = new java.util.HashMap<String, String>();
+    static {
+        ACT_TARGET.put("actPlayPause", "document.querySelector('button[data-testid=\"control-button-playpause\"]')||window.pBtn");
+        ACT_TARGET.put("actShuffle", "window.Melodix&&window.Melodix.Platform&&window.Melodix.Platform.PlayerAPI||document.querySelector('button[data-testid=\"control-button-shuffle\"]')||document.querySelector('button[data-testid*=\"shuffle\"]')||document.querySelector('button[aria-label*=\"shuffle\" i]')");
+        ACT_TARGET.put("actRepeat", "window.Melodix&&window.Melodix.Platform&&window.Melodix.Platform.PlayerAPI||document.querySelector('button[data-testid=control-button-repeat]')");
+        ACT_TARGET.put("actAddToFav", "document.querySelector('div[data-testid=now-playing-widget]>div:last-child>button')");
+        ACT_TARGET.put("actSeek", "document.querySelector('div[data-testid=playback-progressbar] input[type=range]')");
+    }
+
+    /** An engine command, then a fresh read of the player a moment later: the shown state follows at once, not at the next second.
+     *  The engine's function must exist: when it does not, the command did not run and the optimistic display is put back to what
+     *  the engine reports (no silent failure). The command text itself is unchanged. */
+    private void act(final String call) {
+        java.util.regex.Matcher m = ACT_NAME.matcher(call);
+        final String name = m.find() ? m.group(1) : "";
+        String target = ACT_TARGET.get(name);
+        String guard = target == null ? "" : "if(!(" + target + "))return \"noop\";";
+        js("(function(){if(typeof window." + name + "!==\"function\")return \"missing\";" + guard + call + ";return \"ok\";})()", new ValueCallback<String>() {
+            @Override public void onReceiveValue(String v) {
+                if (v != null && v.contains("\"ok\"")) return;  // "noop" and "missing" both mean: not run
+                // only the failed command's optimistic display is dropped: another command's pending hold stays
+                if (name.equals("actPlayPause")) holdPlay = 0; else if (name.equals("actAddToFav")) holdFav = 0;
+                else if (name.equals("actShuffle")) holdShuffle = 0; else if (name.equals("actRepeat")) holdRepeat = 0;
+                toast("Commande non exécutée par Spotify" + (name.isEmpty() ? "" : " (" + name + ")"));
+                js(STATE_JS, new ValueCallback<String>() { @Override public void onReceiveValue(String sv) {
+                    JSONObject st = parse(sv);
+                    if (st != null && "open.spotify.com".equals(st.optString("host"))) updateMini(st);
+                } });
+            }
+        });
+        main.postDelayed(new Runnable() { @Override public void run() {
+            js(STATE_JS, new ValueCallback<String>() { @Override public void onReceiveValue(String v) {
+                JSONObject st = parse(v);
+                if (st != null && "open.spotify.com".equals(st.optString("host"))) updateMini(st);
+            } });
+        } }, 350);
+        main.postDelayed(new Runnable() { @Override public void run() { // after the hold: the engine's state is what stays on screen
+            js(STATE_JS, new ValueCallback<String>() { @Override public void onReceiveValue(String v) {
+                JSONObject st = parse(v);
+                if (st != null && "open.spotify.com".equals(st.optString("host"))) updateMini(st);
+            } });
+        } }, 1700);
+    }
+
+    private void tick() {
+        // The activity is gone (finished or destroyed): the polling loop ends here instead of running on a dead WebView.
+        if (activity.isFinishing() || activity.isDestroyed()) return;
+        if (libraryPane != null && libraryPane.getVisibility() == View.VISIBLE && TAB_LIBRARY.equals(tab) && !detailOpen && libItems != null
+                && !signedOut() && android.os.SystemClock.uptimeMillis() - libFetchedAt > 60000) {
+            libFetchedAt = android.os.SystemClock.uptimeMillis();
+            pollLibrary(libToken, 0);
+        }
+        js(STATE_JS, new ValueCallback<String>() {
+            @Override public void onReceiveValue(String v) {
+                JSONObject s = parse(v);
+                if (s != null) {
+                    // Off open.spotify.com (login, accounts, challenges) the official page alone: the WebView shows,
+                    // the native layer hides. On open.spotify.com, showWeb decides; tick never toggles it back.
+                    String host = s.optString("host");
+                    if (!"open.spotify.com".equals(host)) {
+                        if (loginRequested) {
+                            showWeb(true);
+                        } else {
+                            // Restarted on the login domain without a login asked: the native home stays, and the hidden
+                            // WebView loads Spotify home once, where a saved session signs in by itself.
+                            showWeb(false);
+                            WebView wv = web();
+                            if (wv != null && !homeRequested) { homeRequested = true; wv.loadUrl("https://open.spotify.com/"); }
+                        }
+                    } else {
+                        homeRequested = false;
+                        loginRequested = false;
+                    }
+                    updateMini(s);
+                    String path = s.optString("path", "");
+                    // Back to Spotify's home (Android back, a link): the native Home comes back.
+                    if (!path.equals(lastPath)) {
+                        lastPath = path;
+                        if ("/".equals(path) && TAB_HOME.equals(tab)) showWeb(false);
+                    }
+                }
+            }
+        });
+        // SpotiDuck's own top button (the waves logo, btnSettings) sits above the native home: hide it while the native layer shows.
+        if (root != null && root.getVisibility() == View.VISIBLE) {
+            View bs = activity.findViewById(activity.getResources().getIdentifier("btnSettings", "id", activity.getPackageName()));
+            if (bs != null) bs.setVisibility(View.GONE);
+        }
+        if (pageArea != null && pageArea.getVisibility() == View.VISIBLE) {
+            js(HOME_JS, new ValueCallback<String>() {
+                @Override public void onReceiveValue(String v) {
+                    if (v != null && !v.equals(lastHome)) {
+                        JSONObject d = parse(v);
+                        boolean live = d != null && d.optJSONArray("shelves") != null && d.optJSONArray("shelves").length() > 0;
+                        if (live) {
+                            saveCache("home", v);
+                            if (!homeLiveLogged) { homeLiveLogged = true; android.util.Log.i("MelodixNativeUi", "panel home-live ms=" + (android.os.SystemClock.uptimeMillis() - attachAt)); }
+                        }
+                        // A read without sections does not replace the home already shown while a cache exists.
+                        if (live || uiCache().getString("home", null) == null) { lastHome = v; renderHome(d); }
+                        if (live && !homeScanStarted && d != null) { homeScanStarted = true; startHomeScan(d); }
+                    }
+                }
+            });
+        }
+        main.postDelayed(new Runnable() { @Override public void run() { tick(); } }, 1000);
+    }
+
+    private boolean homeScanStarted;
+    private int homeScanTok;
+
+    /** Reads the whole home by scrolling it, like a playlist: sections are merged by title, so none is shown twice. */
+    private void startHomeScan(JSONObject first) {
+        final java.util.LinkedHashMap<String, JSONObject> seen = new java.util.LinkedHashMap<String, JSONObject>();
+        JSONArray sh = first.optJSONArray("shelves");
+        if (sh != null) for (int i = 0; i < sh.length(); i++) { JSONObject o = sh.optJSONObject(i); if (o != null) seen.put(o.optString("t") + "#" + i, o); }
+        final int tok = ++homeScanTok;
+        scanHome(tok, 0, -1, 0, seen, first);
+    }
+
+    private void scanHome(final int tok, final int tries, final int lastN, final int still, final java.util.LinkedHashMap<String, JSONObject> seen, final JSONObject base) {
+        if (tok != homeScanTok) return;
+        js(HOME_SCROLL_JS, new ValueCallback<String>() { @Override public void onReceiveValue(String v) {
+            if (tok != homeScanTok) return;
+            JSONObject c = parse(v);
+            final int nextStill = c != null && c.optBoolean("moved") ? 0 : still + 1;
+            main.postDelayed(new Runnable() { @Override public void run() {
+                if (tok != homeScanTok) return;
+                js(HOME_JS, new ValueCallback<String>() { @Override public void onReceiveValue(String rv) {
+                    if (tok != homeScanTok) return;
+                    JSONObject d = parse(rv);
+                    JSONArray sh = d == null ? null : d.optJSONArray("shelves");
+                    if (sh != null) for (int i = 0; i < sh.length(); i++) {
+                        JSONObject o = sh.optJSONObject(i); if (o == null) continue;
+                        boolean dup = false; // one section per title: a section read again while scrolling is not added twice
+                        for (JSONObject kept : seen.values()) if (o.optString("t").equals(kept.optString("t"))) { dup = true; break; }
+                        if (!dup) seen.put(o.optString("t") + "#" + seen.size(), o);
+                    }
+                    int n = seen.size();
+                    if (n != lastN) {
+                        try {
+                            JSONObject merged = new JSONObject(base.toString());
+                            JSONArray all = new JSONArray();
+                            for (JSONObject o : seen.values()) all.put(o);
+                            merged.put("shelves", all);
+                            renderHome(merged);
+                        } catch (Exception ignored) { }
+                    }
+                    boolean atEnd = c != null && c.optBoolean("bottom") && nextStill >= 3;
+                    boolean stuck = nextStill >= 15 || tries >= 60;
+                    if (atEnd || stuck) {
+                        diag("Accueil", "ok", n, "page Spotify / (WebView, lecture par défilement)", "",
+                                atEnd ? "lecture jusqu’en bas de page : " + n + " sections" : "lecture arrêtée avant la fin (" + n + " sections) : la page ne défile plus", "");
+                        return;
+                    }
+                    scanHome(tok, tries + 1, n, nextStill, seen, base);
+                } });
+            } }, 400);
+        } });
+    }
+
+    private static JSONObject parse(String v) {
+        try {
+            if (v == null || "null".equals(v)) return null;
+            return new JSONObject(new JSONArray("[" + v + "]").getString(0)); // evaluateJavascript returns a JSON string literal
+        } catch (Exception e) { return null; }
+    }
+
+    // ---------------------------------------------------------------- Home
+    /** Grey placeholder shelves, pulsing, while the real home is not read yet (no cache): no fake content, only the shapes. */
+    private void homeSkeleton() {
+        for (int k = 0; k < 2; k++) {
+            LinearLayout shelf = new LinearLayout(activity);
+            shelf.setOrientation(LinearLayout.VERTICAL);
+            View title = new View(activity);
+            title.setBackground(round(0xff2a2a2a, 4));
+            LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(dp(150), dp(20));
+            tl.leftMargin = dp(16); tl.topMargin = dp(28); tl.bottomMargin = dp(12);
+            shelf.addView(title, tl);
+            LinearLayout row = new LinearLayout(activity);
+            row.setPadding(dp(16), 0, 0, 0);
+            for (int i = 0; i < 3; i++) {
+                LinearLayout card = new LinearLayout(activity);
+                card.setOrientation(LinearLayout.VERTICAL);
+                View art = new View(activity);
+                art.setBackground(round(0xff2a2a2a, 6));
+                card.addView(art, new LinearLayout.LayoutParams(dp(150), dp(150)));
+                View l1 = new View(activity);
+                l1.setBackground(round(0xff2a2a2a, 4));
+                LinearLayout.LayoutParams p1 = new LinearLayout.LayoutParams(dp(110), dp(12));
+                p1.topMargin = dp(10);
+                card.addView(l1, p1);
+                View l2 = new View(activity);
+                l2.setBackground(round(0xff242424, 4));
+                LinearLayout.LayoutParams p2 = new LinearLayout.LayoutParams(dp(80), dp(10));
+                p2.topMargin = dp(8);
+                card.addView(l2, p2);
+                LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(-2, -2);
+                cp.rightMargin = dp(12);
+                row.addView(card, cp);
+            }
+            shelf.addView(row);
+            android.view.animation.AlphaAnimation pulse = new android.view.animation.AlphaAnimation(1f, 0.4f);
+            pulse.setDuration(700);
+            pulse.setRepeatMode(android.view.animation.Animation.REVERSE);
+            pulse.setRepeatCount(android.view.animation.Animation.INFINITE);
+            shelf.startAnimation(pulse);
+            homeContent.addView(shelf);
+        }
+    }
+
+    /** No section after 25 s (no live answer, or no section read): say so and offer a retry, the same path as the diagnostic's. */
+    private void stallNotice() {
+        if (homeNoticeShown) return;
+        homeNoticeShown = true;
+        homeContent.addView(empty("Le contenu Spotify de l\u2019accueil n\u2019est toujours pas charg\u00e9. V\u00e9rifiez la connexion."));
+        TextView again = text("R\u00e9essayer", 15, TEXT, true);
+        again.setGravity(Gravity.CENTER);
+        again.setBackground(round(SURFACE, 24));
+        again.setPadding(dp(28), 0, dp(28), 0);
+        again.setContentDescription("R\u00e9essayer le chargement de l\u2019accueil");
+        again.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { buzz(v); diagRetry("Accueil"); } });
+        pressFx(again);
+        LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(-2, dp(48));
+        rp.leftMargin = dp(16); rp.topMargin = dp(8);
+        homeContent.addView(again, rp);
+    }
+
+    /** Shows the stalled notice once the home has had 25 s since attach without sections (checked again then, not only at render). */
+    private void stallLater() {
+        final int token = ++homeRender;
+        long left = 25000 - (android.os.SystemClock.uptimeMillis() - attachAt);
+        main.postDelayed(new Runnable() { @Override public void run() { if (token == homeRender && !homeLoaded) stallNotice(); } }, Math.max(0, left) + 100);
+    }
+
+    private void renderHome(JSONObject d) {
+        clearBox(homeContent);
+        homeLoaded = false;
+        homeNoticeShown = false;
+        int h = Calendar.getInstance().get(Calendar.HOUR_OF_DAY);
+        LinearLayout head = new LinearLayout(activity);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.setPadding(dp(16), dp(8), dp(4), dp(12));
+        TextView greet = text(h >= 5 && h < 12 ? "Bonjour" : h >= 12 && h < 18 ? "Bon après-midi" : "Bonsoir", 24, TEXT, true);
+        head.addView(greet, new LinearLayout.LayoutParams(0, -2, 1f));
+        // SpotiDuck's native settings (the WebView gear is under this layer): same activity, opened directly.
+        GearIcon gear = new GearIcon(activity);
+        gear.setContentDescription("Paramètres");
+        gear.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                showSettings(true);
+            }
+        });
+        head.addView(gear, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        homeContent.addView(head);
+        if (d == null) {
+            homeSkeleton();
+            // No answer yet and no cache: after 25 s, say so and offer a retry. renderHome(null) runs only once at start,
+            // so this checks again later, when the home is still empty.
+            stallLater();
+            main.postDelayed(new Runnable() { @Override public void run() { if (lastHome.isEmpty()) renderHome(null); } }, 26000);
+            return;
+        }
+        if (!d.optBoolean("user") && d.optBoolean("login")) {
+            View b = loginButton();
+            LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-2, -2);
+            bp.leftMargin = dp(16); bp.topMargin = dp(12); bp.bottomMargin = dp(8);
+            homeContent.addView(b, bp);
+        }
+        JSONArray quick = d.optJSONArray("quick");
+        if (quick != null && quick.length() > 0) homeContent.addView(quickGrid(quick));
+        JSONArray shelves = homeStallTest ? null : d.optJSONArray("shelves"); // test-only stalled state
+        boolean homeOk = shelves != null && shelves.length() > 0;
+        diag("Accueil", homeOk ? "ok" : "vide", shelves == null ? 0 : shelves.length(), "page Spotify / (WebView)", "",
+                homeOk ? "" : "aucune section lue : page encore en chargement ou compte non connecté", "");
+        if (shelves == null || shelves.length() == 0) {
+            homeSkeleton();
+            stallLater();
+            return;
+        }
+        homeLoaded = true;
+        homeContent.addView(homeChips(), 1);
+        java.util.LinkedHashMap<String, View> parts = new java.util.LinkedHashMap<String, View>();
+        if (homeFilter.isEmpty()) {
+            JSONArray pl = playedHistory();
+            if (pl.length() > 0 && !homeHidden("resume")) parts.put("resume", resumeCard(pl.optJSONObject(0)));
+            if (pl.length() > 1 && !homeHidden("recent")) parts.put("recent", historyShelf("Écoutés récemment", pl, 1));
+            if (viewedHistory().length() > 0 && !homeHidden("viewed")) parts.put("viewed", historyShelf("Consultés récemment", viewedHistory(), 0));
+            JSONArray pa = playedArtists();
+            if (pa.length() > 1 && !homeHidden("artists")) parts.put("artists", historyShelf("Artistes écoutés", pa, 0));
+        }
+        int shown = 0;
+        for (int i = 0; i < shelves.length(); i++) {
+            JSONObject s = filterShelf(shelves.optJSONObject(i));
+            if (s != null && !homeHidden("s:" + s.optString("t"))) { parts.put("s:" + s.optString("t"), shelf(s)); shown++; }
+        }
+        java.util.ArrayList<String> avail = new java.util.ArrayList<String>(parts.keySet());
+        java.util.List<String> ord = orderKeys(avail, prefArray("home_order"));
+        int at = 2;
+        for (String k : ord) { homeContent.addView(parts.get(k)); }
+        if (parts.isEmpty()) homeContent.addView(empty("Rien à afficher : toutes les sections de l’accueil sont masquées ou vides."));
+        else if (shown == 0 && !homeFilter.isEmpty()) homeContent.addView(empty("Rien de ce type sur l’accueil Spotify pour le moment."));
+    }
+
+    /** "Reprendre la lecture": the last song actually played here (title, artist, cover as the engine reported them). */
+    private View resumeCard(final JSONObject it) {
+        LinearLayout row = new LinearLayout(activity);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setBackground(round(SURFACE, 8));
+        row.setPadding(0, 0, dp(12), 0);
+        ImageView art = new ImageView(activity);
+        art.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        clip(art, 8);
+        loadTitled(art, it.optString("i"), 64, it.optString("t"));
+        row.addView(art, new LinearLayout.LayoutParams(dp(64), dp(64)));
+        LinearLayout col = new LinearLayout(activity);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(dp(12), 0, dp(8), 0);
+        col.addView(text("Reprendre la lecture", 12, GREEN, true));
+        col.addView(text(it.optString("t"), 15, TEXT, true));
+        col.addView(text(it.optString("s"), 13, SUBDUED, false));
+        row.addView(col, new LinearLayout.LayoutParams(0, -2, 1f));
+        row.setContentDescription("Reprendre la lecture " + it.optString("t"));
+        row.setClickable(true);
+        row.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
+            buzz(v); searchFor((it.optString("t") + " " + it.optString("s")).trim());
+        } });
+        pressFx(row);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(64));
+        lp.leftMargin = dp(16); lp.rightMargin = dp(16); lp.topMargin = dp(8);
+        FrameLayout w = new FrameLayout(activity);
+        w.addView(row, new FrameLayout.LayoutParams(-1, dp(64)));
+        w.setLayoutParams(lp);
+        return w;
+    }
+
+    /** A shelf built from a saved history (songs played or pages viewed); items with a link open natively, the others search. */
+    private View historyShelf(String title, JSONArray hist, int from) {
+        JSONArray items = new JSONArray();
+        for (int i = from; i < hist.length() && items.length() < 12; i++) {
+            JSONObject o = hist.optJSONObject(i);
+            if (o != null) items.put(o);
+        }
+        try {
+            return shelf(new JSONObject().put("t", title).put("items", items));
+        } catch (Exception e) { return new View(activity); }
+    }
+
+    /** "Se connecter": opens Spotify's own login page in the WebView, exactly as the home's button always did. */
+    private View loginButton() {
+        TextView b = text("Se connecter", 15, 0xff000000, true);
+        b.setGravity(Gravity.CENTER);
+        b.setBackground(round(TEXT, 24));
+        b.setPadding(dp(28), dp(14), dp(28), dp(14));
+        b.setContentDescription("Se connecter à Spotify");
+        b.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                loginRequested = true;
+                showWeb(true); // the official Spotify login page, in the WebView
+                js("(function(){var b=document.querySelector('[data-testid=\"login-button\"]');if(b)b.click();})()", null);
+            }
+        });
+        return b;
+    }
+
+    private View homeChips() {
+        HorizontalScrollView hs = new HorizontalScrollView(activity);
+        hs.setHorizontalScrollBarEnabled(false);
+        LinearLayout row = new LinearLayout(activity);
+        row.setPadding(dp(16), 0, dp(8), dp(4));
+        String[][] chips = { { "Tout", "" }, { "Musique", "music" }, { "Podcasts", "podcast" } };
+        for (final String[] c : chips) {
+            boolean on = homeFilter.equals(c[1]);
+            TextView chip = text(c[0], 13, on ? 0xff000000 : TEXT, false);
+            chip.setGravity(Gravity.CENTER);
+            chip.setPadding(dp(14), 0, dp(14), 0);
+            chip.setBackground(round(on ? GREEN : 0xff2a2a2a, 16));
+            chip.setContentDescription("Filtre accueil " + c[0]);
+            chip.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
+                homeFilter = c[1];
+                renderHome(parse(lastHome.isEmpty() ? uiCache().getString("home", null) : lastHome));
+            } });
+            LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(-2, dp(32));
+            cl.rightMargin = dp(8);
+            row.addView(chip, cl);
+        }
+        hs.addView(row);
+        return hs;
+    }
+
+    private JSONObject filterShelf(JSONObject s) { return filterShelf(s, homeFilter); }
+
+    /** The shelf restricted to the chosen kind (podcasts: /show/ and /episode/ links; music: everything else); null if empty. */
+    static JSONObject filterShelf(JSONObject s, String homeFilter) {
+        if (s == null || homeFilter.isEmpty()) return s;
+        JSONArray items = s.optJSONArray("items"), kept = new JSONArray();
+        for (int i = 0; items != null && i < items.length(); i++) {
+            JSONObject it = items.optJSONObject(i);
+            if (it == null) continue;
+            boolean pod = it.optString("h").matches("/(show|episode)/.*");
+            if (pod == "podcast".equals(homeFilter)) kept.put(it);
+        }
+        if (kept.length() == 0) return null;
+        try { return new JSONObject(s.toString()).put("items", kept); } catch (Exception e) { return null; }
+    }
+
+    private TextView empty(String s) {
+        TextView t = text(s, 14, SUBDUED, false);
+        t.setSingleLine(false);
+        t.setPadding(dp(16), dp(8), dp(16), dp(8));
+        return t;
+    }
+
+    /** Two-column shortcut grid of the user's playlists (SpotiDuck window.mediaLib), Spotify Home style. */
+    private View quickGrid(JSONArray q) {
+        LinearLayout grid = new LinearLayout(activity);
+        grid.setOrientation(LinearLayout.VERTICAL);
+        grid.setPadding(dp(16), 0, dp(16), dp(8));
+        LinearLayout line = null;
+        for (int i = 0; i < q.length(); i++) {
+            final JSONObject p = q.optJSONObject(i);
+            if (i % 2 == 0) {
+                line = new LinearLayout(activity);
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(56));
+                lp.bottomMargin = dp(8);
+                grid.addView(line, lp);
+            }
+            LinearLayout tile = new LinearLayout(activity);
+            tile.setGravity(Gravity.CENTER_VERTICAL);
+            tile.setBackground(round(0xff2a2a2a, 4));
+            clip(tile, 4);
+            ImageView art = new ImageView(activity);
+            art.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            art.setBackgroundColor(SURFACE);
+            tile.addView(art, new LinearLayout.LayoutParams(dp(56), dp(56)));
+            TextView t = text(p.optString("t"), 13, TEXT, true);
+            t.setSingleLine(false);
+            t.setMaxLines(2);
+            t.setPadding(dp(8), 0, dp(8), 0);
+            tile.addView(t, new LinearLayout.LayoutParams(0, -2, 1f));
+            loadTitled(art, p.optString("i"), 56, p.optString("t"));
+            tile.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { openNative(p.optString("h")); } });
+            attachMenu(tile, p.optString("t"), "Playlist", p.optString("i"), p.optString("h"));
+            pressFx(tile);
+            LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(0, -1, 1f);
+            if (i % 2 == 0) tp.rightMargin = dp(8);
+            line.addView(tile, tp);
+        }
+        if (q.length() % 2 == 1 && line != null) line.addView(new View(activity), new LinearLayout.LayoutParams(0, -1, 1f));
+        return grid;
+    }
+
+    /** A Spotify shelf: section title and a horizontal row of cards (artwork, title, subtitle). */
+    private View shelf(JSONObject s) {
+        LinearLayout box = new LinearLayout(activity);
+        box.setOrientation(LinearLayout.VERTICAL);
+        TextView title = text(s.optString("t"), 20, TEXT, true);
+        title.setPadding(dp(16), dp(28), dp(16), dp(12));
+        box.addView(title);
+        HorizontalScrollView hs = new HorizontalScrollView(activity);
+        hs.setHorizontalScrollBarEnabled(false);
+        LinearLayout row = new LinearLayout(activity);
+        row.setPadding(dp(16), 0, dp(4), 0);
+        JSONArray items = s.optJSONArray("items");
+        for (int i = 0; items != null && i < items.length(); i++) {
+            final JSONObject it = items.optJSONObject(i);
+            LinearLayout card = new LinearLayout(activity);
+            card.setOrientation(LinearLayout.VERTICAL);
+            boolean round = it.optBoolean("round");
+            ImageView art = new ImageView(activity);
+            art.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            art.setBackground(round(SURFACE, round ? 75 : 6));
+            clip(art, round ? 75 : 6);
+            card.addView(it.optString("i").startsWith("https://") ? art : initialTile(it.optString("t"), round ? 75 : 6), new LinearLayout.LayoutParams(dp(150), dp(150)));
+            TextView t = text(it.optString("t"), 14, TEXT, false);
+            LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(dp(150), -2);
+            tp.topMargin = dp(8);
+            card.addView(t, tp);
+            String sub = it.optString("s");
+            if (!sub.isEmpty()) {
+                TextView st = text(sub, 13, SUBDUED, false);
+                st.setSingleLine(false);
+                st.setMaxLines(2);
+                st.setEllipsize(TextUtils.TruncateAt.END);
+                LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(dp(150), -2);
+                sp.topMargin = dp(4);
+                card.addView(st, sp);
+            }
+            loadTitled(art, it.optString("i"), 150, it.optString("t"));
+            card.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
+                if (it.optString("h").isEmpty()) searchFor((it.optString("t") + " " + it.optString("s")).trim()); else openNative(it.optString("h"));
+            } });
+            String hk = it.optString("h");
+            card.setContentDescription("Ouvrir " + (hk.startsWith("/album/") ? "album" : hk.startsWith("/playlist/") ? "playlist" : hk.startsWith("/artist/") ? "artiste"
+                    : hk.startsWith("/track/") ? "titre" : "contenu") + " " + it.optString("t"));
+            attachMenu(card, it.optString("t"), it.optString("s"), it.optString("i"), hk);
+            pressFx(card);
+            LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(-2, -2);
+            cp.rightMargin = dp(12);
+            row.addView(card, cp);
+        }
+        hs.addView(row);
+        box.addView(hs);
+        return box;
+    }
+
+    /** Pages not migrated yet: Spotify's page through its own link, shown under the native bars. */
+    // Albums, playlists and artists open in the native detail; a track page has no native detail yet, so it stays on Spotify's page.
+    private void openNative(String href) {
+        if (href == null || href.isEmpty()) return;
+        if (href.startsWith("/track/")) { playTrack(href, false); return; }
+        openDetail(href);
+    }
+
+    private void open(String href) {
+        if (href == null || href.isEmpty()) return;
+        navigate(href);
+        showWeb(true);
+    }
+
+    // ---------------------------------------------------------------- images
+    private void load(ImageView view, String url, int sizeDp) { load(view, url, sizeDp, null); }
+
+    private java.io.File imageFile(String url) {
+        java.io.File dir = new java.io.File(activity.getCacheDir(), "melodix-img");
+        if (!dir.isDirectory()) dir.mkdirs();
+        return new java.io.File(dir, Integer.toHexString(url.hashCode()) + "-" + url.length() + ".jpg");
+    }
+
+    /** Spotify album covers carry their size in the address (ab67616d + 00004851 = 64 px, 00001e02 = 300 px, 0000b273 = 640 px):
+     *  a larger copy of the same cover is asked for when the view needs more pixels than the page's own thumbnail has. */
+    static String sharperCover(String url, int wantPx) {
+        if (url == null) return "";
+        String stem = "/image/ab67616d0000";
+        int i = url.indexOf(stem);
+        if (i < 0 || url.length() < i + stem.length() + 4) return url;
+        int at = i + stem.length();
+        String code = url.substring(at, at + 4);
+        int have = "4851".equals(code) ? 64 : "1e02".equals(code) ? 300 : "b273".equals(code) ? 640 : -1;
+        if (have < 0 || wantPx <= have) return url;
+        String better = wantPx > 300 || have == 300 ? "b273" : "1e02";
+        if (have >= (wantPx > 300 ? 640 : 300)) return url;
+        return url.substring(0, at) + better + url.substring(at + 4);
+    }
+
+    private void load(final ImageView view, final String url, final int sizeDp, final ValueCallback<Bitmap> done) { load(view, url, sizeDp, done, false); }
+
+    /** keep=true: the previous picture stays until the new one is ready, then fades to it (the player's cover on a track change). */
+    private void load(final ImageView view, final String url, final int sizeDp, final ValueCallback<Bitmap> done, final boolean keep) { load(view, url, sizeDp, done, keep, null); }
+
+    /** A picture slot with a title: when the download fails, the title's initial is drawn in the same slot (see initialBitmap). */
+    private void loadTitled(final ImageView view, final String url, final int sizeDp, final String label) { load(view, url, sizeDp, null, false, label); }
+
+    private void load(final ImageView view, final String url, final int sizeDp, final ValueCallback<Bitmap> done, final boolean keep, final String label) {
+        if (!keep) view.setImageDrawable(null);
+        view.setTag(url);
+        if (url == null || !url.startsWith("https://")) return;
+        final int px = dp(sizeDp);
+        final String src = sharperCover(url, px);
+        final String key = src + "@" + px;
+        Bitmap cached = images.get(key);
+        if (cached == null) {
+            // shortcut: synchronous read of a small JPEG from the app's cache dir on the UI thread is ~1 ms; move to io if covers grow
+            java.io.File f = imageFile(key);
+            if (f.isFile()) { cached = BitmapFactory.decodeFile(f.getPath()); if (cached != null) images.put(key, cached); }
+        }
+        if (cached != null) { view.setImageBitmap(cached); if (done != null) done.onReceiveValue(cached); return; }
+        io.execute(new Runnable() {
+            @Override public void run() {
+                Bitmap b = fetch(src, px);
+                if (b == null && !src.equals(url)) b = fetch(url, px); // the larger copy does not exist: the page's own picture
+                final Bitmap fb = b;
+                if (fb != null) {
+                    images.put(key, fb);
+                    try (java.io.FileOutputStream out = new java.io.FileOutputStream(imageFile(key))) { fb.compress(Bitmap.CompressFormat.JPEG, 90, out); }
+                    catch (Exception e) { /* not cached on disk: downloaded again next time */ }
+                }
+                main.post(new Runnable() {
+                    @Override public void run() {
+                        if (fb != null && url.equals(view.getTag())) {
+                            view.setImageBitmap(fb);
+                            if (keep) { view.setAlpha(0.35f); view.animate().alpha(1f).setDuration(220).start(); }
+                            if (done != null) done.onReceiveValue(fb);
+                        } else if (fb == null && label != null && !initialOf(label).isEmpty() && url.equals(view.getTag())) {
+                            view.setImageBitmap(initialBitmap(label, px)); // a new bitmap per failure: nothing shared is recycled; the tag check drops it if the view was reused
+                        }
+                    }
+                });
+            }
+        });
+    }
+
+    /** The initial of a title, in upper case; '' when there is no letter. */
+    static String initialOf(String title) {
+        String t = title == null ? "" : title.trim();
+        return t.isEmpty() ? "" : t.substring(0, t.offsetByCodePoints(0, 1)).toUpperCase();
+    }
+
+    /** A square px x px grey tile with the initial centred: the view's own clip gives it the square or round shape. */
+    private Bitmap initialBitmap(String label, int px) {
+        Bitmap b = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(b);
+        c.drawColor(0xff2a2a2a);
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        p.setColor(SUBDUED);
+        p.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
+        p.setTextAlign(Paint.Align.CENTER);
+        p.setTextSize(px * 0.42f);
+        Paint.FontMetrics fm = p.getFontMetrics();
+        c.drawText(initialOf(label), px / 2f, px / 2f - (fm.ascent + fm.descent) / 2f, p);
+        return b;
+    }
+
+    private static Bitmap fetch(String address, int px) {
+        try {
+            HttpURLConnection c = (HttpURLConnection) new URL(address).openConnection();
+            c.setConnectTimeout(8000);
+            c.setReadTimeout(8000);
+            if (c.getResponseCode() != 200) return null;
+            InputStream in = c.getInputStream();
+            Bitmap full = BitmapFactory.decodeStream(in);
+            in.close();
+            return full == null ? null : Bitmap.createScaledBitmap(full, px, px, true);
+        } catch (Exception e) { return null; } // image unavailable: the placeholder colour stays
+    }
+
+    // ---------------------------------------------------------------- icons (original drawings, no icon font)
+    /** One line weight for every stroked icon, as a share of its side (tabs, tools, settings gear): 0.085. */
+    static final float ICON_STROKE = 0.085f;
+
+    static final class ToolIcon extends View {
+        private String kind;
+        void setKind(String k) { kind = k; invalidate(); }
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private float scale = 1f;
+        void setScale(float f) { scale = f; invalidate(); }
+        void setTint(int color) { p.setColor(color); invalidate(); }
+        ToolIcon(Context c, String kind) {
+            super(c); this.kind = kind;
+            p.setColor(TEXT); p.setStyle(Paint.Style.STROKE); p.setStrokeCap(Paint.Cap.ROUND); p.setStrokeJoin(Paint.Join.ROUND);
+            setClickable(true);
+        }
+        @Override protected void onDraw(Canvas c) {
+            paintGlyph(c);
+            if (isSelected() && kind != null && (kind.startsWith("shuffle") || kind.startsWith("repeat"))) { // Spotify's "on" dot under the glyph
+                float w = getWidth(), h = getHeight(), s = Math.min(w, h) * 0.5f * scale;
+                Paint.Style st = p.getStyle(); p.setStyle(Paint.Style.FILL);
+                c.drawCircle(w / 2f, h / 2f + s * 0.86f, s * 0.075f, p); // inside the view: the glyph's lowest point is at 0.62 s
+                p.setStyle(st);
+            }
+        }
+        private void paintGlyph(Canvas c) {
+            float w = getWidth(), h = getHeight(), s = Math.min(w, h) * 0.5f * scale, cx = w / 2f, cy = h / 2f;
+            p.setStrokeWidth(s * ICON_STROKE * 2f); // s is half the side: the same 0.085 of the side as the tabs
+            if ("shuffle".equals(kind)) {
+                float a = s * 0.75f;
+                Path up = new Path(), down = new Path();
+                down.moveTo(cx - a, cy - a * 0.55f); down.lineTo(cx - a * 0.25f, cy - a * 0.55f); down.cubicTo(cx + a * 0.1f, cy - a * 0.55f, cx + a * 0.2f, cy + a * 0.55f, cx + a * 0.55f, cy + a * 0.55f); down.lineTo(cx + a * 0.85f, cy + a * 0.55f);
+                up.moveTo(cx - a, cy + a * 0.55f); up.lineTo(cx - a * 0.25f, cy + a * 0.55f); up.cubicTo(cx + a * 0.1f, cy + a * 0.55f, cx + a * 0.2f, cy - a * 0.55f, cx + a * 0.55f, cy - a * 0.55f); up.lineTo(cx + a * 0.85f, cy - a * 0.55f);
+                c.drawPath(down, p); c.drawPath(up, p);
+                c.drawLine(cx + a * 0.85f, cy + a * 0.55f, cx + a * 0.6f, cy + a * 0.82f, p); c.drawLine(cx + a * 0.85f, cy + a * 0.55f, cx + a * 0.6f, cy + a * 0.28f, p);
+                c.drawLine(cx + a * 0.85f, cy - a * 0.55f, cx + a * 0.6f, cy - a * 0.82f, p); c.drawLine(cx + a * 0.85f, cy - a * 0.55f, cx + a * 0.6f, cy - a * 0.28f, p);
+            } else if ("repeat".equals(kind) || "repeat_one".equals(kind)) {
+                float rw = s * 0.74f, rh = s * 0.4f, rr = rh * 0.9f;
+                c.drawRoundRect(new android.graphics.RectF(cx - rw, cy - rh, cx + rw, cy + rh), rr, rr, p); // the loop
+                Paint.Style keep = p.getStyle();
+                p.setStyle(Paint.Style.FILL);
+                Path top = new Path(); // arrowhead at the top right, pointing right
+                top.moveTo(cx + rw + s * 0.14f, cy - rh); top.lineTo(cx + rw - s * 0.2f, cy - rh - s * 0.24f); top.lineTo(cx + rw - s * 0.2f, cy - rh + s * 0.24f); top.close();
+                Path bottom = new Path(); // arrowhead at the bottom left, pointing left
+                bottom.moveTo(cx - rw - s * 0.14f, cy + rh); bottom.lineTo(cx - rw + s * 0.2f, cy + rh - s * 0.24f); bottom.lineTo(cx - rw + s * 0.2f, cy + rh + s * 0.24f); bottom.close();
+                c.drawPath(top, p); c.drawPath(bottom, p);
+                if ("repeat_one".equals(kind)) { // the "1" of repeat one, in the middle of the loop
+                    p.setStyle(Paint.Style.STROKE);
+                    c.drawLine(cx + s * 0.04f, cy - s * 0.22f, cx + s * 0.04f, cy + s * 0.22f, p);
+                    c.drawLine(cx + s * 0.04f, cy - s * 0.22f, cx - s * 0.1f, cy - s * 0.12f, p);
+                }
+                p.setStyle(keep);
+            } else if ("heart".equals(kind) || "heart_on".equals(kind)) {
+                Path hp = new Path();
+                hp.moveTo(cx, cy + s * 0.72f);
+                hp.cubicTo(cx - s * 1.25f, cy - s * 0.1f, cx - s * 0.7f, cy - s * 0.95f, cx, cy - s * 0.32f);
+                hp.cubicTo(cx + s * 0.7f, cy - s * 0.95f, cx + s * 1.25f, cy - s * 0.1f, cx, cy + s * 0.72f);
+                if ("heart_on".equals(kind)) p.setStyle(Paint.Style.FILL_AND_STROKE);
+                c.drawPath(hp, p);
+                p.setStyle(Paint.Style.STROKE);
+            } else if ("chevron".equals(kind)) {
+                c.drawLine(cx - s * 0.55f, cy - s * 0.25f, cx, cy + s * 0.3f, p);
+                c.drawLine(cx, cy + s * 0.3f, cx + s * 0.55f, cy - s * 0.25f, p);
+            } else if ("history".equals(kind)) {
+                c.drawCircle(cx, cy, s * 0.6f, p);
+                c.drawLine(cx, cy, cx, cy - s * 0.35f, p);
+                c.drawLine(cx, cy, cx + s * 0.28f, cy + s * 0.18f, p);
+            } else if ("close".equals(kind)) {
+                c.drawLine(cx - s * 0.45f, cy - s * 0.45f, cx + s * 0.45f, cy + s * 0.45f, p);
+                c.drawLine(cx - s * 0.45f, cy + s * 0.45f, cx + s * 0.45f, cy - s * 0.45f, p);
+            } else if ("open".equals(kind)) {
+                c.drawLine(cx - s * 0.5f, cy + s * 0.5f, cx + s * 0.5f, cy - s * 0.5f, p);
+                c.drawLine(cx + s * 0.5f, cy - s * 0.5f, cx + s * 0.5f, cy + s * 0.05f, p);
+                c.drawLine(cx + s * 0.5f, cy - s * 0.5f, cx - s * 0.05f, cy - s * 0.5f, p);
+            } else if ("play".equals(kind)) {
+                Path t = new Path();
+                t.moveTo(cx - s * 0.4f, cy - s * 0.6f); t.lineTo(cx + s * 0.6f, cy); t.lineTo(cx - s * 0.4f, cy + s * 0.6f); t.close();
+                c.drawPath(t, p);
+            } else if ("link".equals(kind)) {
+                c.drawRoundRect(new RectF(cx - s * 0.75f, cy - s * 0.3f, cx + s * 0.08f, cy + s * 0.3f), s * 0.3f, s * 0.3f, p);
+                c.drawRoundRect(new RectF(cx - s * 0.08f, cy - s * 0.3f, cx + s * 0.75f, cy + s * 0.3f), s * 0.3f, s * 0.3f, p);
+            } else if ("share".equals(kind)) {
+                float r = s * 0.22f;
+                c.drawLine(cx - s * 0.55f, cy, cx + s * 0.5f, cy - s * 0.55f, p);
+                c.drawLine(cx - s * 0.55f, cy, cx + s * 0.5f, cy + s * 0.55f, p);
+                p.setStyle(Paint.Style.FILL);
+                c.drawCircle(cx - s * 0.55f, cy, r, p);
+                c.drawCircle(cx + s * 0.5f, cy - s * 0.55f, r, p);
+                c.drawCircle(cx + s * 0.5f, cy + s * 0.55f, r, p);
+                p.setStyle(Paint.Style.STROKE);
+            } else if ("user".equals(kind)) {
+                c.drawCircle(cx, cy - s * 0.35f, s * 0.38f, p);
+                android.graphics.RectF arc = new android.graphics.RectF(cx - s * 0.75f, cy + s * 0.15f, cx + s * 0.75f, cy + s * 1.4f);
+                c.drawArc(arc, 200, 140, false, p);
+            } else if ("grid".equals(kind)) {
+                float g = s * 0.42f, gap = s * 0.16f;
+                for (int i = 0; i < 2; i++) for (int j = 0; j < 2; j++) {
+                    float x0 = cx - g - gap / 2 + i * (g + gap), y0 = cy - g - gap / 2 + j * (g + gap);
+                    c.drawRoundRect(new RectF(x0, y0, x0 + g, y0 + g), s * 0.06f, s * 0.06f, p);
+                }
+            } else if ("queue".equals(kind)) { // two lines, a shorter third and a play triangle: Spotify's queue glyph, not a menu
+                c.drawLine(cx - s * 0.6f, cy - s * 0.55f, cx + s * 0.6f, cy - s * 0.55f, p);
+                c.drawLine(cx - s * 0.6f, cy, cx + s * 0.6f, cy, p);
+                c.drawLine(cx - s * 0.6f, cy + s * 0.55f, cx + s * 0.05f, cy + s * 0.55f, p);
+                Path tri = new Path();
+                tri.moveTo(cx + s * 0.25f, cy + s * 0.3f); tri.lineTo(cx + s * 0.62f, cy + s * 0.55f); tri.lineTo(cx + s * 0.25f, cy + s * 0.8f); tri.close();
+                Paint.Style old = p.getStyle(); p.setStyle(Paint.Style.FILL); c.drawPath(tri, p); p.setStyle(old);
+            } else if ("list".equals(kind)) {
+                for (int i = -1; i <= 1; i++) c.drawLine(cx - s * 0.6f, cy + i * s * 0.45f, cx + s * 0.6f, cy + i * s * 0.45f, p);
+            } else if ("back".equals(kind)) {
+                c.drawLine(cx - s * 0.55f, cy, cx + s * 0.55f, cy, p);
+                c.drawLine(cx - s * 0.55f, cy, cx - s * 0.1f, cy - s * 0.45f, p);
+                c.drawLine(cx - s * 0.55f, cy, cx - s * 0.1f, cy + s * 0.45f, p);
+            } else { // refresh: open circle with an arrow head
+                android.graphics.RectF r = new android.graphics.RectF(cx - s * 0.5f, cy - s * 0.5f, cx + s * 0.5f, cy + s * 0.5f);
+                c.drawArc(r, -60, 300, false, p);
+                float ax = cx + s * 0.25f, ay = cy - s * 0.43f;
+                c.drawLine(ax, ay, ax + s * 0.3f, ay - s * 0.12f, p);
+                c.drawLine(ax, ay, ax + s * 0.12f, ay + s * 0.28f, p);
+            }
+        }
+    }
+
+    static final class NavIcon extends View {
+        private final String kind;
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private boolean active;
+        private int color;
+        NavIcon(Context c, String kind) { super(c); this.kind = kind; }
+        void setColor(int c) { color = c; active = true; invalidate(); }
+        void setActive(boolean a) { active = a; invalidate(); }
+        @Override protected void onDraw(Canvas c) {
+            float s = Math.min(getWidth(), getHeight()), ox = (getWidth() - s) / 2f, oy = (getHeight() - s) / 2f;
+            c.save(); c.translate(ox, oy);
+            p.setColor(color != 0 ? color : active ? TEXT : NAV_INACTIVE);
+            p.setStrokeJoin(Paint.Join.ROUND);
+            p.setStrokeCap(Paint.Cap.ROUND);
+            p.setPathEffect(new android.graphics.CornerPathEffect(s * 0.08f));
+            if (TAB_HOME.equals(kind)) {
+                // house with a door; filled when the tab is active
+                Path house = new Path();
+                house.moveTo(s * 0.5f, s * 0.1f); house.lineTo(s * 0.9f, s * 0.44f); house.lineTo(s * 0.9f, s * 0.9f);
+                house.lineTo(s * 0.1f, s * 0.9f); house.lineTo(s * 0.1f, s * 0.44f); house.close();
+                p.setStrokeWidth(s * ICON_STROKE);
+                p.setStyle(active ? Paint.Style.FILL_AND_STROKE : Paint.Style.STROKE);
+                c.drawPath(house, p);
+                p.setPathEffect(null);
+                p.setStyle(Paint.Style.FILL);
+                p.setColor(active ? BG : p.getColor());
+                if (active) c.drawRoundRect(new RectF(s * 0.4f, s * 0.6f, s * 0.6f, s * 0.92f), s * 0.04f, s * 0.04f, p);
+                else { p.setStyle(Paint.Style.STROKE); c.drawLine(s * 0.5f, s * 0.66f, s * 0.5f, s * 0.88f, p); }
+            } else if (TAB_SEARCH.equals(kind)) {
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(s * ICON_STROKE); // the active state is the colour and the filled shape, not a heavier line
+                c.drawCircle(s * 0.44f, s * 0.44f, s * 0.3f, p);
+                c.drawLine(s * 0.66f, s * 0.66f, s * 0.9f, s * 0.9f, p);
+            } else {
+                // library: two standing books and one leaning, on a shelf line
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(s * ICON_STROKE);
+                c.drawLine(s * 0.16f, s * 0.14f, s * 0.16f, s * 0.86f, p);
+                c.drawLine(s * 0.38f, s * 0.14f, s * 0.38f, s * 0.86f, p);
+                c.drawLine(s * 0.6f, s * 0.18f, s * 0.86f, s * 0.84f, p);
+            }
+            c.restore();
+        }
+    }
+
+    static final class GearIcon extends View {
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        GearIcon(Context c) { super(c); p.setColor(TEXT); p.setStyle(Paint.Style.STROKE); }
+        @Override protected void onDraw(Canvas c) {
+            float cx = getWidth() / 2f, cy = getHeight() / 2f, r = Math.min(getWidth(), getHeight()) * 0.2f;
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(TEXT);
+            c.drawCircle(cx, cy, r, p);
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeCap(Paint.Cap.BUTT);
+            p.setStrokeWidth(Math.min(getWidth(), getHeight()) * ICON_STROKE);
+            for (int i = 0; i < 8; i++) {
+                double a = Math.PI * i / 4;
+                c.drawLine(cx + (float) Math.cos(a) * r * 0.8f, cy + (float) Math.sin(a) * r * 0.8f,
+                        cx + (float) Math.cos(a) * r * 1.4f, cy + (float) Math.sin(a) * r * 1.4f, p);
+            }
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(BG);
+            c.drawCircle(cx, cy, r * 0.42f, p);
+        }
+    }
+
+    static final class NextIcon extends View {
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private float glyph = 0.42f; // share of the view the glyph spans; the full player sets its own
+        void setGlyph(float g) { glyph = g; invalidate(); }
+        NextIcon(Context c) {
+            super(c); p.setColor(TEXT); p.setStyle(Paint.Style.FILL_AND_STROKE); p.setStrokeJoin(Paint.Join.ROUND);
+        }
+        @Override protected void onDraw(Canvas c) {
+            float w = getWidth(), h = getHeight(), s = Math.min(w, h) * glyph, x = (w - s) / 2, y = (h - s) / 2;
+            p.setStrokeWidth(s * 0.08f);
+            p.setPathEffect(new android.graphics.CornerPathEffect(s * 0.12f));
+            Path t = new Path();
+            t.moveTo(x, y); t.lineTo(x + s * 0.78f, y + s / 2); t.lineTo(x, y + s); t.close();
+            c.drawPath(t, p);
+            p.setPathEffect(null);
+            c.drawRoundRect(new RectF(x + s * 0.84f, y, x + s, y + s), s * 0.08f, s * 0.08f, p);
+        }
+    }
+
+    static final class PlayIcon extends View {
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private boolean playing;
+        PlayIcon(Context c) { super(c); p.setColor(TEXT); }
+        void setIconColor(int color) { p.setColor(color); invalidate(); }
+        void setPlaying(boolean b) { if (b != playing) { playing = b; invalidate(); } }
+        @Override protected void onDraw(Canvas c) {
+            float w = getWidth(), h = getHeight(), s = Math.min(w, h) * 0.5f, x = (w - s) / 2, y = (h - s) / 2;
+            if (playing) {
+                c.drawRoundRect(new RectF(x + s * 0.1f, y, x + s * 0.38f, y + s), s * 0.06f, s * 0.06f, p);
+                c.drawRoundRect(new RectF(x + s * 0.62f, y, x + s * 0.9f, y + s), s * 0.06f, s * 0.06f, p);
+            } else {
+                // soft-cornered triangle, nudged right so it looks centred in its circle
+                p.setPathEffect(new android.graphics.CornerPathEffect(s * 0.14f));
+                Path t = new Path();
+                t.moveTo(x + s * 0.16f, y); t.lineTo(x + s * 1.02f, y + s * 0.5f); t.lineTo(x + s * 0.16f, y + s); t.close();
+                c.drawPath(t, p);
+                p.setPathEffect(null);
+            }
+        }
+    }
+}

@@ -325,6 +325,8 @@
 
 .field private final pulse:Ljava/lang/Runnable;
 
+.field private refusedToastNext:J
+
 .field private queueAlias:Ljava/lang/String;
 
 .field private queueCommandAt:J
@@ -344,6 +346,8 @@
 .field private remainingText:Ljava/lang/String;
 
 .field private restored:Z
+
+.field private resumeTarget:J
 
 .field private resyncing:Z
 
@@ -8866,6 +8870,122 @@
 
 
 # virtual methods
+.method private armResume(Ljava/lang/String;Ljava/lang/String;)V
+    .locals 4
+
+    iget-boolean v0, p0, Lcom/melodix/music/PreviewPlayerController;->restored:Z
+
+    if-eqz v0, :done
+
+    const-wide/16 v2, 0x0
+
+    iget-object v0, p0, Lcom/melodix/music/PreviewPlayerController;->identityTitle:Ljava/lang/String;
+
+    invoke-virtual {p1, v0}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+
+    move-result v0
+
+    if-eqz v0, :set
+
+    iget-object v0, p0, Lcom/melodix/music/PreviewPlayerController;->identityArtist:Ljava/lang/String;
+
+    invoke-virtual {p2, v0}, Ljava/lang/String;->startsWith(Ljava/lang/String;)Z
+
+    move-result v0
+
+    if-eqz v0, :set
+
+    invoke-direct {p0}, Lcom/melodix/music/PreviewPlayerController;->now()J
+
+    move-result-wide v0
+
+    invoke-direct {p0, v0, v1}, Lcom/melodix/music/PreviewPlayerController;->positionUnderlying(J)D
+
+    move-result-wide v0
+
+    invoke-static {v0, v1}, Ljava/lang/Math;->round(D)J
+
+    move-result-wide v2
+
+    :set
+    iput-wide v2, p0, Lcom/melodix/music/PreviewPlayerController;->resumeTarget:J
+
+    :done
+    return-void
+.end method
+
+.method private resumeWhereLeft(Lorg/json/JSONObject;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;JJ)V
+    .locals 6
+
+    iget-wide v0, p0, Lcom/melodix/music/PreviewPlayerController;->resumeTarget:J
+
+    sub-long v2, v0, p5
+
+    const-wide/16 v4, 0x0
+
+    iput-wide v4, p0, Lcom/melodix/music/PreviewPlayerController;->resumeTarget:J
+
+    cmp-long v4, v0, v4
+
+    if-lez v4, :check
+
+    return-void
+
+    :check
+    const-string v4, "paused"
+
+    invoke-virtual {p4, v4}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+
+    move-result v4
+
+    if-eqz v4, :done
+
+    cmp-long v4, v0, p7
+
+    if-gtz v4, :done
+
+    const-wide/16 v4, 0x7d0
+
+    cmp-long v4, v2, v4
+
+    if-ltz v4, :done
+
+    const-wide/32 v4, 0xea60
+
+    cmp-long v4, v2, v4
+
+    if-gtz v4, :done
+
+    iget-boolean v4, p0, Lcom/melodix/music/PreviewPlayerController;->valid:Z
+
+    if-eqz v4, :done
+
+    iget-boolean v4, p0, Lcom/melodix/music/PreviewPlayerController;->tupleIdentity:Z
+
+    if-eqz v4, :done
+
+    iget-boolean v4, p0, Lcom/melodix/music/PreviewPlayerController;->dragging:Z
+
+    if-nez v4, :done
+
+    iget-boolean v4, p0, Lcom/melodix/music/PreviewPlayerController;->seekPending:Z
+
+    if-nez v4, :done
+
+    iput-wide v0, p0, Lcom/melodix/music/PreviewPlayerController;->seekTarget:J
+
+    const/4 v4, 0x1
+
+    iput-boolean v4, p0, Lcom/melodix/music/PreviewPlayerController;->dragging:Z
+
+    const/4 v4, 0x0
+
+    invoke-virtual {p0, v4}, Lcom/melodix/music/PreviewPlayerController;->onStopTrackingTouch(Landroid/widget/SeekBar;)V
+
+    :done
+    return-void
+.end method
+
 .method public acceptPlayerPayload(Ljava/lang/String;)Z
     .locals 18
 
@@ -9020,6 +9140,8 @@
 
     .line 334
     :cond_2
+    invoke-direct {v1, v5, v0}, Lcom/melodix/music/PreviewPlayerController;->armResume(Ljava/lang/String;Ljava/lang/String;)V
+
     iget-boolean v2, v1, Lcom/melodix/music/PreviewPlayerController;->restored:Z
 
     if-eqz v2, :cond_5
@@ -12984,8 +13106,106 @@
     return-void
 .end method
 
+.method private guardPageClockReset(Ljava/lang/String;)Ljava/lang/String;
+    .locals 16
+    .param p1, "json"
+
+    move-object/from16 v11, p0
+    move-object/from16 v10, p1
+
+    :try_start_guard
+    new-instance v0, Lorg/json/JSONObject;
+    invoke-direct {v0, v10}, Lorg/json/JSONObject;-><init>(Ljava/lang/String;)V
+
+    const-string v1, "track"
+    const-string v2, ""
+    invoke-virtual {v0, v1, v2}, Lorg/json/JSONObject;->optString(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;
+    move-result-object v1
+    const-string v2, "artist"
+    const-string v3, ""
+    invoke-virtual {v0, v2, v3}, Lorg/json/JSONObject;->optString(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;
+    move-result-object v2
+    # The notification's missing artist, same title only (PreviewNotificationArtist).
+    invoke-static {v1, v2}, Lcom/melodix/music/PreviewNotificationArtist;->glass(Ljava/lang/String;Ljava/lang/String;)Z
+    move-result v3
+    if-eqz v3, :skip_known
+    invoke-static {}, Lcom/melodix/music/PreviewNotificationRefresh;->run()V
+    :skip_known
+
+    iget-boolean v1, v11, Lcom/melodix/music/PreviewPlayerController;->seekPending:Z
+    if-nez v1, :keep_guard
+
+    const-string v1, "previewPlaybackState"
+    const-string v2, ""
+    invoke-virtual {v0, v1, v2}, Lorg/json/JSONObject;->optString(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;
+    move-result-object v1
+    const-string v2, "playing"
+    invoke-virtual {v2, v1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v1
+    if-eqz v1, :keep_guard
+
+    const-string v1, "track"
+    const-string v2, ""
+    invoke-virtual {v0, v1, v2}, Lorg/json/JSONObject;->optString(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;
+    move-result-object v1
+    iget-object v2, v11, Lcom/melodix/music/PreviewPlayerController;->identityTitle:Ljava/lang/String;
+    invoke-virtual {v1, v2}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v1
+    if-eqz v1, :keep_guard
+
+    const-string v1, "previewPositionMs"
+    const-wide/16 v2, -0x1
+    invoke-virtual {v0, v1, v2, v3}, Lorg/json/JSONObject;->optLong(Ljava/lang/String;J)J
+    move-result-wide v2
+    const-wide/16 v4, 0x0
+    cmp-long v1, v2, v4
+    if-ltz v1, :keep_guard
+
+    invoke-direct {v11}, Lcom/melodix/music/PreviewPlayerController;->now()J
+    move-result-wide v4
+    invoke-direct {v11, v4, v5}, Lcom/melodix/music/PreviewPlayerController;->positionUnderlying(J)D
+    move-result-wide v6
+
+    const-string v1, "previewDurationMs"
+    const-wide/16 v8, -0x1
+    invoke-virtual {v0, v1, v8, v9}, Lorg/json/JSONObject;->optLong(Ljava/lang/String;J)J
+    move-result-wide v8
+
+    const-wide v14, 0x40c3880000000000L
+    cmpl-double v1, v6, v14
+    if-lez v1, :keep_guard
+
+    long-to-double v12, v8
+    const-wide v14, 0x40a7700000000000L
+    sub-double v12, v12, v14
+    cmpg-double v1, v6, v12
+    if-gez v1, :keep_guard
+
+    long-to-double v12, v2
+    const-wide v14, 0x40b3880000000000L
+    sub-double v14, v6, v14
+    cmpg-double v1, v12, v14
+    if-gez v1, :keep_guard
+
+    const-string v1, "previewProgressValid"
+    const/4 v10, 0x0
+    invoke-virtual {v0, v1, v10}, Lorg/json/JSONObject;->put(Ljava/lang/String;Z)Lorg/json/JSONObject;
+    invoke-virtual {v0}, Lorg/json/JSONObject;->toString()Ljava/lang/String;
+    move-result-object v1
+    return-object v1
+
+    :try_end_guard
+    .catch Lorg/json/JSONException; {:try_start_guard .. :try_end_guard} :keep_guard
+
+    :keep_guard
+    return-object p1
+.end method
+
 .method public snapshot(Ljava/lang/String;)V
     .locals 53
+
+    invoke-direct/range {p0 .. p1}, Lcom/melodix/music/PreviewPlayerController;->guardPageClockReset(Ljava/lang/String;)Ljava/lang/String;
+    move-result-object p1
 
     .line 984
     move-object/from16 v11, p0
@@ -13480,6 +13700,17 @@
 
     invoke-direct {v11, v7}, Lcom/melodix/music/PreviewPlayerController;->dimTrack(F)V
 
+    iget-wide v7, v11, Lcom/melodix/music/PreviewPlayerController;->tapAt:J
+
+    sub-long v7, v5, v7
+
+    cmp-long v29, v13, v7
+
+    if-lez v29, :melodix_skip_pos_ok
+
+    move-wide v13, v7
+
+    :melodix_skip_pos_ok
     goto :goto_9
 
     .line 1021
@@ -15313,6 +15544,29 @@
     if-nez v1, :cond_57
 
     .line 1142
+    if-eqz v15, :melodix_ret_nolate
+
+    long-to-double v1, v11
+
+    cmpg-double v1, v1, v33
+
+    if-gez v1, :melodix_ret_nolate
+
+    move-wide/from16 v2, v33
+
+    iput-wide v2, v8, Lcom/melodix/music/PreviewPlayerController;->base:D
+
+    iput-wide v6, v8, Lcom/melodix/music/PreviewPlayerController;->anchor:J
+
+    const-wide/16 v2, 0x0
+
+    iput-wide v2, v8, Lcom/melodix/music/PreviewPlayerController;->correction:D
+
+    const-string v1, "retour : mesure en retard ignor\u00e9e"
+
+    goto :goto_35
+
+    :melodix_ret_nolate
     if-eqz v15, :cond_53
 
     long-to-double v1, v11
@@ -15895,6 +16149,8 @@
     :try_start_e
     invoke-direct/range {v1 .. v9}, Lcom/melodix/music/PreviewPlayerController;->saveLastTrack(Lorg/json/JSONObject;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;JJ)V
 
+    invoke-direct/range {v1 .. v9}, Lcom/melodix/music/PreviewPlayerController;->resumeWhereLeft(Lorg/json/JSONObject;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;JJ)V
+
     goto :goto_3e
 
     .line 1177
@@ -16081,28 +16337,115 @@
     return-void
 .end method
 
+# No confirmed Spotify state yet, so the tap is not sent. Answer it visibly: the buttons dim, then pulse (nothing
+# pending) restores them after 250 ms, and one toast per 3 s. The shown and requested playback state are unchanged.
+.method private refusedTap()V
+    .locals 6
+
+    iget-object v0, p0, Lcom/melodix/music/PreviewPlayerController;->activity:Ljava/lang/ref/WeakReference;
+
+    invoke-virtual {v0}, Ljava/lang/ref/Reference;->get()Ljava/lang/Object;
+
+    move-result-object v0
+
+    check-cast v0, Landroid/app/Activity;
+
+    if-nez v0, :refused_activity
+
+    return-void
+
+    :refused_activity
+    const/high16 v1, 0x3f000000    # 0.5f
+
+    const v2, 0x7f090238
+
+    invoke-virtual {v0, v2}, Landroid/app/Activity;->findViewById(I)Landroid/view/View;
+
+    move-result-object v2
+
+    if-eqz v2, :refused_no_mini
+
+    invoke-virtual {v2, v1}, Landroid/view/View;->setAlpha(F)V
+
+    :refused_no_mini
+    const v2, 0x7f09023e
+
+    invoke-virtual {v0, v2}, Landroid/app/Activity;->findViewById(I)Landroid/view/View;
+
+    move-result-object v2
+
+    if-eqz v2, :refused_no_full
+
+    invoke-virtual {v2, v1}, Landroid/view/View;->setAlpha(F)V
+
+    :refused_no_full
+    iget-object v1, p0, Lcom/melodix/music/PreviewPlayerController;->handler:Landroid/os/Handler;
+
+    iget-object v2, p0, Lcom/melodix/music/PreviewPlayerController;->pulse:Ljava/lang/Runnable;
+
+    invoke-virtual {v1, v2}, Landroid/os/Handler;->removeCallbacks(Ljava/lang/Runnable;)V
+
+    const-wide/16 v3, 0xfa
+
+    invoke-virtual {v1, v2, v3, v4}, Landroid/os/Handler;->postDelayed(Ljava/lang/Runnable;J)Z
+
+    invoke-direct {p0}, Lcom/melodix/music/PreviewPlayerController;->now()J
+
+    move-result-wide v1
+
+    iget-wide v3, p0, Lcom/melodix/music/PreviewPlayerController;->refusedToastNext:J
+
+    cmp-long v5, v1, v3
+
+    if-gez v5, :refused_toast
+
+    return-void
+
+    :refused_toast
+    const-wide/16 v3, 0xbb8
+
+    add-long/2addr v3, v1
+
+    iput-wide v3, p0, Lcom/melodix/music/PreviewPlayerController;->refusedToastNext:J
+
+    const-string v1, "Lecture pas encore synchronis\u00e9e avec Spotify"
+
+    const/4 v2, 0x0
+
+    invoke-static {v0, v1, v2}, Landroid/widget/Toast;->makeText(Landroid/content/Context;Ljava/lang/CharSequence;I)Landroid/widget/Toast;
+
+    move-result-object v1
+
+    invoke-virtual {v1}, Landroid/widget/Toast;->show()V
+
+    return-void
+.end method
+
 .method public tapPlayPause()I
     .locals 7
 
-    .line 1201
-    iget-boolean v0, p0, Lcom/melodix/music/PreviewPlayerController;->haveReal:Z
+    # A pending command already pulses the buttons until Spotify confirms (or RECONCILE_MS): no extra feedback.
+    iget-boolean v0, p0, Lcom/melodix/music/PreviewPlayerController;->foreground:Z
 
     const/4 v1, -0x1
 
-    if-eqz v0, :cond_7
-
-    iget-boolean v0, p0, Lcom/melodix/music/PreviewPlayerController;->pending:Z
-
-    if-nez v0, :cond_7
-
-    iget-boolean v0, p0, Lcom/melodix/music/PreviewPlayerController;->foreground:Z
-
-    if-nez v0, :cond_0
+    if-nez v0, :preview_foreground
 
     goto/16 :goto_1
 
+    :preview_foreground
+    iget-boolean v0, p0, Lcom/melodix/music/PreviewPlayerController;->pending:Z
+
+    if-eqz v0, :preview_not_pending
+
+    goto/16 :goto_1
+
+    :preview_not_pending
+    iget-boolean v0, p0, Lcom/melodix/music/PreviewPlayerController;->haveReal:Z
+
+    if-eqz v0, :cond_1
+
     .line 1202
-    :cond_0
     iget-wide v2, p0, Lcom/melodix/music/PreviewPlayerController;->lastConfirmedStateAt:J
 
     const-wide/16 v4, 0x0
@@ -16132,6 +16475,8 @@
     if-gez v0, :cond_2
 
     :cond_1
+    invoke-direct {p0}, Lcom/melodix/music/PreviewPlayerController;->refusedTap()V
+
     return v1
 
     .line 1203

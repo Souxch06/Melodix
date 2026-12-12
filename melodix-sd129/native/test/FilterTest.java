@@ -1,0 +1,156 @@
+package com.melodix.nativeui;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+/** Plain JVM checks of the native UI's pure filter logic (run by melodix-sd129/native/test_native.sh). */
+public final class FilterTest {
+    private static int failures;
+
+    private static void check(boolean ok, String what) {
+        if (!ok) { failures++; System.out.println("FAIL: " + what); } else System.out.println("ok: " + what);
+    }
+
+    private static JSONObject item(String h, String t) throws Exception { return new JSONObject().put("h", h).put("t", t); }
+
+    public static void main(String[] a) throws Exception {
+        JSONArray lib = new JSONArray().put(item("/playlist/1", "P1")).put(item("/album/2", "A2")).put(item("/artist/3", "R3")).put(item("/album/4", "A4"));
+        check(MelodixNativeUi.filterLibraryItems(lib, "").length() == 4, "no filter keeps every row");
+        JSONArray albums = MelodixNativeUi.filterLibraryItems(lib, "/album/");
+        check(albums.length() == 2 && albums.getJSONObject(0).getString("t").equals("A2") && albums.getJSONObject(1).getString("t").equals("A4"), "album filter keeps only albums, in order");
+        check(MelodixNativeUi.filterLibraryItems(lib, "/artist/").length() == 1, "artist filter keeps the artist");
+        check(MelodixNativeUi.filterLibraryItems(lib, "/show/").length() == 0, "a kind with no row gives an empty list");
+        check(MelodixNativeUi.filterLibraryItems(null, "/album/").length() == 0, "no list gives an empty list");
+
+        JSONObject shelf = new JSONObject().put("t", "Shelf").put("items", new JSONArray()
+                .put(item("/album/9", "Album")).put(item("/show/8", "Show")).put(item("/episode/7", "Episode")).put(item("/artist/6", "Artist")));
+        check(MelodixNativeUi.filterShelf(shelf, "") == shelf, "empty home filter returns the shelf as is");
+        JSONArray music = MelodixNativeUi.filterShelf(shelf, "music").getJSONArray("items");
+        check(music.length() == 2 && music.getJSONObject(0).getString("t").equals("Album") && music.getJSONObject(1).getString("t").equals("Artist"), "Musique keeps albums and artists");
+        JSONArray pods = MelodixNativeUi.filterShelf(shelf, "podcast").getJSONArray("items");
+        check(pods.length() == 2 && pods.getJSONObject(0).getString("t").equals("Show") && pods.getJSONObject(1).getString("t").equals("Episode"), "Podcasts keeps shows and episodes");
+        JSONObject onlyMusic = new JSONObject().put("t", "M").put("items", new JSONArray().put(item("/album/1", "A")));
+        check(MelodixNativeUi.filterShelf(onlyMusic, "podcast") == null, "a shelf with nothing of the kind disappears");
+        check(shelf.getJSONArray("items").length() == 4, "the filter does not modify the original shelf");
+
+        // search history
+        JSONArray h = new JSONArray().put("daft punk").put("queen").put("Abba");
+        JSONArray h2 = MelodixNativeUi.pushRecent(h, "Queen", 8);
+        check(h2.length() == 3 && h2.getString(0).equals("Queen") && h2.getString(1).equals("daft punk") && h2.getString(2).equals("Abba"), "a repeated query (any case) moves to the front without a duplicate");
+        JSONArray libr = new JSONArray().put(new JSONObject().put("t", "Été").put("s", "Zed"))
+                .put(new JSONObject().put("t", "alpha").put("s", "Bob")).put(new JSONObject().put("t", "Beta").put("s", "Amy"));
+        check(MelodixNativeUi.sortLibraryItems(libr, "recent") == libr, "library sort: recent keeps Spotify's order");
+        check(MelodixNativeUi.sortLibraryItems(libr, "alpha").getJSONObject(0).getString("t").equals("alpha")
+                && MelodixNativeUi.sortLibraryItems(libr, "alpha").getJSONObject(2).getString("t").equals("Été"), "library sort: A-Z ignores case and accents");
+        check(MelodixNativeUi.sortLibraryItems(libr, "creator").getJSONObject(0).getString("s").equals("Amy"), "library sort: by creator");
+        check(MelodixNativeUi.searchLibraryItems(libr, "ete").length() == 1, "library search: accent-insensitive on the title");
+        check(MelodixNativeUi.searchLibraryItems(libr, "amy").length() == 1, "library search: matches the creator");
+        check(MelodixNativeUi.searchLibraryItems(libr, "  ") == libr, "library search: blank query keeps all");
+        check(MelodixNativeUi.toggleKind("", "/album/").equals("/album/"), "kinds: first kind switched on");
+        check(MelodixNativeUi.toggleKind("/album/", "/playlist/").equals("/album/,/playlist/"), "kinds: two kinds combine");
+        check(MelodixNativeUi.toggleKind("/album/,/playlist/", "/album/").equals("/playlist/"), "kinds: a kind switches off");
+        JSONArray mix = new JSONArray().put(new JSONObject().put("h", "/album/1")).put(new JSONObject().put("h", "/artist/2")).put(new JSONObject().put("h", "/playlist/3"));
+        check(MelodixNativeUi.filterLibraryItems(mix, "/album/,/playlist/").length() == 2, "kinds: combined filter keeps both kinds");
+        java.util.List<String> av = java.util.Arrays.asList("a", "b", "c", "d");
+        check(MelodixNativeUi.orderKeys(av, new JSONArray().put("c").put("zz").put("a")).toString().equals("[c, a, b, d]"), "home order: saved order first, unknown dropped, new at the end");
+        check(MelodixNativeUi.orderKeys(av, null).toString().equals("[a, b, c, d]"), "home order: default without a saved order");
+        check(MelodixNativeUi.uriOf("/album/4aawyAB9vmqN3uQ7FjRGTy?si=x").equals("spotify:album:4aawyAB9vmqN3uQ7FjRGTy"), "uri: album path becomes a Spotify URI");
+        check(MelodixNativeUi.uriOf("/track/abc123").equals("spotify:track:abc123"), "uri: track");
+        check(MelodixNativeUi.uriOf("/collection/tracks").isEmpty() && MelodixNativeUi.uriOf("/queue").isEmpty() && MelodixNativeUi.uriOf(null).isEmpty(), "uri: pages that are not items give none");
+        check(MelodixNativeUi.gridColumns(360) == 2 && MelodixNativeUi.gridColumns(411) == 2, "grid: two columns on a phone");
+        check(MelodixNativeUi.gridColumns(600) == 3 && MelodixNativeUi.gridColumns(840) == 4, "grid: more columns as the screen widens");
+        check(MelodixNativeUi.gridColumns(1600) == 5 && MelodixNativeUi.gridColumns(100) == 2, "grid: bounded between 2 and 5 columns");
+        check(MelodixNativeUi.creatorOf("Playlist \u00b7 Alice").equals("Alice") && MelodixNativeUi.creatorOf("Album \u00b7 Bob").equals("Bob"), "creator: the name after the kind");
+        check(MelodixNativeUi.creatorOf("Artiste").equals("Artiste") && MelodixNativeUi.creatorOf(null).isEmpty(), "creator: whole text when there is no separator");
+        JSONArray kinds = new JSONArray().put(new JSONObject().put("t", "Z").put("s", "Playlist \u00b7 Alice")).put(new JSONObject().put("t", "A").put("s", "Album \u00b7 Bob"));
+        check(MelodixNativeUi.sortLibraryItems(kinds, "creator").getJSONObject(0).getString("t").equals("Z"), "library sort by creator ignores the kind prefix");
+        check(MelodixNativeUi.subtitleWithKind("Playlist \u00b7 Alice", "Playlist").equals("Playlist \u00b7 Alice"), "subtitle: a kind already stated is not repeated");
+        check(MelodixNativeUi.subtitleWithKind("Alice", "Playlist").equals("Alice \u00b7 Playlist") && MelodixNativeUi.subtitleWithKind("", "Album").equals("Album"), "subtitle: the kind is added when missing");
+        check(MelodixNativeUi.subtitleWithKind("Artiste", "Artiste").equals("Artiste") && MelodixNativeUi.subtitleWithKind("x", "").equals("x"), "subtitle: same word or no kind leaves it alone");
+        check(MelodixNativeUi.clockMs(146820).equals("2:27") && MelodixNativeUi.clockMs(0).equals("0:00"), "player time: the engine's milliseconds read as m:ss (a real 2:27 track)");
+        check(MelodixNativeUi.clockMs(87781000).equals("1463:01"), "player time: the value seen on a real device before the fix was this one, read as seconds");
+        JSONObject pg = new JSONObject().put("name", "Daft Punk").put("desc", "Daft Punk \u00b7 Artist").put("ogimg", "https://i.scdn.co/image/artistphoto");
+        check(MelodixNativeUi.artistImage(pg, null).equals("https://i.scdn.co/image/artistphoto"), "artist picture: the page's og:image when its description names the artist");
+        JSONObject stale = new JSONObject().put("name", "Queen").put("desc", "Daft Punk \u00b7 Artist").put("ogimg", "https://i.scdn.co/image/old");
+        check(MelodixNativeUi.artistImage(stale, new JSONObject().put("image", "https://i.scdn.co/image/card")).equals("https://i.scdn.co/image/card"), "artist picture: a page left behind is not used, the card's picture is");
+        check(MelodixNativeUi.artistImage(new JSONObject().put("name", "X"), null).isEmpty(), "artist picture: none rather than an album cover");
+        check(MelodixNativeUi.diagScreenOf("/playlist/37i9dQZF1DX?si=x").equals("Playlist"), "diagnostic: a playlist link is the Playlist screen");
+        check(MelodixNativeUi.diagScreenOf("/album/abc").equals("Album") && MelodixNativeUi.diagScreenOf("/artist/xyz").equals("Artiste"), "diagnostic: album and artist links map to their screens");
+        check(MelodixNativeUi.diagScreenOf("/queue").equals("File d\u2019attente"), "diagnostic: the queue page is the queue screen");
+        check(MelodixNativeUi.diagScreenOf("/track/abc").isEmpty() && MelodixNativeUi.diagScreenOf(null).isEmpty(), "diagnostic: other pages and no link record nothing");
+        JSONArray ph = new JSONArray();
+        ph = MelodixNativeUi.pushHistory(ph, new JSONObject().put("t", "A").put("h", "/album/1"), 3);
+        ph = MelodixNativeUi.pushHistory(ph, new JSONObject().put("t", "B").put("s", "x"), 3);
+        ph = MelodixNativeUi.pushHistory(ph, new JSONObject().put("t", "A2").put("h", "/album/1"), 3);
+        check(ph.length() == 2 && ph.getJSONObject(0).getString("t").equals("A2"), "history: same link moves to the front, no duplicate");
+        ph = MelodixNativeUi.pushHistory(ph, new JSONObject().put("t", "B").put("s", "x"), 3);
+        check(ph.length() == 2 && ph.getJSONObject(0).getString("t").equals("B"), "history: a link-less item is keyed by title and artist");
+        ph = MelodixNativeUi.pushHistory(ph, new JSONObject().put("t", "C"), 2);
+        check(ph.length() == 2, "history: capped at max");
+        check(MelodixNativeUi.pushHistory(ph, new JSONObject().put("t", ""), 2) == ph, "history: an item without a title is ignored");
+        check(MelodixNativeUi.pushRecent(h, "  ", 8) == h, "a blank query leaves the history untouched");
+        JSONArray full = new JSONArray();
+        for (int i = 0; i < 10; i++) full.put("q" + i);
+        JSONArray cut = MelodixNativeUi.pushRecent(full, "new", 8);
+        check(cut.length() == 8 && cut.getString(0).equals("new") && cut.getString(7).equals("q6"), "the history is cut to its maximum, oldest dropped");
+        check(MelodixNativeUi.pushRecent(null, "x", 8).length() == 1, "no history yet gives a one entry history");
+        check(h.length() == 3, "pushRecent does not modify its input");
+
+        // links and kinds
+        check(MelodixNativeUi.shareLink("/album/4aawyAB9vmqN3uQ7FjRGTy").equals("https://open.spotify.com/album/4aawyAB9vmqN3uQ7FjRGTy"), "an album page gives its public link");
+        check(MelodixNativeUi.shareLink("/track/abc123?si=zz").equals("https://open.spotify.com/track/abc123"), "the query string is dropped from a shared link");
+        check(MelodixNativeUi.shareLink("/search/queen").isEmpty() && MelodixNativeUi.shareLink("/collection/tracks").isEmpty() && MelodixNativeUi.shareLink(null).isEmpty(), "pages that are not an item give no link");
+        check(MelodixNativeUi.shareLink("/album/x\"><script>").isEmpty(), "a malformed path gives no link");
+        check(MelodixNativeUi.kindOf("/playlist/1").equals("playlist") && MelodixNativeUi.kindOf("/artist/1").equals("artiste") && MelodixNativeUi.kindOf("/track/1").equals("titre")
+                && MelodixNativeUi.kindOf("/show/1").equals("podcast") && MelodixNativeUi.kindOf("/x/1").isEmpty(), "kinds come from the Spotify path");
+
+        // larger cover copies
+        String base = "https://i.scdn.co/image/ab67616d0000";
+        check(MelodixNativeUi.sharperCover(base + "4851abcdef", 600).equals(base + "b273abcdef"), "a 64 px cover asked at 600 px becomes the 640 px copy");
+        check(MelodixNativeUi.sharperCover(base + "4851abcdef", 200).equals(base + "1e02abcdef"), "a 64 px cover asked at 200 px becomes the 300 px copy");
+        check(MelodixNativeUi.sharperCover(base + "1e02abcdef", 600).equals(base + "b273abcdef"), "a 300 px cover asked at 600 px becomes the 640 px copy");
+        check(MelodixNativeUi.sharperCover(base + "1e02abcdef", 150).equals(base + "1e02abcdef"), "a 300 px cover asked at 150 px stays as it is");
+        check(MelodixNativeUi.sharperCover(base + "b273abcdef", 900).equals(base + "b273abcdef"), "a 640 px cover is never replaced");
+        check(MelodixNativeUi.sharperCover("https://i.scdn.co/image/ab6761610000f178abc", 600).equals("https://i.scdn.co/image/ab6761610000f178abc"), "an artist picture keeps its address");
+        check(MelodixNativeUi.sharperCover("https://example.com/x.jpg", 600).equals("https://example.com/x.jpg") && MelodixNativeUi.sharperCover(null, 600).isEmpty(), "other addresses and null are left alone");
+
+        // cover colour
+        int[] mostlyRed = new int[256]; java.util.Arrays.fill(mostlyRed, 0xffc02020);
+        int dr = MelodixNativeUi.dominantColor(mostlyRed);
+        check(((dr >> 16) & 255) > 150 && (dr & 255) < 80, "a red cover gives a red colour");
+        int[] greyWithBlue = new int[256]; java.util.Arrays.fill(greyWithBlue, 0xffd8d8d8);
+        for (int i = 0; i < 40; i++) greyWithBlue[i] = 0xff1030d0;
+        int db = MelodixNativeUi.dominantColor(greyWithBlue);
+        check((db & 255) > 150 && ((db >> 16) & 255) < 80, "a small saturated blue area wins over a large grey one");
+        int[] grey = new int[256]; java.util.Arrays.fill(grey, 0xff909090);
+        check(MelodixNativeUi.dominantColor(grey) == 0xff909090, "a grey cover keeps its plain grey");
+        check(MelodixNativeUi.dominantColor(new int[0]) == 0xff303030, "no pixels gives the neutral colour");
+        int[] clear = new int[16]; // fully transparent pixels count for nothing
+        check(MelodixNativeUi.dominantColor(clear) == 0xff303030, "transparent pixels are ignored");
+        int toned = MelodixNativeUi.tone(0xffff2020, 0.4f);
+        check(((toned >> 16) & 255) <= 104 && ((toned >> 16) & 255) > 90, "tone caps the brightness and keeps the hue");
+        check(MelodixNativeUi.tone(0xff202020, 0.5f) == 0xff202020, "a colour darker than the cap is untouched");
+        float[] hv = MelodixNativeUi.hsv(0xff00ff00);
+        check(Math.abs(hv[0] - 120f) < 0.5f && hv[1] == 1f && hv[2] == 1f, "hsv of pure green");
+        check(MelodixNativeUi.fromHsv(240f, 1f, 1f) == 0xff0000ff, "pure blue from hsv");
+
+        check(MelodixNativeUi.formatBytes(0).equals("0 o") && MelodixNativeUi.formatBytes(512).equals("512 o"), "small sizes are in octets");
+        check(MelodixNativeUi.formatBytes(1536).equals("1,5 Ko"), "kilobytes use a decimal comma");
+        check(MelodixNativeUi.formatBytes(3355443).equals("3,2 Mo"), "megabytes use a decimal comma");
+        java.io.File tmp = java.nio.file.Files.createTempDirectory("mx").toFile();
+        java.nio.file.Files.write(new java.io.File(tmp, "a.bin").toPath(), new byte[1000]);
+        java.io.File sub = new java.io.File(tmp, "s"); sub.mkdir();
+        java.nio.file.Files.write(new java.io.File(sub, "b.bin").toPath(), new byte[500]);
+        check(MelodixNativeUi.dirSize(tmp) == 1500, "a folder's size counts its sub folders");
+        MelodixNativeUi.deleteTree(tmp);
+        check(MelodixNativeUi.dirSize(tmp) == 0 && tmp.listFiles().length == 0, "deleteTree empties a folder");
+        tmp.delete();
+        // the fallback letter of a picture that failed to load
+        check(MelodixNativeUi.initialOf("Alpha Hits").equals("A"), "the initial is the first letter, upper case");
+        check(MelodixNativeUi.initialOf("  éclair").equals("É"), "an accented initial is kept, spaces before it are ignored");
+        check(MelodixNativeUi.initialOf("").isEmpty() && MelodixNativeUi.initialOf("   ").isEmpty(), "no title gives no initial");
+        check(MelodixNativeUi.initialOf(null).isEmpty(), "a missing title gives no initial");
+        check(MelodixNativeUi.initialOf("\uD83C\uDFB5 Mix").equals("\uD83C\uDFB5"), "a non-BMP first character is one whole code point");
+        System.exit(failures == 0 ? 0 : 1);
+    }
+}

@@ -1,0 +1,22 @@
+--- a/melodix-sd129/native/src/com/melodix/nativeui/MelodixNativeUi.java
++++ b/melodix-sd129/native/src/com/melodix/nativeui/MelodixNativeUi.java
+@@ -2893,6 +2893,10 @@ public final class MelodixNativeUi {
+         // A search leaves the soft keyboard open: close it, so the first Back goes to the detail instead of the keyboard.
+         InputMethodManager imm = (InputMethodManager) activity.getSystemService(Context.INPUT_METHOD_SERVICE);
+         if (imm != null) imm.hideSoftInputFromWindow(root.getWindowToken(), 0);
++        if (!detailOpen) { // the origin is the page the user left: a detail opened from a detail keeps it
++            detailFromSearch = TAB_SEARCH.equals(tab) && searchPane.getVisibility() == View.VISIBLE;
++            detailFromHome = TAB_HOME.equals(tab) && pageArea.getVisibility() == View.VISIBLE;
++        }
+         detailOpen = true;
+         android.util.Log.i("MelodixNativeUi", "openDetail set true href=" + href);
+         detailHref = href;
+@@ -2900,8 +2904,6 @@ public final class MelodixNativeUi {
+         if (!dscreen.isEmpty()) { diagStart(dscreen); diagHrefs.put(dscreen, href); diag(dscreen, "en cours", 0, "page Spotify " + href.split("\\?")[0] + " (WebView)", "", "chargement en cours : 0 s", ""); }
+         setWebPrerender(true);
+         js("window.__mlStarted=0", null);
+-        detailFromSearch = TAB_SEARCH.equals(tab) && searchPane.getVisibility() == View.VISIBLE;
+-        detailFromHome = TAB_HOME.equals(tab) && pageArea.getVisibility() == View.VISIBLE;
+         pageArea.setVisibility(View.GONE);
+         // The detail is shown in the library pane; from the search, it covers the results.
+         searchPane.setVisibility(View.GONE);

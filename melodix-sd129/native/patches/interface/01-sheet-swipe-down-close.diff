@@ -1,0 +1,32 @@
+--- a/melodix-sd129/native/src/com/melodix/nativeui/MelodixNativeUi.java
++++ b/melodix-sd129/native/src/com/melodix/nativeui/MelodixNativeUi.java
+@@ -2300,7 +2300,28 @@
+         sheetScrim.setBackgroundColor(0x99000000);
+         sheetScrim.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { hideSheet(); } });
+         sheetLayer.addView(sheetScrim, new FrameLayout.LayoutParams(-1, -1));
+-        sheetPanel = new LinearLayout(activity);
++        // Swipe down closes the sheet: the panel takes over once the gesture moves down, so its rows keep their taps.
++        sheetPanel = new LinearLayout(activity) {
++            private float y0; private boolean drag;
++            @Override public boolean onInterceptTouchEvent(MotionEvent e) {
++                if (e.getActionMasked() == MotionEvent.ACTION_DOWN) { y0 = e.getRawY(); drag = false; }
++                else if (e.getActionMasked() == MotionEvent.ACTION_MOVE && e.getRawY() - y0 > dp(12)) drag = true;
++                return drag;
++            }
++            @Override public boolean onTouchEvent(MotionEvent e) {
++                if (!drag) return super.onTouchEvent(e);
++                float dy = Math.max(0f, e.getRawY() - y0);
++                switch (e.getActionMasked()) {
++                    case MotionEvent.ACTION_MOVE: setTranslationY(dy); break;
++                    case MotionEvent.ACTION_UP: case MotionEvent.ACTION_CANCEL:
++                        drag = false;
++                        if (e.getActionMasked() == MotionEvent.ACTION_UP && dy > dp(100)) hideSheet();
++                        else animate().translationY(0f).setDuration(180).start();
++                        break;
++                }
++                return true;
++            }
++        };
+         sheetPanel.setOrientation(LinearLayout.VERTICAL);
+         GradientDrawable bg = new GradientDrawable();
+         bg.setColor(0xff282828);

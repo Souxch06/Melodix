@@ -1,0 +1,203 @@
+name: Test APK from branch ccr-44de4595-07zcbk
+
+# Builds the main app from the working branch as a TEST APK under a separate package id
+# (com.melodix.music.branchtest), signed with a temporary key generated during the run.
+# It installs beside the main app and never touches its data. No GitHub Release, no secret used.
+on:
+  push:
+    branches: [ccr-44de4595-07zcbk]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build branch test APK (artifact only)
+    runs-on: ubuntu-latest
+    env:
+      APK_NAME: Melodix-branchtest.apk
+      TEST_PACKAGE: com.melodix.music.branchtest
+      ORIGINAL_PACKAGE: com.melodix.music
+      EXPECTED_VERSION_CODE: "1110"
+    steps:
+      - name: Check out the working branch
+        uses: actions/checkout@v4
+        with:
+          ref: ccr-44de4595-07zcbk
+
+      - name: Record source commit
+        run: |
+          set -euo pipefail
+          git rev-parse HEAD | tee "$RUNNER_TEMP/source-commit.txt"
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Locate sdkmanager and install the needed Android SDK packages
+        # The runner already has the Android SDK; sdkmanager is not on PATH, so its real path is found here.
+        # Only platform-tools and build-tools 35.0.0 are requested.
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          if [[ -z "$sdk" || ! -d "$sdk" ]]; then echo "::error::No Android SDK directory (ANDROID_HOME=${ANDROID_HOME:-unset})"; exit 1; fi
+          echo "SDK root: $sdk"
+          sdkm=""
+          for candidate in "$sdk/cmdline-tools/latest/bin/sdkmanager" "$sdk"/cmdline-tools/*/bin/sdkmanager "$sdk/tools/bin/sdkmanager"; do
+            if [[ -x "$candidate" ]]; then sdkm="$candidate"; break; fi
+          done
+          if [[ -z "$sdkm" ]]; then
+            echo "::error::sdkmanager not found under $sdk; files named sdkmanager:"
+            find "$sdk" -maxdepth 5 -name sdkmanager 2>/dev/null | head -20 || true
+            exit 1
+          fi
+          echo "sdkmanager: $sdkm"
+          echo "$(dirname "$sdkm")" >> "$GITHUB_PATH"
+          echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
+          (yes || true) | "$sdkm" --sdk_root="$sdk" --licenses > /dev/null
+          "$sdkm" --sdk_root="$sdk" --install "platform-tools" "build-tools;35.0.0"
+          test -x "$sdk/build-tools/35.0.0/apksigner"
+
+      - name: Create a temporary test signing key (not stored, not a secret)
+        shell: bash
+        run: |
+          set -euo pipefail
+          store_pass="$(openssl rand -hex 24)"
+          keytool -genkeypair -keystore "$RUNNER_TEMP/branchtest.jks" -storetype PKCS12 \
+            -alias BRANCHTEST -keyalg RSA -keysize 2048 -validity 30 \
+            -dname "CN=Melodix branch test, O=Test, C=FR" \
+            -storepass "$store_pass" -keypass "$store_pass"
+          keytool -exportcert -keystore "$RUNNER_TEMP/branchtest.jks" -storetype PKCS12 \
+            -alias BRANCHTEST -storepass "$store_pass" -file "$RUNNER_TEMP/branchtest-cert.der"
+          digest="$(sha256sum "$RUNNER_TEMP/branchtest-cert.der" | awk '{print toupper($1)}')"
+          fingerprint="$(printf '%s' "$digest" | fold -w 2 | paste -sd ':' -)"
+          echo "$store_pass" > "$RUNNER_TEMP/branchtest-pass.txt"
+          echo "$fingerprint" > "$RUNNER_TEMP/branchtest-fingerprint.txt"
+          echo "temporary test key SHA-256: $fingerprint"
+
+      - name: Build the test package
+        shell: bash
+        run: |
+          set -euo pipefail
+          src="$GITHUB_WORKSPACE"
+          work="$RUNNER_TEMP/project"; fw="$RUNNER_TEMP/framework"
+          mkdir -p "$work" "$fw"
+          for item in AndroidManifest.xml META-INF apktool.yml assets kotlin lib original res smali unknown; do
+            [[ -e "$src/$item" ]] && cp -a "$src/$item" "$work/"
+          done
+          test -f "$work/AndroidManifest.xml" && test -d "$work/smali" && test -d "$work/res"
+          fingerprint="$(cat "$RUNNER_TEMP/branchtest-fingerprint.txt")"
+
+          # Package id, permission, provider authorities: rewritten like the Preview build does, for this id only.
+          python3 - "$work/AndroidManifest.xml" "$ORIGINAL_PACKAGE" "$TEST_PACKAGE" <<'PY'
+          import sys
+          import xml.etree.ElementTree as ET
+          path, original, target = sys.argv[1], sys.argv[2], sys.argv[3]
+          android = "{http://schemas.android.com/apk/res/android}"
+          ET.register_namespace("android", "http://schemas.android.com/apk/res/android")
+          tree = ET.parse(path)
+          root = tree.getroot()
+          if root.get("package") != original:
+              raise SystemExit("Unexpected base package id: " + str(root.get("package")))
+          root.set("package", target)
+          for element in root.iter():
+              name = element.get(android + "name")
+              if name == original + ".DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION":
+                  element.set(android + "name", target + ".DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION")
+              authorities = element.get(android + "authorities")
+              if authorities and authorities.startswith(original + "."):
+                  element.set(android + "authorities", target + authorities[len(original):])
+              if element.get(android + "label") == "Melodix":
+                  element.set(android + "label", "Melodix Test branche")
+          tree.write(path, encoding="utf-8", xml_declaration=True, short_empty_elements=True)
+          PY
+
+          # Picture-in-picture broadcast actions must belong to the test package.
+          find "$work" -type f -name '*.smali' -exec sed -i "s/com\.melodix\.music\.PIP_/${TEST_PACKAGE}.PIP_/g" {} +
+
+          # The app compares its signature with this digest: point it at the temporary key.
+          sed -i -E "s#<string name=\"expected_signature_sha256\">[^<]*</string>#<string name=\"expected_signature_sha256\">${fingerprint}</string>#" \
+            "$work/res/values/strings.xml"
+          grep -Fq "<string name=\"expected_signature_sha256\">${fingerprint}</string>" "$work/res/values/strings.xml"
+
+          sed -i -E "s/^  versionCode: .*/  versionCode: ${EXPECTED_VERSION_CODE}/" "$work/apktool.yml"
+          sed -i -E "s/^apkFileName:.*/apkFileName: ${APK_NAME}/" "$work/apktool.yml"
+
+          curl --fail --silent --show-error --location \
+            "https://github.com/iBotPeaches/Apktool/releases/download/v2.9.3/apktool_2.9.3.jar" \
+            --output "$RUNNER_TEMP/apktool.jar"
+          java -jar "$RUNNER_TEMP/apktool.jar" if --frame-path "$fw" android/apktool-framework/1.apk
+          java -jar "$RUNNER_TEMP/apktool.jar" b "$work" --frame-path "$fw" --output "$RUNNER_TEMP/unsigned.apk" --force-all
+          bt="$ANDROID_HOME/build-tools/35.0.0"
+          "$bt/zipalign" -f 4 "$RUNNER_TEMP/unsigned.apk" "$RUNNER_TEMP/aligned.apk"
+          # Both passwords come from one ephemeral value; a file: source can only be read once, so use env: twice.
+          BRANCHTEST_PASS="$(cat "$RUNNER_TEMP/branchtest-pass.txt")"
+          export BRANCHTEST_PASS
+          "$bt/apksigner" sign --ks "$RUNNER_TEMP/branchtest.jks" --ks-key-alias BRANCHTEST \
+            --ks-pass env:BRANCHTEST_PASS --key-pass env:BRANCHTEST_PASS \
+            --out "$RUNNER_TEMP/$APK_NAME" "$RUNNER_TEMP/aligned.apk"
+          "$bt/apksigner" verify --verbose --print-certs --min-sdk-version 24 "$RUNNER_TEMP/$APK_NAME" | tee "$RUNNER_TEMP/verify.txt"
+
+      - name: Verify package, versionCode, signature and the AndBridge fix
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk="$RUNNER_TEMP/$APK_NAME"
+          bt="$ANDROID_HOME/build-tools/35.0.0"
+          "$bt/aapt2" dump badging "$apk" | grep -E "^package" | tee "$RUNNER_TEMP/badging.txt"
+          grep -q "name='${TEST_PACKAGE}'" "$RUNNER_TEMP/badging.txt"
+          grep -q "versionCode='${EXPECTED_VERSION_CODE}'" "$RUNNER_TEMP/badging.txt"
+
+          # The signer must be the temporary key, and no other.
+          expected_digest="$(tr -d ':' < "$RUNNER_TEMP/branchtest-fingerprint.txt" | tr 'A-F' 'a-f')"
+          grep -q "SHA-256 digest: ${expected_digest}" "$RUNNER_TEMP/verify.txt" || { echo "::error::The APK signer is not the temporary test key"; cat "$RUNNER_TEMP/verify.txt"; exit 1; }
+
+          java -jar "$RUNNER_TEMP/apktool.jar" d -f "$apk" -o "$RUNNER_TEMP/decoded" >/dev/null
+          grep -q "$(cat "$RUNNER_TEMP/branchtest-fingerprint.txt")" "$RUNNER_TEMP/decoded/res/values/strings.xml" || { echo "::error::expected_signature_sha256 does not carry the temporary key digest"; exit 1; }
+
+          f="$RUNNER_TEMP/decoded/smali/com/melodix/music/AndBridge.smali"
+          test -f "$f" || { echo "::error::AndBridge.smali was not decoded: $f"; ls "$RUNNER_TEMP/decoded" | head; exit 1; }
+          # Order check inside recMediaStatus only, on instructions (decoded smali interleaves .line and blank lines).
+          python3 - "$f" <<'PY' | tee -a "$RUNNER_TEMP/badging.txt"
+          import re, sys
+          text = open(sys.argv[1], encoding="utf-8").read()
+          m = re.search(r"\.method public final recMediaStatus\(Ljava/lang/String;\)V.*?\.end method", text, re.S)
+          if not m:
+              raise SystemExit("recMediaStatus not found in the decoded AndBridge.smali")
+          ins = [l.strip() for l in m.group(0).splitlines() if l.strip() and not l.strip().startswith((".", "#"))]
+          try:
+              read = ins.index('const-string v0, "playing"')
+          except ValueError:
+              raise SystemExit("the playing read (const-string v0) is missing in recMediaStatus")
+          expected = [
+              'const-string v0, "playing"',
+              "invoke-virtual {p0, v0}, Lorg/json/JSONObject;->optBoolean(Ljava/lang/String;)Z",
+              "move-result v0",
+              "sput-boolean v0, Lcom/melodix/music/WebService;->s:Z",
+          ]
+          if ins[read:read + 4] != expected:
+              raise SystemExit("the playing flag sequence differs: " + repr(ins[read:read + 4]))
+          bridge = next((i for i, l in enumerate(ins) if l.endswith("Lzi1;->b(Z)V")), None)
+          if bridge is None:
+              raise SystemExit("the zi1.b republish call is missing in recMediaStatus")
+          if not read + 3 < bridge:
+              raise SystemExit("the playing flag is written after the republish")
+          print("AndBridge fix present in recMediaStatus: playing read and WebService.s written (instruction %d) before the republish (instruction %d)" % (read + 3, bridge))
+          PY
+          sha256sum "$apk" | tee "$RUNNER_TEMP/$APK_NAME.sha256"
+
+      - name: Upload artifact (no release)
+        uses: actions/upload-artifact@v4
+        with:
+          name: melodix-branchtest-apk
+          path: |
+            ${{ runner.temp }}/Melodix-branchtest.apk
+            ${{ runner.temp }}/Melodix-branchtest.apk.sha256
+            ${{ runner.temp }}/verify.txt
+            ${{ runner.temp }}/badging.txt
+            ${{ runner.temp }}/source-commit.txt
+          if-no-files-found: error
+          retention-days: 14

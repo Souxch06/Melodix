@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Static + synthetic Smali-control-flow tests, not Android gesture tests."""
 import importlib.util
+import json
+import subprocess
 import os
 import re
 import unittest
@@ -35,7 +37,7 @@ def execute(src,name,state,args=None):
             regs[a[0]]=int(a[1],0)
         elif op=='const-string':
             import json
-            regs[a[0]]=json.loads(rest.split(',',1)[1].strip())
+            regs[a[0]]=json.loads(rest.split(',',1)[1].strip().replace("\\'","'"))  # smali escapes ' as \', JSON does not
         elif op=='new-instance': regs[a[0]]=[]
         elif op=='new-array': regs[a[0]]=[None]*val(a[1])
         elif op=='check-cast': pass
@@ -47,6 +49,8 @@ def execute(src,name,state,args=None):
             field=a[2].split('->')[1].split(':')[0]
             if op=='iget-object':regs[a[0]]=val(a[1]).get(field)
             else:val(a[1])[field]=val(a[0])
+        elif op=='sget-boolean':regs[a[0]]=state.get(a[1].split('->')[1].split(':')[0],False)
+        elif op=='sput-boolean':state[a[1].split('->')[1].split(':')[0]]=bool(val(a[0]))
         elif op=='goto':pc=labels[rest.strip()]
         elif op in ('if-eqz','if-nez'):
             if (not val(a[0])) if op=='if-eqz' else bool(val(a[0])):pc=labels[a[1]]
@@ -63,12 +67,18 @@ def execute(src,name,state,args=None):
             elif 'Activity;->moveTaskToBack' in target:state['backgrounded']=True;result=True
             elif 'View;->isShown' in target:result=values[0]['shown']
             elif 'String;->equals' in target:result=values[0]==values[1]
+            elif 'String;->contains' in target:result=values[1] in values[0]
+            elif '->runNativeJavascript' in target:state.setdefault('eval',[]).append(values[1])
+            elif '->runNativeFunction' in target:state.setdefault('js',[]).append(tuple(values[1:]))
             elif 'PreviewPlayerChrome;->interceptBack' in target:result=bool(state.get('animationIntercept',False))
+            elif '->openNativeSettings' in target:execute(src,'openNativeSettings',state)
             elif '->lot1PushBack' in target:execute(src,'lot1PushBack',state)
             elif '->lot1PopBack' in target:execute(src,'lot1PopBack',state)
             elif '->lot1ClearBack' in target:execute(src,'lot1ClearBack',state)
             elif '->onNativeBackClick' in target:execute(src,'onNativeBackClick',state)
-            elif '->setNativeScreen' in target:state['nativeCurrentScreen']=values[1]
+            elif '->onNativeHomeClick' in target:state['nativeCurrentScreen']='home';state['renders'].append(('Accueil','home'))
+            elif '->setNativeScreen' in target:state['nativeCurrentScreen']=values[1];state.setdefault('events',[]).append(('screen',values[1]))
+            elif 'View;->setVisibility' in target:state.setdefault('events',[]).append(('visibility',values[1]))
             elif '->renderNativeRows' in target:state['renders'].append(tuple(values[1:]))
             else:raise AssertionError('unsupported '+target)
         elif op=='return':return val(rest.strip())
@@ -130,6 +140,68 @@ class Tests(unittest.TestCase):
         self.assertEqual(s['nativeCurrentScreen'],'library');self.assertEqual(s['nativeExpectedId'],'playlists')
         self.assertEqual(s['renders'][-1],('Library','library data'))
 
+    def test_settings_sub_page_back_goes_up_inside_settings(self):
+        if 'mdx_settings_back_done' not in method(self.activity,'onNativeBackClick'):self.skipTest('settings back not applied')
+        s={'shown':True,'renders':[],'nativeCurrentScreen':'settings','nativeCurrentTitle':'Paramètres',
+           'nativeCurrentJson':'[{"title":"Retour aux paramètres","uri":"spotify:settings:back"}]','nativeBackStack':[]}
+        self.assertEqual(execute(self.activity,'tryLot1NativeBack',s),1)
+        self.assertEqual(s['js'],[('window.__sfToggleSpotifySetting','spotify:settings:back')])
+        self.assertEqual(s['nativeCurrentScreen'],'settings');self.assertEqual(s['renders'],[])
+
+    # User report (1022525): the old native Settings list showed, then the Glass page over it.
+    def single_settings(self):
+        if 'settings-classic' not in self.activity:self.skipTest('single Settings opening not applied')
+        return {'shown':True,'renders':[],'nativeCurrentScreen':'home','nativeCurrentTitle':'Accueil','nativeCurrentJson':'home rows',
+                'nativeExpectedId':None,'nativeExpectedSearch':None,'nativeBackStack':[]}
+    def route(self,s,name):return execute(self.activity,'setNativeScreen',s,{'p1':name})
+    def ask(self,page):
+        """Runs the JS the Settings button sends, against a mock page; returns the routes it asked for."""
+        s=self.single_settings();execute(self.activity,'onNativeSettingsClick',s)
+        self.assertEqual(len(s['eval']),1);self.assertEqual(s['renders'],[]);self.assertEqual(s['nativeCurrentScreen'],'home')
+        self.assertEqual(s['nativeBackStack'],[]);self.assertNotIn('events',s)
+        js=s['eval'][0]
+        run=subprocess.run(['node','-e',page+'\nlet err=null;try{'+js+'}catch(e){err=String(e)}console.log(JSON.stringify({routes,err}))'],capture_output=True,text=True,check=True)
+        return json.loads(run.stdout)
+    PAGE=("const routes=[];let panel=false;const window={AndBridge:{onNativeUiRoute:r=>routes.push(r)}};"
+          "const document={getElementById:id=>id==='mdx-ws'&&panel?{}:null};")
+    def test_settings_button_glass_page_opens_alone(self):
+        r=self.ask(self.PAGE+"window.__sfNativeSettingsRequest=()=>{panel=true;window.AndBridge.onNativeUiRoute('web-settings')};")
+        self.assertEqual(r,{'routes':['web-settings'],'err':None})
+    def test_settings_button_falls_back_to_classic_without_glass(self):
+        self.assertEqual(self.ask(self.PAGE),{'routes':['settings-classic'],'err':None},'no page function yet')
+        self.assertEqual(self.ask(self.PAGE+"window.__sfNativeSettingsRequest=()=>{};"),{'routes':['settings-classic'],'err':None},'panel not opened')
+        r=self.ask(self.PAGE+"window.__sfNativeSettingsRequest=()=>{throw new Error('boom')};")
+        self.assertEqual(r['routes'],['settings-classic']);self.assertIn('boom',r['err'] or '','the page error is not swallowed')
+    def test_glass_route_switches_then_hides_without_drawing_the_old_list(self):
+        s=self.single_settings();self.route(s,'web-settings')
+        self.assertEqual(s['events'],[('screen','settings'),('visibility',8)],'native layer hidden in the same task, after the switch')
+        self.assertEqual(s['renders'],[]);self.assertNotIn('eval',s);self.assertIs(s['mdxWebSettings'],True)
+        self.assertEqual(s['nativeCurrentScreen'],'settings');self.assertEqual(len(s['nativeBackStack']),1);self.assertEqual(s['nativeReturnScreen'],'home')
+        self.route(s,'web-settings');self.assertEqual(len(s['nativeBackStack']),1,'second web-settings: no second back entry')
+    def test_glass_back_returns_to_the_previous_screen(self):
+        s=self.single_settings();self.route(s,'web-settings');s['shown']=False;s['events']=[]
+        self.assertEqual(execute(self.activity,'tryLot1NativeBack',s),1)
+        self.assertEqual(s['js'],[('window.__mdxWebSettingsBack','back')]);self.assertEqual(s['nativeCurrentScreen'],'settings')
+        self.route(s,'web-close')  # what __mdxWebSettingsBack sends once the page is closed
+        self.assertIs(s['mdxWebSettings'],False);self.assertEqual(s['events'][0],('visibility',0))
+        self.assertEqual(s['nativeCurrentScreen'],'home');self.assertEqual(s['nativeBackStack'],[]);self.assertEqual(s['renders'][-1],('Accueil','home rows'))
+    def test_classic_route_draws_the_old_list_once_and_back_works(self):
+        s=self.single_settings();self.route(s,'settings-classic')
+        self.assertEqual(s['nativeCurrentScreen'],'settings');self.assertEqual(s['renders'],[('Param\u00e8tres','[]')])
+        self.assertEqual(s['eval'],['window.__sfRequestSpotifySettings && window.__sfRequestSpotifySettings();'])
+        self.assertNotIn(('visibility',8),s['events']);self.assertEqual(len(s['nativeBackStack']),1)
+        self.route(s,'settings-classic');self.assertEqual(len(s['renders']),1,'already open: not drawn again');self.assertEqual(len(s['nativeBackStack']),1)
+        self.assertEqual(execute(self.activity,'tryLot1NativeBack',s),1)
+        self.assertEqual(s['nativeCurrentScreen'],'home');self.assertEqual(s['renders'][-1],('Accueil','home rows'))
+
+    def test_web_settings_page_takes_back(self):
+        if 'mdx_web_back_no' not in method(self.activity,'tryLot1NativeBack'):self.skipTest('web settings not applied')
+        # The native layer is hidden while the page draws Settings: Back goes to the page, nothing native moves.
+        s={'shown':False,'renders':[],'nativeCurrentScreen':'settings','mdxWebSettings':True}
+        self.assertEqual(execute(self.activity,'tryLot1NativeBack',s),1)
+        self.assertEqual(s['js'],[('window.__mdxWebSettingsBack','back')])
+        self.assertEqual(s['nativeCurrentScreen'],'settings');self.assertEqual(s['renders'],[])
+
     def test_synthetic_playlist_return_to_home_and_library_without_player_mutation(self):
         for origin in ('home','library'):
             with self.subTest(origin=origin):
@@ -150,8 +222,10 @@ class Tests(unittest.TestCase):
                 s={'shown':shown,'renders':[],'nativeCurrentScreen':screen}
                 expected = int(followup and shown and screen in ('home','search','library'))
                 self.assertEqual(execute(self.activity,'tryLot1NativeBack',s),expected)
-                self.assertEqual(s.get('backgrounded',False),bool(expected))
-                self.assertEqual(s['nativeCurrentScreen'],screen);self.assertEqual(s['renders'],[])
+                # Library goes back to Home (renders Home rows); only Home and Search leave the app.
+                self.assertEqual(s.get('backgrounded',False),bool(expected and screen!='library'))
+                self.assertEqual(s['nativeCurrentScreen'],'home' if (followup and shown and screen=='library') else screen)
+                if screen!='library': self.assertEqual(s['renders'],[])
 
 
 if __name__=='__main__':unittest.main(verbosity=2)

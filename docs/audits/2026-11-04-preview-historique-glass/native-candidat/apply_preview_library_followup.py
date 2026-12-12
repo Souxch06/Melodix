@@ -5,11 +5,12 @@ import hashlib,sys
 from pathlib import Path
 HERE=Path(__file__).resolve().parent
 EXPECTED='ed18ae0b137951fc9b9f1d9fbc65a3f596fad94f38d6f31c8b22c7fa74462984'
-HELPER_SHA='8adf107107836285890dee1cb52250663221e9110e5384d398193d50029209ea'
-LIKED_SHA='5355232ea283e1081f5051533a73c803a749c0678360fad7d3c88f37fc67fc0a'
-SETTINGS_SHA='3acb99a853ae8ad39aa020102ad806e62e7e0905709d08963b7c48dfc445f86e'
-PAGING_SHA='d73cfb5613e94b76977976f326bb6c3a536edc40150235262a1262606ace2344'
-PREWARM_SHA='1e2f4797bc20cada64335fd218118412c9b71925adfbc8da8305a3322789d003'
+HELPER_SHA='ac415cdc606dc464be42848efb1ffac530c0df0c03daa5b3c89a655a14a0b126'
+LIKED_SHA='53d90e16a08c334d4b690f7972042c9d2ba728ce4a64023451f0bae95da70bd0'
+SETTINGS_SHA='49153d14e4ea154ea26419ceee65453dac5fda0d9fbeda42d332edda05ccf71b'
+PAGING_SHA='9029fa4720fe70a7d2e1a0bc71a0a4fc8e87783d1e85013a90219080129069c8'
+PREWARM_SHA='6b1686ea88e7782a0cec91ab20254e4f94cce7c34aeedb12c87917920eadee8e'
+LIBRARY_SHA='d693444b84b73dcd77b00d37dce50e0fcb44ad88c09aa64f2ea7063a054052dc'
 PREFETCH_SHA='272a7608bd2e2b0c539a63bd778895aa87f1d2fdc7a3a86c2e13076e63c0fd6d'
 
 def one(text, old, new):
@@ -31,6 +32,392 @@ MELODIX_TRACE = r"""    window.__melodixOpenTrace = window.__melodixOpenTrace ||
     }
 """
 
+LOADER_ICON = """
+    # Settings icons: "mdx-icon:<drawable>" shows a drawable already in the APK (no network, no new resource:
+    # resource ids must match the prior APK), tinted light and centred at its own size.
+    if-eqz p0, :mdx_icon_done
+    if-eqz p1, :mdx_icon_done
+    const-string v0, "mdx-icon:"
+    invoke-virtual {p1, v0}, Ljava/lang/String;->startsWith(Ljava/lang/String;)Z
+    move-result v1
+    if-eqz v1, :mdx_icon_done
+    const/16 v0, 0x9
+    invoke-virtual {p1, v0}, Ljava/lang/String;->substring(I)Ljava/lang/String;
+    move-result-object v0
+    invoke-static {p0, v0}, Lcom/melodix/music/NativeImageLoader;->drawableId(Landroid/widget/ImageView;Ljava/lang/String;)I
+    move-result v1
+    if-eqz v1, :mdx_icon_done
+    invoke-static {}, Lcom/squareup/picasso/Picasso;->get()Lcom/squareup/picasso/Picasso;
+    move-result-object v0
+    invoke-virtual {v0, p0}, Lcom/squareup/picasso/Picasso;->cancelRequest(Landroid/widget/ImageView;)V
+    sget-object v0, Landroid/widget/ImageView$ScaleType;->CENTER_INSIDE:Landroid/widget/ImageView$ScaleType;
+    invoke-virtual {p0, v0}, Landroid/widget/ImageView;->setScaleType(Landroid/widget/ImageView$ScaleType;)V
+    invoke-virtual {p0, v1}, Landroid/widget/ImageView;->setImageResource(I)V
+    const v0, -0x171910
+    invoke-virtual {p0, v0}, Landroid/widget/ImageView;->setColorFilter(I)V
+    return-void
+    :mdx_icon_done
+"""
+
+
+def settings_extras(root, settings_src, library_src):
+    # 1. The settings code as its own asset, evaluated by the WebView right after the shell.
+    asset = ('(function(){"use strict";if(window.__mdxSettingsStarted)return;var api=window.__sfSettingsApi;if(!api)return;'
+             'window.__mdxSettingsStarted=true;(function(sendNativeUiData,buildSpotifySettingsRows){\n'
+             + settings_src + '\n})(api.send,api.base);})();\n')
+    # Saved albums and followed artists (preview-library-paging.js): its own block, after the settings.
+    asset += ('(function(){"use strict";if(window.__mdxLibraryStarted)return;var api=window.__sfSettingsApi;if(!api||!api.open)return;'
+              'window.__mdxLibraryStarted=true;(function(sendNativeUiData,safeSpotifyImage,openLibraryCategory,libraryCategory){\n'
+              + library_src + '\n})(api.send,api.img,api.open,api.cat);})();\n')
+    (root/'assets/melodix_settings.js').write_text(asset, encoding='utf8')
+    client = root/'smali/c91.smali'; c = client.read_text(encoding='utf8')
+    # The shell's load block (string, asset read, evaluate), whatever blank or .line lines it carries.
+    blocks = re.findall(r'    const-string (v\d+), "native_ui_shell\.js"\n(?:\s*\.line \d+\n|\s*\n)*'
+                        r'    invoke-static \{\1\}, Lm9;->d\(Ljava/lang/String;\)Ljava/lang/String;\n(?:\s*\.line \d+\n|\s*\n)*'
+                        r'    move-result-object \1\n(?:\s*\.line \d+\n|\s*\n)*'
+                        r'    invoke-virtual \{(v\d+), \1, (v\d+)\}, Landroid/webkit/WebView;->evaluateJavascript\(Ljava/lang/String;Landroid/webkit/ValueCallback;\)V\n', c)
+    if len(blocks) != 1: raise ValueError('unexpected shell load block in c91: %d' % len(blocks))
+    reg, view, cb = blocks[0]
+    m = re.search(r'    const-string %s, "native_ui_shell\.js"\n[\s\S]*?evaluateJavascript\(Ljava/lang/String;Landroid/webkit/ValueCallback;\)V\n' % reg, c)
+    add = ('\n    const-string %s, "melodix_settings.js"\n    invoke-static {%s}, Lm9;->d(Ljava/lang/String;)Ljava/lang/String;\n'
+           '    move-result-object %s\n    invoke-virtual {%s, %s, %s}, Landroid/webkit/WebView;->evaluateJavascript(Ljava/lang/String;Landroid/webkit/ValueCallback;)V\n'
+           % (reg, reg, reg, view, reg, cb))
+    c = c[:m.end()] + add + c[m.end():]
+    client.write_text(c, encoding='utf8')
+    # 2. Icons: one branch at the top of NativeImageLoader.load.
+    loader = root/'smali/com/melodix/music/NativeImageLoader.smali'; l = loader.read_text(encoding='utf8')
+    head, n = re.subn(r'(\.method public static load\(Landroid/widget/ImageView;Ljava/lang/String;I\)V\n    \.locals ([2-9]|\d\d)\n)',
+                      lambda m: m.group(1) + LOADER_ICON, l)
+    if n != 1: raise ValueError('unexpected image loader; no icon hook')
+    loader.write_text(head, encoding='utf8')
+
+SETTINGS_BACK = """
+    # Back on a Settings sub-page (category or list picker, whose first row is spotify:settings:back)
+    # goes up one level inside Settings, like the official app, instead of leaving the screen.
+    iget-object v0, p0, Lcom/melodix/music/MainActivity;->nativeCurrentScreen:Ljava/lang/String;
+    const-string v1, "settings"
+    invoke-virtual {v1, v0}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v1
+    if-eqz v1, :mdx_settings_back_done
+    iget-object v0, p0, Lcom/melodix/music/MainActivity;->nativeCurrentJson:Ljava/lang/String;
+    if-eqz v0, :mdx_settings_back_done
+    const-string v1, "spotify:settings:back"
+    invoke-virtual {v0, v1}, Ljava/lang/String;->contains(Ljava/lang/CharSequence;)Z
+    move-result v0
+    if-eqz v0, :mdx_settings_back_done
+    const-string v0, "window.__sfToggleSpotifySetting"
+    invoke-virtual {p0, v0, v1}, Lcom/melodix/music/MainActivity;->runNativeFunction(Ljava/lang/String;Ljava/lang/String;)V
+    return-void
+    :mdx_settings_back_done
+"""
+
+def settings_back(root):
+    activity = root/'smali/com/melodix/music/MainActivity.smali'; a = activity.read_text(encoding='utf8')
+    # Right after the player's own Back interception (an open player still closes first).
+    pat = (r'(\.method public final onNativeBackClick\(Landroid/view/View;\)V\n[\s\S]*?'
+           r'invoke-static \{p0\}, Lcom/melodix/music/PreviewPlayerChrome;->interceptBack\(Landroid/app/Activity;\)Z\n'
+           r'\s*move-result (v\d+)\n\s*if-eqz \2, (:\w+)\n\s*return-void\n\s*\3\n)')
+    a, n = re.subn(pat, lambda m: m.group(1) + SETTINGS_BACK, a, count=1)
+    if n != 1: raise ValueError('unexpected onNativeBackClick; no settings back')
+    activity.write_text(a, encoding='utf8')
+
+
+# User request (after 1022498): Apple-style settings drawn by the page (melodix_settings.js) over Spotify's page.
+# "web-settings" hides the native layer so the WebView under it shows; "web-close" brings it back and leaves
+# Settings like Back does; while the page is shown, Back goes to the page (window.__mdxWebSettingsBack).
+WEB_FIELD = '.field public static mdxWebSettings:Z\n\n'
+WEB_ROUTE = """
+    # Melodix's own settings screen (SettingsActivity: screen on, headset/Bluetooth, auto-stop, AMOLED...) was only
+    # reachable through a hardware menu key; the web settings open it with the "melodix-prefs" route.
+    const-string v0, "melodix-prefs"
+    invoke-virtual {v0, p1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v0
+    if-eqz v0, :mdx_prefs_done
+    new-instance v0, Landroid/content/Intent;
+    const-class v1, Lcom/melodix/music/SettingsActivity;
+    invoke-direct {v0, p0, v1}, Landroid/content/Intent;-><init>(Landroid/content/Context;Ljava/lang/Class;)V
+    invoke-virtual {p0, v0}, Landroid/app/Activity;->startActivity(Landroid/content/Intent;)V
+    return-void
+    :mdx_prefs_done
+    const-string v0, "web-settings"
+    invoke-virtual {v0, p1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v0
+    if-eqz v0, :mdx_web_not_open
+    const/4 v0, 0x1
+    sput-boolean v0, Lcom/melodix/music/MainActivity;->mdxWebSettings:Z
+    const v0, 0x7f09022f
+    invoke-virtual {p0, v0}, Landroid/app/Activity;->findViewById(I)Landroid/view/View;
+    move-result-object v0
+    if-eqz v0, :mdx_web_shown
+    const/16 v1, 0x8
+    invoke-virtual {v0, v1}, Landroid/view/View;->setVisibility(I)V
+    :mdx_web_shown
+    return-void
+    :mdx_web_not_open
+    const-string v0, "web-close"
+    invoke-virtual {v0, p1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v0
+    if-eqz v0, :mdx_web_route_done
+    const/4 v0, 0x0
+    sput-boolean v0, Lcom/melodix/music/MainActivity;->mdxWebSettings:Z
+    const v0, 0x7f09022f
+    invoke-virtual {p0, v0}, Landroid/app/Activity;->findViewById(I)Landroid/view/View;
+    move-result-object v0
+    if-eqz v0, :mdx_web_closed
+    const/4 v1, 0x0
+    invoke-virtual {v0, v1}, Landroid/view/View;->setVisibility(I)V
+    :mdx_web_closed
+    const/4 v0, 0x0
+    invoke-virtual {p0, v0}, Lcom/melodix/music/MainActivity;->onNativeBackClick(Landroid/view/View;)V
+    return-void
+    :mdx_web_route_done
+"""
+WEB_BACK = """
+    sget-boolean v0, Lcom/melodix/music/MainActivity;->mdxWebSettings:Z
+    if-eqz v0, :mdx_web_back_no
+    const-string v0, "window.__mdxWebSettingsBack"
+    const-string v1, "back"
+    invoke-virtual {p0, v0, v1}, Lcom/melodix/music/MainActivity;->runNativeFunction(Ljava/lang/String;Ljava/lang/String;)V
+    const/4 v0, 0x1
+    return v0
+    :mdx_web_back_no
+"""
+# A page reload (language change) brings the native layer back through showNativeUi: the page is gone then.
+WEB_SHOW = """
+    const/4 v0, 0x0
+    sput-boolean v0, Lcom/melodix/music/MainActivity;->mdxWebSettings:Z
+"""
+
+def web_settings(root):
+    activity = root/'smali/com/melodix/music/MainActivity.smali'; a = activity.read_text(encoding='utf8')
+    a, n0 = re.subn(r'(^\.super [^\n]*\n)', lambda m: m.group(1) + '\n' + WEB_FIELD, a, count=1, flags=re.M)
+    a, n1 = re.subn(r'(\.method public final setNativeScreen\(Ljava/lang/String;\)V\n\s*\.locals (\d+)\n)',
+                    lambda m: m.group(1) + WEB_ROUTE if int(m.group(2)) >= 2 else m.group(0), a, count=1)
+    a, n2 = re.subn(r'(\.method public final tryLot1NativeBack\(\)Z\n\s*\.locals (\d+)\n)',
+                    lambda m: m.group(1) + WEB_BACK if int(m.group(2)) >= 2 else m.group(0), a, count=1)
+    a, n3 = re.subn(r'(\.method public final showNativeUi\(\)V\n\s*\.locals (\d+)\n)',
+                    lambda m: m.group(1) + WEB_SHOW, a, count=1)
+    if (n0, n1, n2, n3) != (1, 1, 1, 1) or a.count(':mdx_web_route_done') != 2 or a.count(':mdx_web_back_no') != 2:
+        raise ValueError('unexpected MainActivity; no web settings')
+    activity.write_text(a, encoding='utf8')
+
+
+# User report (1022525): opening Settings showed the old native list first, then the Glass page over it.
+# openNativeSettings switched the native layer to "settings" and drew it, and only then asked the page for its
+# panel. Now the Settings button only asks the page; the native switch to "settings" (same guard, return fields
+# and back stack) runs when the page says its panel is drawn ("web-settings"), in the same main-thread task that
+# hides the native layer, so no frame of the old list is drawn. When the Glass page is not there after the request
+# (no page function yet, or it did not open), the old native Settings is asked for ("settings-classic") and drawn
+# as before; try/finally, not catch, so a page error still surfaces.
+SETTINGS_ASK = ('    const-string v0, "(function(){var ok=false;try{if(window.__sfNativeSettingsRequest){'
+                "window.__sfNativeSettingsRequest();ok=!!document.getElementById(\\'mdx-ws\\');}}"
+                "finally{if(!ok&&window.AndBridge)window.AndBridge.onNativeUiRoute(\\'settings-classic\\');}})();\"\n"
+                '    invoke-virtual {p0, v0}, Lcom/melodix/music/MainActivity;->runNativeJavascript(Ljava/lang/String;)V\n')
+SETTINGS_CLASSIC = """
+    const-string v0, "settings-classic"
+    invoke-virtual {v0, p1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v0
+    if-eqz v0, :mdx_classic_route_done
+    iget-object v0, p0, Lcom/melodix/music/MainActivity;->nativeCurrentScreen:Ljava/lang/String;
+    const-string v1, "settings"
+    invoke-virtual {v1, v0}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v2
+    invoke-virtual {p0}, Lcom/melodix/music/MainActivity;->openNativeSettings()V
+    if-nez v2, :mdx_classic_shown
+    const-string v1, "Param\\u00e8tres"
+    const-string v2, "[]"
+    invoke-virtual {p0, v1, v2}, Lcom/melodix/music/MainActivity;->renderNativeRows(Ljava/lang/String;Ljava/lang/String;)V
+    const-string v1, "window.__sfRequestSpotifySettings && window.__sfRequestSpotifySettings();"
+    invoke-virtual {p0, v1}, Lcom/melodix/music/MainActivity;->runNativeJavascript(Ljava/lang/String;)V
+    :mdx_classic_shown
+    return-void
+    :mdx_classic_route_done
+"""
+
+def settings_open_once(root):
+    activity = root/'smali/com/melodix/music/MainActivity.smali'; a = activity.read_text(encoding='utf8')
+    # 1. openNativeSettings keeps its guard, return fields, back stack push and switch to "settings"; the old
+    #    list draw and the page request move out (to "settings-classic" and to the Settings button).
+    a, n1 = re.subn(r'(\.method public final openNativeSettings\(\)V\n[\s\S]*?'
+                    r'invoke-virtual \{p0, v0\}, Lcom/melodix/music/MainActivity;->setNativeScreen\(Ljava/lang/String;\)V\n)'
+                    r'\s*const-string v1, "Param(?:\\u00e8|è)tres"\n\s*const-string v2, "\[\]"\n'
+                    r'\s*invoke-virtual \{p0, v1, v2\}, Lcom/melodix/music/MainActivity;->renderNativeRows\(Ljava/lang/String;Ljava/lang/String;\)V\n'
+                    r'\s*const-string v1, "window\.__sfNativeSettingsRequest \? [^"\n]*"\n'
+                    r'\s*invoke-virtual \{p0, v1\}, Lcom/melodix/music/MainActivity;->runNativeJavascript\(Ljava/lang/String;\)V\n'
+                    r'(\s*(?::native_settings_done\n\s*)?return-void\n\.end method)', lambda m: m.group(1) + m.group(2), a, count=1)
+    # 2. The Settings button asks the page only.
+    a, n2 = re.subn(r'(\.method public final onNativeSettingsClick\(Landroid/view/View;\)V\n)\s*\.locals 0\n'
+                    r'\s*invoke-virtual \{p0\}, Lcom/melodix/music/MainActivity;->openNativeSettings\(\)V\n',
+                    lambda m: m.group(1) + '    .locals 1\n\n' + SETTINGS_ASK, a, count=1)
+    # 3. "web-settings": switch to "settings" first, then hide the native layer (one main-thread task).
+    old = ('    const/4 v0, 0x1\n    sput-boolean v0, Lcom/melodix/music/MainActivity;->mdxWebSettings:Z\n'
+           '    const v0, 0x7f09022f\n')
+    n3 = a.count(old)
+    a = a.replace(old, '    invoke-virtual {p0}, Lcom/melodix/music/MainActivity;->openNativeSettings()V\n' + old)
+    # 4. "settings-classic": the old native Settings, drawn and filled as before.
+    a, n4 = re.subn(r'(^    :mdx_web_route_done\n)', lambda m: m.group(1) + SETTINGS_CLASSIC, a, count=1, flags=re.M)
+    if (n1, n2, n3, n4) != (1, 1, 1, 1) or a.count(':mdx_classic_route_done') != 2:
+        raise ValueError('unexpected MainActivity; no single Settings opening')
+    activity.write_text(a, encoding='utf8')
+
+
+# User request (after 1022511): Melodix's own switches in the Apple-style page. Only these keys (each loaded at
+# start into its AppSingleton field, see AppSingleton's preference load) can be read or written by the page.
+MDX_PREFS = [('KeepScreenOn', 'J'), ('HPAP', 'L'), ('HPAS', 'M'), ('BTAP', 'N'), ('BTAS', 'O'),
+             ('SwipeStop', 'H'), ('ForcePortrait', 'I'), ('HideStatusBar', 'T')]
+
+# Choice settings: only these exact values are accepted (AutoShut is parsed as a number by the app).
+MDX_CHOICES = [('APlayMode', 'y', 'str', ['disabled', 'onetime', 'permanent']),
+               ('AutoShut', 'P', 'int', ['0', '5', '10', '15', '20', '30', '45', '60', '90', '120', '180'])]
+
+# AutoShut takes effect now: the armed auto stop (AppSingleton.q, x3(4) on AppSingleton.o, as m9.m arms it) is
+# removed, then re-armed only while the service runs and nothing plays, for m9.m's own duration: AutoShut, else
+# AppSingleton.k (5 min, set by x3(5) when AutoSleep ends with AutoShut off; 0 again once playback resumes).
+# Not m9.m itself (what SettingsActivity calls): while playing it restarts the AutoSleep timer (AppSingleton.r).
+MDX_AUTOSHUT_REARM = [
+    '    sget-object v0, Lcom/melodix/music/AppSingleton;->q:Lx3;', '    if-eqz v0, :mdx_shut_cleared',
+    '    sget-object v1, Lcom/melodix/music/AppSingleton;->o:Landroid/os/Handler;',
+    '    invoke-virtual {v1, v0}, Landroid/os/Handler;->removeCallbacks(Ljava/lang/Runnable;)V',
+    '    const/4 v0, 0x0', '    sput-object v0, Lcom/melodix/music/AppSingleton;->q:Lx3;', '    :mdx_shut_cleared',
+    '    sget v0, Lcom/melodix/music/AppSingleton;->P:I', '    if-gtz v0, :mdx_shut_duration',
+    '    sget v0, Lcom/melodix/music/AppSingleton;->k:I', '    :mdx_shut_duration', '    if-lez v0, :mdx_shut_done',
+    '    sget-boolean v1, Lcom/melodix/music/WebService;->r:Z', '    if-eqz v1, :mdx_shut_done',
+    '    sget-boolean v1, Lcom/melodix/music/WebService;->s:Z', '    if-nez v1, :mdx_shut_done',
+    '    new-instance v1, Lx3;', '    const/4 v2, 0x4', '    invoke-direct {v1, v2}, Lx3;-><init>(I)V',
+    '    sput-object v1, Lcom/melodix/music/AppSingleton;->q:Lx3;',
+    '    const v2, 0xea60', '    mul-int/2addr v0, v2', '    int-to-long v2, v0',
+    '    sget-object v0, Lcom/melodix/music/AppSingleton;->o:Landroid/os/Handler;',
+    '    invoke-virtual {v0, v1, v2, v3}, Landroid/os/Handler;->postDelayed(Ljava/lang/Runnable;J)Z',
+    '    :mdx_shut_done']
+
+def mdx_choice_method():
+    m = ['.method public final mdxSetChoice(Ljava/lang/String;Ljava/lang/String;)V', '    .locals 4',
+         '    .annotation runtime Landroid/webkit/JavascriptInterface;', '    .end annotation']
+    for i, (key, field, kind, values) in enumerate(MDX_CHOICES):
+        m += ['    const-string v0, "%s"' % key, '    invoke-virtual {v0, p1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z',
+              '    move-result v0', '    if-eqz v0, :mdx_choice_next_%d' % i]
+        for v in values:
+            m += ['    const-string v0, "%s"' % v, '    invoke-virtual {v0, p2}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z',
+                  '    move-result v0', '    if-nez v0, :mdx_choice_ok_%d' % i]
+        m += ['    return-void', '    :mdx_choice_ok_%d' % i]
+        if kind == 'str': m += ['    sput-object p2, Lcom/melodix/music/AppSingleton;->%s:Ljava/lang/String;' % field]
+        else: m += ['    invoke-static {p2}, Ljava/lang/Integer;->parseInt(Ljava/lang/String;)I', '    move-result v0',
+                    '    sput v0, Lcom/melodix/music/AppSingleton;->%s:I' % field]
+        m += ['    invoke-static {}, Lm9;->f()Landroid/content/SharedPreferences$Editor;', '    move-result-object v0',
+              '    const-string v1, "%s"' % key,
+              '    invoke-interface {v0, v1, p2}, Landroid/content/SharedPreferences$Editor;->putString(Ljava/lang/String;Ljava/lang/String;)Landroid/content/SharedPreferences$Editor;',
+              '    move-result-object v0', '    invoke-interface {v0}, Landroid/content/SharedPreferences$Editor;->apply()V']
+        if key == 'AutoShut': m += MDX_AUTOSHUT_REARM
+        m += ['    return-void', '    :mdx_choice_next_%d' % i]
+    return '\n'.join(m + ['    return-void', '.end method']) + '\n'
+
+# Haptic tick for the web settings page: navigator.vibrate needs the VIBRATE permission the app lacks.
+# The page asks the app; the decor view plays the same KEYBOARD_TAP the native player uses, on the UI thread.
+MDX_HAPTIC_METHOD = '''.method public final mdxHaptic()V
+    .locals 2
+    .annotation runtime Landroid/webkit/JavascriptInterface;
+    .end annotation
+    sget-object v0, Lcom/melodix/music/AppSingleton;->t:Ljava/lang/ref/WeakReference;
+    if-eqz v0, :mdx_haptic_none
+    invoke-virtual {v0}, Ljava/lang/ref/Reference;->get()Ljava/lang/Object;
+    move-result-object v0
+    check-cast v0, Lcom/melodix/music/MainActivity;
+    if-eqz v0, :mdx_haptic_none
+    new-instance v1, Lcom/melodix/music/MdxHaptic;
+    invoke-direct {v1, v0}, Lcom/melodix/music/MdxHaptic;-><init>(Landroid/app/Activity;)V
+    invoke-virtual {v0, v1}, Landroid/app/Activity;->runOnUiThread(Ljava/lang/Runnable;)V
+    :mdx_haptic_none
+    return-void
+.end method
+'''
+MDX_HAPTIC_CLASS = '''.class public final Lcom/melodix/music/MdxHaptic;
+.super Ljava/lang/Object;
+.implements Ljava/lang/Runnable;
+
+.field private final a:Landroid/app/Activity;
+
+.method public constructor <init>(Landroid/app/Activity;)V
+    .locals 0
+    invoke-direct {p0}, Ljava/lang/Object;-><init>()V
+    iput-object p1, p0, Lcom/melodix/music/MdxHaptic;->a:Landroid/app/Activity;
+    return-void
+.end method
+
+.method public final run()V
+    .locals 2
+    iget-object v0, p0, Lcom/melodix/music/MdxHaptic;->a:Landroid/app/Activity;
+    invoke-virtual {v0}, Landroid/app/Activity;->getWindow()Landroid/view/Window;
+    move-result-object v0
+    if-eqz v0, :mdx_haptic_no_window
+    invoke-virtual {v0}, Landroid/view/Window;->getDecorView()Landroid/view/View;
+    move-result-object v0
+    const/4 v1, 0x3
+    invoke-virtual {v0, v1}, Landroid/view/View;->performHapticFeedback(I)Z
+    :mdx_haptic_no_window
+    return-void
+.end method
+'''
+
+def mdx_pref_methods():
+    get = ['.method public final mdxGetPrefs()Ljava/lang/String;', '    .locals 2',
+           '    .annotation runtime Landroid/webkit/JavascriptInterface;', '    .end annotation',
+           '    new-instance v0, Ljava/lang/StringBuilder;', '    const-string v1, "{"',
+           '    invoke-direct {v0, v1}, Ljava/lang/StringBuilder;-><init>(Ljava/lang/String;)V']
+    put = ['.method public final mdxSetPref(Ljava/lang/String;Z)V', '    .locals 2',
+           '    .annotation runtime Landroid/webkit/JavascriptInterface;', '    .end annotation']
+    for i, (key, field) in enumerate(MDX_PREFS):
+        get += ['    const-string v1, "%s\\"%s\\":"' % (',' if i else '', key),
+                '    invoke-virtual {v0, v1}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;',
+                '    sget-boolean v1, Lcom/melodix/music/AppSingleton;->%s:Z' % field,
+                '    invoke-virtual {v0, v1}, Ljava/lang/StringBuilder;->append(Z)Ljava/lang/StringBuilder;']
+        put += ['    const-string v0, "%s"' % key,
+                '    invoke-virtual {v0, p1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z', '    move-result v0',
+                '    if-eqz v0, :mdx_pref_next_%d' % i,
+                '    sput-boolean p2, Lcom/melodix/music/AppSingleton;->%s:Z' % field,
+                '    invoke-static {}, Lm9;->f()Landroid/content/SharedPreferences$Editor;', '    move-result-object v0',
+                '    const-string v1, "%s"' % key,
+                '    invoke-interface {v0, v1, p2}, Landroid/content/SharedPreferences$Editor;->putBoolean(Ljava/lang/String;Z)Landroid/content/SharedPreferences$Editor;',
+                '    move-result-object v0', '    invoke-interface {v0}, Landroid/content/SharedPreferences$Editor;->apply()V',
+                '    return-void', '    :mdx_pref_next_%d' % i]
+    get += ['    const-string v1, ",\\"APlayMode\\":\\""',
+            '    invoke-virtual {v0, v1}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;',
+            '    sget-object v1, Lcom/melodix/music/AppSingleton;->y:Ljava/lang/String;',
+            '    invoke-virtual {v0, v1}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;',
+            '    const-string v1, "\\",\\"AutoShut\\":"',
+            '    invoke-virtual {v0, v1}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;',
+            '    sget v1, Lcom/melodix/music/AppSingleton;->P:I',
+            '    invoke-virtual {v0, v1}, Ljava/lang/StringBuilder;->append(I)Ljava/lang/StringBuilder;']
+    get += ['    const-string v1, "}"', '    invoke-virtual {v0, v1}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;',
+            '    invoke-virtual {v0}, Ljava/lang/StringBuilder;->toString()Ljava/lang/String;', '    move-result-object v0',
+            '    return-object v0', '.end method']
+    put += ['    return-void', '.end method']
+    return '\n' + '\n'.join(get) + '\n\n' + '\n'.join(put) + '\n\n' + mdx_choice_method()
+
+def mdx_prefs(root):
+    bridge = root/'smali/com/melodix/music/AndBridge.smali'; b = bridge.read_text(encoding='utf8')
+    single = (root/'smali/com/melodix/music/AppSingleton.smali').read_text(encoding='utf8')
+    for key, field in MDX_PREFS:
+        if ('.field public static %s:Z' % field) not in single or ('const-string v3, "%s"' % key) not in single:
+            raise ValueError('unexpected AppSingleton; no Melodix prefs bridge')
+    if '.field public static y:Ljava/lang/String;' not in single or '.field public static P:I' not in single or 'sput v0, Lcom/melodix/music/AppSingleton;->P:I' not in single:
+        raise ValueError('unexpected AppSingleton; no Melodix choices bridge')
+    if '.field public static t:Ljava/lang/ref/WeakReference;' not in single or 'sput-object v1, Lcom/melodix/music/AppSingleton;->t:Ljava/lang/ref/WeakReference;' not in (root/'smali/com/melodix/music/MainActivity.smali').read_text(encoding='utf8'):
+        raise ValueError('unexpected MainActivity; no haptic bridge')
+    # The re-arm repeats m9.m's own auto stop arming: refuse any app where that arming is not there as expected.
+    m9 = (root/'smali/m9.smali').read_text(encoding='utf8')
+    service = (root/'smali/com/melodix/music/WebService.smali').read_text(encoding='utf8')
+    ops = '\n'.join(l.strip() for l in m9.splitlines() if l.strip() and not l.strip().startswith('.line'))
+    arm = ('new-instance v0, Lx3;\nconst/4 v2, 0x4\ninvoke-direct {v0, v2}, Lx3;-><init>(I)V\n'
+           'sput-object v0, Lcom/melodix/music/AppSingleton;->q:Lx3;')
+    if (ops.count(arm) != 1 or '.field public static q:Lx3;' not in single or '.field public static k:I' not in single
+            or '.field public static final o:Landroid/os/Handler;' not in single
+            or '.field public static r:Z' not in service or '.field public static s:Z' not in service):
+        raise ValueError('unexpected m9/AppSingleton/WebService; no auto stop re-arm')
+    haptic = root/'smali/com/melodix/music/MdxHaptic.smali'
+    if 'mdxGetPrefs' in b or 'mdxHaptic' in b or haptic.exists() or 'setCanvasDisabled(Z)V' not in b: raise ValueError('unexpected AndBridge; no Melodix prefs bridge')
+    haptic.write_text(MDX_HAPTIC_CLASS, encoding='utf8')
+    bridge.write_text(b.rstrip('\n') + '\n' + mdx_pref_methods() + '\n' + MDX_HAPTIC_METHOD, encoding='utf8')
+
 def apply(root):
     p=root/'assets/native_ui_shell.js';raw=p.read_bytes()
     if hashlib.sha256(raw).hexdigest()!=EXPECTED: raise ValueError('unexpected shell input; no changes made')
@@ -46,8 +433,34 @@ def apply(root):
     prefetch=prefetch+'\n'+paging_bytes.decode('utf8')
     settings_bytes=(HERE/'preview-settings.js').read_bytes()
     if hashlib.sha256(settings_bytes).hexdigest()!=SETTINGS_SHA: raise ValueError('unexpected settings helper; no changes made')
-    prefetch=prefetch+'\n'+settings_bytes.decode('utf8')
+    # The settings code lives in its own asset (melodix_settings.js, see settings_extras): the shell is at its
+    # single-evaluation ceiling. The shell only exposes what the settings code and the albums/artists reader
+    # (preview-library-paging.js, same asset) need.
+    prefetch=prefetch+'\nwindow.__sfSettingsApi = {send: sendNativeUiData, base: buildSpotifySettingsRows, img: safeSpotifyImage, open: openLibraryCategory, cat: function() { return requestedLibraryCategory; }};'
+    library_bytes=(HERE/'preview-library-paging.js').read_bytes()
+    if hashlib.sha256(library_bytes).hexdigest()!=LIBRARY_SHA: raise ValueError('unexpected library helper; no changes made')
     s=raw.decode('utf8'); helper=liked_bytes.decode('utf8')+'\n'+prefetch+'\n'+helper_bytes.decode('utf8')
+    # Saved albums and followed artists: one category at a time with Spotify's libraryV3 filter. The reader itself
+    # (preview-library-paging.js) is evaluated from melodix_settings.js; the shell only hands the category over.
+    s=one(s, "    function openLibraryCategory(category) {\n", """    var previewLibraryFallback = {};
+    // While the reader owns a category, the bridge's capped list and the page scrape must not overwrite its rows.
+    function previewLibraryOwns(key) {
+        return (key === 'albums' || key === 'artists') && !previewLibraryFallback[key] && typeof window.__sfLoadLibrary === 'function';
+    }
+    function openLibraryCategory(category) {
+""")
+    s=one(s, "        shown = showAvailableLibraryCategory(key);\n", """        shown = showAvailableLibraryCategory(key);
+        if (previewLibraryOwns(key)) {
+            if (!shown) sendNativeUiData('media:' + key, [{title:'Chargement de la bibliothèque', subtitle:'Spotify envoie la liste…', settingValue:'Info', uri:''}]);
+            window.__sfLoadLibrary(key).then(function(done) {
+                // Filter not accepted: the bridge's whole-library read, as before this reader existed.
+                if (!done) { previewLibraryFallback[key] = true; if (requestEpoch === libraryRequestEpoch) openLibraryCategory(key); }
+            });
+            return true;
+        }
+""")
+    s=one(s, "        if (window.__sfNativeMediaHasLibraryData) return;", "        if (window.__sfNativeMediaHasLibraryData || previewLibraryOwns(category)) return;")
+    s=one(s, "                if (requestedLibraryCategory) {\n", "                if (requestedLibraryCategory && !previewLibraryOwns(requestedLibraryCategory)) {\n")
     # The upstream recovery loop used to leave a definitively failed script
     # node in place forever. Retry only an explicit resource-load failure;
     # never replace a pending node or re-execute a bridge that has entered.
@@ -352,6 +765,9 @@ def apply(root):
             '    invoke-virtual {v0, v1}, Lcom/melodix/music/PreviewPlayerController;->queueSkip(Z)Z\n    move-result v1\n'
             '    if-eqz v1, ' + label + '\n    return-void\n    ' + label + '\n') + body[end:]
         a = head + '.method public final ' + name + '(Landroid/view/View;)V\n' + body
+    # Opening Settings must call the wrapper that reads the real Spotify preferences.
+    a=one(a, 'const-string v1, "window.__sfRequestSpotifySettings && window.__sfRequestSpotifySettings();"',
+             'const-string v1, "window.__sfNativeSettingsRequest ? window.__sfNativeSettingsRequest() : (window.__sfRequestSpotifySettings && window.__sfRequestSpotifySettings());"')
     activity.write_text(a,encoding='utf8')
     rows=root/'smali/com/melodix/music/NativeUiRowFactory.smali'
     r=rows.read_text(encoding='utf8')
@@ -420,11 +836,16 @@ def apply(root):
         window.__sfUserRequestedPause = false;""")
     rows.write_text(r,encoding='utf8')
     p.write_text(s,encoding='utf8')
+    settings_extras(root, settings_bytes.decode('utf8'), library_bytes.decode('utf8'))
     # Separate player presentation, with pinned inputs and no playback changes.
     import importlib.util
     visual=HERE/'apply_preview_player_visual.py'
     spec=importlib.util.spec_from_file_location('preview_player_visual',visual)
     module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module);module.apply(root)
+    settings_back(root)
+    web_settings(root)
+    settings_open_once(root)
+    mdx_prefs(root)
 if __name__=='__main__':
     if len(sys.argv)!=2: raise SystemExit('usage: apply_preview_library_followup.py PROJECT')
     apply(Path(sys.argv[1]))

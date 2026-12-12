@@ -40,7 +40,7 @@
     })();
     function previewPlaylistPages(uri) {
         if (!/^spotify:playlist:[A-Za-z0-9]+$/.test(String(uri || ''))) return;
-        var gen = ++previewPages.gen, all = [], offset = 0, limit = 100, pages = 0;
+        var gen = ++previewPages.gen, all = [], offset = 0, limit = 100, pages = 0, retries = 0;
         var hash = window.spHashes && window.spHashes.fetchPlaylist;
         if (!hash && typeof window.getGqlHash === 'function') try { hash = window.getGqlHash('fetchPlaylist', ''); } catch (_) {}
         if (!/^[a-f0-9]{64}$/i.test(String(hash || ''))) hash = '346811f856fb0b7e4f6c59f8ebea78dd081c6e2fb01b77c954b26259d5fc6763';
@@ -64,7 +64,7 @@
                 body: JSON.stringify({variables: {uri: uri, offset: offset, limit: limit, enableWatchFeedEntrypoint: false}, operationName: 'fetchPlaylist', extensions: {persistedQuery: {version: 1, sha256Hash: hash}}})};
             if (controller) opts.signal = controller.signal;
             Promise.race([
-                window.fetch('https://api-partner.spotify.com/pathfinder/v2/query', opts).then(function(r) { if (!r || !r.ok) throw Error('unavailable'); return r.json(); }),
+                window.fetch('https://api-partner.spotify.com/pathfinder/v2/query', opts).then(function(r) { if (!r || !r.ok) throw {status: r ? r.status : 0}; return r.json(); }),
                 new Promise(function(_, reject) { deadline = window.setTimeout(function() { if (controller) try { controller.abort(); } catch (_) {} reject(Error('timeout')); }, 10000); })
             ]).then(function(json) {
                 if (!live()) return;
@@ -95,7 +95,11 @@
                 // User report (1022308): cut back to 26 after the last fixed resend; resend every 15 s while open.
                 else { deliver(); [2500, 6000, 12000].forEach(function(ms) { window.setTimeout(deliver, ms); });
                     (function keep() { window.setTimeout(function() { if (!live()) return; deliver(); keep(); }, 15000); })(); }
-            }).catch(function() {}).then(function() { if (deadline) window.clearTimeout(deadline); });
+            }).catch(function(e) {
+                // A lost network, timeout, 429 or 5xx is often momentary: retry the same page twice (never a 401/403).
+                var status = e && e.status || 0;
+                if (live() && retries < 2 && (status === 0 || status === 429 || status >= 500)) window.setTimeout(page, 800 * ++retries);
+            }).then(function() { if (deadline) window.clearTimeout(deadline); });
         }
         // Start at once: late bridge replies are re-covered by the repeated resends above.
         window.setTimeout(page, 0);

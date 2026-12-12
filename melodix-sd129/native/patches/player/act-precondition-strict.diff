@@ -1,0 +1,27 @@
+--- a/melodix-sd129/native/src/com/melodix/nativeui/MelodixNativeUi.java
++++ b/melodix-sd129/native/src/com/melodix/nativeui/MelodixNativeUi.java
+@@ -3314,10 +3314,23 @@
+     /** An engine command, then a fresh read of the player a moment later: the shown state follows at once, not at the next second.
+      *  The engine's function must exist: when it does not, the command did not run and the optimistic display is put back to what
+      *  the engine reports (no silent failure). The command text itself is unchanged. */
++    /** Cible DOM que le moteur (spotify_bridge.js) utilise pour chaque commande, memes selecteurs et memes replis.
++     *  Absente : la commande ne ferait rien, act() renvoie "noop" (le toast et la remise a l'etat reel suivent). */
++    private static final java.util.Map<String, String> ACT_TARGET = new java.util.HashMap<String, String>();
++    static {
++        ACT_TARGET.put("actPlayPause", "document.querySelector('button[data-testid=\"control-button-playpause\"]')||window.pBtn");
++        ACT_TARGET.put("actShuffle", "window.Melodix&&window.Melodix.Platform&&window.Melodix.Platform.PlayerAPI||document.querySelector('button[data-testid=\"control-button-shuffle\"]')||document.querySelector('button[data-testid*=\"shuffle\"]')||document.querySelector('button[aria-label*=\"shuffle\" i]')");
++        ACT_TARGET.put("actRepeat", "window.Melodix&&window.Melodix.Platform&&window.Melodix.Platform.PlayerAPI||document.querySelector('button[data-testid=control-button-repeat]')");
++        ACT_TARGET.put("actAddToFav", "document.querySelector('div[data-testid=now-playing-widget]>div:last-child>button')");
++        ACT_TARGET.put("actSeek", "document.querySelector('div[data-testid=playback-progressbar] input[type=range]')");
++    }
++
+     private void act(final String call) {
+         java.util.regex.Matcher m = ACT_NAME.matcher(call);
+         final String name = m.find() ? m.group(1) : "";
+-        js("(function(){if(typeof window." + name + "!==\"function\")return \"missing\";" + call + ";return \"ok\";})()", new ValueCallback<String>() {
++        String target = ACT_TARGET.get(name);
++        String guard = target == null ? "" : "if(!(" + target + "))return \"noop\";";
++        js("(function(){if(typeof window." + name + "!==\"function\")return \"missing\";" + guard + call + ";return \"ok\";})()", new ValueCallback<String>() {
+             @Override public void onReceiveValue(String v) {
+                 if (v != null && v.contains("\"ok\"")) return;
+                 holdPlay = 0; holdFav = 0; // the optimistic display is dropped

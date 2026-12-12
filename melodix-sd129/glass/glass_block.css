@@ -1,0 +1,2492 @@
+/* MELODIX GLASS TOKENS: copied unchanged from the theme's :root, plus one token the blocks use that
+   the theme never defined. Custom properties only. */
+:root {
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                
+    --mel-bg: #0b0b14;
+    --mel-glow-a: #3B1D7A;
+    --mel-glow-b: #6B1A55;
+    --mel-text: #F5F5FA;
+    --mel-text-dim: #A1A1B5;
+    --mel-text-2: #A1A1B5;
+    --mel-accent-a: #7C3AED;
+    --mel-accent-b: #DB2777;
+    --mel-accent: #a78bfa;
+    --mel-accent-deep: #8b5cf6;
+    --mel-accent-fill-a: #7C3AED;
+    --mel-accent-fill-b: #DB2777;
+                                                                     
+    --mel-accent-grad: linear-gradient(135deg, var(--mel-accent-a), var(--mel-accent-b));
+    --mel-accent-deep-strong: rgba(139, 92, 246, 0.5);
+    --mel-accent-deep-wash-08: rgba(139, 92, 246, 0.08);
+    --mel-accent-deep-wash-25: rgba(139, 92, 246, 0.25);
+    --mel-accent-deep-wash-30: rgba(139, 92, 246, 0.3);
+    --mel-accent-deep-wash-40: rgba(139, 92, 246, 0.4);
+    --mel-accent-strong: rgba(167, 139, 250, 0.58);
+    --mel-accent-wash-09: rgba(167, 139, 250, 0.09);
+    --mel-accent-wash-11: rgba(167, 139, 250, 0.11);
+    --mel-accent-wash-14: rgba(167, 139, 250, 0.14);
+    --mel-magenta: #DB2777;
+                                                                                                                                   
+    --mel-text-on-accent: #ffffff;
+                                                                                                                                                                                                        
+    --mel-fs-veil-top: rgba(11, 11, 20, 0.55);
+    --mel-fs-veil-mid: rgba(11, 11, 20, 0.82);
+    --mel-magenta-strong: rgba(219, 39, 119, 0.55);
+    --mel-magenta-wash-10: rgba(219, 39, 119, 0.1);
+    --mel-magenta-wash-18: rgba(219, 39, 119, 0.18);
+                                                                                                                                                   
+    --mel-glass-bg: rgba(255, 255, 255, 0.07);
+    --mel-glass-bg-strong: rgba(255, 255, 255, 0.11);
+    --mel-glass-border: rgba(255, 255, 255, 0.14);
+    --mel-glass-highlight: rgba(255, 255, 255, 0.18);
+    --mel-glass-shadow: inset 0 1px 0 var(--mel-glass-highlight);
+                                                                                                                                                                                                                         
+    --mel-glass-scrim: rgba(11, 11, 20, 0.62);
+                                                                                                                                                                                                                                                                                          
+    --mel-view-wash: rgba(255, 255, 255, 0.04);
+                                                                                                                                                         
+    --mel-glass-grad: linear-gradient(180deg, rgba(255, 255, 255, 0.10) 0%, rgba(255, 255, 255, 0.02) 46%, rgba(255, 255, 255, 0) 100%);
+    --mel-glass-wash-top: rgba(255, 255, 255, 0.05);
+    --mel-glass-blur: 24px;
+    --mel-glass-blur-sm: 16px;
+    --mel-glass-saturate: 150%;
+    --mel-glass-fallback-bg: rgba(20, 20, 32, 0.92);
+    --mel-glass-fallback-bg-strong: rgba(20, 20, 32, 0.96);
+    --mel-radius-card: 24px;
+    --mel-radius-art: 16px;
+    --mel-radius-pill: 999px;
+                                                                                                                                                                                                                                                                                                                                                                                                    
+    --sf-dock-h: 68px;
+    --sf-mini-h: 68px;
+    --sf-mini-gap: 10px;
+    --sf-stack-gap: 4px;
+                                                                                                                                                                                                           
+    --sf-dock-inset: 16px;
+    --sf-dock-lift: 24px;
+    --mel-radius-sheet: 28px;
+    --mel-shadow-card: 0 18px 40px -18px rgba(0, 0, 0, 0.75);
+    --mel-shadow-accent: 0 12px 32px -12px rgba(124, 58, 237, 0.55);
+    --mel-shadow-accent-b: 0 12px 32px -12px rgba(219, 39, 119, 0.45);
+    --mel-halo: 0 0 0 3px rgba(167, 139, 250, 0.35);
+    --mel-ease-out: cubic-bezier(0.22, 0.61, 0.36, 1);
+    --mel-dur: 220ms;
+                                                                                                                                                                                                                            
+    --mel-bg-2: #141222;
+    --mel-bg-3: #0c0a18;
+    --mel-grad-a: #a78bfa;
+    --mel-grad-a-strong: rgba(167, 139, 250, 0.85);
+    --mel-grad-b: #db2777;
+    --mel-grad-b-strong: rgba(219, 39, 119, 0.65);
+    --mel-overlay-1: rgba(22, 20, 38, 0.97);
+    --mel-overlay-2: rgba(16, 15, 28, 0.94);
+    --mel-overlay-3: rgba(14, 13, 26, 0.985);
+    --mel-overlay-4: rgba(12, 12, 24, 0.97);
+    --mel-scrim-24: rgba(0, 0, 0, 0.24);
+    --mel-scrim-28: rgba(0, 0, 0, 0.28);
+    --mel-scrim-40: rgba(0, 0, 0, 0.4);
+    --mel-scrim-46: rgba(0, 0, 0, 0.46);
+    --mel-scrim-50: rgba(0, 0, 0, 0.5);
+    --mel-scrim-55: rgba(0, 0, 0, 0.55);
+    --mel-scrim-60: rgba(0, 0, 0, 0.6);
+    --mel-scrim-70: rgba(0, 0, 0, 0.7);
+    --mel-scrim-95: rgba(0, 0, 0, 0.95);
+    --mel-surface-dark: #241f36;
+    --mel-surface-dark-2: #1e1a2e;
+    --mel-surface-dark-3: #171327;
+    --mel-surface-dark-4: #141122;
+    --mel-surface-light: #f5f5fa;
+    --mel-surface-light-2: #eeeef7;
+    --mel-surface-light-3: #e4e2f0;
+    --mel-text-mute-a: #aeaec2;
+    --mel-text-mute-b: #a1a1b5;
+    --mel-text-mute-c: #a1a1b5;
+    --mel-wash-025: rgba(255, 255, 255, 0.025);
+    --mel-wash-035: rgba(255, 255, 255, 0.035);
+    --mel-wash-055: rgba(255, 255, 255, 0.055);
+    --mel-wash-07: rgba(255, 255, 255, 0.07);
+    --mel-wash-08: rgba(255, 255, 255, 0.08);
+    --mel-wash-09: rgba(255, 255, 255, 0.09);
+    --mel-wash-10: rgba(255, 255, 255, 0.1);
+    --mel-wash-20: rgba(255,255,255,0.2);
+    --mel-home-status-wash: rgba(255, 255, 255, 0.045);
+    --mel-home-status-stroke: rgba(255, 255, 255, 0.11);
+    --mel-home-status-error-stroke: rgba(255, 130, 130, 0.38);
+    --mel-home-status-error-wash: rgba(150, 42, 54, 0.12);
+    --mel-accent-wash-25: rgba(167, 139, 250, 0.25);
+}
+
+/* SECTIONS 1-9 (Glass theme), filtered: visual-only rules whose selectors SpotiDuck 1.2.9 produces. */
+[data-testid*="track"], [data-testid*="row"] {
+    -webkit-tap-highlight-color: transparent !important;
+}
+.os-scrollbar {
+    --os-size: 6px !important;
+}
+div[data-testid=root] {
+    --panel-gap: 0 !important;
+}
+div[data-testid=tracklist-row] button:not([data-testid=add-to-playlist-button]) {
+    opacity: 0.6 !important;
+}
+.npbtn {
+    cursor: pointer;
+    color: var(--mel-text-dim);
+    background: transparent;
+    border: none;
+    border-radius: 50%;
+    transition: transform 0.2s ease, color 0.2s ease, background 0.2s ease;
+}
+.npbtn:active {
+    background: var(--mel-wash-10);
+}
+.npbtn.active {
+    color: var(--mel-accent);
+    text-shadow: 0 0 12px var(--mel-accent-strong);
+}
+.os-scrollbar-vertical {
+    opacity: 1 !important;
+}
+aside[data-testid=now-playing-bar] {
+    box-shadow: 0 0 10px var(--mel-scrim-50);
+    background: var(--background-base, var(--mel-bg)) !important;
+    will-change: transform, opacity;
+}
+body.sf-fullscreen-disabled.sf-expanded aside[data-testid=now-playing-bar] {
+    background: linear-gradient(to bottom,
+                                                      
+        color-mix(in srgb, var(--cinema-mode-bg-color-to, var(--mel-surface-dark)), transparent 30%) 0%,
+                                                                                                   
+                                                                                                              
+                                                                 
+        var(--mel-scrim-95) 100%) !important;
+    -webkit-backdrop-filter: blur(40px) saturate(170%);
+    border-top: 1px solid var(--mel-wash-10);
+    box-shadow: 0 -12px 30px var(--mel-scrim-60);
+}
+div[data-testid=now-playing-widget]>div:nth-child(2) span {
+    font-size: 13px !important;
+}
+.YourLibraryX {
+    background: var(--background-elevated-base) !important;
+}
+.sf-canvas-blur aside[data-testid="now-playing-view"] [data-testid="cover-art-image"] {
+    object-fit: cover !important;
+    opacity: 0.6 !important;
+}
+.sf-canvas-blur aside[data-testid="now-playing-view"] {
+    background: transparent !important;
+}
+.sf-video-bg [data-testid*="canvas"], .sf-video-bg video[src*="canvaz"], .sf-video-bg .npv-background-video {
+    object-fit: cover !important;
+    opacity: 1 !important;
+}
+.VideoPlayer__container video:not([src*="canvaz"]), #VideoPlayerCinema_ReactPortal video:not([src*="canvaz"]) {
+    object-fit: contain !important;
+}
+.sf-video-bg aside[data-testid="now-playing-view"] {
+    background: transparent !important;
+}
+.sf-video-bg aside[data-testid="now-playing-view"]:not(:has(video)) [data-testid="cover-art-image"] {
+    object-fit: cover !important;
+    opacity: 0.6 !important;
+}
+body.sf-fullscreen-enabled.sf-expanded aside[data-testid="now-playing-view"], body.sf-fullscreen-enabled.sf-expanded #Desktop_PanelContainer_Id {
+    background: transparent !important;
+}
+body.sf-fullscreen-enabled.sf-expanded aside[data-testid=now-playing-bar] {
+    background: var(--mel-scrim-70) !important;
+    border-top: 1px solid var(--mel-wash-10);
+}
+body.sf-expanded div:has(> #VideoPlayerCinema_ReactPortal):not(:has(video)) > div > div {
+    --cinema-media-height: calc(58vh - var(--sf-safe-area-top, env(safe-area-inset-top)));
+    border-radius: 16px;
+}
+body.sf-expanded div[data-testid="video-player-cinema"] video, body.sf-expanded .VideoPlayer__container video, body.sf-expanded #VideoPlayerCinema_ReactPortal video {
+    object-fit: contain !important;
+}
+body.sf-expanded aside[data-testid=now-playing-bar], body.sf-expanded aside[data-testid=now-playing-bar] * {
+    opacity: 1 !important;
+}
+body.sf-expanded [data-testid=now-playing-widget], body.sf-expanded [data-testid=player-controls], body.sf-expanded [data-testid=playback-progressbar], body.sf-expanded [data-testid=now-playing-view-top-bar], body.sf-expanded #global-nav-bar {
+    opacity: 1 !important;
+    will-change: opacity, transform;
+}
+#sf-fs-player {
+    background: var(--mel-bg) !important;
+    color: var(--mel-text);
+    font-family: 'Montserrat', sans-serif;
+    animation: sfFsSlideIn 0.4s cubic-bezier(0.33, 1, 0.68, 1);
+    user-select: none;
+    -webkit-user-select: none;
+}
+.sf-fs-top-title {
+    font-size: 14px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    color: var(--mel-text-dim);
+}
+.sf-fs-min, .sf-fs-top-right button, .sf-fs-controls button, .sf-fs-extra-controls button {
+    background: none !important;
+    border: none !important;
+    color: var(--mel-text) !important;
+    cursor: pointer;
+}
+.sf-fs-min svg, .sf-fs-top-right svg {
+    fill: var(--mel-text) !important;
+}
+.sf-fs-art-container::before {
+    border-radius: 12px !important;
+    background: linear-gradient(135deg, var(--sf-art-color-from, var(--mel-grad-b)), var(--sf-art-color-to, var(--mel-grad-a))) !important;
+    opacity: 0.75 !important;
+    will-change: transform, opacity;
+}
+#sf-fs-art {
+    border-radius: 12px;
+    box-shadow: 0 10px 30px var(--mel-scrim-40) !important;
+    object-fit: cover;
+    will-change: transform, opacity;
+}
+.sf-fs-info {
+    text-align: center;
+}
+#sf-fs-title {
+    font-size: 24px;
+    font-weight: 700;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    color: var(--mel-text);
+}
+#sf-fs-artist {
+    font-size: 16px;
+    color: var(--mel-text-dim);
+}
+#sf-fs-pos, #sf-fs-dur {
+    font-size: 12px;
+    color: var(--mel-text-dim);
+    font-variant-numeric: tabular-nums;
+}
+#sf-fs-bar-container {
+    cursor: pointer;
+}
+#sf-fs-bar-rail {
+    background: var(--mel-wash-20);
+    border-radius: 2px;
+}
+#sf-fs-bar-fill {
+    background: var(--mel-text);
+    border-radius: 2px;
+}
+#sf-fs-bar-handle {
+    background: var(--mel-text);
+    border-radius: 50%;
+    box-shadow: 0 0 10px var(--sf-art-color-to, var(--mel-grad-a-strong)), 0 0 4px var(--sf-art-color-from, var(--mel-grad-b-strong));
+}
+.sf-fs-controls svg, .sf-fs-extra-controls svg {
+    fill: currentColor !important;
+}
+.sf-fs-play {
+    background: linear-gradient(135deg, var(--sf-art-color-from, var(--mel-grad-b)), var(--sf-art-color-to, var(--mel-grad-a))) !important;
+    color: var(--mel-text) !important;
+    border-radius: 50% !important;
+    transition: transform 0.2s ease !important;
+    border: none !important;
+    box-shadow: none !important;
+}
+.sf-fs-play::before {
+    border-radius: 50% !important;
+    background: linear-gradient(135deg, var(--sf-art-color-from, var(--mel-grad-b)), var(--sf-art-color-to, var(--mel-grad-a))) !important;
+    opacity: 0.9 !important;
+    transition: opacity 0.2s ease, filter 0.2s ease, transform 0.2s ease !important;
+}
+.sf-fs-play:hover::before {
+    opacity: 1 !important;
+}
+#sf-fs-bar-fill {
+    background: linear-gradient(90deg, var(--sf-art-color-from, var(--mel-grad-b)), var(--sf-art-color-to, var(--mel-grad-a))) !important;
+    border-radius: 2px;
+    box-shadow: 0 0 10px var(--sf-art-color-to, var(--mel-grad-a-strong)), 0 0 4px var(--sf-art-color-from, var(--mel-grad-b-strong)) !important;
+}
+.sf-fs-controls button, .sf-fs-extra-controls button {
+    background: none !important;
+    border: none !important;
+    cursor: pointer;
+    color: var(--mel-text-dim);
+}
+.sf-fs-controls button:active, .sf-fs-extra-controls button:active {
+    opacity: 0.7;
+}
+@media (min-aspect-ratio: 1/1) {
+    #sf-fs-player {
+        background: var(--mel-bg) !important;
+    }
+    #sf-fs-bg {
+        background-size: cover !important;
+        background-position: center !important;
+        transition: background-image 0.6s ease-in-out !important;
+    }
+    .sf-fs-art-container::before {
+        border-radius: 16px !important;
+        background: linear-gradient(135deg, var(--sf-art-color-from, var(--mel-grad-b)), var(--sf-art-color-to, var(--mel-grad-a))) !important;
+        opacity: 0.8 !important;
+        will-change: transform, opacity;
+    }
+    #sf-fs-art {
+        border-radius: 16px !important;
+        box-shadow: 0 12px 35px var(--mel-scrim-55) !important;
+        object-fit: cover !important;
+        will-change: transform, opacity;
+    }
+    .sf-fs-info {
+        text-align: center !important;
+    }
+    #sf-fs-title {
+        font-size: 32px !important;
+        font-weight: 700 !important;
+        white-space: normal !important;
+        text-overflow: clip !important;
+    }
+    #sf-fs-artist {
+        font-size: 20px !important;
+        color: var(--mel-text-dim) !important;
+    }
+}
+@media (min-aspect-ratio: 1/1) and (max-height: 480px) {
+    #sf-fs-title {
+        font-size: 22px !important;
+    }
+    #sf-fs-artist {
+        font-size: 15px !important;
+    }
+}
+body.sf-tv-nav *:focus-visible, body.sf-tv-nav *:focus-visible * {
+    outline: none !important;
+}
+body.sf-tv-nav a:focus-visible, body.sf-tv-nav button:focus-visible, body.sf-tv-nav [role="button"]:focus-visible, body.sf-tv-nav [role="link"]:focus-visible, body.sf-tv-nav [role="menuitem"]:focus-visible, body.sf-tv-nav [role="option"]:focus-visible, body.sf-tv-nav [role="tab"]:focus-visible, body.sf-tv-nav [role="checkbox"]:focus-visible, body.sf-tv-nav [role="listitem"]:focus-visible, body.sf-tv-nav [tabindex]:focus-visible, body.sf-tv-nav input:focus-visible, body.sf-tv-nav [data-testid="tracklist-row"]:focus-visible, body.sf-tv-nav [data-encore-id="listRow"]:focus-visible {
+    outline: 3px solid var(--mel-accent-deep) !important;
+    outline-offset: 2px !important;
+    box-shadow: 0 0 0 5px var(--mel-accent-deep-wash-25) !important;
+    border-radius: 4px !important;
+}
+body.sf-tv-nav button[aria-label*="Play" i]:focus-visible, body.sf-tv-nav button[aria-label*="Pause" i]:focus-visible, body.sf-tv-nav button[aria-label*="Skip" i]:focus-visible, body.sf-tv-nav button[aria-label*="Next" i]:focus-visible, body.sf-tv-nav button[aria-label*="Previous" i]:focus-visible, body.sf-tv-nav button[data-testid="control-button-playpause"]:focus-visible, body.sf-tv-nav button[data-testid="control-button-skip-forward"]:focus-visible, body.sf-tv-nav button[data-testid="control-button-skip-back"]:focus-visible {
+    outline: 3px solid var(--mel-accent-deep) !important;
+    outline-offset: 4px !important;
+    box-shadow: 0 0 0 6px var(--mel-accent-deep-wash-30), 0 0 16px var(--mel-accent-deep-wash-40) !important;
+    border-radius: 50% !important;
+}
+body.sf-tv-nav [data-testid="tracklist-row"]:focus-visible, body.sf-tv-nav [data-encore-id="listRow"]:focus-visible {
+    background-color: var(--mel-accent-deep-wash-08) !important;
+    outline-offset: -2px !important;
+    border-radius: 6px !important;
+}
+body.sf-tv-nav input:focus-visible {
+    border-radius: 8px !important;
+    box-shadow: 0 0 0 3px var(--mel-accent-deep-strong) !important;
+}
+@media screen and (max-width: 820px),
+       screen and (hover: none) and (pointer: coarse) {
+    #global-nav-bar {
+        background: var(--mel-overlay-2) !important;
+        border-bottom: 1px solid var(--melodix-mobile-outline) !important;
+        -webkit-backdrop-filter: blur(18px) saturate(145%);
+    }
+    #global-nav-bar button, #global-nav-bar [role="button"], #Desktop_LeftSidebar_Id button, #Desktop_LeftSidebar_Id a {
+        border-radius: 12px !important;
+        -webkit-tap-highlight-color: transparent !important;
+        transition: background-color 160ms ease, color 160ms ease, transform 160ms ease !important;
+    }
+    #global-nav-bar button[aria-current="page"], #global-nav-bar button[aria-pressed="true"], #global-nav-bar [aria-current="page"] {
+        color: var(--melodix-mobile-accent) !important;
+    }
+    #global-nav-bar form[role="search"] {
+        border: 1px solid var(--melodix-mobile-outline) !important;
+        border-radius: 14px !important;
+        background: var(--mel-wash-055) !important;
+        transition: border-color 160ms ease, box-shadow 160ms ease !important;
+    }
+    #global-nav-bar form[role="search"]:focus-within {
+        border-color: var(--mel-accent-strong) !important;
+        box-shadow: 0 0 0 3px var(--melodix-mobile-accent-soft) !important;
+    }
+    #global-nav-bar input[data-testid="search-input"] {
+        color: var(--mel-surface-light) !important;
+        font-size: 15px !important;
+    }
+    #main-view h1 {
+        font-size: clamp(26px, 7vw, 32px) !important;
+        line-height: 1.15 !important;
+        letter-spacing: -0.025em !important;
+        font-weight: 750 !important;
+    }
+    #main-view h2 {
+        font-size: clamp(20px, 5.5vw, 24px) !important;
+        line-height: 1.2 !important;
+        letter-spacing: -0.02em !important;
+        font-weight: 700 !important;
+    }
+    #main-view [data-testid="card"] {
+        border: 1px solid var(--mel-wash-035) !important;
+        border-radius: 16px !important;
+        background-color: var(--mel-wash-025) !important;
+        transition: background-color 160ms ease, transform 160ms ease !important;
+    }
+    #main-view [data-testid="card"]:active {
+        background-color: var(--melodix-mobile-accent-soft) !important;
+    }
+    #main-view [data-testid="card"] img {
+        border-radius: 12px !important;
+    }
+    #main-view button[data-testid*="filter"] {
+        border-radius: 999px !important;
+    }
+    #main-view button[data-testid*="filter"][aria-pressed="true"], #main-view button[data-testid*="filter"][aria-selected="true"] {
+        color: var(--mel-bg-3) !important;
+        background: var(--melodix-mobile-accent) !important;
+        border-color: transparent !important;
+    }
+    #main-view [data-testid="tracklist-row"] {
+        border-radius: 10px !important;
+        transition: background-color 160ms ease !important;
+    }
+    #main-view [data-testid="tracklist-row"]:active {
+        background-color: var(--mel-accent-wash-09) !important;
+    }
+    #Desktop_LeftSidebar_Id {
+        background: var(--mel-overlay-3) !important;
+        border-right: 1px solid var(--melodix-mobile-outline) !important;
+        box-shadow: 12px 0 32px var(--mel-scrim-28) !important;
+    }
+    #Desktop_LeftSidebar_Id .YourLibraryX {
+        background: var(--mel-surface-dark-4) !important;
+    }
+    #main-view a:focus-visible, #main-view button:focus-visible {
+        outline: 2px solid var(--melodix-mobile-accent) !important;
+        outline-offset: 2px !important;
+    }
+}
+@media screen and (max-width: 820px) and (orientation: portrait),
+       screen and (hover: none) and (pointer: coarse) {
+    #main-view, #main-view [data-overlayscrollbars-viewport] {
+        scroll-padding-bottom: calc(var(--sf-dock-lift, 24px) + var(--sf-dock-h, 68px) + var(--sf-mini-gap, 10px) + var(--sf-mini-h, 68px) + var(--sf-stack-gap, 4px) + 6px + var(--sf-safe-area-bottom, env(safe-area-inset-bottom))) !important;
+    }
+    body:not(.sf-fs-open) aside[data-testid="now-playing-bar"] {
+        border: 1px solid var(--mel-wash-09) !important;
+        border-radius: 16px !important;
+        background: var(--mel-overlay-1) !important;
+        box-shadow: 0 12px 30px var(--mel-scrim-46) !important;
+        -webkit-backdrop-filter: blur(20px) saturate(150%) !important;
+    }
+    body:not(.sf-fs-open) aside[data-testid="now-playing-bar"] [data-testid="CoverSlotCollapsed__container"] {
+        border-radius: 9px !important;
+    }
+    body:not(.sf-fs-open) aside[data-testid="now-playing-bar"] .sf-track-info, body:not(.sf-fs-open) aside[data-testid="now-playing-bar"] [data-testid="now-playing-widget"] > div:nth-child(2) {
+        text-align: left !important;
+    }
+    body:not(.sf-fs-open) aside[data-testid="now-playing-bar"] .sf-track-info a, body:not(.sf-fs-open) aside[data-testid="now-playing-bar"] .sf-track-info span {
+        text-overflow: ellipsis !important;
+        white-space: nowrap !important;
+    }
+    body:not(.sf-fs-open) aside[data-testid="now-playing-bar"] button[data-testid="control-button-playpause"] {
+        border-radius: 50% !important;
+    }
+}
+body:has(a.fuckd) {
+    background: radial-gradient(1200px 600px at 50% -10%, var(--mel-accent-wash-14), transparent 60%),
+                linear-gradient(180deg, var(--mel-bg-2) 0%, var(--mel-bg) 100%) !important;
+}
+[data-testid*="card"] {
+    border-radius: 16px !important;
+    transition: transform .15s ease, box-shadow .15s ease !important;
+}
+[data-testid*="card"]:hover {
+    box-shadow: 0 12px 32px var(--mel-scrim-60) !important;
+}
+@keyframes sfFsSlideIn {
+    from { transform: translateY(100%); }
+    to { transform: translateY(0); }
+}
+
+/* =========================================================================
+   SECTION 10: MELODIX GLASS THEME
+   -------------------------------------------------------------------------
+   This section comes last on purpose: the cascade makes it win over the
+   earlier rules without rewriting them. It adds NOTHING that removes an
+   existing mask, a safe-area rule or an sf-* mode; it only repaints.
+
+   Colour rules of the house, enforced by tests/css_theme_integrity.test.js:
+     - every colour comes from a --mel-* token declared in the single :root;
+     - --mel-accent is the READABLE accent (AA on the dark background), while
+       --mel-accent-grad is the brand gradient used as a background.
+   ========================================================================= */
+
+/* --- 10.1 The backdrop: flat dark base + two fixed glows ---------------- */
+html,
+body {
+    background-color: var(--mel-bg) !important;
+}
+
+body::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background:
+        radial-gradient(120% 80% at 0% 0%, var(--mel-glow-a) 0%, transparent 58%),
+        radial-gradient(110% 75% at 100% 12%, var(--mel-glow-b) 0%, transparent 55%);
+    opacity: 0.55;
+}
+
+/* --- 10.2 The glass recipe --------------------------------------------- */
+/* Applied only to the four surfaces that float above content: the top bar,
+   the mini player, the tab bar and the full-screen player. Never to a
+   scrolling area — backdrop-filter over a long list drops frames. */
+.mel-glass-surface {
+    background-color: var(--mel-glass-bg) !important;
+    border: 1px solid var(--mel-glass-border) !important;
+    box-shadow: var(--mel-glass-shadow) !important;
+    -webkit-backdrop-filter: blur(var(--mel-glass-blur)) saturate(var(--mel-glass-saturate));
+    backdrop-filter: blur(var(--mel-glass-blur)) saturate(var(--mel-glass-saturate));
+}
+
+/* --- 10.3 Accent surfaces ---------------------------------------------- */
+/* A single class for every place that used to be green: filled with the
+   gradient and carrying WHITE text (5.70:1 on the violet end, 4.60:1 on the
+   magenta end — both AA for normal text). */
+.mel-accent-fill,
+button[data-testid="control-button-playpause"].mel-accent-fill {
+    background-image: var(--mel-accent-grad) !important;
+    background-color: transparent !important;
+    color: var(--mel-text-on-accent) !important;
+    border: 0 !important;
+    box-shadow: var(--mel-shadow-accent), var(--mel-shadow-accent-b) !important;
+}
+
+/* --- 10.4 Focus and active states -------------------------------------- */
+/* :focus-visible keeps the d-pad / keyboard behaviour the TV mode relies on;
+   touch and mouse never see the ring. */
+a:focus-visible,
+button:focus-visible,
+[role="button"]:focus-visible,
+[role="link"]:focus-visible,
+[role="tab"]:focus-visible,
+[role="option"]:focus-visible,
+input:focus-visible,
+[tabindex]:focus-visible {
+    outline: 2px solid var(--mel-accent) !important;
+    outline-offset: 2px !important;
+}
+
+/* --- 10.5 The no-blur fallback ---------------------------------------- */
+/* WebView on API 24-28 has no backdrop-filter. The surfaces then use a
+   near-opaque fill so text stays readable — degraded, never broken. */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    .mel-glass-surface {
+        background-color: var(--mel-glass-fallback-bg) !important;
+        -webkit-backdrop-filter: none;
+        backdrop-filter: none;
+    }
+
+    body::before {
+        opacity: 0.35;
+    }
+}
+
+/* --- 10.6 The opt-out hook -------------------------------------------- */
+/* body.mx-glass-off turns every frosted surface opaque. Nothing toggles the
+   class yet; it exists so a future accessibility setting can, without
+   touching any rule above. */
+body.mx-glass-off .mel-glass-surface,
+body.mx-glass-off #global-nav-bar,
+body.mx-glass-off aside[data-testid="now-playing-bar"],
+body.mx-glass-off #sf-mobile-nav {
+    background-color: var(--mel-glass-fallback-bg-strong) !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+}
+
+/* --- 10.7 Motion ------------------------------------------------------- */
+@media (prefers-reduced-motion: reduce) {
+    .mel-glass-surface {
+        transition: none !important;
+    }
+}
+
+/* --- 10.8 Home, lists and cards ---------------------------------------- */
+/* Every selector below is either a data-testid/data-encore-id, an aria-label,
+   or a well-known id. If Spotify renames one, the rule simply stops matching:
+   the app keeps working, just less styled (see docs/ui-design-system.md). */
+
+/* Titles: bigger, tighter, brighter. h1/h2 only exist inside content areas,
+   so this cannot leak into Spotify's own chrome. */
+#main-view h1,
+#main-view h2,
+[data-testid="home-page"] h1,
+[data-testid="home-page"] h2 {
+    color: var(--mel-text) !important;
+    letter-spacing: -0.02em !important;
+    font-weight: 800 !important;
+}
+
+/* Filter chips above the shelves */
+[data-testid="chip"],
+[data-encore-id="chip"],
+#main-view [role="tablist"] [role="tab"] {
+    background-color: var(--mel-glass-bg) !important;
+    border: 1px solid var(--mel-glass-border) !important;
+    border-radius: var(--mel-radius-pill) !important;
+    color: var(--mel-text-2) !important;
+    min-height: 44px !important;
+    padding: 0 16px !important;
+    transition: background-color var(--mel-dur) var(--mel-ease-out),
+                color var(--mel-dur) var(--mel-ease-out),
+                transform var(--mel-dur) var(--mel-ease-out) !important;
+}
+
+/* Selected chip: the gradient fill with white text */
+[data-testid="chip"][aria-selected="true"],
+[data-encore-id="chip"][aria-selected="true"],
+[data-testid="chip"][data-active="true"],
+#main-view [role="tablist"] [role="tab"][aria-selected="true"] {
+    background-image: var(--mel-accent-grad) !important;
+    background-color: transparent !important;
+    border-color: transparent !important;
+    color: var(--mel-text-on-accent) !important;
+}
+
+[data-testid="chip"]:active {
+    transform: scale(0.97) !important;
+}
+
+/* Cards: 24px radius, rounded artwork, coloured shadow */
+[data-testid="card"] {
+    background-color: var(--mel-glass-bg) !important;
+    border: 1px solid var(--mel-glass-border) !important;
+    border-radius: var(--mel-radius-card) !important;
+    box-shadow: var(--mel-shadow-card) !important;
+    overflow: hidden !important;
+    transition: transform var(--mel-dur) var(--mel-ease-out),
+                box-shadow var(--mel-dur) var(--mel-ease-out) !important;
+}
+
+[data-testid="card"] img,
+[data-testid="card"] [data-testid="card-image"] {
+    border-radius: var(--mel-radius-art) !important;
+}
+
+[data-testid="card"]:active {
+    transform: scale(0.97) !important;
+    box-shadow: var(--mel-shadow-accent) !important;
+}
+
+[data-testid="card"] [data-testid="card-title"] {
+    color: var(--mel-text) !important;
+    font-weight: 700 !important;
+}
+
+[data-testid="card"] [data-testid="card-subtitle"],
+[data-testid="card"] [data-encore-id="cardSubtitle"] {
+    color: var(--mel-text-dim) !important;
+}
+
+/* Track rows: comfortable height, rounded press state */
+[data-testid="tracklist-row"] {
+    border-radius: var(--mel-radius-art) !important;
+    min-height: 56px !important;
+    transition: background-color var(--mel-dur) var(--mel-ease-out) !important;
+}
+
+[data-testid="tracklist-row"]:hover {
+    background-color: var(--mel-glass-bg) !important;
+}
+
+[data-testid="tracklist-row"]:active {
+    background-color: var(--mel-accent-wash-11) !important;
+    transform: scale(0.995) !important;
+}
+
+/* Section headings inside shelves */
+[data-testid="component-shelf"] > div > h2,
+[data-encore-id="shelfHeader"] {
+    color: var(--mel-text) !important;
+    font-weight: 700 !important;
+}
+
+/* --- 10.9 Full-screen player: the one surface we fully own -------------- */
+/* #sf-fs-player is built by spotify_bridge.js, so every selector here is
+   stable by construction (our own ids and classes). */
+
+/* Portrait: the blurred artwork backdrop becomes visible. It was display:none,
+   which is why the player used to sit on a flat colour. */
+#sf-fs-bg {
+    display: block !important;
+    position: absolute !important;
+    inset: 0 !important;
+    z-index: 0 !important;
+    pointer-events: none !important;
+    overflow: hidden !important;
+    background: var(--mel-bg) !important;
+}
+
+/* Dark veil over the blurred artwork: without it the title loses contrast
+   against a bright cover. */
+#sf-fs-bg::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(180deg,
+        var(--mel-fs-veil-top) 0%,
+        var(--mel-fs-veil-mid) 55%,
+        var(--mel-bg) 100%);
+}
+
+#sf-fs-player {
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif !important;
+    animation: sfFsGlassIn 350ms var(--mel-ease-out) both !important;
+}
+
+/* New entry: rise + fade with a soft curve (the old one was a hard 0.4s
+   translate). */
+@keyframes sfFsGlassIn {
+    from { opacity: 0; transform: translateY(24px) scale(0.985); }
+    to   { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+/* Artwork: 36px radius, coloured halo taken from the cover itself, with the
+   brand gradient as the fallback when the cover has no extracted colour. */
+#sf-fs-art {
+    max-width: 340px !important;
+    max-height: 340px !important;
+    border-radius: 36px !important;
+    box-shadow:
+        0 24px 64px -24px var(--sf-art-color-from, var(--mel-accent-a)),
+        0 12px 40px -20px var(--sf-art-color-to, var(--mel-accent-b)),
+        0 0 0 1px var(--mel-glass-border) !important;
+    transition: box-shadow 400ms var(--mel-ease-out) !important;
+}
+
+/* Title: 24px / 800 as specified, artist stays subdued but readable. */
+#sf-fs-title {
+    font-size: 24px !important;
+    font-weight: 800 !important;
+    letter-spacing: -0.02em !important;
+    color: var(--mel-text) !important;
+}
+
+#sf-fs-artist {
+    font-size: 15px !important;
+    color: var(--mel-text-dim) !important;
+}
+
+/* Progress: 6px rail, gradient fill, glowing handle. */
+#sf-fs-bar-rail {
+    height: 6px !important;
+    border-radius: var(--mel-radius-pill) !important;
+    background: var(--mel-wash-20) !important;
+    overflow: hidden !important;
+}
+
+#sf-fs-bar-fill {
+    height: 6px !important;
+    border-radius: var(--mel-radius-pill) !important;
+    background-image: linear-gradient(90deg,
+        var(--sf-art-color-from, var(--mel-accent-a)),
+        var(--sf-art-color-to, var(--mel-accent-b))) !important;
+    box-shadow: 0 0 12px var(--mel-accent-strong) !important;
+}
+
+#sf-fs-bar-handle,
+.sf-fs-bar-handle {
+    box-shadow: 0 0 0 4px var(--mel-accent-wash-25), 0 0 16px var(--mel-halo) !important;
+}
+
+/* Play button: 76px, gradient, halo. */
+.sf-fs-play,
+#sf-fs-play {
+    width: 76px !important;
+    height: 76px !important;
+    border-radius: 50% !important;
+    background-image: var(--mel-accent-grad) !important;
+    background-color: transparent !important;
+    color: var(--mel-text-on-accent) !important;
+    box-shadow:
+        0 12px 32px -8px var(--mel-accent-strong),
+        0 0 0 1px var(--mel-glass-border) !important;
+    transition: transform 180ms var(--mel-ease-out),
+                box-shadow 180ms var(--mel-ease-out) !important;
+}
+
+.sf-fs-play:active,
+#sf-fs-play:active {
+    transform: scale(0.94) !important;
+}
+
+/* Top bar buttons and the secondary control row: glass pills. */
+.sf-fs-min,
+.sf-fs-top-right button,
+.sf-fs-extra-controls button {
+    background-color: var(--mel-glass-bg) !important;
+    border: 1px solid var(--mel-glass-border) !important;
+    border-radius: var(--mel-radius-pill) !important;
+    -webkit-backdrop-filter: blur(var(--mel-glass-blur-sm)) saturate(var(--mel-glass-saturate));
+    backdrop-filter: blur(var(--mel-glass-blur-sm)) saturate(var(--mel-glass-saturate));
+    min-width: 44px !important;
+    min-height: 44px !important;
+    color: var(--mel-text) !important;
+}
+
+/* Second row of controls: a single glass pill holding the icons. */
+.sf-fs-controls,
+.sf-fs-extra-controls {
+    border-radius: var(--mel-radius-sheet) !important;
+}
+
+/* Landscape and tablet keep their existing grid: only the radius and the
+   artwork size are softened, never the layout. */
+@media screen and (orientation: landscape) {
+    #sf-fs-art {
+        max-width: 240px !important;
+        max-height: 240px !important;
+        border-radius: 28px !important;
+    }
+}
+
+/* --- 10.10 The top bar -------------------------------------------------- */
+/* One rule for the rail, one for the search pill, one for the buttons.
+   Nothing here changes layout: the hairline is an inset shadow, not a
+   border, so the fixed 48px + safe-area height set earlier cannot shift by a
+   pixel. The bar keeps its existing display/z-index rules untouched. */
+#global-nav-bar {
+    background-color: var(--mel-glass-scrim) !important;
+    box-shadow: var(--mel-glass-shadow), inset 0 -1px 0 var(--mel-glass-border) !important;
+    -webkit-backdrop-filter: blur(var(--mel-glass-blur)) saturate(var(--mel-glass-saturate)) !important;
+    backdrop-filter: blur(var(--mel-glass-blur)) saturate(var(--mel-glass-saturate)) !important;
+}
+
+/* Icon buttons: 44px touch target inside a round glass pill. The fill is a
+   translucent wash with a hairline and a top reflection — the same
+   construction the native header uses — so the buttons read as glass instead
+   of as invisible glyphs. */
+#global-nav-bar button,
+#global-nav-bar [role="button"] {
+    min-width: 44px !important;
+    min-height: 44px !important;
+    border-radius: var(--mel-radius-pill) !important;
+    color: var(--mel-text-2) !important;
+    background-color: var(--mel-glass-bg) !important;
+    border: 1px solid var(--mel-glass-border) !important;
+    box-shadow: var(--mel-glass-highlight) 0 1px 0 inset !important;
+    transition: color var(--mel-dur) var(--mel-ease-out),
+                background-color var(--mel-dur) var(--mel-ease-out),
+                transform var(--mel-dur) var(--mel-ease-out) !important;
+}
+
+#global-nav-bar button:hover,
+#global-nav-bar [role="button"]:hover {
+    color: var(--mel-text) !important;
+    background-color: var(--mel-glass-bg-strong) !important;
+}
+
+#global-nav-bar button:active,
+#global-nav-bar [role="button"]:active {
+    transform: scale(0.94) !important;
+}
+
+/* The current section keeps the readable accent plus a soft glass fill. */
+#global-nav-bar button[aria-current="page"],
+#global-nav-bar button[aria-pressed="true"],
+#global-nav-bar [role="button"][aria-current="page"] {
+    color: var(--mel-accent) !important;
+    background-color: var(--mel-accent-wash-11) !important;
+}
+
+/* Search: the pill. Radius, glass fill and a halo on focus — never a width,
+   a margin or a position, so the existing "avoid the back/forward buttons"
+   rule still decides where it sits. */
+#global-nav-bar form[role="search"] {
+    box-sizing: border-box !important;
+    min-height: 44px !important;
+    border: 1px solid var(--mel-glass-border) !important;
+    border-radius: var(--mel-radius-pill) !important;
+    background-color: var(--mel-glass-bg) !important;
+    transition: border-color var(--mel-dur) var(--mel-ease-out),
+                background-color var(--mel-dur) var(--mel-ease-out),
+                box-shadow var(--mel-dur) var(--mel-ease-out) !important;
+}
+
+#global-nav-bar form[role="search"]:focus-within {
+    border-color: var(--mel-accent) !important;
+    background-color: var(--mel-glass-bg-strong) !important;
+    box-shadow: 0 0 0 3px var(--mel-accent-wash-14) !important;
+}
+
+#global-nav-bar input[data-testid="search-input"] {
+    min-height: 40px !important;
+    color: var(--mel-text) !important;
+    font-size: 15px !important;
+}
+
+#global-nav-bar input[data-testid="search-input"]::placeholder {
+    color: var(--mel-text-dim) !important;
+}
+
+/* --- 10.11 The mini player --------------------------------------------- */
+/* The phone mini player keeps the geometry the touch shell already gave it
+   (fixed, 10px side insets, 68px tall, 78px above the safe area, z-index
+   10015). This step only repaints it: glass recipe, 28px radius, artwork and
+   title tuned, and the progress bar becomes a 3px gradient hairline.
+   Nothing is hidden here that was visible before. */
+body:not(.sf-fs-open) aside[data-testid="now-playing-bar"] {
+    border: 1px solid var(--mel-glass-border) !important;
+    border-radius: var(--mel-radius-sheet) !important;
+    background-color: var(--mel-glass-scrim) !important;
+    box-shadow: var(--mel-glass-shadow), var(--mel-shadow-card) !important;
+    -webkit-backdrop-filter: blur(var(--mel-glass-blur)) saturate(var(--mel-glass-saturate)) !important;
+    backdrop-filter: blur(var(--mel-glass-blur)) saturate(var(--mel-glass-saturate)) !important;
+}
+
+/* Cover: a 12px rounded tile, slightly inset from the pill edge. */
+body:not(.sf-fs-open) aside[data-testid="now-playing-bar"] [data-testid="CoverSlotCollapsed__container"] {
+    border-radius: var(--mel-radius-art) !important;
+}
+
+/* Track title / artist: the hierarchy the rest of the app uses. */
+body:not(.sf-fs-open) aside[data-testid="now-playing-bar"] [data-testid="now-playing-widget"] a,
+body:not(.sf-fs-open) aside[data-testid="now-playing-bar"] [data-testid="now-playing-widget"] span {
+    color: var(--mel-text) !important;
+}
+
+body:not(.sf-fs-open) aside[data-testid="now-playing-bar"] [data-testid="now-playing-widget"] a:hover {
+    color: var(--mel-text) !important;
+    text-decoration: underline !important;
+}
+
+/* Play / pause: the brand gradient, round, with a soft halo. */
+body:not(.sf-fs-open) aside[data-testid="now-playing-bar"] button[data-testid="control-button-playpause"] {
+    background-image: var(--mel-accent-grad) !important;
+    background-color: transparent !important;
+    color: var(--mel-text-on-accent) !important;
+    box-shadow: var(--mel-shadow-accent) !important;
+    transition: transform var(--mel-dur) var(--mel-ease-out),
+                box-shadow var(--mel-dur) var(--mel-ease-out) !important;
+}
+
+body:not(.sf-fs-open) aside[data-testid="now-playing-bar"] button[data-testid="control-button-playpause"]:active {
+    transform: scale(0.92) !important;
+}
+
+body:not(.sf-fs-open) aside[data-testid="now-playing-bar"] button[data-testid="control-button-playpause"] svg {
+    fill: var(--mel-text-on-accent) !important;
+}
+
+/* The thin progress line under the pill, when Spotify renders it: gradient,
+   rounded, never taller than 3px so the row height cannot change. */
+body:not(.sf-fs-open) aside[data-testid="now-playing-bar"] [data-testid="playback-progressbar"] {
+    border-radius: var(--mel-radius-pill) !important;
+}
+
+/* --- 10.12 The library drawer ------------------------------------------ */
+/* The drawer keeps the geometry the touch shell gives it (fixed, full width,
+   bottom = the token stack, z-index 10005, safe-area aware). It is now a
+   sheet: glass surface, 28px top corners, and a grabber. Only present while
+   the drawer is open, so nothing is added to the closed state. */
+body.sf-library-open #Desktop_LeftSidebar_Id {
+    background-color: var(--mel-glass-scrim) !important;
+    border: 1px solid var(--mel-glass-border) !important;
+    border-radius: var(--mel-radius-sheet) var(--mel-radius-sheet) 0 0 !important;
+    box-shadow: var(--mel-glass-shadow), 0 -18px 48px var(--mel-scrim-40) !important;
+    -webkit-backdrop-filter: blur(var(--mel-glass-blur)) saturate(var(--mel-glass-saturate)) !important;
+    backdrop-filter: blur(var(--mel-glass-blur)) saturate(var(--mel-glass-saturate)) !important;
+    overscroll-behavior-y: contain !important;
+}
+
+/* The library panel inside the drawer is transparent: the sheet behind it
+   carries the glass, so the blur is paid once and not once per row. */
+body.sf-library-open #Desktop_LeftSidebar_Id .YourLibraryX {
+    background-color: transparent !important;
+}
+
+/* The grabber: a 36x4 hairline centred on the top edge, painted by the sheet
+   itself (no new element, so it cannot leak into other pages). */
+body.sf-library-open #Desktop_LeftSidebar_Id::before {
+    content: "";
+    position: absolute;
+    top: 6px;
+    left: 50%;
+    width: 36px;
+    height: 4px;
+    margin-left: -18px;
+    border-radius: var(--mel-radius-pill);
+    background-color: var(--mel-glass-border);
+    pointer-events: none;
+    z-index: 3;
+}
+
+/* Header: the close button becomes a 44px glass pill, aligned with the
+   grabber, and the title keeps the drawer's own 56px row. */
+body.sf-library-open #Desktop_LeftSidebar_Id .sf-mobile-library-close {
+    width: 44px !important;
+    height: 44px !important;
+    min-width: 44px !important;
+    min-height: 44px !important;
+    border-radius: var(--mel-radius-pill) !important;
+    background-color: var(--mel-glass-bg-strong) !important;
+    border: 1px solid var(--mel-glass-border) !important;
+    color: var(--mel-text) !important;
+    transition: transform var(--mel-dur) var(--mel-ease-out),
+                background-color var(--mel-dur) var(--mel-ease-out) !important;
+}
+
+body.sf-library-open #Desktop_LeftSidebar_Id .sf-mobile-library-close:active {
+    transform: translateY(-50%) scale(0.92) !important;
+}
+
+/* The drawer's rows: the same 56px touch row as the rest of the app, with a
+   rounded press state instead of a full-bleed highlight. */
+body.sf-library-open #Desktop_LeftSidebar_Id [role="row"],
+body.sf-library-open #Desktop_LeftSidebar_Id li {
+    border-radius: var(--mel-radius-art) !important;
+}
+
+/* Only one drawer at a time: the sheet gets a scrim over the content it
+   covers, and the content stays scrollable underneath (no pointer trap). */
+body.sf-library-open #main-view::after {
+    content: "";
+    position: fixed;
+    inset: 0;
+    background-color: var(--mel-scrim-40);
+    pointer-events: none;
+    z-index: 10004;
+}
+
+/* --- 10.15 Secondary buttons: native glass, not a flat pill -------------- */
+/* A button that is a single flat fill reads as a web link even when it is the
+   right size. The native card already paints its secondary actions with
+   `native_button_dark`; this gives the WebView the same construction so the
+   two never look like different products: a translucent violet fill, a 1px
+   hairline, and a 1px white reflection along the top edge. The gradient is the
+   reflection — it is what makes the surface look lit from above. */
+#main-view button[data-encore-id="buttonSecondary"],
+#main-view [role="button"][data-encore-id="buttonSecondary"],
+#main-view [data-testid="action-bar-row"] button:not(.mel-accent-fill) {
+    background-image: var(--mel-glass-grad) !important;
+    background-color: var(--mel-glass-bg) !important;
+    border: 1px solid var(--mel-glass-border) !important;
+    box-shadow: var(--mel-glass-shadow) !important;
+}
+
+/* --- 10.17 Portrait and landscape: same pill, no stretching ------------- */
+/* The dock rule is scoped to portrait phones, but its second half — `(hover:
+   none) and (pointer: coarse)` — has no max-width, so it also matches a
+   landscape tablet. That is intentional: the app-style dock stays the primary
+   navigation in both orientations, and it cannot stretch, because it is
+   centred and capped at 560px while its width tracks the viewport minus the
+   two insets. What has to be checked is the content it floats over, and that
+   is what these two rules do — they never remove a control. */
+@media screen and (orientation: landscape) and (hover: none) and (pointer: coarse) {
+    /* The library drawer and the mini player are lifted by the same stack on a
+       tablet as on a phone; on a wide window that lift is what keeps them off
+       the pill instead of sliding under it. */
+    body.sf-library-open #Desktop_LeftSidebar_Id {
+        max-width: min(420px, 42vw) !important;
+    }
+
+    /* A landscape tablet keeps its desktop side rail, so the content column
+       gets a symmetric gutter rather than hugging the rail. */
+    #main-view .contentSpacing {
+        padding-left: 24px !important;
+        padding-right: 24px !important;
+    }
+}
+
+/* Short landscape phone: cap the artwork size only. The player layout (display,
+   flex direction, alignment) stays as SpotiDuck 1.2.9 defines it. */
+@media screen and (orientation: landscape) and (max-height: 400px) {
+    #sf-fs-art {
+        max-width: 38vh !important;
+        max-height: 38vh !important;
+    }
+}
+
+/* Tablets in portrait keep the pill (it is centred and capped), but the
+   content gutter grows so the pill never looks pinched. */
+@media screen and (min-width: 600px) and (orientation: portrait) {
+    #main-view .contentSpacing {
+        padding-left: 24px !important;
+        padding-right: 24px !important;
+    }
+}
+
+/* --- 10.16 The header: glow on top, round glass buttons ------------------ */
+/* 44dp round buttons with a glass fill. `min-width`/`min-height` (not width)
+   so a longer icon never clips, and the radius stays a circle because the box
+   is square. The glow sits behind the whole bar, never over the content. */
+[data-testid="top-bar"] button {
+    min-width: 44px !important;
+    min-height: 44px !important;
+    border-radius: var(--mel-radius-pill) !important;
+    background-color: var(--mel-glass-bg) !important;
+    border: 1px solid var(--mel-glass-border) !important;
+    box-shadow: var(--mel-glass-highlight) 0 1px 0 inset !important;
+}
+
+[data-testid="global-nav-bar"]::before,
+[data-testid="top-bar"]::before {
+    content: "";
+    position: absolute;
+    inset: -50% 10% auto 10%;
+    height: 140%;
+    pointer-events: none;
+    z-index: 0;
+    background: radial-gradient(60% 100% at 50% 0%, var(--mel-glow-a) 0%, transparent 70%);
+    opacity: 0.5;
+}
+
+/* --- 10.13 Making the glass readable ------------------------------------ */
+/* A frosted surface can only show through when something colourful sits
+   behind it. Three moves, in order:
+     1. the backdrop glows get a stronger, larger presence;
+     2. the scrolling content is lifted onto its own translucent sheet so the
+        glows are visible *through* the app, not only around it;
+     3. cards and secondary buttons receive the glass recipe, which is what
+        makes their edges and highlights read as frosted rather than flat. */
+
+/* 1. Two fixed glows: violet top-left, magenta right. Deeper than a hint,
+   still far from a wash — the text contrast budget is measured with them on
+   (see the AA tests). */
+body::before {
+    background:
+        radial-gradient(90% 62% at -8% -6%, var(--mel-glow-a) 0%, transparent 62%),
+        radial-gradient(85% 58% at 104% 8%, var(--mel-glow-b) 0%, transparent 60%),
+        radial-gradient(70% 45% at 50% 108%, var(--mel-glow-a) 0%, transparent 68%) !important;
+    opacity: 0.72 !important;
+}
+
+body::after {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background: linear-gradient(180deg, var(--mel-glass-wash-top) 0%, transparent 34%);
+}
+
+/* 2. The scrolling surface becomes a very light veil, so the glows read
+   through the content itself. 4% white is invisible as a tint but enough for
+   a blurred surface on top of it to have something to diffuse. */
+#main-view,
+#main-view [data-overlayscrollbars-viewport],
+#Desktop_LeftSidebar_Id {
+    background-color: var(--mel-view-wash) !important;
+}
+
+/* 3a. Cards: the full recipe — translucent fill, hairline, inset highlight.
+   Radius, shadow and press feedback are already set by 10.8; this only adds
+   the material. */
+/* Cards scroll: they get the glass MATERIAL (translucent fill, hairline,
+   inset highlight) but never a backdrop-filter. Blurring every card in a
+   scrolling shelf is the one thing the brief rules out, and the veil behind
+   them already gives the same frosted read. */
+[data-testid="card"] {
+    background-color: var(--mel-glass-bg) !important;
+    border: 1px solid var(--mel-glass-border) !important;
+    box-shadow: var(--mel-glass-shadow), var(--mel-shadow-card) !important;
+}
+
+/* 3b. Secondary buttons: any control that is not the gradient primary. The
+   :not() list keeps play buttons, the gradient fill and the accent surfaces
+   out of the way, so nothing that was already readable changes colour. */
+[data-testid="card"] button:not([data-testid="control-button-playpause"]),
+#main-view button[data-encore-id="buttonSecondary"],
+#main-view [data-testid="action-bar-row"] button:not(.mel-accent-fill),
+#main-view [role="button"][data-encore-id="buttonSecondary"] {
+    background-color: var(--mel-glass-bg) !important;
+    border: 1px solid var(--mel-glass-border) !important;
+    box-shadow: var(--mel-glass-highlight) 0 1px 0 inset !important;
+    border-radius: var(--mel-radius-pill) !important;
+    min-height: 44px !important;
+    color: var(--mel-text) !important;
+    transition: background-color var(--mel-dur) var(--mel-ease-out),
+                transform var(--mel-dur) var(--mel-ease-out) !important;
+}
+
+[data-testid="card"] button:not([data-testid="control-button-playpause"]):active,
+#main-view button[data-encore-id="buttonSecondary"]:active,
+#main-view [data-testid="action-bar-row"] button:not(.mel-accent-fill):active {
+    transform: scale(0.97) !important;
+    background-color: var(--mel-glass-bg-strong) !important;
+}
+
+/* The primary action inside a card keeps its gradient and never picks up the
+   glass pill above: white on the gradient is 5.70:1, glass would lose it. */
+[data-testid="card"] button.mel-accent-fill,
+[data-testid="card"] [data-testid="play-button"] {
+    border: 0 !important;
+    background-color: transparent !important;
+    background-image: var(--mel-accent-grad) !important;
+}
+
+/* =========================================================================
+   SECTION 11: MELODIX SHELL DOCK AND MINI-PLAYER (added by native_ui_shell.js)
+   Styles only the two elements the shell creates (#mel-dock, #mel-mini). They
+   read the Glass tokens above, sit above the Android gesture area through
+   env(safe-area-inset-bottom), and keep 44px touch targets. Nothing here hides an
+   element or touches a SpotiDuck selector. */
+/* display only while shown, so the hidden attribute keeps working (native UI mode). */
+#mel-dock:not([hidden]) {
+    display: flex;
+}
+#mel-dock {
+    position: fixed;
+    left: 50%;
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 10px);
+    transform: translateX(-50%);
+    width: min(92vw, 420px);
+    height: 64px;
+    box-sizing: border-box;
+    align-items: center;
+    justify-content: space-around;
+    padding: 0 8px;
+    z-index: 10005;
+    border-radius: var(--mel-radius-pill, 999px);
+    border: 1px solid var(--mel-glass-border);
+    background: var(--mel-glass-bg-strong);
+    -webkit-backdrop-filter: blur(var(--mel-glass-blur, 18px)) saturate(var(--mel-glass-saturate, 160%));
+    backdrop-filter: blur(var(--mel-glass-blur, 18px)) saturate(var(--mel-glass-saturate, 160%));
+    box-shadow: var(--mel-glass-shadow, 0 8px 24px rgba(0, 0, 0, 0.35)), inset 0 1px 0 var(--mel-glass-highlight);
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+#mel-dock button {
+    flex: 1 1 0;
+    min-height: 44px;
+    min-width: 44px;
+    margin: 0;
+    padding: 0 6px;
+    border: 0;
+    border-radius: var(--mel-radius-pill, 999px);
+    background: transparent;
+    color: var(--mel-text-dim);
+    font: 600 12px/1.1 system-ui, -apple-system, "Segoe UI", sans-serif;
+    letter-spacing: 0.02em;
+    cursor: pointer;
+    transition: color var(--mel-dur, 180ms) var(--mel-ease-out, ease-out),
+                background var(--mel-dur, 180ms) var(--mel-ease-out, ease-out);
+    -webkit-tap-highlight-color: transparent;
+}
+
+#mel-dock button[aria-current="page"] {
+    color: var(--mel-text-on-accent, #fff);
+    background: var(--mel-accent-grad, linear-gradient(135deg, #7C3AED, #DB2777));
+    box-shadow: 0 4px 14px var(--mel-accent-deep-wash-30, rgba(139, 92, 246, 0.3));
+}
+
+#mel-dock button:focus-visible,
+#mel-mini:focus-visible {
+    outline: 2px solid var(--mel-accent, #a78bfa);
+    outline-offset: 2px;
+}
+
+#mel-mini {
+    position: fixed;
+    left: 10px;
+    right: 10px;
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 84px);
+    height: 48px;
+    box-sizing: border-box;
+    z-index: 10004;
+    padding: 0 16px;
+    border: 1px solid var(--mel-glass-border);
+    border-radius: 16px;
+    background: var(--mel-glass-bg);
+    -webkit-backdrop-filter: blur(var(--mel-glass-blur, 18px)) saturate(var(--mel-glass-saturate, 160%));
+    backdrop-filter: blur(var(--mel-glass-blur, 18px)) saturate(var(--mel-glass-saturate, 160%));
+    color: var(--mel-text, #F5F5FA);
+    font: 500 14px/1.2 system-ui, -apple-system, "Segoe UI", sans-serif;
+    text-align: left;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    cursor: pointer;
+}
+
+#mel-mini::before {
+    content: "";
+    display: inline-block;
+    width: 3px;
+    height: 22px;
+    margin-right: 10px;
+    vertical-align: middle;
+    border-radius: 2px;
+    background: var(--mel-accent-grad, linear-gradient(135deg, #7C3AED, #DB2777));
+}
+
+/* =========================================================================
+   SECTION 12: MELODIX HOME COMPONENTS (used by components.js; mel- prefix only).
+   They style only the nodes components.js creates. Glass tokens come from the block above. */
+.mel-header {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: calc(env(safe-area-inset-top, 0px) + 16px) 16px 8px;
+    color: var(--mel-text);
+}
+.mel-header__avatar {
+    flex: 0 0 40px;
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    background: var(--mel-accent-grad);
+    color: var(--mel-text-on-accent, #fff);
+    font: 600 16px/1 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+.mel-header__title {
+    margin: 0;
+    font: 700 26px/1.1 system-ui, -apple-system, "Segoe UI", sans-serif;
+    letter-spacing: -0.01em;
+}
+.mel-header__sub {
+    margin: 2px 0 0;
+    color: var(--mel-text-dim);
+    font: 400 13px/1.3 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+.mel-section { padding: 8px 0 16px; }
+.mel-section__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 44px;
+    padding: 0 16px;
+    color: var(--mel-text);
+}
+.mel-section__head h2 {
+    margin: 0;
+    font: 700 18px/1.2 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+.mel-section__action {
+    min-height: 44px;
+    padding: 0 4px;
+    border: 0;
+    background: transparent;
+    color: var(--mel-text-dim);
+    font: 600 13px system-ui, -apple-system, "Segoe UI", sans-serif;
+    cursor: pointer;
+}
+.mel-section__scroll {
+    display: flex;
+    gap: 12px;
+    overflow-x: auto;
+    padding: 4px 16px;
+    scroll-snap-type: x mandatory;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+}
+.mel-card {
+    flex: 0 0 140px;
+    box-sizing: border-box;
+    width: 140px !important;
+    min-width: 0;
+    max-width: 140px !important;
+    min-height: 44px;
+    padding: 10px;
+    border: 1px solid var(--mel-glass-border);
+    border-radius: 18px;
+    background: var(--mel-glass-bg);
+    -webkit-backdrop-filter: blur(var(--mel-glass-blur, 18px)) saturate(var(--mel-glass-saturate, 160%));
+    backdrop-filter: blur(var(--mel-glass-blur, 18px)) saturate(var(--mel-glass-saturate, 160%));
+    box-shadow: var(--mel-glass-shadow, 0 8px 24px rgba(0, 0, 0, 0.35));
+    color: var(--mel-text);
+    text-align: left;
+    scroll-snap-align: start;
+    cursor: pointer;
+}
+.mel-card__art {
+    width: 100%;
+    aspect-ratio: 1 / 1;
+    margin-bottom: 8px;
+    border-radius: 12px;
+    background: var(--mel-accent-grad) center / cover no-repeat;
+}
+.mel-card__title,
+.mel-row__title,
+.mel-row__sub,
+.mel-card__sub {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+.mel-card__title { font: 600 14px/1.25 system-ui, -apple-system, "Segoe UI", sans-serif; }
+.mel-card__sub {
+    margin-top: 2px;
+    color: var(--mel-text-dim);
+    font: 400 12px/1.25 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+.mel-list { display: flex; flex-direction: column; gap: 2px; padding: 0 8px; }
+.mel-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    min-height: 56px;
+    padding: 8px;
+    border: 0;
+    border-radius: 12px;
+    background: transparent;
+    color: var(--mel-text);
+    text-align: left;
+    cursor: pointer;
+}
+.mel-row:hover,
+.mel-row:active { background: var(--mel-glass-bg); }
+.mel-row__art {
+    flex: 0 0 44px;
+    width: 44px;
+    height: 44px;
+    border-radius: 8px;
+    background: var(--mel-accent-grad) center / cover no-repeat;
+}
+.mel-row__text { flex: 1 1 auto; min-width: 0; }
+.mel-row__title { font: 600 15px/1.25 system-ui, -apple-system, "Segoe UI", sans-serif; }
+.mel-row__sub {
+    color: var(--mel-text-dim);
+    font: 400 13px/1.25 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+.mel-row__meta {
+    flex: 0 0 auto;
+    color: var(--mel-text-dim);
+    font: 400 12px system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+.mel-card:focus-visible,
+.mel-row:focus-visible,
+.mel-section__action:focus-visible {
+    outline: 2px solid var(--mel-accent, #a78bfa);
+    outline-offset: 2px;
+}
+/* Home overlay created by the shell on open.spotify.com/ only (the hidden attribute hides it elsewhere;
+   no display rule here so [hidden] keeps working). It sits under the dock and mini-player. */
+#mel-home {
+    position: fixed;
+    inset: 0;
+    z-index: 10003;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
+    padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 140px);
+    background: var(--mel-bg, #0b0b10);
+    color: var(--mel-text);
+}
+.mel-login {
+    margin: 4px 16px 8px;
+    min-height: 44px;
+    padding: 0 20px;
+    border: 0;
+    border-radius: 22px;
+    background: var(--mel-accent-grad);
+    color: var(--mel-text-on-accent, #fff);
+    font: 600 15px/1 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+.mel-empty {
+    margin: 24px 16px;
+    color: var(--mel-text-dim);
+    font: 400 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+/* Spotify styles ::-webkit-scrollbar globally; keep the Home's own scrollers without a visible bar. */
+#mel-home::-webkit-scrollbar,
+.mel-section__scroll::-webkit-scrollbar {
+    width: 0;
+    height: 0;
+    background: transparent;
+}
+
+/* =========================================================================
+   SECTION 13: FULL-SCREEN PLAYER, GLASS FINISH (SpotiDuck 1.2.9 #sf-fs-player; looks only).
+   SpotiDuck builds the player and wires every button (actSkipBack, actPlayPause, actSkipForward,
+   actShuffle, actAddToFav, actRepeat, openConnect, openQueue). Nothing here changes layout, size,
+   visibility or pointer events: colours, radii, borders and shadows only. */
+#sf-fs-player .sf-fs-player-card {
+    border-radius: 28px;
+    background-color: var(--mel-glass-bg);
+    border: 1px solid var(--mel-glass-border);
+    box-shadow: 0 18px 48px -20px var(--mel-scrim-55);
+}
+#sf-fs-player .sf-fs-prev,
+#sf-fs-player .sf-fs-next {
+    color: var(--mel-text) !important;
+    border-radius: 50% !important;
+}
+#sf-fs-player .sf-fs-prev:active,
+#sf-fs-player .sf-fs-next:active {
+    background-color: var(--mel-wash-09) !important;
+}
+#sf-fs-player .sf-fs-like-btn,
+#sf-fs-player .sf-fs-shuffle-btn,
+#sf-fs-player .sf-fs-repeat-btn {
+    color: var(--mel-text-dim) !important;
+}
+#sf-fs-player #sf-fs-title {
+    text-shadow: 0 2px 16px var(--mel-scrim-40);
+}
+#sf-fs-player .sf-fs-min:focus-visible,
+#sf-fs-player .sf-fs-top-right button:focus-visible,
+#sf-fs-player .sf-fs-controls button:focus-visible,
+#sf-fs-player .sf-fs-extra-controls button:focus-visible {
+    outline: 2px solid var(--mel-accent-a, #a855f7);
+    outline-offset: 2px;
+}
+
+/* =========================================================================
+   SECTION 14: GREY GLASS (the look of Melodix Preview 1022526, measured on its emulator captures).
+   Last in the cascade: it redefines the colour tokens used above, so the Home, dock, mini-player,
+   full-screen player and Spotify pages share the grey Glass palette. Colours, gradients, radii only. */
+:root {
+    --mel-bg: #14141c;
+    --mel-text: #ffffff;
+    --mel-text-dim: #a3a3a8;
+    --mel-text-on-accent: #ffffff;
+    --mel-accent-a: #bdbdc2;
+    --mel-accent-grad: linear-gradient(135deg, #8c8c8f 0%, #5a5a5e 45%, #3a3a3e 100%);
+    --mel-accent-deep-wash-30: rgba(140, 140, 145, 0.30);
+    --mel-accent-wash-25: rgba(200, 200, 205, 0.25);
+    --mel-halo: rgba(255, 255, 255, 0.25);
+    --mel-glass-bg: rgba(38, 38, 44, 0.55);
+    --mel-glass-bg-strong: rgba(19, 19, 22, 0.92);
+    --mel-glass-border: rgba(255, 255, 255, 0.10);
+    --mel-glass-highlight: rgba(255, 255, 255, 0.08);
+    --mel-grad-a: #3a3a3e;
+    --mel-grad-b: #8c8c8f;
+}
+#mel-home {
+    background: linear-gradient(180deg, #525253 0%, #312f39 42%, #161629 78%, #13183b 100%);
+}
+.mel-header__avatar {
+    background: #1c1c20;
+    border: 1px solid var(--mel-glass-border);
+}
+.mel-greeting {
+    margin: 8px 16px 4px;
+    color: var(--mel-text);
+    font: 700 30px/1.15 system-ui, -apple-system, "Segoe UI", sans-serif;
+    letter-spacing: -0.01em;
+}
+.mel-login {
+    background: rgba(255, 255, 255, 0.92);
+    color: #121214;
+}
+.mel-card {
+    background: transparent;
+    border-color: transparent;
+    box-shadow: none;
+}
+.mel-card__art {
+    border-radius: 14px;
+    box-shadow: 0 10px 24px -12px rgba(0, 0, 0, 0.6);
+}
+#mel-dock {
+    background: rgba(19, 19, 22, 0.94);
+    border-color: var(--mel-glass-border);
+}
+#mel-dock button {
+    color: #939395;
+}
+#mel-dock button[aria-current="page"] {
+    background: #424247;
+    color: #ffffff;
+    box-shadow: none;
+}
+#mel-dock svg {
+    fill: currentColor;
+}
+#mel-mini {
+    background: rgba(22, 22, 25, 0.94);
+    border-color: var(--mel-glass-border);
+}
+#mel-mini::before {
+    background: #1c1c20;
+}
+#sf-fs-player .sf-fs-play,
+#sf-fs-player #sf-fs-play {
+    background-image: none !important;
+    background-color: transparent !important;
+    box-shadow: none !important;
+}
+#mel-dock {
+    border-radius: 30px;
+}
+#mel-dock button {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    min-height: 56px;
+    border-radius: 24px;
+}
+#mel-dock svg {
+    width: 24px;
+    height: 24px;
+}
+/* Identity of Melodix Preview (user's capture): green logo, quick tiles, overline, rich mini-player. */
+.mel-logo {
+    display: inline-block;
+    border-radius: 50%;
+    width: 48px;
+    height: 48px;
+    flex-basis: 48px;
+    background: radial-gradient(circle at 50% 45%, #10241a 0%, #0b120e 100%);
+    border: 0;
+    position: relative;
+}
+.mel-logo::after {
+    content: "";
+    position: absolute;
+    inset: 9px 6px;
+    background: #41d289;
+    -webkit-mask: url("data:image/webp;base64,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") center / contain no-repeat;
+    mask: url("data:image/webp;base64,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") center / contain no-repeat;
+}
+.mel-quick {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    margin: 12px 16px 8px;
+}
+.mel-quick__tile {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 56px;
+    padding: 0 10px 0 0;
+    overflow: hidden;
+    border: 0;
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.09);
+    color: var(--mel-text);
+    text-align: left;
+    font: 700 14px/1.2 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+.mel-quick__art {
+    flex: 0 0 56px;
+    width: 56px;
+    height: 56px;
+    background: #2a2a30 center / cover no-repeat;
+}
+.mel-quick__art--liked {
+    background: #151518 center / 26px no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='white' d='M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54z'/%3E%3C/svg%3E");
+}
+.mel-quick__name {
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+.mel-overline {
+    margin: 22px 16px 0;
+    color: #a3a3a8;
+    font: 700 13px/1.2 system-ui, -apple-system, "Segoe UI", sans-serif;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+}
+.mel-section h2 {
+    font-size: 26px;
+}
+/* :not([hidden]): a display value here would override the hidden attribute (seen on Android). */
+#mel-mini:not([hidden]) {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    text-align: left;
+}
+#mel-mini::before {
+    content: none;
+}
+.mel-mini__art {
+    flex: 0 0 48px;
+    width: 48px;
+    height: 48px;
+    border-radius: 8px;
+    background: #2a2a30 center / cover no-repeat;
+}
+.mel-mini__text {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+.mel-mini__title,
+.mel-mini__artist {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+.mel-mini__title {
+    font: 700 16px/1.25 system-ui, -apple-system, "Segoe UI", sans-serif;
+    color: var(--mel-text);
+}
+.mel-mini__artist {
+    font: 400 14px/1.25 system-ui, -apple-system, "Segoe UI", sans-serif;
+    color: var(--mel-text-dim);
+}
+#mel-mini {
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 92px);
+    height: 76px;
+    padding: 0 12px;
+    border-radius: 26px;
+}
+#mel-home {
+    padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 190px);
+}
+.mel-header__title {
+    font-weight: 500;
+    font-size: 30px;
+}
+.mel-card {
+    flex-basis: 156px;
+    width: 156px !important;
+    max-width: 156px !important;
+    padding: 6px;
+}
+.mel-card__title {
+    font-weight: 400;
+    font-size: 16px;
+}
+/* Mini-player with SpotiDuck's controls (prev / play-pause / next) and a seekable progress line. */
+/* :not([hidden]): a display value here would override the hidden attribute (seen on Android). */
+#mel-mini:not([hidden]) {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    height: 84px;
+    padding: 0 10px 8px 10px;
+    overflow: hidden;
+}
+.mel-mini__open {
+    display: flex;
+    flex: 1 1 auto;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+    min-height: 56px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    text-align: left;
+}
+.mel-mini__art {
+    flex-basis: 56px;
+    width: 56px;
+    height: 56px;
+    border-radius: 10px;
+}
+.mel-mini__controls {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: 2px;
+}
+.mel-mini__btn {
+    display: grid;
+    place-items: center;
+    width: 48px;
+    height: 48px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    color: #ffffff;
+    -webkit-tap-highlight-color: transparent;
+}
+.mel-mini__btn svg {
+    width: 32px;
+    height: 32px;
+    fill: currentColor;
+}
+.mel-mini__btn--play {
+    width: 56px;
+    height: 56px;
+    background: #f2f2f2;
+    color: #121214;
+}
+.mel-mini__btn:active {
+    transform: scale(0.92);
+}
+.mel-mini__progress {
+    position: absolute;
+    left: 24px;
+    right: 24px;
+    bottom: 6px;
+    height: 4px;
+    border-radius: 2px;
+    background: rgba(255, 255, 255, 0.18);
+}
+.mel-mini__progress::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: -14px;
+    bottom: -8px;
+}
+.mel-mini__fill {
+    height: 100%;
+    width: 0;
+    border-radius: 2px;
+    background: #f2f2f2;
+}
+#mel-mini {
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 92px);
+}
+/* Glass Search page (/search): title, Glass field, Spotify's categories in their own colours. */
+#mel-search {
+    position: fixed;
+    inset: 0;
+    z-index: 10003;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
+    padding: calc(env(safe-area-inset-top, 0px) + 16px) 0 calc(env(safe-area-inset-bottom, 0px) + 190px);
+    background: linear-gradient(180deg, #525253 0%, #312f39 42%, #161629 78%, #13183b 100%);
+    color: var(--mel-text);
+}
+#mel-search::-webkit-scrollbar {
+    width: 0;
+    height: 0;
+}
+.mel-search__title {
+    margin: 8px 16px 14px;
+    font: 700 30px/1.15 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+.mel-search__form {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 0 16px 20px;
+    min-height: 52px;
+    padding: 0 16px;
+    border: 1px solid var(--mel-glass-border);
+    border-radius: 16px;
+    background: rgba(255, 255, 255, 0.92);
+    color: #121214;
+}
+.mel-search__form svg {
+    flex: 0 0 24px;
+    width: 24px;
+    height: 24px;
+    fill: #121214;
+}
+.mel-search__input {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 44px;
+    border: 0;
+    outline: 0;
+    background: transparent;
+    color: #121214;
+    font: 500 16px/1.2 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+.mel-search__heading {
+    margin: 4px 16px 12px;
+    font: 700 22px/1.2 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+.mel-search__grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+    margin: 0 16px;
+}
+.mel-search__cat {
+    min-height: 92px;
+    padding: 12px;
+    border: 0;
+    border-radius: 12px;
+    background-color: #3a3a40;
+    color: #ffffff;
+    text-align: left;
+    vertical-align: top;
+    font: 700 16px/1.2 system-ui, -apple-system, "Segoe UI", sans-serif;
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+    overflow: hidden;
+    overflow-wrap: anywhere;
+}
+/* Transitions: pages fade up when shown, the mini-player slides in, dock tabs ease. */
+@keyframes melPageIn {
+    from { opacity: 0.0001; transform: translateY(10px); }
+    to { opacity: 1; transform: none; }
+}
+@keyframes melMiniIn {
+    from { opacity: 0.0001; transform: translateY(16px); }
+    to { opacity: 1; transform: none; }
+}
+#mel-home:not([hidden]),
+#mel-search:not([hidden]) {
+    animation: melPageIn 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+#mel-mini:not([hidden]) {
+    animation: melMiniIn 240ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+#mel-dock button {
+    transition: background-color 180ms ease, color 180ms ease;
+}
+@media (prefers-reduced-motion: reduce) {
+    #mel-home:not([hidden]),
+    #mel-search:not([hidden]),
+    #mel-mini:not([hidden]) {
+        animation: none;
+    }
+}
+/* Full-screen player, Melodix Preview identity: grey Glass gradient, "LECTURE EN COURS" label, white controls. */
+#sf-fs-player {
+    background: linear-gradient(180deg, #7a7a7d 0%, #3d3d42 38%, #18181c 72%, #0c0c0e 100%) !important;
+}
+#sf-fs-player .sf-fs-top {
+    position: relative;
+}
+#sf-fs-player .sf-fs-top::after {
+    content: "LECTURE EN COURS";
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    color: rgba(255, 255, 255, 0.72);
+    font: 700 13px/1 system-ui, -apple-system, "Segoe UI", sans-serif;
+    letter-spacing: 0.22em;
+    white-space: nowrap;
+    pointer-events: none;
+}
+#sf-fs-player #sf-fs-art {
+    border-radius: 28px !important;
+    box-shadow: 0 30px 60px -28px rgba(0, 0, 0, 0.8) !important;
+}
+#sf-fs-player .sf-fs-player-card {
+    background-color: transparent;
+    border-color: transparent;
+    box-shadow: none;
+}
+#sf-fs-player #sf-fs-title {
+    text-align: left;
+}
+#sf-fs-player .sf-fs-info {
+    text-align: left !important;
+}
+#sf-fs-player #sf-fs-bar-fill,
+#sf-fs-player #sf-fs-bar-handle {
+    background-image: none !important;
+    background-color: #ffffff !important;
+}
+#sf-fs-player .sf-fs-controls button,
+#sf-fs-player .sf-fs-play svg {
+    color: #ffffff !important;
+    fill: #ffffff !important;
+}
+/* Glass results page (/search/<query>): back button and the query field, then Spotify's results. */
+#mel-results {
+    position: fixed;
+    inset: 0;
+    z-index: 10003;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
+    padding: calc(env(safe-area-inset-top, 0px) + 16px) 0 calc(env(safe-area-inset-bottom, 0px) + 190px);
+    background: linear-gradient(180deg, #525253 0%, #312f39 42%, #161629 78%, #13183b 100%);
+    color: var(--mel-text);
+}
+#mel-results::-webkit-scrollbar {
+    width: 0;
+    height: 0;
+}
+#mel-results:not([hidden]) {
+    animation: melPageIn 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.mel-results__head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 8px 76px 12px 8px;
+}
+.mel-results__back {
+    flex: 0 0 44px;
+    width: 44px;
+    height: 44px;
+    display: grid;
+    place-items: center;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.10);
+    color: #ffffff;
+}
+.mel-results__back svg {
+    width: 24px;
+    height: 24px;
+    fill: currentColor;
+}
+.mel-results__form {
+    flex: 1 1 auto;
+    min-width: 0;
+    margin: 0;
+}
+#mel-results .mel-row {
+    background: transparent;
+    border-color: transparent;
+}
+/* Spotify's own top bar on pages Melodix does not cover: keep its menu button clear of the native gear. */
+#global-nav-bar {
+    padding-right: 64px !important;
+    box-sizing: border-box !important;
+}
+@media (prefers-reduced-motion: reduce) {
+    #mel-results:not([hidden]) {
+        animation: none;
+    }
+}
+/* ===== Melodix Preview layout, shared by every page (measured on the Preview 1022526 captures). ===== */
+.mel-page-head {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    min-height: 64px;
+    margin: 0 84px 18px 16px;
+    padding-top: calc(env(safe-area-inset-top, 0px) + 8px);
+}
+.mel-page-head .mel-logo {
+    flex: 0 0 52px;
+    width: 52px;
+    height: 52px;
+}
+.mel-page-head__title {
+    min-width: 0;
+    margin: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    color: var(--mel-text);
+    font: 500 27px/1.15 system-ui, -apple-system, "Segoe UI", sans-serif;
+    letter-spacing: -0.01em;
+}
+.mel-page-head__back {
+    flex: 0 0 52px;
+    width: 52px;
+    height: 52px;
+    display: grid;
+    place-items: center;
+    padding: 0;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: 16px;
+    background: rgba(255, 255, 255, 0.14);
+    color: #ffffff;
+}
+.mel-page-head__back svg {
+    width: 26px;
+    height: 26px;
+    fill: currentColor;
+}
+.mel-page,
+#mel-search,
+#mel-results {
+    padding-top: 0;
+}
+.mel-page {
+    position: fixed;
+    inset: 0;
+    z-index: 10003;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
+    padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 190px);
+    background: radial-gradient(120% 60% at 100% 55%, rgba(120, 120, 130, 0.22), transparent 60%),
+                linear-gradient(180deg, #5a5a5e 0%, #2f2e36 40%, #15152a 78%, #121a44 100%);
+    color: var(--mel-text);
+}
+.mel-page::-webkit-scrollbar {
+    width: 0;
+    height: 0;
+}
+.mel-page:not([hidden]) {
+    animation: melPageIn 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+#mel-home,
+#mel-search,
+#mel-results {
+    background: radial-gradient(120% 60% at 100% 55%, rgba(120, 120, 130, 0.22), transparent 60%),
+                linear-gradient(180deg, #5a5a5e 0%, #2f2e36 40%, #15152a 78%, #121a44 100%);
+}
+#mel-home > div > .mel-header {
+    padding-top: 0;
+}
+/* Search field: translucent Glass pill and a round search button beside it. */
+.mel-search__form {
+    gap: 12px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--mel-text);
+    margin: 0 16px 24px;
+}
+.mel-search__input {
+    min-height: 56px;
+    padding: 0 22px;
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    border-radius: 28px;
+    background: rgba(255, 255, 255, 0.10);
+    color: #ffffff;
+    font-weight: 600;
+}
+.mel-search__input::placeholder {
+    color: rgba(225, 222, 240, 0.62);
+}
+.mel-search__go {
+    flex: 0 0 56px;
+    width: 56px;
+    height: 56px;
+    display: grid;
+    place-items: center;
+    padding: 0;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.16);
+    color: #ffffff;
+}
+.mel-search__go svg {
+    width: 26px;
+    height: 26px;
+    fill: currentColor;
+}
+/* Library: category chips. */
+.mel-chips {
+    display: flex;
+    gap: 10px;
+    margin: 0 16px 22px;
+    overflow-x: auto;
+    scrollbar-width: none;
+}
+.mel-chips::-webkit-scrollbar {
+    width: 0;
+    height: 0;
+}
+.mel-chip {
+    flex: 0 0 auto;
+    min-height: 44px;
+    padding: 0 22px;
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    border-radius: 22px;
+    background: rgba(255, 255, 255, 0.10);
+    color: #ffffff;
+    font: 700 15px/1 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+.mel-chip[aria-pressed="true"] {
+    background: rgba(255, 255, 255, 0.26);
+}
+/* Playlist / album page. */
+.mel-detail__hero {
+    margin: 0 12px;
+    padding: 16px;
+    border-radius: 28px;
+    background: rgba(255, 255, 255, 0.07);
+}
+.mel-detail__art {
+    width: 72%;
+    aspect-ratio: 1 / 1;
+    margin: 0 auto;
+    display: grid;
+    place-items: center;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 18px;
+    background: rgba(255, 255, 255, 0.08) center / cover no-repeat;
+    color: rgba(255, 255, 255, 0.6);
+    font: 700 14px/1 system-ui, -apple-system, "Segoe UI", sans-serif;
+    letter-spacing: 0.2em;
+}
+.mel-detail__info {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    gap: 6px 12px;
+    margin: 26px 24px 18px;
+}
+.mel-detail__title {
+    grid-column: 1 / -1;
+    margin: 0;
+    color: #ffffff;
+    font: 700 34px/1.12 system-ui, -apple-system, "Segoe UI", sans-serif;
+    overflow-wrap: anywhere;
+}
+.mel-detail__meta {
+    margin: 0;
+    color: var(--mel-text-dim);
+    font: 400 15px/1.3 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+.mel-detail__actions {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+}
+.mel-detail__btn {
+    width: 52px;
+    height: 52px;
+    display: grid;
+    place-items: center;
+    padding: 0;
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.14);
+    color: #ffffff;
+}
+.mel-detail__btn--play {
+    width: 64px;
+    height: 64px;
+    background: #f2f2f2;
+    color: #121214;
+    box-shadow: 0 0 0 4px rgba(255, 255, 255, 0.12);
+}
+.mel-detail__btn svg {
+    width: 28px;
+    height: 28px;
+    fill: currentColor;
+}
+.mel-row--numbered {
+    background: transparent;
+    border-color: transparent;
+}
+/* Idle mini-player: logo art, dimmed disabled controls (no playback state shown). */
+.mel-mini__art.mel-logo {
+    border-radius: 12px;
+    background: #121214;
+}
+.mel-mini__btn:disabled {
+    opacity: 0.55;
+}
+@media (prefers-reduced-motion: reduce) {
+    .mel-page:not([hidden]) {
+        animation: none;
+    }
+}
+.mel-row--numbered .mel-row__meta {
+    order: -1;
+    flex: 0 0 22px;
+    text-align: center;
+    color: var(--mel-text-dim);
+}
+/* Dock and mini-player matched pixel by pixel to the Melodix Preview capture (1080 px wide phone):
+   bar lifted above the gesture bar, white icons with grey inactive labels, darker bar with a light edge,
+   taller active pill with a fine border, mini-player resting on the bar, bold white controls. */
+#mel-dock {
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 26px);
+    left: 16px;
+    right: 16px;
+    width: auto;
+    max-width: none;
+    transform: none;
+    padding: 6px;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 34px;
+    background: rgba(12, 12, 16, 0.95);
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+}
+#mel-dock button {
+    min-height: 54px;
+    border-radius: 28px;
+    color: #939395;
+    font: 700 13px/1.1 system-ui, -apple-system, "Segoe UI", sans-serif;
+    letter-spacing: 0;
+}
+#mel-dock button svg {
+    width: 26px;
+    height: 26px;
+    fill: #ffffff;
+}
+#mel-dock button[aria-current="page"] {
+    background: #3f4045;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    color: #ffffff;
+}
+#mel-mini {
+    left: 8px;
+    right: 8px;
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 98px);
+    border: 1px solid rgba(255, 255, 255, 0.10);
+    border-radius: 30px;
+    background: rgba(22, 22, 26, 0.96);
+}
+.mel-mini__btn svg {
+    width: 38px;
+    height: 38px;
+}
+.mel-mini__btn--play {
+    width: 60px;
+    height: 60px;
+    background: #f2f2f2;
+    color: #121214;
+}
+.mel-mini__btn--play svg {
+    width: 34px;
+    height: 34px;
+}
+/* Idle card: same look as the Preview (white controls); the buttons stay disabled. */
+.mel-mini__btn:disabled {
+    opacity: 1;
+}
+.mel-mini__progress {
+    left: 28px;
+    right: 28px;
+    bottom: 8px;
+    height: 5px;
+    background: rgba(255, 255, 255, 0.16);
+}
+#mel-home,
+#mel-search,
+#mel-results,
+.mel-page {
+    padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 230px);
+}
+/* Melodix Paramètres, ported from Melodix Preview GlassScreenStyler.settings / styleSettingRow / glyph / glow:
+   1 dp = 1 CSS px, Android 0xAARRGGBB colours as rgba, "sans-serif-medium" = weight 500. */
+.mel-settings {
+    padding: 0 16px;
+}
+.mel-settings__hero {                                   /* glow(a,0): 0x12 -> 0x05 -> 0 white, radius 20 */
+    margin: 0 0 6px;
+    padding: 16px;
+    border: 0;
+    border-radius: 20px;
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.071), rgba(255, 255, 255, 0.02), rgba(255, 255, 255, 0));
+}
+.mel-settings__kicker {                                 /* 12sp, 0x8cffffff, letter-spacing .14 */
+    margin: 0;
+    color: rgba(255, 255, 255, 0.549);
+    font: 400 12px/1.3 Roboto, system-ui, sans-serif;
+    letter-spacing: 0.14em;
+    white-space: pre;
+}
+.mel-settings__claim {                                  /* 26sp bold 0xfffafafa, top 8 */
+    margin: 8px 0 0;
+    color: #fafafa;
+    font: 700 26px/1.2 Roboto, system-ui, sans-serif;
+}
+.mel-settings__lead {                                   /* 13sp 0x99ffffff, top 6 */
+    margin: 6px 0 0;
+    color: rgba(255, 255, 255, 0.6);
+    font: 400 13px/1.3 Roboto, system-ui, sans-serif;
+}
+.mel-settings__section {                                /* eyebrow: 12sp 0x8cffffff .14 uppercase, padding 4/24/4/8 */
+    margin: 0;
+    padding: 24px 4px 8px;
+    color: rgba(255, 255, 255, 0.549);
+    font: 500 12px/1.3 Roboto, system-ui, sans-serif;
+    letter-spacing: 0.14em;
+}
+.mel-settings__row {                                    /* padding 16/12, min 72, glass 0x0f->0x0a r14 stroke 0x14, bottom 8 */
+    display: flex;
+    align-items: center;
+    width: 100%;
+    box-sizing: border-box;
+    min-height: 72px;
+    margin: 0 0 8px;
+    padding: 12px 16px;
+    border: 1px solid rgba(255, 255, 255, 0.078);
+    border-radius: 14px;
+    background: linear-gradient(135deg, rgba(255, 255, 255, 0.059), rgba(255, 255, 255, 0.039));
+    color: inherit;
+    text-align: left;
+    font: inherit;
+    -webkit-tap-highlight-color: transparent;
+}
+button.mel-settings__row:active {                       /* ripple 0x1fffffff */
+    background: linear-gradient(135deg, rgba(255, 255, 255, 0.122), rgba(255, 255, 255, 0.09));
+}
+.mel-settings__icon {                                   /* 40x40, glass 0x1f->0x14 r20, glyph 18sp bold, right 12 */
+    flex: 0 0 40px;
+    width: 40px;
+    height: 40px;
+    margin-right: 12px;
+    display: grid;
+    place-items: center;
+    border-radius: 20px;
+    background: linear-gradient(135deg, rgba(255, 255, 255, 0.122), rgba(255, 255, 255, 0.078));
+    color: #fafafa;
+    font: 700 18px/1 Roboto, system-ui, sans-serif;
+}
+.mel-settings__text {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+}
+.mel-settings__title {                                  /* 15sp medium 0xfffafafa, 2 lines */
+    color: #fafafa;
+    font: 500 15px/1.3 Roboto, system-ui, sans-serif;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+.mel-settings__sub {                                    /* 12sp 0x8cffffff, 3 lines */
+    margin-top: 2px;
+    color: rgba(255, 255, 255, 0.549);
+    font: 400 12px/1.35 Roboto, system-ui, sans-serif;
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+.mel-settings__value {                                  /* badge: 12sp, padding 12/8, r16, max 112, 2 lines */
+    flex: 0 0 auto;
+    max-width: 112px;
+    margin-left: 12px;
+    padding: 8px 12px;
+    box-sizing: border-box;
+    border: 1px solid rgba(255, 255, 255, 0.122);
+    border-radius: 16px;
+    background: rgba(255, 255, 255, 0.102);
+    color: rgba(255, 255, 255, 0.9);
+    font: 400 12px/1.3 Roboto, system-ui, sans-serif;
+    text-align: center;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+.mel-settings__value[data-state="on"] {                 /* ON: white pill, dark text, no stroke */
+    border-color: transparent;
+    background: #fafafa;
+    color: #0a0a0a;
+}
+.mel-settings__value[data-state="unavailable"] {        /* Indisponible: 0x0d fill, 0x66 text */
+    background: rgba(255, 255, 255, 0.051);
+    color: rgba(255, 255, 255, 0.4);
+}
+/* Background and header of Melodix Preview, sampled on its Paramètres capture: light grey top-left, dark band on
+   the left, grey glow on the right at mid height, navy bottom-left. Shared by every Melodix page. */
+#mel-home,
+#mel-search,
+#mel-results,
+.mel-page {
+    background:
+        radial-gradient(70% 32% at 0% 0%, rgba(112, 112, 114, 0.55), rgba(112, 112, 114, 0) 70%),
+        radial-gradient(60% 30% at 100% 55%, rgba(84, 83, 90, 0.75), rgba(84, 83, 90, 0) 70%),
+        radial-gradient(60% 28% at 0% 82%, rgba(24, 34, 98, 0.85), rgba(24, 34, 98, 0) 70%),
+        radial-gradient(32% 22% at 0% 56%, rgba(6, 4, 18, 0.9), rgba(6, 4, 18, 0) 70%),
+        linear-gradient(180deg, #4a4a4c 0%, #343339 30%, #26252c 55%, #151419 78%, #141418 100%);
+}
+.mel-page-head {
+    gap: 12px;
+    min-height: 56px;
+    margin-bottom: 16px;
+}
+.mel-page-head .mel-logo {
+    flex: 0 0 44px;
+    width: 44px;
+    height: 44px;
+}
+.mel-page-head .mel-logo::after {
+    inset: 8px 5px;
+}
+.mel-page-head__back {
+    flex: 0 0 48px;
+    width: 48px;
+    height: 48px;
+    border-radius: 14px;
+}
+.mel-page-head__title {
+    font: 500 24px/1.2 Roboto, system-ui, sans-serif;
+}

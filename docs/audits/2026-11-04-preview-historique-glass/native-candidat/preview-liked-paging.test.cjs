@@ -8,12 +8,12 @@ const mode=fs.readFileSync(path.join(__dirname,'preview-extras/mode-job.js'),'ut
 const tick=()=>new Promise(r=>setImmediate(r));
 function item(n,more={}) {return {track:{data:{uri:'spotify:track:T'+n,name:'Title '+n,artists:{items:[{profile:{name:'Artist'}}]},...more}}}}
 function resp(items,total) {return {ok:true,json:async()=>({data:{me:{library:{tracks:{items,...(total === undefined?{}:{totalCount:total})}}}}})}}
-function setup(fetch,route='/search') {
+function setup(fetch,route='/search',retryTimers=false) {
  const dom=new JSDOM('<!doctype html><main id="main-view"></main><button data-testid="control-button-playpause" aria-label="Pause"></button>',{url:'https://open.spotify.com'+route,runScripts:'outside-only',virtualConsole:new VirtualConsole()});
  const w=dom.window,events=[],calls=[];let commands=0;
  w.AndBridge={onNativeUiData:(id,data)=>events.push({id,data}),onNativeUiReady(){},onNativeUiRoute(){}};
  w.fetch=(url,opts)=>{calls.push({url,opts});return fetch(url,opts)};
- w.setInterval=()=>1;w.clearInterval=()=>{};w.setTimeout=()=>1;w.clearTimeout=()=>{};w.MutationObserver=class{observe(){}disconnect(){}};
+ w.setInterval=()=>1;w.clearInterval=()=>{};w.setTimeout=retryTimers?(fn,ms)=>{if(ms===800||ms===1600||ms===400)setImmediate(()=>{if(retryTimers.onWait)retryTimers.onWait(w);fn()});return 1}:()=>1;// only the liked retry and token waits runw.clearTimeout=()=>{};w.MutationObserver=class{observe(){}disconnect(){}};
  w.eval(shell);w.spotAuthToken='Bearer synthetic';w.__sfMelodixBridgeCompleted=true;w.fetchMediaItems=()=>{commands++;return Promise.resolve()};
  w.playFromUri=()=>commands++;w.actPlayPause=()=>commands++;w.__sfNativeOpenUri=()=>{commands++;return true};
  return {w,events,calls,commands:()=>commands,open:()=>w.__sfOpenCollection('spotify:collection:tracks'),rows:()=>events.filter(e=>e.id==='media:spotify:collection:tracks').map(e=>JSON.parse(e.data)),detail:()=>events.filter(e=>e.id==='detail').map(e=>JSON.parse(e.data)),close:()=>dom.window.close()};
@@ -29,8 +29,32 @@ test('reopening after a simulated Like obtains fresh data rather than old cache'
  let n=0;const f=setup(()=>Promise.resolve(resp([item(++n)],1)));try{f.open();for(let i=0;i<4;i++)await tick();f.open();for(let i=0;i<4;i++)await tick();assert.equal(f.calls.length,2);assert.equal(f.rows().at(-1)[0].uri,'spotify:track:T2');assert.equal(f.w.likedSongsCache[0].id,'spotify:track:T2')}finally{f.close()}
 });
 test('refusals and malformed replies never pretend the library is empty or overwrite cache',async()=>{
- for(const reply of [{ok:false,status:401},{ok:false,status:403},{ok:false,status:429},{ok:true,json:async()=>({errors:[{}]})},resp([],1),resp([item(1)],0)]){
-  const f=setup(()=>Promise.resolve(reply));try{f.w.likedSongsCache=[{id:'spotify:track:OLD'}];f.open();for(let i=0;i<4;i++)await tick();assert.equal(f.w.likedSongsCache[0].id,'spotify:track:OLD');assert.equal(f.rows().some(x=>x.some(y=>/Aucun titre/.test(y.title))),false);assert.match(f.detail().at(-1)[0].title,/indisponibles/i);assert.equal(f.commands(),0)}finally{f.close()}
+ for(const reply of [{ok:false,status:401},{ok:false,status:403},{ok:true,json:async()=>({errors:[{}]})},resp([],1),resp([item(1)],0)]){
+  const f=setup(()=>Promise.resolve(reply),'/search',{});try{f.w.likedSongsCache=[{id:'spotify:track:OLD'}];f.open();for(let i=0;i<24;i++)await tick();assert.equal(f.w.likedSongsCache[0].id,'spotify:track:OLD');assert.equal(f.rows().some(x=>x.some(y=>/Aucun titre/.test(y.title))),false);assert.match(f.detail().at(-1)[0].title,/indisponibles/i);assert.equal(f.commands(),0)}finally{f.close()}
+ }
+});
+test('401/403 is a refusal: no retry, and the reason is shown',async()=>{
+ for(const status of [401,403]){const f=setup(()=>Promise.resolve({ok:false,status}),'/search',true);try{f.open();for(let i=0;i<12;i++)await tick();
+  assert.equal(f.calls.length,1);assert.match(f.detail().at(-1)[0].subtitle,/401\/403/);assert.equal(f.commands(),0)}finally{f.close()}}
+});
+test('an expired stored token (401) is renewed once from Spotify\'s next token, never reused across a refusal',async()=>{
+ const auth=c=>c.opts.headers.Authorization;
+ // fresh token arrives during the first request
+ {const f=setup((u,o)=>{if(o.headers.Authorization==='Bearer synthetic'){f.w.spotAuthToken='Bearer fresh';return Promise.resolve({ok:false,status:401})}return Promise.resolve(resp([item(1)],1))},'/search',{});
+  try{f.open();for(let i=0;i<20;i++)await tick();assert.deepEqual(f.calls.map(auth),['Bearer synthetic','Bearer fresh']);assert.equal(f.rows().at(-1)[0].uri,'spotify:track:T1');assert.equal(f.detail().length,0)}finally{f.close()}}
+ // fresh token arrives while waiting after the 401
+ {const timers={onWait:w=>{w.spotAuthToken='Bearer fresh'}};const f=setup((u,o)=>Promise.resolve(o.headers.Authorization==='Bearer fresh'?resp([item(2)],1):{ok:false,status:401}),'/search',timers);
+  try{f.open();for(let i=0;i<20;i++)await tick();assert.deepEqual(f.calls.map(auth),['Bearer synthetic','Bearer fresh']);assert.equal(f.rows().at(-1)[0].uri,'spotify:track:T2')}finally{f.close()}}
+ // the renewed token is refused too: shown as a refusal, no third request
+ {const timers={onWait:w=>{w.spotAuthToken='Bearer fresh'}};const f=setup(()=>Promise.resolve({ok:false,status:401}),'/search',timers);
+  try{f.open();for(let i=0;i<30;i++)await tick();assert.equal(f.calls.length,2);assert.match(f.detail().at(-1)[0].subtitle,/401\/403/)}finally{f.close()}}
+});
+test('429, 5xx and a lost network are retried twice; a recovered page loads, a lasting failure is disclosed',async()=>{
+ for(const bad of [()=>Promise.resolve({ok:false,status:429}),()=>Promise.resolve({ok:false,status:503}),()=>Promise.reject(new TypeError('Failed to fetch'))]){
+  let n=0;const f=setup(()=>++n<3?bad():Promise.resolve(resp([item(1)],1)),'/search',true);try{f.open();for(let i=0;i<20;i++)await tick();
+   assert.equal(f.calls.length,3);assert.equal(f.rows().at(-1)[0].uri,'spotify:track:T1');assert.equal(f.detail().length,0)}finally{f.close()}
+  const g=setup(bad,'/search',true);try{g.w.likedSongsCache=[{id:'spotify:track:OLD'}];g.open();for(let i=0;i<20;i++)await tick();
+   assert.equal(g.calls.length,3);assert.match(g.detail().at(-1)[0].title,/indisponibles/i);assert.doesNotMatch(g.detail().at(-1)[0].subtitle,/401/);assert.equal(g.w.likedSongsCache[0].id,'spotify:track:OLD');assert.equal(g.commands(),0)}finally{g.close()}
  }
 });
 test('zero total is a confirmed empty list; missing total is disclosed',async()=>{

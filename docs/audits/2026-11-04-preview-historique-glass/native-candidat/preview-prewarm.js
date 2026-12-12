@@ -76,6 +76,24 @@
             var w = function() { if (previewPrewarm.holding && !previewPrewarm.own) previewPrewarmRelease(); return f.apply(this, arguments); };
             w.__sfPrewarmWrapped = true; window[name] = w;
         });
+        // MediaSession, notification and PiP call actPlayPause directly (true, false, or no argument = page toggle),
+        // never the wrappers above, so their Play stayed muted. Sound comes back only for a play the page itself
+        // recorded (only a play moves its intent timestamp; no button = nothing recorded); a pause, a toggle that paused and the warm-up's own calls stay muted.
+        var act = window.actPlayPause;
+        if (typeof act !== 'function' || act.__sfPrewarmWrapped) return;
+        var a = function(play) {
+            if (previewPrewarm.own || !(previewPrewarm.active || previewPrewarm.holding)) return act.apply(this, arguments);
+            // Same as a Glass tap during the warm-up: keep the buffered playback, no second click.
+            if (previewPrewarm.active && play !== null && play !== undefined && Boolean(play)) {
+                previewPrewarmFinish(true); try { if (typeof publishPlayerState === 'function') publishPlayerState(true); } catch (_) {} return;
+            }
+            var before = window.__sfLastPlayRequestAt, result = act.apply(this, arguments);
+            if (window.__sfLastPlayRequestAt !== before) {
+                if (previewPrewarm.active) previewPrewarmFinish(true); else previewPrewarmRelease();
+            }
+            return result;
+        };
+        a.__sfPrewarmWrapped = true; window.actPlayPause = a;
     }
     function previewPrewarmRelease() {
         previewPrewarm.holding = false; window.__sfPrewarmActive = false;

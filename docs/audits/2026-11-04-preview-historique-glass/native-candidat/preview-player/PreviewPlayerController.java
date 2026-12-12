@@ -234,6 +234,23 @@ public final class PreviewPlayerController implements Choreographer.FrameCallbac
         catch (Throwable ignored) { }
     }
     private boolean cacheLoading, restored, liveObserved, lastCachedHadArtwork;
+    // User report (2026-11-26): after a relaunch the track came back ~12 s before where it was closed. Spotify's
+    // page resumes from the point its server last stored; the saved record holds where the app really stopped.
+    private long resumeTarget; // 0: nothing to resume
+    // Armed when the first live reading is accepted: the restored point (not moving) if it is the same track.
+    private void armResume(String title, String artist) {
+        if (restored) resumeTarget = title.equals(identityTitle) && artist.startsWith(identityArtist) ? Math.round(positionUnderlying(now())) : 0;
+    }
+    // Once per launch, first live reading of the restored track only, paused only (never moves a playing track).
+    // Same arguments as saveLastTrack, which it follows.
+    private void resumeWhereLeft(JSONObject o, String title, String artist, String state, long pos, long dur) {
+        long target = resumeTarget, gap = target - pos;
+        resumeTarget = 0;
+        if (target <= 0 || !state.equals("paused") || target > dur || gap < 2000 || gap > 60000 ||
+            !valid || !tupleIdentity || dragging || seekPending) return;
+        // The same path as a released drag of the bar: Spotify's own seek, confirmed or rolled back after 5 s.
+        seekTarget = target; dragging = true; onStopTrackingTouch(null);
+    }
     private long cacheStart = -1, cacheReadMs = -1, lastCacheWrite = -1;
     private String lastCachedIdentity = "", lastCachedState = "";
     private String cacheOutcome = "non chargé";
@@ -331,6 +348,7 @@ public final class PreviewPlayerController implements Choreographer.FrameCallbac
                 (!state.equals("playing") && !state.equals("paused"))) return false;
             // User report (1022328): at launch Spotify's page first shows a stale title, then the real one.
             // A title other than the restored one must hold 1.5 s before it replaces it.
+            armResume(title, artist);
             if (restored && !(title.equals(identityTitle) && artist.startsWith(identityArtist))) {
                 String key = title + "\n" + artist;
                 if (!key.equals(pendingLiveKey)) { pendingLiveKey = key; pendingLiveAt = now(); return false; }
@@ -980,7 +998,24 @@ public final class PreviewPlayerController implements Choreographer.FrameCallbac
         bridgeMarkAt = t;
         try { w.evaluateJavascript(BRIDGE_MARK, new ValueCallback<String>() { public void onReceiveValue(String v) { if ("1".equals(v)) bridgeMarks++; } }); } catch (Throwable e) { }
     }
+    // Spotify's page clock can restart at 0 after the app returns (same track, still playing).
+    // shortcut: a manual drag back to the start is held until the page passes the old position, upgrade: detect user drags.
+    private String guardPageClockReset(String json) {
+        try {
+            JSONObject o = new JSONObject(json);
+            String kt = o.optString("track", ""), ka = o.optString("artist", "");
+            // The notification's missing artist, same title only (PreviewNotificationArtist).
+            if (PreviewNotificationArtist.glass(kt, ka)) PreviewNotificationRefresh.run();
+            if (seekPending || !"playing".equals(o.optString("previewPlaybackState", "")) || !o.optString("track", "").equals(identityTitle)) return json;
+            long pos = o.optLong("previewPositionMs", -1), dur = o.optLong("previewDurationMs", -1);
+            if (pos < 0) return json;
+            double prev = positionUnderlying(now());
+            if (!(prev > 10000 && prev < dur - 3000 && pos < prev - 5000)) return json;
+            return o.put("previewProgressValid", false).toString();
+        } catch (Exception e) { return json; }
+    }
     public void snapshot(String json) {
+        json = guardPageClockReset(json);
         markBridge();
         try {
             JSONObject o = new JSONObject(json);
@@ -1017,7 +1052,7 @@ public final class PreviewPlayerController implements Choreographer.FrameCallbac
                 !sameArtists(identityArtist, artist) || identityDuration != dur);
             if (skipUntil > t) {
                 // Until the new track shows up, the old one must not pull the bar back.
-                if (changed) { skipUntil = -1; handler.removeCallbacks(undim); dimTrack(1f); }
+                if (changed) { skipUntil = -1; handler.removeCallbacks(undim); dimTrack(1f); pos = Math.min(pos, t - tapAt); /* new track cannot be past the skip tap */ }
                 else if (identified) return;
             }
             double previous = positionUnderlying(t);
@@ -1139,9 +1174,11 @@ public final class PreviewPlayerController implements Choreographer.FrameCallbac
                 } else if (resumeReady && !seekPending) {
                     // Small discrepancies reconcile at <=1.25x; larger ones
                     // jump. Neither is evidence that background audio played.
+                    // A page clock frozen in the background reads late on return: never pull the bar back while playing.
+                    if (real && pos < previous) { base = previous; anchor = t; correction = 0; recordReturn("retour : mesure en retard ignorée"); } else {
                     boolean jump = !real || Math.abs(pos - previous) >= 3000;
                     base = jump ? pos : previous; anchor = t; correction = jump ? 0 : pos - previous;
-                    recordReturn(jump ? "retour : saut" : "retour : correction <=1,25x");
+                    recordReturn(jump ? "retour : saut" : "retour : correction <=1,25x"); }
                 } else if (seekConfirmed && !real) {
                     base = Math.max(0, Math.min(dur, previous)); anchor = t; correction = pos - previous;
                 } else if (changedMeasure && !real && !freezePendingPause) {
@@ -1174,8 +1211,9 @@ public final class PreviewPlayerController implements Choreographer.FrameCallbac
                 if (pending && real == pendingTarget) { pending = false; serial++; }
                 if (!pending) shownPlaying = real;
             }
-            if (snapshotValid && identified && !interrupted && !state.equals("unknown"))
-                saveLastTrack(o, title, artist, state, pos, dur);
+            if (snapshotValid && identified && !interrupted && !state.equals("unknown")) {
+                saveLastTrack(o, title, artist, state, pos, dur); resumeWhereLeft(o, title, artist, state, pos, dur);
+            }
             renderProgress(); renderButtons(); syncGlow(); scheduleFrame();
             recordReturn("après mesure");
             if (tapAt >= 0 && commandAt >= 0 && stateAt < 0 &&
@@ -1198,8 +1236,9 @@ public final class PreviewPlayerController implements Choreographer.FrameCallbac
         // 1022293: a stuck/slow page (no track, no live update) dropped every tap silently.
         // shortcut: the remembered track stays read-only only for the first 5 s in the
         // foreground; after that the tap is sent and Spotify's page decides (user-approved).
-        if (!haveReal || pending || !foreground) return -1;
-        if (lastConfirmedStateAt < 0 && (foregroundSince < 0 || now() - foregroundSince < 5000)) return -1;
+        // A pending command already pulses the buttons until Spotify confirms (or RECONCILE_MS): no extra feedback.
+        if (!foreground || pending) return -1;
+        if (!haveReal || (lastConfirmedStateAt < 0 && (foregroundSince < 0 || now() - foregroundSince < 5000))) { refusedTap(); return -1; }
         begin(1);
         long t = now();
         if (valid && shownPlaying) { base = position(t); anchor = t; moving = false; correction = 0; renderProgress(); }
@@ -1216,6 +1255,20 @@ public final class PreviewPlayerController implements Choreographer.FrameCallbac
             }
         }}, RECONCILE_MS);
         return pendingTarget ? 1 : 0;
+    }
+    // No confirmed Spotify state yet, so the tap is not sent. Answer it visibly: the buttons dim, then pulse (nothing
+    // pending) restores them after 250 ms, and one toast per 3 s. The shown and requested playback state are unchanged.
+    private long refusedToastNext;
+    private void refusedTap() {
+        Activity a = activity.get(); if (a == null) return;
+        View mini = a.findViewById(MINI_BUTTON), full = a.findViewById(FULL_BUTTON);
+        if (mini != null) mini.setAlpha(0.5f);
+        if (full != null) full.setAlpha(0.5f);
+        handler.removeCallbacks(pulse); handler.postDelayed(pulse, 250);
+        long t = now();
+        if (t < refusedToastNext) return;
+        refusedToastNext = t + 3000;
+        Toast.makeText(a, "Lecture pas encore synchronisée avec Spotify", Toast.LENGTH_SHORT).show();
     }
     public void begin(int kind) {
         tapAt = now(); commandAt = stateAt = optimisticAt = uiAt = -1;
