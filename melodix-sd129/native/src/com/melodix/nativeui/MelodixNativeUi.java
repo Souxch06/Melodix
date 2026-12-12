@@ -1310,6 +1310,20 @@ public final class MelodixNativeUi {
     private void settingsDiagnostic(LinearLayout p) {
         p.addView(note("Lecture seule : chaque ligne vient d’un chargement réel de cette session. Rien n’est simulé. Écran temporaire, désactivable dans Données et stockage."));
         p.addView(note("Historique (stockage local) : " + recents.length() + " recherches, " + playedHistory().length() + " écoutes, " + viewedHistory().length() + " pages consultées."));
+        // What the hidden SpotiDuck WebView really shows right now (read-only probe): tells a page that never loaded
+        // from a page that loaded but yields no sections.
+        final TextView eng = (TextView) note("Moteur (WebView caché) : lecture en cours…");
+        p.addView(eng);
+        js("(function(){try{var b=document.body;return JSON.stringify({u:location.href,s:document.readyState,t:document.title,n:b?b.children.length:-1,"
+                + "x:((b&&b.innerText)||'').replace(/\\s+/g,' ').slice(0,160),m:!!(window.Melodix&&window.Melodix.Platform),d:document.querySelectorAll('[data-testid]').length});}"
+                + "catch(e){return JSON.stringify({err:String(e)});}})()", new ValueCallback<String>() { @Override public void onReceiveValue(String v) {
+            JSONObject o = parse(v);
+            if (o == null) { eng.setText("Moteur (WebView caché) : aucune réponse (WebView absent ou page non chargée)"); return; }
+            if (o.has("err")) { eng.setText("Moteur (WebView caché) : erreur de lecture : " + o.optString("err")); return; }
+            eng.setText("Moteur (WebView caché) : " + o.optString("u") + " · état " + o.optString("s") + " · titre « " + o.optString("t") + " » · "
+                    + o.optInt("n") + " bloc(s), " + o.optInt("d") + " data-testid · interface Spotify (Platform) : " + (o.optBoolean("m") ? "oui" : "non")
+                    + "\nTexte (début) : " + o.optString("x"));
+        } });
         for (final String screen : DIAG_SCREENS) {
             TextView head = text(screen, 16, TEXT, true);
             head.setPadding(0, dp(18), 0, dp(4));
