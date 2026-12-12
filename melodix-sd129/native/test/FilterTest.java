@@ -272,7 +272,7 @@ public final class FilterTest {
         // detail hero sizing
         check(MelodixNativeUi.Hero.cover(360) == 214 && MelodixNativeUi.Hero.cover(390) == 232, "hero: cover is 60 % of the width (232 dp on 390)");
         check(MelodixNativeUi.Hero.cover(200) == 200 && MelodixNativeUi.Hero.cover(900) == 280, "hero: cover clamped to 200..280 dp");
-        check(MelodixNativeUi.Hero.AVATAR == 120 && MelodixNativeUi.Hero.PLAY == 56 && MelodixNativeUi.Hero.TARGET >= 48, "hero: avatar 120, play 56, targets >= 48 dp");
+        check(MelodixNativeUi.Hero.AVATAR == 200 && MelodixNativeUi.Hero.PLAY == 56 && MelodixNativeUi.Hero.TARGET >= 48, "hero: avatar 200, play 56, targets >= 48 dp");
         // mini-player and bottom bar sizing
         check(MelodixNativeUi.miniRowPad() * 2 + MelodixNativeUi.MINI_ART_DP + MelodixNativeUi.MINI_LINE_DP == MelodixNativeUi.MINI_CARD_DP, "mini: cover + paddings + progress line = 64 dp card");
         check(MelodixNativeUi.miniTextWidth(360) >= 100 && MelodixNativeUi.miniTextWidth(411) > MelodixNativeUi.miniTextWidth(360), "mini: the title block keeps at least 100 dp at 360 dp and grows with the screen");

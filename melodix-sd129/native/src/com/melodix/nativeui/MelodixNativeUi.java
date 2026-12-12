@@ -181,7 +181,7 @@ public final class MelodixNativeUi {
     static final class Hero {
         /** Album/playlist cover: 60 % of the width, clamped 200..280 (232 on a 360 dp phone is ~ 60 %). */
         static int cover(int widthDp) { return Math.max(200, Math.min(280, widthDp * 232 / 390)); }
-        static final int AVATAR = 120, PLAY = 56, GLYPH = 32, TARGET = 48;
+        static final int AVATAR = 200, PLAY = 56, GLYPH = 32, TARGET = 48; // 200 dp: the round artist picture kept its size on the real render (120 looked small)
     }
 
     static final class Stagger {
@@ -2345,7 +2345,13 @@ public final class MelodixNativeUi {
         chipScroll.addView(searchChips);
         searchChipBar = chipScroll;
         searchChipBar.setVisibility(View.GONE);
-        p.addView(chipScroll, new LinearLayout.LayoutParams(-1, -2));
+        // The row scrolls to the screen edge (as on Spotify) instead of being cut at the pane's margin: it spans the pane's side padding
+        // with negative margins and gives it back as its own padding, so the first chip still lines up with the title.
+        chipScroll.setClipToPadding(false);
+        chipScroll.setPadding(dp(SIDE_PAD), 0, dp(SIDE_PAD), 0);
+        LinearLayout.LayoutParams chipBarLp = new LinearLayout.LayoutParams(-1, -2);
+        chipBarLp.leftMargin = -dp(SIDE_PAD); chipBarLp.rightMargin = -dp(SIDE_PAD);
+        p.addView(chipScroll, chipBarLp);
         styleSearchChips();
         searchResults = new LinearLayout(activity);
         searchResults.setOrientation(LinearLayout.VERTICAL);
@@ -2801,7 +2807,7 @@ public final class MelodixNativeUi {
             // Spotify's own English type label ("Artist", "Song"…) would repeat the French kind.
             if (sub.matches("(?i)artist|song|album|playlist|single|ep|podcast")) sub = "";
             if (showKind) sub = subtitleWithKind(sub, kind);
-            col.addView(text(sub, 14, SUBDUED, false));
+            if (!sub.isEmpty()) col.addView(text(sub, 14, SUBDUED, false)); // an empty subtitle would still reserve a line and push the title above the cover's centre
             LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(0, -2, 1f);
             cp.leftMargin = dp(GUTTER);
             row.addView(col, cp);
@@ -4656,7 +4662,7 @@ public final class MelodixNativeUi {
                     String head = artistPage ? artistImage(o, hints.get(detailHref)) : o.optString("image", ""); // never an album cover as an artist's picture
                     android.util.Log.i("MelodixNativeUi", "detail hero href=" + detailHref + " image=" + head);
                     if (artistPage && head.isEmpty() && !o.optString("name", "").isEmpty()) { // no picture on the page: the initial on a round tile, like the search rows
-                        TextView tile = text(o.optString("name").substring(0, 1).toUpperCase(), 48, TEXT, true);
+                        TextView tile = text(o.optString("name").substring(0, 1).toUpperCase(), 72, TEXT, true);
                         tile.setGravity(Gravity.CENTER);
                         tile.setBackground(round(SURFACE, 200));
                         LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(dp(Hero.AVATAR), dp(Hero.AVATAR));
@@ -4829,8 +4835,9 @@ public final class MelodixNativeUi {
                             header.addView(hs, new LinearLayout.LayoutParams(-1, -2));
                         }
                     }
-                    // Search inside this page's tracks (already loaded: nothing is fetched).
-                    if (a.length() >= 8) {
+                    // Search and sort inside this page's tracks (already loaded: nothing is fetched). Playlists, albums and Liked Songs only:
+                    // an artist's popular tracks are a short fixed list, and Spotify shows no search there.
+                    if (a.length() >= 8 && !artistPage) {
                         final String[] curQ = { "" };
                         LinearLayout innerRow = new LinearLayout(activity);
                         innerRow.setGravity(Gravity.CENTER_VERTICAL);
@@ -4842,7 +4849,7 @@ public final class MelodixNativeUi {
                         inner.setTextColor(TEXT);
                         inner.setTextSize(14);
                         inner.setPadding(dp(12), 0, dp(12), 0);
-                        inner.setBackground(round(CHIP, 6));
+                        inner.setBackground(round(CHIP, CHIP_R)); // same pill shape as the chips next to it
                         inner.addTextChangedListener(new android.text.TextWatcher() {
                             @Override public void beforeTextChanged(CharSequence c, int x, int y, int z) { }
                             @Override public void onTextChanged(CharSequence c, int x, int y, int z) { }
