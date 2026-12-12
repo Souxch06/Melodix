@@ -288,6 +288,9 @@ public final class FilterTest {
             check(side >= 0 && side <= cw && side <= Math.max(0, sc[1] / 2 - 8), "player: cover " + side + " is square, within the 24 dp margins and the free height on " + sc[0] + "x" + sc[1]);
         }
         check(MelodixNativeUi.PlayerMetrics.coverSide(312, 900, 8) == 312 && MelodixNativeUi.PlayerMetrics.coverSide(312, 200, 8) == 192, "player: tall screens cap the cover at the width, short ones shrink it");
+        // list sizing helpers
+        check(MelodixNativeUi.rowCoverDp(false) == 56 && MelodixNativeUi.rowCoverDp(true) == 48, "rows: 56 dp cover in browse rows, 48 dp in numbered track rows");
+        check(MelodixNativeUi.coverRadiusDp(true, 56) == 28 && MelodixNativeUi.coverRadiusDp(true, 150) == 75 && MelodixNativeUi.coverRadiusDp(false, 150) == 4, "covers: artists round, albums 4 dp");
         System.exit(failures == 0 ? 0 : 1);
     }
 }
