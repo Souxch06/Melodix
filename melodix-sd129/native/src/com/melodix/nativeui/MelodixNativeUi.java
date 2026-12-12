@@ -251,6 +251,7 @@ public final class MelodixNativeUi {
     private View fullProgress;
     private PlayIcon fullPlay;
     private String lastFullCover = "";
+    private String curAlbumHref = "", curArtistHref = "", curTrackHref = ""; // links of the playing track, read from Spotify's now-playing widget
     private LinearLayout mini;
     private ImageView miniArt;
     private TextView miniTitle, miniArtist;
@@ -709,6 +710,9 @@ public final class MelodixNativeUi {
         }
         fullTitle.setText(title);
         fullArtist.setText(s.optString("artist", ""));
+        JSONArray ah = s.optJSONArray("artistHrefs");
+        curAlbumHref = s.optString("albumHref", ""); curArtistHref = ah != null ? ah.optString(0, "") : ""; curTrackHref = s.optString("trackHref", "");
+        fullTitle.setClickable(!curAlbumHref.isEmpty()); fullArtist.setClickable(!curArtistHref.isEmpty()); // no link read: the touch stays on the pane (swipe)
         if (!seeking) paintProgress(pos, dur);
         if (!cover.equals(lastFullCover)) { lastFullCover = cover; load(fullArt, cover, 360, null, true); }
         // The toggles show the state read from the player (green = on); a press is shown at once and the engine's answer settles it.
@@ -1524,8 +1528,16 @@ public final class MelodixNativeUi {
         caption.setGravity(Gravity.CENTER);
         caption.setLetterSpacing(0.1f);
         header.addView(caption, new LinearLayout.LayoutParams(0, -2, 1f));
-        final View spacer = new View(activity);
-        header.addView(spacer, new LinearLayout.LayoutParams(dp(48), dp(48))); // balances the chevron: the caption stays centred
+        // ⋯: the existing action sheet for the playing track (the album when the track link was not read). Also balances the chevron.
+        ToolIcon more = new ToolIcon(activity, "dots");
+        more.setContentDescription("Plus d\u2019options");
+        more.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
+            String h = !curTrackHref.isEmpty() ? curTrackHref : curAlbumHref, t = fullTitle.getText().toString();
+            if (t.isEmpty() || h.isEmpty()) { toast("Aucun titre en cours"); return; }
+            buzz(v); showSheet(t, fullArtist.getText().toString(), lastFullCover, h);
+        } });
+        pressFx(more);
+        header.addView(more, new LinearLayout.LayoutParams(dp(48), dp(48)));
         p.addView(header, new LinearLayout.LayoutParams(-1, -2));
         fullArt = new ImageView(activity);
         fullArt.setScaleType(ImageView.ScaleType.CENTER_CROP);
@@ -1565,6 +1577,12 @@ public final class MelodixNativeUi {
         LinearLayout.LayoutParams arl = new LinearLayout.LayoutParams(-1, -2);
         arl.topMargin = dp(4);
         titleCol.addView(fullArtist, arl);
+        // As in Spotify: the title opens the album, the artist opens the artist page (only once the link was read).
+        fullTitle.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
+            if (curAlbumHref.isEmpty()) return; buzz(v); showFull(false); openDetail(curAlbumHref); } });
+        fullArtist.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
+            if (curArtistHref.isEmpty()) return; buzz(v); showFull(false); openDetail(curArtistHref); } });
+        fullTitle.setClickable(false); fullArtist.setClickable(false);
         titleRow.addView(titleCol, new LinearLayout.LayoutParams(0, -2, 1f));
         fullHeart = new ToolIcon(activity, "heart");
         fullHeart.setScale(0.5f); // 24 dp glyph in its 48 dp target
@@ -1673,7 +1691,7 @@ public final class MelodixNativeUi {
         bottom.addView(share, new LinearLayout.LayoutParams(dp(48), dp(48)));
         bottom.addView(queue, new LinearLayout.LayoutParams(dp(48), dp(48)));
         p.addView(bottom, new LinearLayout.LayoutParams(-1, -2));
-        // Landscape: the cover needs the height, so the share and queue icons move up into the header and the controls tighten.
+        // Landscape: the cover needs the height, so the share and queue icons move up into the header (after the ⋯) and the controls tighten.
         final boolean[] landscape = { false };
         p.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
             @Override public void onLayoutChange(View vv, int ll, int tt, int rr, int bb, int ol, int ot, int oR, int oB) {
@@ -1683,11 +1701,9 @@ public final class MelodixNativeUi {
                 p.post(new Runnable() { @Override public void run() {
                     if (wide) {
                         p.removeView(bottom);
-                        header.removeView(spacer);
-                        header.addView(bottom, new LinearLayout.LayoutParams(-2, -2));
+                        header.addView(bottom, new LinearLayout.LayoutParams(-2, -2)); // after the ⋯, which stays
                     } else {
                         header.removeView(bottom);
-                        header.addView(spacer, new LinearLayout.LayoutParams(dp(48), dp(48)));
                         p.addView(bottom, new LinearLayout.LayoutParams(-1, -2));
                     }
                     p.setPadding(dp(24), dp(8), dp(24), wide ? dp(8) : dp(16));
@@ -1768,10 +1784,15 @@ public final class MelodixNativeUi {
             + "var sh=document.querySelector('button[data-testid=\"control-button-shuffle\"]'),rp=document.querySelector('button[data-testid=\"control-button-repeat\"]'),"
             + "fv=document.querySelector('div[data-testid=\"now-playing-widget\"] > div:last-child > button');"
             + "var rc=rp?rp.getAttribute('aria-checked'):'false',fc=fv?fv.getAttribute('aria-checked'):'false';"
+            // Links of the playing track, from Spotify's now-playing widget on the real page only ('' / [] when absent).
+            + "var np=location.host==='open.spotify.com'?document.querySelector('[data-testid=\"now-playing-widget\"]'):null;"
+            + "function lk(k){var o=[];if(np)[].forEach.call(np.querySelectorAll('a[href*=\"/'+k+'/\"]'),function(a){var m=a.pathname.match(new RegExp('/'+k+'/[A-Za-z0-9]+'));if(m&&o.indexOf(m[0])<0)o.push(m[0]);});return o;}"
+            + "var al=lk('album'),tk=lk('track');if(!tk.length&&np)[].forEach.call(np.querySelectorAll('a[href*=\"highlight=spotify:track:\"]'),function(a){var m=a.search.match(/spotify:track:([A-Za-z0-9]+)/);if(m&&!tk.length)tk.push('/track/'+m[1]);});"
             + "return JSON.stringify({host:location.host,path:location.pathname,track:typeof window.track==='string'?window.track:'',"
             + "artist:typeof window.artist==='string'?window.artist:'',cover:typeof window.cover==='string'?window.cover:'',"
             + "playing:window.playing===true,pos:r?+r.getAttribute('value')||0:0,dur:r?+r.getAttribute('max')||0:0,"
-            + "shuffle:!!sh&&sh.getAttribute('aria-checked')==='true',repeat:rc==='mixed'?2:rc==='true'?1:0,fav:fc==='true'});})()";
+            + "shuffle:!!sh&&sh.getAttribute('aria-checked')==='true',repeat:rc==='mixed'?2:rc==='true'?1:0,fav:fc==='true',"
+            + "albumHref:al[0]||'',artistHrefs:lk('artist'),trackHref:tk[0]||''});})()";
 
     /** One step of the home scroll: the largest scrollable block in <main> (else the page) moves down by most of a screen. */
     private static final String HOME_SCROLL_JS = "(function(){var sc=null;var all=document.querySelectorAll('main *');"
