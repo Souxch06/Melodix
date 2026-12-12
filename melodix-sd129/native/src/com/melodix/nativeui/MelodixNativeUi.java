@@ -3747,6 +3747,39 @@ public final class MelodixNativeUi {
     /** The reader of a detail page: browse shelves, an artist's sections, or a playlist/album/liked-songs track list. */
     static String detailJs(String href) { return isBrowse(href) ? BROWSE_JS : href != null && href.startsWith("/artist/") ? ARTIST_JS : DETAIL_JS; }
 
+    private boolean artistBusy;
+    /** Clicks a control of the artist page, then re-reads the page until what it reports differs from {@code before} (6 reads, 600 ms apart).
+     *  The view changes only from that read; unchanged (refused, signed out) is told with {@code refused}. */
+    private void artistAct(final String href, String kind, String label, final boolean follow, final String before, final String refused) {
+        if (artistBusy) return;
+        artistBusy = true;
+        final int tok = libToken;
+        js(ARTIST_CLICK_JS + "(" + JSONObject.quote(kind) + "," + JSONObject.quote(label) + ")", new ValueCallback<String>() {
+            @Override public void onReceiveValue(String v) {
+                if (v == null || !v.contains("ok")) { artistBusy = false; toast(refused); return; }
+                artistReread(tok, href, follow, before, refused, 0);
+            }
+        });
+    }
+    private void artistReread(final int tok, final String href, final boolean follow, final String before, final String refused, final int n) {
+        main.postDelayed(new Runnable() { @Override public void run() {
+            if (dead() || tok != libToken) { artistBusy = false; return; }
+            js(ARTIST_JS, new ValueCallback<String>() { @Override public void onReceiveValue(String v) {
+                JSONObject o = parse(v);
+                JSONArray a = o == null ? null : o.optJSONArray("items");
+                boolean ok = a != null && a.length() > 0 && href.split("\\?")[0].equals(o.optString("path"));
+                if (ok && !artistKey(o, follow).equals(before)) {
+                    artistBusy = false;
+                    detailCache.put(href, o); saveDetails();
+                    renderDetail(o, a);
+                } else if (n < 5) artistReread(tok, href, follow, before, refused, n + 1);
+                else { artistBusy = false; toast(refused); }
+            } });
+        } }, 600);
+    }
+    /** What the page reports for the clicked control: its follow state, or its chips and discography shelves. */
+    private static String artistKey(JSONObject o, boolean follow) { return follow ? String.valueOf(o.opt("follow")) : o.optString("shelves") + o.optString("chips"); }
+
     private void pollDetail(final int tok, final String href, final int n) {
         if (dead()) return; // activity gone: no more work
         js(detailJs(href), new ValueCallback<String>() {
@@ -4403,6 +4436,55 @@ public final class MelodixNativeUi {
                         }
                         header.addView(acts, new LinearLayout.LayoutParams(-2, -2));
                     }
+                    if (artistPage && !provisional) {
+                        final String href0 = detailHref;
+                        LinearLayout ar = new LinearLayout(activity);
+                        ar.setPadding(0, dp(8), 0, 0);
+                        if (o.has("follow")) {
+                            final boolean fol = o.optBoolean("follow");
+                            TextView fb = text(fol ? "Abonn\u00e9" : "Suivre", 13, fol ? TEXT : 0xff000000, true);
+                            fb.setGravity(Gravity.CENTER);
+                            fb.setPadding(dp(16), 0, dp(16), 0);
+                            fb.setBackground(round(fol ? CHIP : GREEN, 16));
+                            fb.setContentDescription(fol ? "Abonn\u00e9" : "Suivre");
+                            fb.setClickable(true);
+                            final String before = artistKey(o, true);
+                            fb.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
+                                buzz(v);
+                                artistAct(href0, "f", "", true, before, "Connexion Spotify requise");
+                            } });
+                            pressFx(fb);
+                            LinearLayout.LayoutParams fl = new LinearLayout.LayoutParams(-2, dp(32));
+                            fl.rightMargin = dp(8);
+                            ar.addView(fb, fl);
+                        }
+                        JSONArray chips = o.optJSONArray("chips");
+                        for (int ci = 0; chips != null && ci < chips.length(); ci++) {
+                            final String cl = chips.optJSONObject(ci).optString("t");
+                            boolean on = chips.optJSONObject(ci).optBoolean("on");
+                            TextView cv = text(cl, 13, on ? 0xff000000 : TEXT, false);
+                            cv.setGravity(Gravity.CENTER);
+                            cv.setPadding(dp(14), 0, dp(14), 0);
+                            cv.setBackground(round(on ? GREEN : CHIP, 16));
+                            cv.setContentDescription(cl);
+                            cv.setClickable(true);
+                            final String before = artistKey(o, false);
+                            cv.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
+                                buzz(v);
+                                artistAct(href0, "c", cl, false, before, "Cette liste n\u2019a pas chang\u00e9");
+                            } });
+                            pressFx(cv);
+                            LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(-2, dp(32));
+                            cp.rightMargin = dp(8);
+                            ar.addView(cv, cp);
+                        }
+                        if (ar.getChildCount() > 0) {
+                            android.widget.HorizontalScrollView hs = new android.widget.HorizontalScrollView(activity);
+                            hs.setHorizontalScrollBarEnabled(false);
+                            hs.addView(ar);
+                            header.addView(hs, new LinearLayout.LayoutParams(-1, -2));
+                        }
+                    }
                     // Search inside this page's tracks (already loaded: nothing is fetched).
                     if (a.length() >= 8) {
                         final String[] curQ = { "" };
@@ -4505,10 +4587,14 @@ public final class MelodixNativeUi {
             + "it.push({h:h,t:L[0]||T(a.textContent||''),s:L[1]||'',i:img?img.src:'',round:/^\\/artist\\//.test(h)});});if(t&&it.length)sh.push({t:t,items:it});});"
             + "if(!sh.length)pending=true;"
             + "var fo=null;[].slice.call(document.querySelectorAll('main button')).forEach(function(b){var x=T(b.textContent||'');if(fo!==null)return;if(/^(suivre|follow)$/i.test(x))fo=false;else if(/^(abonn\\u00e9.{0,4}|following)$/i.test(x))fo=true;});"
+            + "var ch=[];[].slice.call(document.querySelectorAll('main button,main [role=button],main [role=checkbox],main [role=radio]')).forEach(function(b){var x=T(b.textContent||'');if(/^(albums?|singles?\\s+(et|and)\\s+eps?|singles?|compilations?)$/i.test(x)&&!ch.some(function(c){return c.t===x}))ch.push({t:x,on:b.getAttribute('aria-pressed')==='true'||b.getAttribute('aria-checked')==='true'||b.getAttribute('aria-selected')==='true'});});"
             + "var h1=document.querySelector('main h1'),hi=null,cdn=/scdn\\.co\\/image\\//;document.querySelectorAll('main img[src^=\"https://\"]').forEach(function(im){var u=im.currentSrc||im.src||'';if(!hi&&cdn.test(u))hi=im;});"
             + "var md=document.querySelector('meta[property=\"og:description\"]'),oi=document.querySelector('meta[property=\"og:image\"]');"
             + "var o={path:p,desc:md?(md.getAttribute('content')||''):'',ogimg:oi?(oi.getAttribute('content')||''):'',name:h1?T(h1.textContent||''):'',image:hi?(hi.currentSrc||hi.src):'',items:out,shelves:sh,pending:pending};"
-            + "if(fo!==null)o.follow=fo;return JSON.stringify(o);})()";
+            + "if(ch.length)o.chips=ch;if(fo!==null)o.follow=fo;return JSON.stringify(o);})()";
+
+    /** Clicks the artist page's own follow button (kind f) or a discography chip (kind c, by its label), as the engine's own controls are. */
+    private static final String ARTIST_CLICK_JS = "(function(k,l){var b=null;[].slice.call(document.querySelectorAll('main button,main [role=button],main [role=checkbox],main [role=radio]')).forEach(function(x){var t=(x.textContent||'').trim();if(!b&&(k==='f'?/^(suivre|follow|abonn\\u00e9.{0,4}|following)$/i.test(t):t===l))b=x;});if(!b)return 'no';b.click();return 'ok';})";
 
     // Playlists, albums and artists listed on Spotify's library page (link, title, subtitle, cover); nothing invented.
     // Signed in, Spotify lists the library in "Your Library" rows (aria-labelledby="listrow-title-spotify:playlist:ID"),
