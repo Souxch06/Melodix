@@ -268,6 +268,10 @@ public final class FilterTest {
         check(Math.abs(worstOld - 0.75f) < 0.01f, "coverage: the old cross-fade dips to 75 % in the middle (the blink)");
         check(worstNew > 0.999f, "coverage: with the root opaque under the leaving page the screen is always fully covered");
         check(MelodixNativeUi.coverage(0.55f) < 1f && MelodixNativeUi.coverage(1.4f, -2f) == 1f, "coverage: alphas are clamped to 0..1");
+        // detail hero sizing
+        check(MelodixNativeUi.Hero.cover(360) == 214 && MelodixNativeUi.Hero.cover(390) == 232, "hero: cover is 60 % of the width (232 dp on 390)");
+        check(MelodixNativeUi.Hero.cover(200) == 200 && MelodixNativeUi.Hero.cover(900) == 280, "hero: cover clamped to 200..280 dp");
+        check(MelodixNativeUi.Hero.AVATAR == 120 && MelodixNativeUi.Hero.PLAY == 56 && MelodixNativeUi.Hero.TARGET >= 48, "hero: avatar 120, play 56, targets >= 48 dp");
         System.exit(failures == 0 ? 0 : 1);
     }
 }

@@ -164,6 +164,13 @@ public final class MelodixNativeUi {
 
     /** The rows' staggered fade-in is played once per new content, never again for the same content re-rendered (a batch of titles
      *  arriving, a sort, a return from the cache): replaying it made the first ten rows vanish and reappear on every render. */
+    /** Detail-page hero sizes in dp. */
+    static final class Hero {
+        /** Album/playlist cover: 60 % of the width, clamped 200..280 (232 on a 360 dp phone is ~ 60 %). */
+        static int cover(int widthDp) { return Math.max(200, Math.min(280, widthDp * 232 / 390)); }
+        static final int AVATAR = 120, PLAY = 56, GLYPH = 32, TARGET = 48;
+    }
+
     static final class Stagger {
         static boolean animate(java.util.HashMap<Integer, String> last, int boxId, String key) {
             if (key.equals(last.get(boxId))) return false;
@@ -4621,19 +4628,20 @@ public final class MelodixNativeUi {
                     String head = artistPage ? artistImage(o, hints.get(detailHref)) : o.optString("image", ""); // never an album cover as an artist's picture
                     android.util.Log.i("MelodixNativeUi", "detail hero href=" + detailHref + " image=" + head);
                     if (artistPage && head.isEmpty() && !o.optString("name", "").isEmpty()) { // no picture on the page: the initial on a round tile, like the search rows
-                        TextView tile = text(o.optString("name").substring(0, 1).toUpperCase(), 72, TEXT, true);
+                        TextView tile = text(o.optString("name").substring(0, 1).toUpperCase(), 48, TEXT, true);
                         tile.setGravity(Gravity.CENTER);
                         tile.setBackground(round(SURFACE, 200));
-                        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(dp(200), dp(200));
+                        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(dp(Hero.AVATAR), dp(Hero.AVATAR));
                         tp.gravity = Gravity.CENTER_HORIZONTAL; tp.topMargin = dp(8); tp.bottomMargin = dp(20);
                         header.addView(tile, tp);
                     }
                     if (!head.isEmpty()) {
                         ImageView hero = new ImageView(activity);
+                        final int heroDp = artistPage ? Hero.AVATAR : Hero.cover((int) (activity.getResources().getDisplayMetrics().widthPixels / activity.getResources().getDisplayMetrics().density));
                         hero.setScaleType(ImageView.ScaleType.CENTER_CROP);
                         hero.setElevation(dp(12));
-                        if (artistPage) clip(hero, 200); // a round picture, as Spotify draws artists
-                        load(hero, head, 240, new ValueCallback<Bitmap>() {
+                        if (artistPage) clip(hero, Hero.AVATAR); // a round picture, as Spotify draws artists
+                        load(hero, head, 320, new ValueCallback<Bitmap>() {
                             @Override public void onReceiveValue(Bitmap b) {
                                 if (!detailOpen) return;
                                 int c = Bitmap.createScaledBitmap(b, 1, 1, true).getPixel(0, 0); // average colour of the cover
@@ -4641,8 +4649,8 @@ public final class MelodixNativeUi {
                                 libraryPane.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[] { dark, BG, BG }));
                             }
                         }, false, o.optString("name"));
-                        LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(dp(artistPage ? 200 : 240), dp(artistPage ? 200 : 240));
-                        hp.gravity = Gravity.CENTER_HORIZONTAL; hp.topMargin = dp(8); hp.bottomMargin = dp(20);
+                        LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(dp(heroDp), dp(heroDp));
+                        hp.gravity = Gravity.CENTER_HORIZONTAL; hp.topMargin = dp(4); hp.bottomMargin = dp(24);
                         header.addView(hero, hp);
                     }
                     String name = o.optString("name", "");
@@ -4674,7 +4682,7 @@ public final class MelodixNativeUi {
                     String desc = provisional ? o.optString("sub", "").trim() : o.optString("desc", "").trim();
                     // Only when it names this very page: the meta tag of a page left behind must never describe the new one.
                     if (!desc.isEmpty() && !name.isEmpty() && norm(desc).contains(norm(name))) {
-                        TextView dt = text(desc, 13, SUBDUED, false);
+                        TextView dt = text(desc, 14, SUBDUED, false);
                         dt.setSingleLine(false);
                         dt.setMaxLines(3);
                         dt.setEllipsize(TextUtils.TruncateAt.END);
@@ -4688,13 +4696,16 @@ public final class MelodixNativeUi {
                     String countText = provisional ? (kindLabel.isEmpty() ? "Chargement\u2026" : kindLabel + " \u00b7 chargement\u2026")
                             : (kindLabel.isEmpty() ? "" : kindLabel + " \u00b7 ") + a.length() + (a.length() > 1 ? " titres" : " titre");
                     if (artistPage && o.has("follow")) countText += o.optBoolean("follow") ? " \u00b7 Abonn\u00e9" : " \u00b7 Non suivi"; // only when the page shows its follow button
-                    bar.addView(text(countText, 13, SUBDUED, false), new LinearLayout.LayoutParams(0, -2, 1f));
+                    TextView metaT = text(countText, 14, SUBDUED, false);
+                    metaT.setPadding(0, dp(4), 0, 0);
+                    header.addView(metaT);
                     ToolIcon pageDots = provisional ? null : dotsButton(name, kindLabel, head, hk);
                     if (pageDots != null) {
-                        LinearLayout.LayoutParams dl = new LinearLayout.LayoutParams(dp(48), dp(48));
-                        dl.rightMargin = dp(8);
+                        LinearLayout.LayoutParams dl = new LinearLayout.LayoutParams(dp(Hero.TARGET), dp(Hero.TARGET));
+                        dl.leftMargin = dp(-12); // the glyph, not its touch target, sits on the page margin
                         bar.addView(pageDots, dl);
                     }
+                    bar.addView(new View(activity), new LinearLayout.LayoutParams(0, 1, 1f));
                     // Play the open playlist or album with Spotify's own play button in the hidden page (real playback, same engine).
                     PlayIcon play = new PlayIcon(activity);
                     play.setIconColor(0xff000000);
@@ -4707,7 +4718,7 @@ public final class MelodixNativeUi {
                         js("(function(){var b=document.querySelector('[data-testid=play-button]');if(b){b.click();return 'ok';}return 'no-play-button';})()", null);
                     } });
                     pressFx(play);
-                    bar.addView(play, new LinearLayout.LayoutParams(dp(56), dp(56)));
+                    bar.addView(play, new LinearLayout.LayoutParams(dp(Hero.PLAY), dp(Hero.PLAY)));
                     LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(-1, -2);
                     bl.topMargin = dp(8); bl.bottomMargin = dp(12);
                     header.addView(bar, bl);
