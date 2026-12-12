@@ -257,6 +257,17 @@ public final class FilterTest {
         check(MelodixNativeUi.Stagger.animate(sl, 1, "lib-root|A"), "stagger: new content animates");
         check(!MelodixNativeUi.Stagger.animate(sl, 1, "lib-root|A") && !MelodixNativeUi.Stagger.animate(sl, 1, "lib-root|A"), "stagger: the same content re-rendered does not replay (no blink while rows arrive)");
         check(MelodixNativeUi.Stagger.animate(sl, 1, "/album/x|B") && MelodixNativeUi.Stagger.animate(sl, 2, "lib-root|A"), "stagger: another page, or another list, animates once");
+        // coverage of stacked panes: the measure behind the on-device transition test
+        check(Math.abs(MelodixNativeUi.coverage(1f) - 1f) < 1e-6 && MelodixNativeUi.coverage(0f, 0f, 0f) == 0f, "coverage: an opaque pane covers everything, nothing visible covers nothing");
+        float worstOld = 1f, worstNew = 1f;
+        for (int i = 0; i <= 20; i++) {
+            float t = i / 20f;
+            worstOld = Math.min(worstOld, MelodixNativeUi.coverage(1f - t, t));   // old Back: the page fades out while the root fades in from transparent
+            worstNew = Math.min(worstNew, MelodixNativeUi.coverage(1f, 1f - t));  // new Back: the root stays opaque under the page that peels away
+        }
+        check(Math.abs(worstOld - 0.75f) < 0.01f, "coverage: the old cross-fade dips to 75 % in the middle (the blink)");
+        check(worstNew > 0.999f, "coverage: with the root opaque under the leaving page the screen is always fully covered");
+        check(MelodixNativeUi.coverage(0.55f) < 1f && MelodixNativeUi.coverage(1.4f, -2f) == 1f, "coverage: alphas are clamped to 0..1");
         System.exit(failures == 0 ? 0 : 1);
     }
 }

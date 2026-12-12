@@ -171,6 +171,13 @@ public final class MelodixNativeUi {
             return true;
         }
     }
+    /** How much of the screen the stacked panes cover: 1 - the product of what each lets through. 1.0 = nothing of the background shows;
+     *  a cross-fade of two panes in opposite directions dips to 0.75 in the middle, which is the blink seen on Back. */
+    static float coverage(float... alphas) {
+        float through = 1f;
+        for (float a : alphas) through *= 1f - Math.max(0f, Math.min(1f, a));
+        return 1f - through;
+    }
     private final java.util.HashMap<Integer, String> staggerLast = new java.util.HashMap<Integer, String>();
     private boolean suppressStagger; // set on a Back / swap: the page is shown again, not newly opened
     private boolean tabRestore;      // openDetail called by selectTab to put a tab's last page back: it is shown again, not newly opened
@@ -1548,12 +1555,59 @@ public final class MelodixNativeUi {
 
     private void diagRetry(String screen) {
         if (screen.equals("Accueil")) { navigate("/"); toast("Accueil relancé"); return; }
+        if (screen.equals("Transitions")) { showSettings(false); transitionSelfTest(); return; }
         showSettings(false);
         if (screen.equals("Bibliothèque") || screen.equals("Titres likés")) { loadLibrary(true); return; }
         if (screen.equals("Recherche")) { if (lastQuery != null && !lastQuery.isEmpty()) runSearch(lastQuery); else toast("Aucune recherche à relancer"); return; }
         String href = screen.equals("File d’attente") ? "/queue" : diagHrefs.get(screen);
         if (href == null) toast("Aucune page ouverte à relancer");
         else openDetail(href);
+    }
+
+    /** Real screen-transition test, no Spotify needed: plays the REAL openDetail / handleBack on the REAL panes (root → page → another page
+     *  → back → back to the root) and, on every frame, measures how much of the screen the panes cover (coverage()). A dip below 100 % is
+     *  a moment where the background shows through: the blink. The page opened is a placeholder address of Spotify's own site; nothing is
+     *  simulated, and the engine, the session and the audio are not touched (the hidden page is sent back to the home at the end). */
+    private boolean transitionTestRunning;
+    private void transitionSelfTest() {
+        if (dead() || transitionTestRunning) return;
+        if (!animations) { diag("Transitions", "vide", 0, "écrans natifs réels", "", "animations désactivées dans les réglages : rien à mesurer", ""); return; }
+        transitionTestRunning = true;
+        final JSONObject albumRec = diagRecords.get("Album"); final String albumHref = diagHrefs.get("Album");
+        showSettings(false);
+        selectTab(TAB_HOME);
+        final long start = android.os.SystemClock.uptimeMillis();
+        final float[] min = { 1f };
+        final int[] frames = { 0 };
+        final String[] phase = { "racine" }, worst = { "" };
+        final android.view.Choreographer.FrameCallback cb = new android.view.Choreographer.FrameCallback() {
+            @Override public void doFrame(long nanos) {
+                View[] ps = { pageArea, searchPane, libraryPane };
+                float[] a = new float[ps.length];
+                for (int i = 0; i < ps.length; i++) a[i] = ps[i].getVisibility() == View.VISIBLE ? ps[i].getAlpha() : 0f;
+                float c = coverage(a);
+                frames[0]++;
+                if (c < min[0]) { min[0] = c; worst[0] = phase[0]; }
+                if (android.os.SystemClock.uptimeMillis() - start < 2700) android.view.Choreographer.getInstance().postFrameCallback(this);
+            }
+        };
+        android.view.Choreographer.getInstance().postFrameCallback(cb);
+        main.postDelayed(new Runnable() { @Override public void run() { phase[0] = "ouverture depuis la racine"; openDetail("/album/melodix-transition-test-1"); } }, 300);
+        main.postDelayed(new Runnable() { @Override public void run() { phase[0] = "page vers page"; openDetail("/album/melodix-transition-test-2"); } }, 900);
+        main.postDelayed(new Runnable() { @Override public void run() { phase[0] = "retour à la page précédente"; handleBack(); } }, 1400);
+        main.postDelayed(new Runnable() { @Override public void run() { phase[0] = "retour à la racine"; handleBack(); } }, 1900);
+        main.postDelayed(new Runnable() { @Override public void run() {
+            transitionTestRunning = false;
+            navigate("/"); // the hidden page goes back to the home it was on
+            if (albumRec != null) diagRecords.put("Album", albumRec); else diagRecords.remove("Album");
+            if (albumHref != null) diagHrefs.put("Album", albumHref); else diagHrefs.remove("Album");
+            int pct = Math.round(min[0] * 100f);
+            String verdict = pct >= 99 ? "aucun creux : l'écran reste entièrement recouvert à chaque image"
+                    : "creux de recouvrement à " + pct + " % pendant « " + worst[0] + " » : le fond apparaît";
+            android.util.Log.i("MelodixNativeUi", "transition-selftest frames=" + frames[0] + " min=" + pct + " phase=" + worst[0]);
+            diag("Transitions", pct >= 99 ? "ok" : "erreur", frames[0], "écrans natifs réels (openDetail / handleBack)", pct >= 99 ? "" : verdict, verdict + " · " + frames[0] + " images mesurées", "");
+            toast("Transitions : " + (pct >= 99 ? "aucun creux" : "creux à " + pct + " %"));
+        } }, 2800);
     }
 
     private void settingsAbout(LinearLayout p) {
@@ -4408,7 +4462,7 @@ public final class MelodixNativeUi {
         });
     }
     // ---------------------------------------------------------------- Diagnostic (temporary, read-only): what each screen really received, from where, how long, and why it may be empty.
-    static final String[] DIAG_SCREENS = { "Accueil", "Recherche", "Bibliothèque", "Titres likés", "Playlist", "Album", "Artiste", "File d’attente" };
+    static final String[] DIAG_SCREENS = { "Accueil", "Recherche", "Bibliothèque", "Titres likés", "Playlist", "Album", "Artiste", "File d’attente", "Transitions" };
     private final java.util.HashMap<String, JSONObject> diagRecords = new java.util.HashMap<String, JSONObject>();
     private final java.util.HashMap<String, Long> diagStarts = new java.util.HashMap<String, Long>();
     private final java.util.HashMap<String, String> diagHrefs = new java.util.HashMap<String, String>();
