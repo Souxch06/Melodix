@@ -246,6 +246,47 @@ public final class MelodixNativeUi {
     }
     private static String histKey(JSONObject o) { return o.optString("h").isEmpty() ? "t:" + o.optString("t") + "|" + o.optString("s") : o.optString("h"); }
 
+    /** Storage logic of the played-tracks log: one JSON object per track (t title, s artist, i cover, th track, al album, ar artist, cx context page, ts time). */
+    static final class PlayLog {
+        // shortcut: the cap only bounds memory/prefs size (SharedPreferences string), not a product limit; raise it if a longer history is wanted.
+        static final int CAP = 100;
+        static JSONObject entry(String title, String artist, String cover, String track, String album, String artistHref, String ctx, long ts) throws org.json.JSONException {
+            JSONObject o = new JSONObject().put("t", title).put("s", artist).put("i", cover).put("ts", ts);
+            if (track != null && !track.isEmpty()) o.put("th", track);
+            if (album != null && !album.isEmpty()) o.put("al", album);
+            if (artistHref != null && !artistHref.isEmpty()) o.put("ar", artistHref);
+            if (ctx != null && !ctx.isEmpty()) o.put("cx", ctx);
+            return o;
+        }
+        private static boolean same(JSONObject a, JSONObject b) {
+            String x = a.optString("th"), y = b.optString("th");
+            if (!x.isEmpty() && !y.isEmpty()) return x.equals(y);
+            return a.optString("t").equals(b.optString("t")) && a.optString("s").equals(b.optString("s"));
+        }
+        /** The entry first, older copies of the same track dropped (their links kept when the new one has none), cut to CAP. */
+        static JSONArray append(JSONArray log, JSONObject e) throws org.json.JSONException {
+            JSONArray out = new JSONArray();
+            if (e == null || e.optString("t").isEmpty()) return log == null ? out : log;
+            out.put(e);
+            for (int i = 0; log != null && i < log.length() && out.length() < CAP; i++) {
+                JSONObject r = log.optJSONObject(i);
+                if (r == null) continue;
+                if (!same(r, e)) { out.put(r); continue; }
+                for (String k : new String[] { "th", "al", "ar", "cx" }) if (e.optString(k).isEmpty() && !r.optString(k).isEmpty()) e.put(k, r.optString(k));
+            }
+            return out;
+        }
+        static String serialize(JSONArray log) { return log == null ? "[]" : log.toString(); }
+        static JSONArray parse(String s) { try { return s == null ? new JSONArray() : new JSONArray(s); } catch (Exception e) { return new JSONArray(); } }
+        /** The page a history tap opens: album, else artist, else the track page; empty when the entry holds no real link. */
+        static String openHref(JSONObject o) {
+            for (String k : new String[] { "al", "ar", "th" }) if (!o.optString(k).isEmpty()) return o.optString(k);
+            return "";
+        }
+        /** Whether "Reprendre" has something real to reopen. */
+        static boolean resumable(JSONObject o) { return o != null && (!o.optString("th").isEmpty() || !o.optString("cx").isEmpty() || !o.optString("al").isEmpty()); }
+    }
+
     /** The Spotify URI of an item from its page path ("/album/ID" gives "spotify:album:ID"); empty when the path is not an item page. */
     static String uriOf(String href) {
         if (href == null) return "";
@@ -876,10 +917,12 @@ public final class MelodixNativeUi {
     private int curRepeat;
     private long holdPlay, holdShuffle, holdRepeat, holdFav;
     private void recordPlayed(String title, String artist, String cover) {
-        String k = title + "|" + artist;
+        String k = title + "|" + artist + "|" + curTrackHref + "|" + curAlbumHref; // links often arrive a tick after the title: the entry is then completed
         if (k.equals(lastPlayedKey)) return;
         lastPlayedKey = k;
-        try { record("played", new JSONObject().put("t", title).put("s", artist).put("i", cover)); } catch (Exception ignored) { }
+        // the page open while the track starts is its context only when it is a playlist or album page
+        String ctx = detailHref.startsWith("/playlist/") || detailHref.startsWith("/album/") ? detailHref : curAlbumHref;
+        try { saveCache("played", PlayLog.serialize(PlayLog.append(history("played"), PlayLog.entry(title, artist, cover, curTrackHref, curAlbumHref, curArtistHref, ctx, System.currentTimeMillis())))); } catch (Exception ignored) { }
     }
     /** Opens the native search on a title and artist: the real way to reach a song played before (no link is read for it). */
     private void searchFor(String q) {
@@ -957,7 +1000,7 @@ public final class MelodixNativeUi {
             JSONObject o = pl.optJSONObject(i);
             String a = o == null ? "" : o.optString("s").split(",")[0].trim();
             if (a.isEmpty() || !seen.add(norm(a))) continue;
-            try { out.put(new JSONObject().put("t", a).put("s", "Artiste").put("i", o.optString("i")).put("round", true)); } catch (Exception ignored) { }
+            try { out.put(new JSONObject().put("t", a).put("s", "Artiste").put("i", o.optString("i")).put("round", true).put("h", o.optString("ar"))); } catch (Exception ignored) { }
         }
         return out;
     }
@@ -4243,7 +4286,7 @@ public final class MelodixNativeUi {
         java.util.LinkedHashMap<String, View> parts = new java.util.LinkedHashMap<String, View>();
         if (homeFilter.isEmpty()) {
             JSONArray pl = playedHistory();
-            if (pl.length() > 0 && !homeHidden("resume")) parts.put("resume", resumeCard(pl.optJSONObject(0)));
+            if (pl.length() > 0 && PlayLog.resumable(pl.optJSONObject(0)) && !homeHidden("resume")) parts.put("resume", resumeCard(pl.optJSONObject(0)));
             if (pl.length() > 1 && !homeHidden("recent")) parts.put("recent", historyShelf("Écoutés récemment", pl, 1));
             if (viewedHistory().length() > 0 && !homeHidden("viewed")) parts.put("viewed", historyShelf("Consultés récemment", viewedHistory(), 0));
             JSONArray pa = playedArtists();
@@ -4284,7 +4327,10 @@ public final class MelodixNativeUi {
         row.setContentDescription("Reprendre la lecture " + it.optString("t"));
         row.setClickable(true);
         row.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
-            buzz(v); searchFor((it.optString("t") + " " + it.optString("s")).trim());
+            buzz(v);
+            String th = it.optString("th"), cx = it.optString("cx").isEmpty() ? it.optString("al") : it.optString("cx");
+            if (!cx.isEmpty()) { playAfterRenderHref = th.isEmpty() ? null : th; openDetail(cx); } // the saved page plays the track once it is read
+            else playTrack(th, false);
         } });
         pressFx(row);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(64));
@@ -4295,12 +4341,16 @@ public final class MelodixNativeUi {
         return w;
     }
 
-    /** A shelf built from a saved history (songs played or pages viewed); items with a link open natively, the others search. */
+    /** A shelf built from a saved history (songs played or pages viewed); played entries open their real album/artist/track page, never a search. */
     private View historyShelf(String title, JSONArray hist, int from) {
         JSONArray items = new JSONArray();
         for (int i = from; i < hist.length() && items.length() < 12; i++) {
             JSONObject o = hist.optJSONObject(i);
-            if (o != null) items.put(o);
+            if (o == null) continue;
+            try {
+                String h = o.optString("h").isEmpty() ? PlayLog.openHref(o) : o.optString("h");
+                items.put(h.isEmpty() ? o : new JSONObject(o.toString()).put("h", h));
+            } catch (Exception e) { items.put(o); }
         }
         try {
             return shelf(new JSONObject().put("t", title).put("items", items));

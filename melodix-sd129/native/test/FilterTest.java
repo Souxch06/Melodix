@@ -171,6 +171,20 @@ public final class FilterTest {
         check(ns.size("library") == MelodixNativeUi.NavStack.CAP && ("/playlist/" + (MelodixNativeUi.NavStack.CAP + 4)).equals(ns.top("library")), "nav: beyond the cap the oldest pages go, the newest stays on top");
         for (int i = 1; i < MelodixNativeUi.NavStack.CAP; i++) ns.pop("library");
         check("/playlist/5".equals(ns.top("library")), "nav: the cap drops exactly the oldest pages");
+        // played-tracks log
+        try {
+            org.json.JSONArray lg = new org.json.JSONArray();
+            lg = MelodixNativeUi.PlayLog.append(lg, MelodixNativeUi.PlayLog.entry("A", "X", "c", "/track/1", "/album/1", "/artist/1", "/playlist/1", 1L));
+            lg = MelodixNativeUi.PlayLog.append(lg, MelodixNativeUi.PlayLog.entry("B", "Y", "", "", "", "", "", 2L));
+            check(lg.length() == 2 && "B".equals(lg.optJSONObject(0).optString("t")), "playlog: newest first");
+            lg = MelodixNativeUi.PlayLog.append(lg, MelodixNativeUi.PlayLog.entry("A", "X", "c", "/track/1", "", "", "", 3L));
+            check(lg.length() == 2 && "A".equals(lg.optJSONObject(0).optString("t")) && "/album/1".equals(lg.optJSONObject(0).optString("al")) && "/playlist/1".equals(lg.optJSONObject(0).optString("cx")), "playlog: replayed track moves first once and keeps its saved links");
+            check(MelodixNativeUi.PlayLog.parse(MelodixNativeUi.PlayLog.serialize(lg)).length() == 2 && MelodixNativeUi.PlayLog.parse("{bad").length() == 0 && MelodixNativeUi.PlayLog.parse(null).length() == 0, "playlog: serialize/parse round trip, corrupt data gives empty");
+            check("/album/1".equals(MelodixNativeUi.PlayLog.openHref(lg.optJSONObject(0))) && MelodixNativeUi.PlayLog.openHref(lg.optJSONObject(1)).isEmpty(), "playlog: a tap opens the album, nothing without a link");
+            check(MelodixNativeUi.PlayLog.resumable(lg.optJSONObject(0)) && !MelodixNativeUi.PlayLog.resumable(lg.optJSONObject(1)) && !MelodixNativeUi.PlayLog.resumable(null), "playlog: resume only with a real link");
+            for (int i = 0; i < MelodixNativeUi.PlayLog.CAP + 5; i++) lg = MelodixNativeUi.PlayLog.append(lg, MelodixNativeUi.PlayLog.entry("T" + i, "Z", "", "/track/t" + i, "", "", "", i));
+            check(lg.length() == MelodixNativeUi.PlayLog.CAP && "T104".equals(lg.optJSONObject(0).optString("t")), "playlog: capped, newest kept");
+        } catch (Exception e) { check(false, "playlog threw " + e); }
         System.exit(failures == 0 ? 0 : 1);
     }
 }
