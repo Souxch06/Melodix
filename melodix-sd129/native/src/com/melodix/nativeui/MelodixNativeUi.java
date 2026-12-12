@@ -2134,6 +2134,9 @@ public final class MelodixNativeUi {
                 else openDetail(href);
             } });
             attachMenu(row, r.optString("t"), r.optString("s"), r.optString("i"), href);
+            // Album and playlist tracks only (numbered): the text column has weight 1, so it ellipsizes before the button.
+            ToolIcon dots = numbered ? dotsButton(r.optString("t"), r.optString("s"), r.optString("i"), href) : null;
+            if (dots != null) row.addView(dots, new LinearLayout.LayoutParams(dp(48), dp(48)));
             pressFx(row);
             box.addView(row, new LinearLayout.LayoutParams(-1, -2));
             stagger(row, i);
@@ -2366,6 +2369,19 @@ public final class MelodixNativeUi {
             showSheet(title, sub, cover, href);
             return true;
         } });
+    }
+
+    /** Spotify's visible ⋯ button: the same sheet as the long press, for the same items (null when the item has none). */
+    private ToolIcon dotsButton(final String title, final String sub, final String cover, final String href) {
+        if (shareLink(href).isEmpty()) return null;
+        ToolIcon d = new ToolIcon(activity, "dots");
+        d.setTint(SUBDUED);
+        d.setContentDescription("Plus d’options pour " + title);
+        d.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
+            buzz(v);
+            showSheet(title, sub, cover, href);
+        } });
+        return d;
     }
 
     // ---------------------------------------------------------------- Library management, only through what the page really exposes
@@ -3208,6 +3224,12 @@ public final class MelodixNativeUi {
                     String countText = provisional ? (kindLabel.isEmpty() ? "Chargement\u2026" : kindLabel + " \u00b7 chargement\u2026")
                             : (kindLabel.isEmpty() ? "" : kindLabel + " \u00b7 ") + a.length() + (a.length() > 1 ? " titres" : " titre");
                     bar.addView(text(countText, 13, SUBDUED, false), new LinearLayout.LayoutParams(0, -2, 1f));
+                    ToolIcon pageDots = provisional ? null : dotsButton(name, kindLabel, head, hk);
+                    if (pageDots != null) {
+                        LinearLayout.LayoutParams dl = new LinearLayout.LayoutParams(dp(48), dp(48));
+                        dl.rightMargin = dp(8);
+                        bar.addView(pageDots, dl);
+                    }
                     // Play the open playlist or album with Spotify's own play button in the hidden page (real playback, same engine).
                     PlayIcon play = new PlayIcon(activity);
                     play.setIconColor(0xff000000);
@@ -4078,6 +4100,10 @@ public final class MelodixNativeUi {
                 Paint.Style old = p.getStyle(); p.setStyle(Paint.Style.FILL); c.drawPath(tri, p); p.setStyle(old);
             } else if ("list".equals(kind)) {
                 for (int i = -1; i <= 1; i++) c.drawLine(cx - s * 0.6f, cy + i * s * 0.45f, cx + s * 0.6f, cy + i * s * 0.45f, p);
+            } else if ("dots".equals(kind)) { // ⋯: three filled dots, about 20 dp wide in a 48 dp view
+                Paint.Style old = p.getStyle(); p.setStyle(Paint.Style.FILL);
+                for (int i = -1; i <= 1; i++) c.drawCircle(cx + i * s * 0.36f, cy, s * 0.085f, p);
+                p.setStyle(old);
             } else if ("back".equals(kind)) {
                 c.drawLine(cx - s * 0.55f, cy, cx + s * 0.55f, cy, p);
                 c.drawLine(cx - s * 0.55f, cy, cx - s * 0.1f, cy - s * 0.45f, p);
