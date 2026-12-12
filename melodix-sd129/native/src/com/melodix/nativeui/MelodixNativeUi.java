@@ -2098,7 +2098,7 @@ public final class MelodixNativeUi {
     private static String fingerprint(JSONObject o) {
         JSONArray a = o == null ? null : o.optJSONArray("items");
         StringBuilder b = new StringBuilder();
-        for (int i = 0; a != null && i < a.length() && i < 6; i++) { JSONObject r = a.optJSONObject(i); if (r != null) b.append(r.optString("h")).append('|'); }
+        for (int i = 0; a != null && i < a.length() && i < 6; i++) { JSONObject r = a.optJSONObject(i); if (r != null) b.append(r.optString("h").isEmpty() ? r.optString("t") : r.optString("h")).append('|'); } // linkless rows: their title
         return b.toString();
     }
 
@@ -2510,8 +2510,10 @@ public final class MelodixNativeUi {
             row.setClickable(true);
             final boolean playsHere = numbered && detailOpen;
             final String rowTitle = r.optString("t"), rowArtist = r.optString("s");
+            final int rowIndex = r.optInt("r", 0); // aria-rowindex of a row read by TRACK_SCROLL_JS
             row.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
-                if (href.startsWith("/track/")) playTrack(href, playsHere);
+                if (playsHere && rowIndex > 1 && !rowTitle.isEmpty()) playRowAt(rowIndex, rowTitle, rowArtist, href, 0);
+                else if (href.startsWith("/track/")) playTrack(href, playsHere);
                 else if (href.isEmpty() && !rowTitle.isEmpty()) playRowByTitle(rowTitle, rowArtist);
                 else openDetail(href);
             } });
@@ -2996,7 +2998,7 @@ public final class MelodixNativeUi {
             + "rows=TR();"
             + "for(var i=0;i<rows.length;i++){var L=(rows[i].innerText||'').split('\\n').map(function(x){return x.trim()}).filter(function(x){return x&&x!=='E'&&!/^\\d+$/.test(x)&&!/^\\d+:\\d\\d$/.test(x)});"
             + "if(!L.length)continue;var t=L[0],u=L[1]||'';var D=(rows[i].innerText||'').split('\\n').map(function(x){return x.trim()}).filter(function(x){return /^\\d+:\\d\\d$/.test(x)})[0]||'';var ri=rows[i].getAttribute('aria-rowindex');var key=ri?'r'+ri:t+'|'+u+'|'+D;"
-            + "if(!w.__mlMap[key]){var img=rows[i].querySelector('img');w.__mlMap[key]=1;w.__mlOrder.push({h:'',k:w.__mlOrder.length,t:t,s:u,i:img?img.src:'',r:+ri||0});}}"
+            + "if(!w.__mlMap[key]){var img=rows[i].querySelector('img'),lk=rows[i].querySelector('a[href^=\"/track/\"]');w.__mlMap[key]=1;w.__mlOrder.push({h:lk?lk.getAttribute('href').split('?')[0]:'',k:w.__mlOrder.length,r:ri?+ri:0,t:t,s:u,i:img?img.src:''});}}"
             + "var before=sc.scrollTop;sc.scrollTop=before+Math.max(200,Math.floor(sc.clientHeight*0.8));"
             + "var moved=sc.scrollTop>before;var bottom=sc.scrollTop+sc.clientHeight>=sc.scrollHeight-4;"
             + "var tot=0;var hs=document.querySelectorAll('main span,main div,main p');for(var j=0;j<hs.length&&!tot;j++){var e=hs[j],tx=(e.textContent||'').trim();if(tx.length>60||e.closest('[data-testid=tracklist-row]'))continue;"
@@ -3041,6 +3043,25 @@ public final class MelodixNativeUi {
             }
             diag(diagScreenOf(href), "en cours", n, "page Spotify " + href.split("\\?")[0] + " (WebView)", "", "lecture par défilement : " + n + " titres lus, défilement en cours", "");
             main.postDelayed(new Runnable() { @Override public void run() { collectTracks(tok, href, tries + 1, n, nextStill, nextIdle); } }, 400);
+        } });
+    }
+
+    /** Plays the list row with this aria-rowindex and title. A virtualised list keeps only the rows near the screen: when the row is
+     *  not rendered, the list is scrolled towards it (row height from a rendered row) and 'seek' is returned so the call is repeated. */
+    static final String ROW_AT_JS = "(function(ri,t){function TR(){return [].slice.call(document.querySelectorAll('[role=row][aria-rowindex],[data-testid=tracklist-row][aria-rowindex]'));}"
+            + "function LN(r){return (r.innerText||'').split('\\n').map(function(x){return x.trim()}).filter(function(x){return x&&x!=='E'&&!/^\\d+$/.test(x)&&!/^\\d+:\\d\\d$/.test(x)});}"
+            + "var rows=TR();for(var i=0;i<rows.length;i++)if(+rows[i].getAttribute('aria-rowindex')===ri){if(LN(rows[i])[0]!==t)return 'mismatch';rows[i].dispatchEvent(new MouseEvent('dblclick',{bubbles:true,cancelable:true,view:window}));return 'ok';}"
+            + "var ref=rows.filter(function(r){return +r.getAttribute('aria-rowindex')>1})[0];if(!ref)return 'norow';"
+            + "var sc=ref.parentElement;while(sc&&sc!==document.body){if(sc.scrollHeight>sc.clientHeight+20&&/(auto|scroll)/.test(getComputedStyle(sc).overflowY))break;sc=sc.parentElement;}"
+            + "if(!sc||sc===document.body)sc=document.scrollingElement||document.documentElement;"
+            + "var b=sc.scrollTop;sc.scrollTop=b+(ri-(+ref.getAttribute('aria-rowindex')))*Math.max(1,ref.getBoundingClientRect().height);return sc.scrollTop!==b?'seek':'norow';})(__R__,__T__)";
+
+    /** A row read with its aria-rowindex: played in place, scrolling the list to it; else the link or the title, as before. */
+    private void playRowAt(final int ri, final String title, final String artist, final String href, final int n) {
+        js(ROW_AT_JS.replace("__R__", String.valueOf(ri)).replace("__T__", JSONObject.quote(title)), new ValueCallback<String>() { @Override public void onReceiveValue(String v) {
+            if (v != null && v.contains("\"ok\"")) return;
+            if (v != null && v.contains("\"seek\"") && n < 8) { main.postDelayed(new Runnable() { @Override public void run() { playRowAt(ri, title, artist, href, n + 1); } }, 250); return; }
+            if (href.startsWith("/track/")) playTrack(href, true); else playRowByTitle(title, artist);
         } });
     }
 
@@ -3428,7 +3449,7 @@ public final class MelodixNativeUi {
         // The page shown before this one is not this detail: remember its content, and reject it while the URL already changed
         // but the content did not (JS calls run in order: this read happens before the navigation).
         detailStaleReady = false;
-        js(isBrowse(href) ? BROWSE_JS : DETAIL_JS, new ValueCallback<String>() { @Override public void onReceiveValue(String v) {
+        js(detailJs(href), new ValueCallback<String>() { @Override public void onReceiveValue(String v) {
             if (tok != libToken) return;
             detailStaleKey = fingerprint(parse(v));
             detailStaleReady = true;
@@ -3437,14 +3458,26 @@ public final class MelodixNativeUi {
         main.postDelayed(new Runnable() { @Override public void run() { pollDetail(tok, href, 0); } }, 300);
     }
 
+    /** Pages whose whole track list is read by scrolling (TRACK_SCROLL_JS): playlists, albums, the queue, Liked Songs, and any
+     *  linkless list except an artist's (its popular tracks are a fixed short list read by ARTIST_JS). */
+    static boolean fullTrackRead(String href, JSONArray a) {
+        String h = href.split("\\?")[0];
+        if (h.startsWith("/artist/")) return false;
+        return h.startsWith("/playlist/") || h.startsWith("/album/") || h.startsWith("/queue") || h.equals("/collection/tracks")
+                || (a.optJSONObject(0) != null && a.optJSONObject(0).optString("h").isEmpty());
+    }
+
     /** Polls of a detail page: 250 ms each, so 720 is about 3 minutes of waiting for Spotify's own answer. */
     static final int DETAIL_TRIES = 720;
 
     /** A Spotify browse page (a "Parcourir tout" category): shelves of playlists and albums, read by BROWSE_JS. */
     static boolean isBrowse(String href) { return href != null && (href.startsWith("/genre/") || href.startsWith("/section/")); }
 
+    /** The reader of a detail page: browse shelves, an artist's sections, or a playlist/album/liked-songs track list. */
+    static String detailJs(String href) { return isBrowse(href) ? BROWSE_JS : href != null && href.startsWith("/artist/") ? ARTIST_JS : DETAIL_JS; }
+
     private void pollDetail(final int tok, final String href, final int n) {
-        js(isBrowse(href) ? BROWSE_JS : DETAIL_JS, new ValueCallback<String>() {
+        js(detailJs(href), new ValueCallback<String>() {
             @Override public void onReceiveValue(String v) {
                 if (tok != libToken) return;
                 JSONObject o = parse(v);
@@ -3461,7 +3494,7 @@ public final class MelodixNativeUi {
                     if (before == null || !before.toString().equals(o.toString())) saveDetails();
                     // Shown from the cache already and unchanged: no second render (no flicker).
                     if (before == null || !before.toString().equals(o.toString()) || libraryRows.getChildCount() == 0) renderDetail(o, a);
-                    if ((href.startsWith("/playlist/") || href.startsWith("/album/") || href.startsWith("/queue")) || (a.optJSONObject(0) != null && a.optJSONObject(0).optString("h").isEmpty()))
+                    if (fullTrackRead(href, a))
                         main.postDelayed(new Runnable() { @Override public void run() { collectTracks(tok, href, 0, -1, 0, 0); } }, 500);
                     if (isBrowse(href)) { final int got = a.length(); final long t0 = android.os.SystemClock.uptimeMillis(); main.postDelayed(new Runnable() { @Override public void run() { collectBrowse(tok, href, got, 0, 0, t0); } }, 400); }
                     setWebPrerender(false); // the rows are shown: the page does not need its layout any more
@@ -3469,6 +3502,8 @@ public final class MelodixNativeUi {
                         playAfterRenderHref = null;
                         js("(function(){var b=document.querySelector('[data-testid=play-button]');if(b){b.click();return 'ok';}return 'no-play-button';})()", null);
                     }
+                    // An artist page still opening "Voir plus" or its sections: read it again for about 10 s.
+                    if (href.startsWith("/artist/") && o.optBoolean("pending") && n < 40) main.postDelayed(new Runnable() { @Override public void run() { pollDetail(tok, href, n + 1); } }, 250);
                     return;
                 }
                 // Spotify can take minutes to render a playlist on a slow network: keep reading (rows show as soon as they exist),
@@ -3959,6 +3994,9 @@ public final class MelodixNativeUi {
                         renderRows(albumBox, albums);
                         libraryRows.addView(albumBox, new LinearLayout.LayoutParams(-1, -2));
                     }
+                    // An artist's own sections (discography, appears on, fans also like…), as Spotify titles them: cards that open the album or artist.
+                    JSONArray shelves = o.optJSONArray("shelves");
+                    for (int si = 0; shelves != null && si < shelves.length(); si++) if (shelves.optJSONObject(si) != null) libraryRows.addView(shelf(shelves.optJSONObject(si)));
                     // Spotify-style header: back, large centred cover, title, track count and the round green play button.
                     LinearLayout header = new LinearLayout(activity);
                     header.setOrientation(LinearLayout.VERTICAL);
@@ -4033,9 +4071,10 @@ public final class MelodixNativeUi {
                     LinearLayout bar = new LinearLayout(activity);
                     bar.setGravity(Gravity.CENTER_VERTICAL);
                     String hk = detailHref == null ? "" : detailHref;
-                    String kindLabel = hk.startsWith("/album/") ? "Album" : hk.startsWith("/playlist/") ? "Playlist" : hk.startsWith("/artist/") ? "Artiste" : hk.startsWith("/queue") ? "File d\u2019attente" : "";
+                    String kindLabel = hk.startsWith("/album/") ? "Album" : hk.startsWith("/playlist/") ? "Playlist" : hk.startsWith("/artist/") ? "Artiste" : hk.startsWith("/queue") ? "File d\u2019attente" : hk.equals("/collection/tracks") ? "Titres lik\u00e9s" : "";
                     String countText = provisional ? (kindLabel.isEmpty() ? "Chargement\u2026" : kindLabel + " \u00b7 chargement\u2026")
                             : (kindLabel.isEmpty() ? "" : kindLabel + " \u00b7 ") + a.length() + (a.length() > 1 ? " titres" : " titre");
+                    if (artistPage && o.has("follow")) countText += o.optBoolean("follow") ? " \u00b7 Abonn\u00e9" : " \u00b7 Non suivi"; // only when the page shows its follow button
                     bar.addView(text(countText, 13, SUBDUED, false), new LinearLayout.LayoutParams(0, -2, 1f));
                     ToolIcon pageDots = provisional ? null : dotsButton(name, kindLabel, head, hk);
                     if (pageDots != null) {
@@ -4172,6 +4211,29 @@ public final class MelodixNativeUi {
             + "ex={rel:rel,cp:cp.slice(0,4),ar:ar,dc:dc};}"
             + "var cnt={mainTrack:document.querySelectorAll('main a[href^=\"/track/\"]').length,testidRow:document.querySelectorAll('[data-testid=tracklist-row]').length,roleRow:document.querySelectorAll('[role=row]').length,allTrack:document.querySelectorAll('a[href^=\"/track/\"]').length};"
             + "return JSON.stringify({cnt:cnt,path:location.pathname,desc:md?(md.getAttribute('content')||''):'',ogimg:oi?(oi.getAttribute('content')||''):'',name:h1?h1.textContent.trim():'',image:hi?(hi.currentSrc||hi.src):'',items:out,albums:al,rel:ex.rel||'',cp:ex.cp||[],ar:ex.ar||[],dc:ex.dc||[]});})()";
+
+    // An artist page, read from Spotify's own page: the popular tracks (once "Voir plus" is opened: Spotify shows 5, then 10), every
+    // titled section of cards (discography, appears on, fans also like…) and the follow state when the page shows its button.
+    // Popular rows keep their /track/ link when they have one; a linkless row keeps the title/subtitle lines playRowByTitle matches.
+    // pending: "Voir plus" was just clicked (at most 3 times per page) or no section is rendered yet, so the page is read again.
+    static final String ARTIST_JS = "(function(){var w=window;function T(x){return x.trim()}function H(a){return (a.getAttribute('href')||'').split('?')[0]}"
+            + "function TRR(){var a=[].slice.call(document.querySelectorAll('[data-testid=tracklist-row]'));var b=[].slice.call(document.querySelectorAll('[role=row][aria-rowindex]')).filter(function(r){return +r.getAttribute('aria-rowindex')>1&&!r.querySelector('[role=columnheader]')});return b.length>a.length?b:a;}"
+            + "function LN(e){return (e.innerText||'').split('\\n').map(T).filter(function(x){return x&&x!=='E'&&!/^\\d+$/.test(x)&&!/^\\d+:\\d\\d$/.test(x)});}"
+            + "var rows=TRR(),out=[],seen={};rows.forEach(function(r){var L=LN(r);if(!L.length)return;var a=r.querySelector('a[href^=\"/track/\"]'),h=a?H(a):'',k=h||('row|'+L[0]+'|'+(L[1]||''));if(seen[k])return;seen[k]=1;"
+            + "var img=r.querySelector('img');out.push({h:h,t:L[0],s:L[1]||'',i:img?img.src:''});});"
+            + "var p=location.pathname;if(w.__mlArtP!==p){w.__mlArtP=p;w.__mlArtN=0;}var more=null,pending=false;"
+            + "if(rows.length){var box=rows[0].closest('section')||document.querySelector('main')||document.body;[].slice.call(box.querySelectorAll('button,[role=button]')).forEach(function(b){if(!more&&/^(voir plus|afficher plus|see more|show more)$/i.test(T(b.textContent||'')))more=b;});}"
+            + "if(more&&w.__mlArtN<3&&/^\\/artist\\//.test(p)){w.__mlArtN++;more.click();pending=true;}"
+            + "var CL=/^\\/(album|artist|playlist|show)\\//,sh=[];[].slice.call(document.querySelectorAll('main section')).forEach(function(s){var hd=s.querySelector('h2');if(!hd||hd.closest('section')!==s)return;var t=T(hd.textContent||''),it=[],hs={},done=[];"
+            + "[].slice.call(s.querySelectorAll('a[href]')).forEach(function(a){if(a.closest('section')!==s||a.closest('[data-testid=tracklist-row],[role=row]'))return;var h=H(a);if(!CL.test(h)||hs[h])return;"
+            + "var c=a.closest('[data-encore-id=card]')||a.parentElement;if(done.indexOf(c)>=0)return;done.push(c);hs[h]=1;var L=(c.innerText||'').split('\\n').map(T).filter(Boolean),img=c.querySelector('img');"
+            + "it.push({h:h,t:L[0]||T(a.textContent||''),s:L[1]||'',i:img?img.src:'',round:/^\\/artist\\//.test(h)});});if(t&&it.length)sh.push({t:t,items:it});});"
+            + "if(!sh.length)pending=true;"
+            + "var fo=null;[].slice.call(document.querySelectorAll('main button')).forEach(function(b){var x=T(b.textContent||'');if(fo!==null)return;if(/^(suivre|follow)$/i.test(x))fo=false;else if(/^(abonn\\u00e9.{0,4}|following)$/i.test(x))fo=true;});"
+            + "var h1=document.querySelector('main h1'),hi=null,cdn=/scdn\\.co\\/image\\//;document.querySelectorAll('main img[src^=\"https://\"]').forEach(function(im){var u=im.currentSrc||im.src||'';if(!hi&&cdn.test(u))hi=im;});"
+            + "var md=document.querySelector('meta[property=\"og:description\"]'),oi=document.querySelector('meta[property=\"og:image\"]');"
+            + "var o={path:p,desc:md?(md.getAttribute('content')||''):'',ogimg:oi?(oi.getAttribute('content')||''):'',name:h1?T(h1.textContent||''):'',image:hi?(hi.currentSrc||hi.src):'',items:out,shelves:sh,pending:pending};"
+            + "if(fo!==null)o.follow=fo;return JSON.stringify(o);})()";
 
     // Playlists, albums and artists listed on Spotify's library page (link, title, subtitle, cover); nothing invented.
     // Signed in, Spotify lists the library in "Your Library" rows (aria-labelledby="listrow-title-spotify:playlist:ID"),
