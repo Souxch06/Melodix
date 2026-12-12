@@ -393,9 +393,11 @@ public final class MelodixNativeUi {
     }
 
     // The Android back key reaches the window before any view, so the native back handling no longer depends on which view holds the focus.
+    private Window.Callback origWindowCb; // restored by cleanup so the dead activity does not keep this class through the proxy
     private void interceptBack() {
         final Window window = activity.getWindow();
         final Window.Callback original = window.getCallback();
+        origWindowCb = original;
         window.setCallback((Window.Callback) java.lang.reflect.Proxy.newProxyInstance(
                 Window.Callback.class.getClassLoader(), new Class<?>[] { Window.Callback.class },
                 new java.lang.reflect.InvocationHandler() {
@@ -420,8 +422,10 @@ public final class MelodixNativeUi {
         } catch (Exception e) { return null; }
     }
 
-    private void js(String code, ValueCallback<String> cb) {
-        WebView w = web();
+    private boolean dead() { return activity.isFinishing() || activity.isDestroyed(); }
+
+    private void js(String code, final ValueCallback<String> cb) {
+        WebView w = dead() ? null : web(); // a destroyed activity's WebView is never touched
         if (w != null) w.evaluateJavascript(code, cb);
         else if (cb != null) main.post(new Runnable() { @Override public void run() { cb.onReceiveValue(null); } }); // no page now: the caller still gets its answer (null)
     }
@@ -2168,6 +2172,7 @@ public final class MelodixNativeUi {
             + "i.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',keyCode:13,which:13,bubbles:true}));return 'ok';})(__Q__)";
 
     private void pollSearch(final int tok, final String q, final int n) {
+        if (dead()) return; // activity gone: no more work
         js(SEARCH_JS, new ValueCallback<String>() {
             @Override public void onReceiveValue(String v) {
                 if (tok != searchToken) return;
@@ -2278,6 +2283,7 @@ public final class MelodixNativeUi {
     }
 
     private void pollSearchKind(final int tok, final String target, final String kind, final int n, final int shownCount) {
+        if (dead()) return; // activity gone: no more work
         js(SEARCH_JS, new ValueCallback<String>() { @Override public void onReceiveValue(String v) {
             if (tok != searchKindToken) return;
             JSONObject o = parse(v);
@@ -2394,6 +2400,7 @@ public final class MelodixNativeUi {
     }
 
     private void pollCategories(final int tok, final LinearLayout box, final String shown, final int n) {
+        if (dead()) return; // activity gone: no more work
         js(CATEGORIES_JS, new ValueCallback<String>() { @Override public void onReceiveValue(String v) {
             if (tok != searchToken) return;
             JSONObject o = parse(v);
@@ -2815,6 +2822,7 @@ public final class MelodixNativeUi {
     }
 
     private void pollOp(final int tok, final int n, final OpDone cb) {
+        if (dead()) return; // activity gone: no more work
         main.postDelayed(new Runnable() { @Override public void run() {
             js("window.__melRes", new ValueCallback<String>() { @Override public void onReceiveValue(String v) {
                 JSONObject r = parse(v);
@@ -3028,6 +3036,7 @@ public final class MelodixNativeUi {
     /** Tapping a track plays it through Spotify's own page (same engine as every play button); the list stays on screen. */
     /** Scrolls a playlist's track list and shows its rows as they appear, until the end of the list (or a bounded number of steps). */
     private void collectTracks(final int tok, final String href, final int tries, final int lastN, final int still, final int idle) {
+        if (dead()) return; // activity gone: no more work
         if (tok != libToken || !detailOpen) return;
         js(TRACK_SCROLL_JS, new ValueCallback<String>() { @Override public void onReceiveValue(String v) {
             if (tok != libToken || !detailOpen) return;
@@ -3326,6 +3335,7 @@ public final class MelodixNativeUi {
     private void loadLibrary(boolean force) {
         android.util.Log.i("MelodixNativeUi", "loadLibrary resets detailOpen");
         detailOpen = false;
+        playAfterRenderHref = null; // a pending play does not follow the user to the library
         final int tok = ++libToken;
         clearBox(libraryRows);
         libraryChips.setVisibility(View.VISIBLE);
@@ -3357,6 +3367,7 @@ public final class MelodixNativeUi {
     /** Spotify's library list is virtualised: scrolls it step by step (LIBRARY_JS keeps every item seen) and shows the items as they
      *  come, until the real end (the bottom, and no new item for several steps). No count cap: only a time limit as a safety net. */
     private void pollLibrary(final int tok, final int rid, final long t0, final int lastN, final int still, final int idle) {
+        if (dead()) return; // activity gone: no more work
         js(LIBRARY_JS.replace("__ID__", String.valueOf(rid)), new ValueCallback<String>() {
             @Override public void onReceiveValue(String v) {
                 if (tok != libToken) return;
@@ -3491,6 +3502,7 @@ public final class MelodixNativeUi {
     static String detailJs(String href) { return isBrowse(href) ? BROWSE_JS : href != null && href.startsWith("/artist/") ? ARTIST_JS : DETAIL_JS; }
 
     private void pollDetail(final int tok, final String href, final int n) {
+        if (dead()) return; // activity gone: no more work
         js(detailJs(href), new ValueCallback<String>() {
             @Override public void onReceiveValue(String v) {
                 if (tok != libToken) return;
@@ -3550,6 +3562,7 @@ public final class MelodixNativeUi {
      *  each step's cards are kept by link (BROWSE_SCROLL_JS) and shown as they arrive. Stops at the bottom once no new card came
      *  for 10 steps (~4 s) while the page no longer moves, or after BROWSE_READ_MS. */
     private void collectBrowse(final int tok, final String href, final int lastN, final int still, final int idle, final long t0) {
+        if (dead()) return; // activity gone: no more work
         if (tok != libToken || !detailOpen) return;
         js(BROWSE_SCROLL_JS, new ValueCallback<String>() { @Override public void onReceiveValue(String v) {
             if (tok != libToken || !detailOpen) return;
@@ -3681,6 +3694,7 @@ public final class MelodixNativeUi {
     }
 
     private void readQueue(final int tok, final long t0, final int lastN, final int still, final int idle) {
+        if (dead()) return; // activity gone: no more work
         if (tok != libToken || !detailOpen || !isQueue(detailHref)) return;
         js(QUEUE_JS, new ValueCallback<String>() { @Override public void onReceiveValue(String v) {
             if (tok != libToken || !detailOpen || !isQueue(detailHref)) return;
@@ -4414,8 +4428,13 @@ public final class MelodixNativeUi {
         if (detailOpen && !detailHref.isEmpty()) openDetail(detailHref);
         else if (libraryPane != null && libraryPane.getVisibility() == View.VISIBLE && TAB_LIBRARY.equals(tab)) loadLibrary(true);
     }
+    private boolean cleaned;
     private void cleanup() {
-        main.removeCallbacks(sleepRun); sleep.cancel();
+        if (cleaned) return; // idempotent: tick() reaches it more than once
+        cleaned = true;
+        main.removeCallbacksAndMessages(null); sleep.cancel();
+        try { if (origWindowCb != null) activity.getWindow().setCallback(origWindowCb); } catch (Exception e) { /* window already gone */ }
+        io.shutdownNow();
         try {
             android.net.ConnectivityManager cm = (android.net.ConnectivityManager) activity.getSystemService(Context.CONNECTIVITY_SERVICE);
             if (cm != null && netCb != null) cm.unregisterNetworkCallback(netCb);
@@ -4518,6 +4537,7 @@ public final class MelodixNativeUi {
 
     /** Reads the whole home by scrolling it, like a playlist: each step's read is merged by mergeHome. */
     private void scanHome(final int tok, final int tries, final int still) {
+        if (dead()) return; // activity gone: no more work
         if (tok != homeScanTok) return;
         js(HOME_SCROLL_JS, new ValueCallback<String>() { @Override public void onReceiveValue(String v) {
             if (tok != homeScanTok) return;
@@ -4960,6 +4980,7 @@ public final class MelodixNativeUi {
             if (f.isFile()) { cached = BitmapFactory.decodeFile(f.getPath()); if (cached != null) images.put(key, cached); }
         }
         if (cached != null) { view.setImageBitmap(cached); if (done != null) done.onReceiveValue(cached); return; }
+        if (io.isShutdown()) return; // after cleanup: no new download
         io.execute(new Runnable() {
             @Override public void run() {
                 Bitmap b = fetch(src, px);
