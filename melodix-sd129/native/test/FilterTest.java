@@ -278,6 +278,16 @@ public final class FilterTest {
         check(MelodixNativeUi.miniTextWidth(360) >= 100 && MelodixNativeUi.miniTextWidth(411) > MelodixNativeUi.miniTextWidth(360), "mini: the title block keeps at least 100 dp at 360 dp and grows with the screen");
         check(MelodixNativeUi.navTabWidth(360) == 120 && MelodixNativeUi.navTabWidth(360) >= 80, "nav: three tabs of 120 dp at 360 dp, room for the longest label");
         check(MelodixNativeUi.NAV_BAR_DP == 56 && MelodixNativeUi.clearance(dpFake(64 + 56), 16) > 64 + 56, "nav: 56 dp bar, the list clearance covers mini + bar");
+        // full player sizing
+        check(MelodixNativeUi.PlayerMetrics.CELL_DP >= 48 && MelodixNativeUi.PlayerMetrics.PLAY_DP == 64 && MelodixNativeUi.PlayerMetrics.ROW_LAND_DP >= MelodixNativeUi.PlayerMetrics.PLAY_DP, "player: touch cells >= 48 dp, play circle 64 dp fits the row in both orientations");
+        check(MelodixNativeUi.PlayerMetrics.ROW_DP == 80 && MelodixNativeUi.PlayerMetrics.SKIP_GLYPH_DP == 32, "player: row 80 dp, skip glyph 32 dp");
+        check(Math.abs(MelodixNativeUi.PlayerMetrics.SHUFFLE_SCALE * 24 * 1.39f - 24) < 0.01f && Math.abs(MelodixNativeUi.PlayerMetrics.REPEAT_SCALE * 24 * 1.76f - 24) < 0.01f, "player: shuffle and repeat both draw 24 dp wide");
+        int[][] scr = { {360, 640}, {360, 800}, {411, 891}, {1080, 2400}, {200, 100}, {0, 0} };
+        for (int[] sc : scr) {
+            int cw = Math.max(0, sc[0] - 48), side = MelodixNativeUi.PlayerMetrics.coverSide(cw, sc[1] / 2, 8);
+            check(side >= 0 && side <= cw && side <= Math.max(0, sc[1] / 2 - 8), "player: cover " + side + " is square, within the 24 dp margins and the free height on " + sc[0] + "x" + sc[1]);
+        }
+        check(MelodixNativeUi.PlayerMetrics.coverSide(312, 900, 8) == 312 && MelodixNativeUi.PlayerMetrics.coverSide(312, 200, 8) == 192, "player: tall screens cap the cover at the width, short ones shrink it");
         System.exit(failures == 0 ? 0 : 1);
     }
 }

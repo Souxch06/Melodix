@@ -1928,31 +1928,19 @@ public final class MelodixNativeUi {
         clip(fullArt, 8);
         fullArt.setElevation(dp(16));
         fullArt.setContentDescription("Pochette");
-        // The cover takes the room left between the header and the title: square, as large as fits, centred. A short or narrow
-        // screen shrinks it instead of pushing the controls off screen.
+        // The cover sits right under the header: square, 24 dp side margins, sized from the width and the height left once every
+        // other row has its room (see PlayerMetrics.coverSide). Spare height goes to a spacer above the controls, never under the cover.
         final FrameLayout coverBox = new FrameLayout(activity);
         coverBox.setClipChildren(false);
         coverBox.setClipToPadding(false);
-        coverBox.setPadding(0, dp(12), 0, dp(12));
-        coverBox.addView(fullArt, new FrameLayout.LayoutParams(dp(200), dp(200), Gravity.CENTER));
-        coverBox.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
-            @Override public void onLayoutChange(View v, int l, int t, int r, int b, int ol, int ot, int or, int ob) {
-                int side = Math.min(r - l, b - t - dp(16));
-                FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) fullArt.getLayoutParams();
-                int top = side > 0 ? (int) ((b - t - dp(24) - side) * 0.3f) : 0; // the spare height sits mostly under the cover, as in Spotify
-                if (side > 0 && (lp.width != side || lp.topMargin != top)) {
-                    lp.width = side; lp.height = side; lp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL; lp.topMargin = Math.max(0, top);
-                    fullArt.post(new Runnable() { @Override public void run() { fullArt.requestLayout(); } });
-                }
-            }
-        });
+        coverBox.addView(fullArt, new FrameLayout.LayoutParams(dp(200), dp(200), Gravity.TOP | Gravity.CENTER_HORIZONTAL));
         fullCoverBox = coverBox;
-        p.addView(coverBox, new LinearLayout.LayoutParams(-1, 0, 1f));
+        p.addView(coverBox, new LinearLayout.LayoutParams(-1, dp(200)));
         LinearLayout titleRow = new LinearLayout(activity);
         titleRow.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout titleCol = new LinearLayout(activity);
         titleCol.setOrientation(LinearLayout.VERTICAL);
-        fullTitle = text("", 24, TEXT, true);
+        fullTitle = text("", 22, TEXT, true);
         marquee(fullTitle);
         titleCol.addView(fullTitle);
         fullArtist = text("", 16, SUBDUED, false);
@@ -1973,7 +1961,7 @@ public final class MelodixNativeUi {
         fullHeart.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { toggleFav(v); } });
         titleRow.addView(fullHeart, new LinearLayout.LayoutParams(dp(48), dp(48)));
         LinearLayout.LayoutParams trw = new LinearLayout.LayoutParams(-1, -2);
-        trw.topMargin = dp(16);
+        trw.topMargin = dp(24);
         p.addView(titleRow, trw);
         FrameLayout track = new FrameLayout(activity);
         track.setBackground(round(0xff414244, 2));
@@ -2016,40 +2004,42 @@ public final class MelodixNativeUi {
         p.addView(times, new LinearLayout.LayoutParams(-1, -2));
         LinearLayout controls = new LinearLayout(activity);
         controls.setGravity(Gravity.CENTER);
-        controls.setPadding(0, dp(16), 0, dp(24));
+        controls.setPadding(0, 0, 0, dp(8));
         fullShuffle = new ToolIcon(activity, "shuffle");
-        fullShuffle.setScale(0.667f); // about 22 dp wide: shuffle is drawn wider than tall, so it needs a larger scale
+        fullShuffle.setScale(PlayerMetrics.SHUFFLE_SCALE); // 24 dp wide in its 48 dp cell: shuffle is drawn wider than tall
         fullShuffle.setContentDescription("Al\u00e9atoire");
         fullShuffle.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { toggleShuffle(v); } });
         NextIcon prev = new NextIcon(activity);
         prev.setRotation(180f);
-        prev.setGlyph(0.5f); // 24 dp glyph in its 48 dp target
+        prev.setGlyph(PlayerMetrics.SKIP_GLYPH_DP / (float) PlayerMetrics.CELL_DP); // 32 dp glyph in its 48 dp cell
         prev.setContentDescription("Pr\u00e9c\u00e9dent");
         prev.setClickable(true);
         prev.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { act("window.actSkipBack&&window.actSkipBack()"); } });
         fullPlay = new PlayIcon(activity);
         fullPlay.setIconColor(0xff000000);
-        fullPlay.setBackground(round(TEXT, 28));
+        fullPlay.setBackground(round(TEXT, PlayerMetrics.PLAY_DP / 2));
         fullPlay.setContentDescription("Lecture");
         fullPlay.setClickable(true);
         fullPlay.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { togglePlay(v); } });
         NextIcon next = new NextIcon(activity);
-        next.setGlyph(0.5f);
+        next.setGlyph(PlayerMetrics.SKIP_GLYPH_DP / (float) PlayerMetrics.CELL_DP);
         next.setContentDescription("Suivant");
         next.setClickable(true);
         next.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { act("window.actSkipForward&&window.actSkipForward()"); } });
         fullRepeat = new ToolIcon(activity, "repeat");
-        fullRepeat.setScale(0.525f); // about 22 dp wide, like shuffle
+        fullRepeat.setScale(PlayerMetrics.REPEAT_SCALE); // 24 dp wide, like shuffle
         fullRepeat.setContentDescription("R\u00e9p\u00e9ter");
         fullRepeat.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { toggleRepeat(v); } });
         for (View c : new View[] { fullShuffle, prev, fullPlay, next, fullRepeat, fullHeart, miniHeart, miniPlay }) pressFx(c);
         View[] row = { fullShuffle, prev, fullPlay, next, fullRepeat };
-        int[] side = { 48, 48, 56, 48, 48 }; // the play button is the largest control, as in the reference
+        int[] side = { PlayerMetrics.CELL_DP, PlayerMetrics.CELL_DP, PlayerMetrics.PLAY_DP, PlayerMetrics.CELL_DP, PlayerMetrics.CELL_DP }; // the play button is the largest control
         for (int k = 0; k < row.length; k++) {
             FrameLayout cell = new FrameLayout(activity);
             cell.addView(row[k], new FrameLayout.LayoutParams(dp(side[k]), dp(side[k]), Gravity.CENTER));
-            controls.addView(cell, new LinearLayout.LayoutParams(0, dp(72), 1f));
+            controls.addView(cell, new LinearLayout.LayoutParams(0, dp(PlayerMetrics.ROW_DP), 1f)); // equal cells: even spacing
         }
+        final View spacer = new View(activity); // takes the spare height above the controls
+        p.addView(spacer, new LinearLayout.LayoutParams(-1, 0, 1f));
         p.addView(controls, new LinearLayout.LayoutParams(-1, -2));
         LinearLayout bottom = new LinearLayout(activity);
         bottom.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
@@ -2079,7 +2069,7 @@ public final class MelodixNativeUi {
         p.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
             @Override public void onLayoutChange(View vv, int ll, int tt, int rr, int bb, int ol, int ot, int oR, int oB) {
                 final boolean wide = rr - ll > bb - tt;
-                if (wide == landscape[0]) return;
+                if (wide == landscape[0]) { fitCover(p, coverBox, spacer); return; }
                 landscape[0] = wide;
                 p.post(new Runnable() { @Override public void run() {
                     if (wide) {
@@ -2090,10 +2080,10 @@ public final class MelodixNativeUi {
                         p.addView(bottom, new LinearLayout.LayoutParams(-1, -2));
                     }
                     p.setPadding(dp(24), dp(8), dp(24), wide ? dp(8) : dp(16));
-                    controls.setPadding(0, wide ? 0 : dp(16), 0, wide ? dp(4) : dp(24));
+                    controls.setPadding(0, 0, 0, wide ? dp(4) : dp(8));
                     for (int k = 0; k < controls.getChildCount(); k++) {
                         View cell = controls.getChildAt(k);
-                        cell.getLayoutParams().height = dp(wide ? 56 : 72);
+                        cell.getLayoutParams().height = dp(wide ? PlayerMetrics.ROW_LAND_DP : PlayerMetrics.ROW_DP);
                         cell.setLayoutParams(cell.getLayoutParams());
                     }
                     p.requestLayout();
@@ -2101,6 +2091,26 @@ public final class MelodixNativeUi {
             }
         });
         return p;
+    }
+
+    /** Sizes the square cover from the width and the height the other rows leave; the surplus stays in the spacer above the controls. */
+    private void fitCover(View p, View coverBox, View spacer) {
+        int other = p.getHeight() - p.getPaddingTop() - p.getPaddingBottom();
+        for (int k = 0; k < ((ViewGroup) p).getChildCount(); k++) {
+            View c = ((ViewGroup) p).getChildAt(k);
+            if (c == coverBox || c == spacer || c.getVisibility() == View.GONE) continue;
+            ViewGroup.MarginLayoutParams m = (ViewGroup.MarginLayoutParams) c.getLayoutParams();
+            other -= c.getHeight() + m.topMargin + m.bottomMargin;
+        }
+        // "other" is now the height free for the cover and the spacer together
+        int side = PlayerMetrics.coverSide(p.getWidth() - p.getPaddingLeft() - p.getPaddingRight(), other, dp(8));
+        LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) coverBox.getLayoutParams();
+        if (side > 0 && lp.height != side) {
+            lp.height = side;
+            FrameLayout.LayoutParams al = (FrameLayout.LayoutParams) fullArt.getLayoutParams();
+            al.width = side; al.height = side;
+            coverBox.requestLayout();
+        }
     }
 
     /** Detail pages only: while on, the Spotify page is laid out (transparent, untouchable) under the native layer, so it renders
@@ -5712,6 +5722,16 @@ public final class MelodixNativeUi {
             in.close();
             return full == null ? null : Bitmap.createScaledBitmap(full, px, px, true);
         } catch (Exception e) { return null; } // image unavailable: the placeholder colour stays
+    }
+
+    /** Pure sizing of the full player (dp unless named px). Targets Spotify Android's now-playing: 24 dp cover margins, 64 dp play
+     *  circle, 32 dp skip glyphs in 48 dp cells, 24 dp shuffle/repeat, 80 dp control row. */
+    static final class PlayerMetrics {
+        static final int CELL_DP = 48, PLAY_DP = 64, SKIP_GLYPH_DP = 32, SIDE_GLYPH_DP = 24, ROW_DP = 80, ROW_LAND_DP = 64;
+        // Glyph widths in units of ToolIcon's s (= half the side * scale): shuffle spans 1.39 s, repeat 1.76 s.
+        static final float SHUFFLE_SCALE = SIDE_GLYPH_DP / (CELL_DP * 0.5f * 1.39f), REPEAT_SCALE = SIDE_GLYPH_DP / (CELL_DP * 0.5f * 1.76f);
+        /** Square cover side in px: the width between the margins, or the free height minus a gap, whichever is smaller; never negative. */
+        static int coverSide(int widthPx, int freeHeightPx, int gapPx) { return Math.max(0, Math.min(widthPx, freeHeightPx - gapPx)); }
     }
 
     // ---------------------------------------------------------------- icons (original drawings, no icon font)
