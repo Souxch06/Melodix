@@ -842,7 +842,8 @@ if ptap 'text="Mock Track"'; then sleep 3; pdump; adb exec-out screencap -p > "$
     [ -n "$qstate" ] || pfail "the queue screen stayed on its loading placeholders for 60 s"
     echo "queue: acting on its rows is NOT TESTABLE here (no signed-in queue; tap-to-play of queue rows is not exercised)" >> "$out/result.txt"
   else pfail "queue button not tappable"; fi
-else pfail "tapping the mini-player did not open the full player"; fi
+elif ! grep -q '</hierarchy>' "$out/ui-player.xml" 2>/dev/null; then pfail "NOT VERIFIED, aucun relevé exploitable pour toucher le mini-lecteur (activité au premier plan : $(resumed_state))"
+else pfail "tapping the mini-player did not open the full player (the title was on a readable screen but the tap did not open the full player)"; fi
 tour navigate https://open.spotify.com/ > /dev/null; sleep 12
 echo "player (MOCK engine) interactions: $([ "$player_failed" = 0 ] && echo passed || echo FAILED). Real audio and real engine state: NOT TESTABLE here." >> "$out/result.txt"
 # "Titres likés" is a real entry only for a connected account: signed out there must be none (no invented row).
