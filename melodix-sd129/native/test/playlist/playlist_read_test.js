@@ -119,6 +119,27 @@ addEventListener('scroll',render);render();
     await wp.close();
   }
 
+  // Virtualised grid (the failing markup): every row of the window has role=row and aria-rowindex, only half carry the test id,
+  // the header has no count. The old reader took only the test-id rows (75 of 150, every other title); the reader must take all 150, in order.
+  {
+    const N = 150, R = 56;
+    const GRID = `<!doctype html><html><body style="margin:0"><div style="height:120px">header</div>
+<div id="g" role="grid" aria-rowcount="${N+1}" style="position:relative;height:${N*R}px"><div id="hdr" role="row" aria-rowindex="1"><div role="columnheader">Titre</div></div><div id="w" style="position:absolute;left:0;right:0"></div></div>
+<script>var N=${N},R=${R};function t(k){return 'Titre '+k;}
+function render(){var top=scrollY-120;var first=Math.max(0,Math.floor(top/R)-2),last=Math.min(N,first+14);var w=document.getElementById('w');w.style.top=(first*R)+'px';w.innerHTML='';
+for(var k=first;k<last;k++){var d=document.createElement('div');d.setAttribute('role','row');d.setAttribute('aria-rowindex',String(k+2));d.style.height=R+'px';
+ if(k%2===0)d.setAttribute('data-testid','tracklist-row');d.innerText=t(k)+'\\nArtiste '+(k%7)+'\\n3:'+(10+k%50);w.appendChild(d);}}
+addEventListener('scroll',render);render();
+</script></body></html>`;
+    const gp = await browser.newPage({ viewport: { width: 360, height: 400 } });
+    await gp.setContent(GRID);
+    await sleep(200);
+    const r = await collect(gp);
+    const want = Array.from({ length: N }, (_, k) => 'Titre ' + k);
+    check(same(r.titles.map(x => x.split('\n')[0]), want) && r.titles.length === N, `grid with role=row rows: read ${r.titles.length} of ${N}, in order and complete (test-id rows only gave every other title before)`);
+    await gp.close();
+  }
+
   // Identical rows (same title, artist and duration) that are different tracks: each row has its own aria-rowindex, so all 60 are read.
   {
     let rows = '';
