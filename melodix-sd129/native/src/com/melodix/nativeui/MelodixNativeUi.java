@@ -149,6 +149,44 @@ public final class MelodixNativeUi {
         int size(String tab) { return of(tab).size(); }
         void clear(String tab) { of(tab).clear(); }
     }
+
+    /** How a screen change is drawn. One rule removes the dark gap on Back: the screen being revealed is never faded in from transparent
+     *  while the one leaving fades out (both nearly transparent = the background shows); one of them always stays opaque. */
+    static final class Transition {
+        static final int NONE = 0, COVER = 1, SWAP = 2, PEEL = 3, FADE = 4;
+        /** Opening a page: from a tab's root it slides over the root (COVER); from another page the content is swapped in place (SWAP). */
+        static int open(boolean wasDetail) { return wasDetail ? SWAP : COVER; }
+        /** Going back: to a page of the stack, swapped in place; to the tab's root, the page peels away over the opaque root. */
+        static int back(boolean toPage) { return toPage ? SWAP : PEEL; }
+        /** Selecting a tab: nothing for the current one (a re-tap), otherwise a short fade. */
+        static int tab(boolean retap) { return retap ? NONE : FADE; }
+    }
+
+    /** The rows' staggered fade-in is played once per new content, never again for the same content re-rendered (a batch of titles
+     *  arriving, a sort, a return from the cache): replaying it made the first ten rows vanish and reappear on every render. */
+    static final class Stagger {
+        static boolean animate(java.util.HashMap<Integer, String> last, int boxId, String key) {
+            if (key.equals(last.get(boxId))) return false;
+            last.put(boxId, key);
+            return true;
+        }
+    }
+    private final java.util.HashMap<Integer, String> staggerLast = new java.util.HashMap<Integer, String>();
+    private boolean suppressStagger; // set on a Back / swap: the page is shown again, not newly opened
+    private boolean tabRestore;      // openDetail called by selectTab to put a tab's last page back: it is shown again, not newly opened
+
+    /** Where each page was scrolled when it was left, so Back finds it again. Bounded for memory sanity only (oldest dropped). */
+    static final class ScrollMem {
+        static final int CAP = 100;
+        private final java.util.LinkedHashMap<String, Integer> m = new java.util.LinkedHashMap<String, Integer>();
+        void put(String key, int y) {
+            if (key == null) return;
+            m.remove(key);
+            m.put(key, Math.max(0, y));
+            if (m.size() > CAP) m.remove(m.keySet().iterator().next());
+        }
+        int get(String key) { Integer y = key == null ? null : m.get(key); return y == null ? 0 : y; }
+    }
     private double fullDur;
     private boolean seeking;
     private double basePos, baseDur;
@@ -643,6 +681,49 @@ public final class MelodixNativeUi {
 
     private static void rest(View v) { v.animate().cancel(); v.setAlpha(1f); v.setTranslationX(0f); }
 
+    /** A page sliding in over the screen it covers: that screen stays visible underneath and `covered` hides it once it is covered. */
+    private static void coverIn(View v, float dx, final Runnable covered) {
+        v.animate().cancel();
+        if (!animations) { v.setAlpha(1f); v.setTranslationX(0f); if (covered != null) covered.run(); return; }
+        v.setAlpha(0f);
+        v.setTranslationX(dx);
+        android.view.ViewPropertyAnimator a = v.animate().alpha(1f).translationX(0f).setDuration(200).setInterpolator(new android.view.animation.DecelerateInterpolator());
+        if (covered != null) a.withEndAction(covered);
+        a.start();
+    }
+
+    /** A short fade that starts from a partly visible state (never from fully transparent): a tab change does not go through black. */
+    private static void fadeIn(View v, float from) {
+        v.animate().cancel();
+        if (!animations) { v.setAlpha(1f); v.setTranslationX(0f); return; }
+        v.setAlpha(from);
+        v.setTranslationX(0f);
+        v.animate().alpha(1f).setDuration(160).setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
+    }
+
+    /** Slides in without touching the opacity: for a pane whose content was just replaced in place (nothing underneath to cross-fade with). */
+    private static void slideIn(View v, float dx) {
+        v.animate().cancel();
+        v.setAlpha(1f);
+        if (!animations) { v.setTranslationX(0f); return; }
+        v.setTranslationX(dx);
+        v.animate().translationX(0f).setDuration(180).setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
+    }
+
+    // Scroll of the pane that shows the library list and the detail pages (one ScrollView, content replaced in place).
+    private ScrollView libScroll;
+    private final ScrollMem scrollMem = new ScrollMem();
+    private String scrollRestoreKey; // the page Back is returning to: only then is its scroll restored (a forward open starts at the top)
+    private void saveScroll() {
+        if (libScroll != null && libraryPane != null && libraryPane.getVisibility() == View.VISIBLE)
+            scrollMem.put(detailOpen ? detailHref : "lib-root", libScroll.getScrollY());
+    }
+    private void restoreScroll(final String key) {
+        if (libScroll == null) return;
+        final int y = scrollMem.get(key);
+        if (y > 0) libScroll.post(new Runnable() { @Override public void run() { libScroll.scrollTo(0, y); } });
+    }
+
     /** Rows of a list appear one after the other (first ten only). View animations: they do not collide with pressFx. */
     private static void stagger(View row, int i) {
         if (i >= 10 || !animations) return;
@@ -997,6 +1078,7 @@ public final class MelodixNativeUi {
     private void selectTab(String t) {
         final long t0 = android.os.SystemClock.uptimeMillis();
         final boolean retap = t.equals(tab);
+        saveScroll(); // before detailOpen is reset: the page being left keeps its scroll
         tab = t;
         android.util.Log.i("MelodixNativeUi", "selectTab resets detailOpen t=" + t);
         detailOpen = false; // the root is shown first; a tab switched to reopens its own last page below
@@ -1006,12 +1088,21 @@ public final class MelodixNativeUi {
         if (TAB_HOME.equals(t)) { if (!"/".equals(lastPath)) navigate("/"); showWeb(false); }
         else if (TAB_SEARCH.equals(t)) { showWeb(false); if (!lastPath.startsWith("/search")) navigate("/search"); logSearchLayout("tab");
             if (searchInput != null && searchInput.getText().toString().trim().isEmpty()) showSearchHome(); } // reads "Parcourir tout" again
-        else if (TAB_LIBRARY.equals(t)) { showWeb(false); loadLibrary(); }
+        else if (TAB_LIBRARY.equals(t)) { showWeb(false); suppressStagger = true; loadLibrary(); if (!retap) restoreScroll("lib-root"); }
         else { showWeb(true); }
         View shownPane = TAB_HOME.equals(t) ? (View) pageArea : TAB_SEARCH.equals(t) ? (View) searchPane : TAB_LIBRARY.equals(t) ? (View) libraryPane : null;
-        if (shownPane != null && shownPane.getVisibility() == View.VISIBLE) { rest(libraryPane); enter(shownPane, 0f); }
+        if (shownPane != null && shownPane.getVisibility() == View.VISIBLE) {
+            rest(libraryPane);
+            if (Transition.tab(retap) == Transition.FADE) fadeIn(shownPane, 0.55f); else rest(shownPane); // a re-tap redraws nothing
+        }
         String last = backStack.top(t);
-        if (last != null) openDetail(last); // switching tabs keeps each tab's stack: the user finds the page they left there
+        if (last != null) {
+            // showWeb() just reset the panes to the tab's root: the tab's own last page is put back in place, not opened anew
+            // (no slide, no row fade-in, scroll found again).
+            if (!retap) scrollRestoreKey = last;
+            tabRestore = true;
+            try { openDetail(last); } finally { tabRestore = false; }
+        } // switching tabs keeps each tab's stack: the user finds the page they left there
         panel("tab-" + t, t0);
     }
 
@@ -1166,16 +1257,18 @@ public final class MelodixNativeUi {
         return p;
     }
 
-    private void openSettingsPage(String page) {
+    private void openSettingsPage(String page) { openSettingsPage(page, true); }
+    private void openSettingsPage(String page, boolean forward) {
         settingsPage = page;
         renderSettings();
         settingsScroll.scrollTo(0, 0);
-        if (settingsScroll.getVisibility() == View.VISIBLE) enter(settingsScroll, dp(40));
+        // Forward: the new page slides in (opacity untouched: its content replaced the old one in place). Back: no replay at all.
+        if (settingsScroll.getVisibility() == View.VISIBLE) { if (forward) slideIn(settingsScroll, dp(40)); else rest(settingsScroll); }
     }
 
     /** Back inside Réglages: a sub-page returns to the categories, the categories close the pane. */
     private void settingsBack() {
-        if ("root".equals(settingsPage)) showSettings(false); else openSettingsPage("root");
+        if ("root".equals(settingsPage)) showSettings(false); else openSettingsPage("root", false);
     }
 
     private static String settingsTitle(String page) {
@@ -2575,6 +2668,9 @@ public final class MelodixNativeUi {
     /** numbered: the tracks of an album or playlist; a track without a cover shows its number, as in Spotify's album pages. */
     private void renderRows(LinearLayout box, JSONArray a, boolean showKind, boolean numbered) {
         clearBox(box);
+        JSONObject first = a.length() > 0 ? a.optJSONObject(0) : null;
+        final boolean doStagger = !suppressStagger && Stagger.animate(staggerLast, System.identityHashCode(box),
+                (box == libraryRows ? (detailOpen ? detailHref : "lib-root") : "") + "|" + (first == null ? "" : first.optString("t") + first.optString("h")));
         final List<String> heartUris = new ArrayList<String>();
         final List<ToolIcon> hearts = new ArrayList<ToolIcon>();
         for (int i = 0; i < a.length(); i++) {
@@ -2637,7 +2733,7 @@ public final class MelodixNativeUi {
             if (dots != null) row.addView(dots, new LinearLayout.LayoutParams(dp(48), dp(48)));
             pressFx(row);
             box.addView(row, new LinearLayout.LayoutParams(-1, -2));
-            stagger(row, i);
+            if (doStagger) stagger(row, i);
         }
         if (!hearts.isEmpty()) queryHearts(heartUris, hearts);
     }
@@ -2826,6 +2922,7 @@ public final class MelodixNativeUi {
         ScrollView sc = new ScrollView(activity);
         sc.setVerticalScrollBarEnabled(false);
         sc.addView(libraryRows, new ScrollView.LayoutParams(-1, -2));
+        libScroll = sc;
         libPull = new PullRefresh(activity, sc, GREEN, new Runnable() { @Override public void run() {
             if (detailOpen) libPull.done(); else loadLibrary(true); // a playlist or album page open in this pane is not the list
         } });
@@ -3662,19 +3759,21 @@ public final class MelodixNativeUi {
         if (fullPane.getVisibility() == View.VISIBLE) { showFull(false); return true; }
         if (settingsScroll.getVisibility() == View.VISIBLE) { settingsBack(); return true; }
         if (detailOpen) {
+            saveScroll(); // the page being left keeps its scroll for a later Back to it
             String prev = backStack.pop(tab);
-            if (prev != null) { openDetail(prev); return true; } // one level up, instant from detailCache when it was read
+            if (prev != null) { scrollRestoreKey = prev; openDetail(prev); return true; } // one level up, swapped in place (no fade), from detailCache when read
             detailOpen = false;
             playAfterRenderHref = null; // a play asked before the page was read does not follow the user to another screen
+            // The root is put back opaque UNDER the page and the page peels away over it: never both semi-transparent at once.
             if (TAB_SEARCH.equals(tab)) { // back to the results the user came from
-                exit(libraryPane, new Runnable() { @Override public void run() { libraryPane.setVisibility(View.GONE); rest(libraryPane); } });
+                rest(searchPane);
                 searchPane.setVisibility(View.VISIBLE);
-                enter(searchPane, 0f);
-            } else if (TAB_HOME.equals(tab)) { // back to the home page the user came from
                 exit(libraryPane, new Runnable() { @Override public void run() { libraryPane.setVisibility(View.GONE); rest(libraryPane); } });
+            } else if (TAB_HOME.equals(tab)) { // back to the home page the user came from
+                rest(pageArea);
                 pageArea.setVisibility(View.VISIBLE);
-                enter(pageArea, 0f);
-            } else { loadLibrary(); enter(libraryPane, 0f); } // the list fades back in, as the other returns do
+                exit(libraryPane, new Runnable() { @Override public void run() { libraryPane.setVisibility(View.GONE); rest(libraryPane); } });
+            } else { suppressStagger = true; loadLibrary(); restoreScroll("lib-root"); } // the list is the same pane: content swapped in place, scroll found again
             return true;
         }
         if (!TAB_HOME.equals(tab)) { selectTab(TAB_HOME); return true; }
@@ -3686,6 +3785,11 @@ public final class MelodixNativeUi {
         // A search leaves the soft keyboard open: close it, so the first Back goes to the detail instead of the keyboard.
         InputMethodManager imm = (InputMethodManager) activity.getSystemService(Context.INPUT_METHOD_SERVICE);
         if (imm != null) imm.hideSoftInputFromWindow(root.getWindowToken(), 0);
+        final boolean wasDetail = detailOpen || tabRestore; // a page is already shown: its content is swapped in place, the pane is not faded again
+        final boolean restoreScroll = href.equals(scrollRestoreKey);
+        scrollRestoreKey = null;
+        suppressStagger = wasDetail || restoreScroll; // a page opened from a root fades its rows in once; a swap or a Back does not
+        saveScroll();
         backStack.open(tab, href, !detailOpen);
         if (!href.equals(playAfterRenderHref)) playAfterRenderHref = null; // another page: a pending play does not follow it
         detailOpen = true;
@@ -3695,11 +3799,19 @@ public final class MelodixNativeUi {
         if (!dscreen.isEmpty()) { diagStart(dscreen); diagHrefs.put(dscreen, href); diag(dscreen, "en cours", 0, "page Spotify " + href.split("\\?")[0] + " (WebView)", "", "chargement en cours : 0 s", ""); }
         setWebPrerender(true);
         js("window.__mlStarted=0;window.__mbStarted=0;window.__msPath=''", null);
-        pageArea.setVisibility(View.GONE);
-        // The detail is shown in the library pane; from the search, it covers the results.
-        searchPane.setVisibility(View.GONE);
+        // The detail is shown in the library pane; from the search or the home, it slides over them.
+        libraryPane.setBackgroundColor(BG);
         libraryPane.setVisibility(View.VISIBLE);
-        enter(libraryPane, dp(40));
+        if (Transition.open(wasDetail) == Transition.COVER) {
+            // The root stays visible under the sliding page and is hidden only once covered: no dark gap in between.
+            coverIn(libraryPane, dp(40), new Runnable() { @Override public void run() {
+                if (detailOpen) { pageArea.setVisibility(View.GONE); searchPane.setVisibility(View.GONE); }
+            } });
+        } else {
+            rest(libraryPane);
+            pageArea.setVisibility(View.GONE);
+            searchPane.setVisibility(View.GONE);
+        }
         if (libraryTools != null) libraryTools.setVisibility(View.GONE);
         libraryChips.setVisibility(View.GONE); // the filters and the list's title belong to the list, not to an album or playlist page
         libraryHead.setVisibility(View.GONE);
@@ -3711,7 +3823,7 @@ public final class MelodixNativeUi {
         if (isQueue(href)) { renderQueue(null); js("window.__mq=null", null); navigate(href); readQueueLater(tok, openedAt, -1, 0, 0); return; } // the queue has its own reader
         JSONObject cached = detailCache.get(href);
         JSONObject hint = hints.get(href);
-        if (cached != null) renderDetail(cached, cached.optJSONArray("items"));
+        if (cached != null) { renderDetail(cached, cached.optJSONArray("items")); if (restoreScroll) restoreScroll(href); }
         else if (hint != null) { // the page's own header at once (from the card), its tracks follow
             renderDetail(hint, new JSONArray());
             android.util.Log.i("MelodixNativeUi", "detail provisional ms=" + (android.os.SystemClock.uptimeMillis() - openedAt) + " href=" + href);

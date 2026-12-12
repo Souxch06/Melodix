@@ -241,6 +241,22 @@ public final class FilterTest {
         check(PullRefresh.next(3, 90, 64, false) == 3 && PullRefresh.next(3, 0, 64, true) == 3, "pull: refreshing ignores further pulls and releases, once");
         check(PullRefresh.startsPull(5, 30, 16) && !PullRefresh.startsPull(40, 30, 16) && !PullRefresh.startsPull(0, 10, 16) && !PullRefresh.startsPull(0, -40, 16), "pull: downward, past the slop, not a horizontal drag");
         check("raison".equals(MelodixNativeUi.failText(" raison ", "x")) && "x".equals(MelodixNativeUi.failText("  ", "x")) && "x".equals(MelodixNativeUi.failText(null, "x")), "empty state: the diagnostic reason wins, else the fallback");
+        // screen transitions: the revealed screen is never faded in from transparent while the leaving one fades out
+        check(MelodixNativeUi.Transition.open(false) == MelodixNativeUi.Transition.COVER && MelodixNativeUi.Transition.open(true) == MelodixNativeUi.Transition.SWAP, "transition: a page opened from a root covers it, from another page it is swapped in place");
+        check(MelodixNativeUi.Transition.back(true) == MelodixNativeUi.Transition.SWAP && MelodixNativeUi.Transition.back(false) == MelodixNativeUi.Transition.PEEL, "transition: Back to a page swaps, Back to the root peels over the opaque root");
+        check(MelodixNativeUi.Transition.tab(true) == MelodixNativeUi.Transition.NONE && MelodixNativeUi.Transition.tab(false) == MelodixNativeUi.Transition.FADE, "transition: re-tapping the current tab redraws nothing, a tab change fades");
+        // scroll memory
+        MelodixNativeUi.ScrollMem sm = new MelodixNativeUi.ScrollMem();
+        check(sm.get("/playlist/a") == 0 && sm.get(null) == 0, "scrollmem: an unknown page starts at the top");
+        sm.put("/playlist/a", 420); sm.put("lib-root", -5);
+        check(sm.get("/playlist/a") == 420 && sm.get("lib-root") == 0, "scrollmem: remembers a page's scroll, never negative");
+        for (int i = 0; i < MelodixNativeUi.ScrollMem.CAP + 5; i++) sm.put("p" + i, i + 1);
+        check(sm.get("/playlist/a") == 0 && sm.get("p" + (MelodixNativeUi.ScrollMem.CAP + 4)) == MelodixNativeUi.ScrollMem.CAP + 5, "scrollmem: bounded, the oldest page is dropped and the newest kept");
+        // rows' fade-in: once per new content
+        java.util.HashMap<Integer, String> sl = new java.util.HashMap<Integer, String>();
+        check(MelodixNativeUi.Stagger.animate(sl, 1, "lib-root|A"), "stagger: new content animates");
+        check(!MelodixNativeUi.Stagger.animate(sl, 1, "lib-root|A") && !MelodixNativeUi.Stagger.animate(sl, 1, "lib-root|A"), "stagger: the same content re-rendered does not replay (no blink while rows arrive)");
+        check(MelodixNativeUi.Stagger.animate(sl, 1, "/album/x|B") && MelodixNativeUi.Stagger.animate(sl, 2, "lib-root|A"), "stagger: another page, or another list, animates once");
         System.exit(failures == 0 ? 0 : 1);
     }
 }
