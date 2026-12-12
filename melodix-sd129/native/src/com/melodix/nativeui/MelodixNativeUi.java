@@ -283,9 +283,8 @@ public final class MelodixNativeUi {
     private void paintMini(double pos, double dur) {
         View track = (View) miniProgress.getParent();
         int w = track.getWidth();
-        ViewGroup.LayoutParams lp = miniProgress.getLayoutParams();
-        int want = dur > 0 ? (int) Math.max(0, Math.min(w, w * pos / dur)) : 0;
-        if (lp.width != want) { lp.width = want; miniProgress.setLayoutParams(lp); }
+        // scaleX only redraws: a width change here (10 times a second) was a layout + accessibility event each time, which kept uiautomator and TalkBack from ever seeing an idle window
+        miniProgress.setScaleX(dur > 0 && w > 0 ? (float) Math.max(0, Math.min(1, pos / dur)) : 0f);
     }
     private double lastPos;
     private View fullThumb;
@@ -885,7 +884,8 @@ public final class MelodixNativeUi {
         track.setBackgroundColor(0x4dffffff);
         miniProgress = new View(activity);
         miniProgress.setBackgroundColor(TEXT);
-        track.addView(miniProgress, new FrameLayout.LayoutParams(0, -1));
+        miniProgress.setPivotX(0f); miniProgress.setScaleX(0f);
+        track.addView(miniProgress, new FrameLayout.LayoutParams(-1, -1));
         LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(-1, dp(2));
         tp.leftMargin = dp(8); tp.rightMargin = dp(8); // flush with the card's bottom edge
         mini.addView(track, tp);
@@ -1058,6 +1058,9 @@ public final class MelodixNativeUi {
         else { fullThumb.setScaleX(k); fullThumb.setScaleY(k); }
     }
 
+    /** A text rewritten 10 times a second must not be re-set when it did not change: each set is an accessibility event. */
+    private static void setIfChanged(TextView t, String s) { if (!s.contentEquals(t.getText())) t.setText(s); }
+
     private void paintProgress(double pos, double dur) {
         View ft = (View) fullProgress.getParent();
         int w = ft.getWidth();
@@ -1065,12 +1068,10 @@ public final class MelodixNativeUi {
         boolean known = dur > 0 && !Double.isInfinite(dur) && !Double.isNaN(dur);
         double at = clampPos(pos, dur);
         double f = known ? at / dur : 0;
-        ViewGroup.LayoutParams flp = fullProgress.getLayoutParams();
-        flp.width = (int) (w * f);
-        fullProgress.setLayoutParams(flp);
+        fullProgress.setScaleX((float) f); // redraw only, see paintMini
         fullThumb.setTranslationX((float) (w * f)); // the thumb's left edge sits at the track's left edge: its centre is 6 dp in
-        fullElapsed.setText(clockMs(at));
-        fullRemaining.setText(known ? "-" + clockMs(dur - at) : "--:--");
+        setIfChanged(fullElapsed, clockMs(at));
+        setIfChanged(fullRemaining, known ? "-" + clockMs(dur - at) : "--:--");
     }
 
     // ---------------------------------------------------------------- bottom bar
@@ -1993,7 +1994,8 @@ public final class MelodixNativeUi {
         clip(track, 2);
         fullProgress = new View(activity);
         fullProgress.setBackgroundColor(TEXT);
-        track.addView(fullProgress, new FrameLayout.LayoutParams(0, -1));
+        fullProgress.setPivotX(0f); fullProgress.setScaleX(0f);
+        track.addView(fullProgress, new FrameLayout.LayoutParams(-1, -1));
         FrameLayout hit = new FrameLayout(activity); // 48dp touch area (the touch target size) around the 4dp visible bar and its thumb
         FrameLayout.LayoutParams tkl = new FrameLayout.LayoutParams(-1, dp(4), Gravity.CENTER_VERTICAL);
         tkl.leftMargin = dp(6); tkl.rightMargin = dp(6); // room for the thumb at both ends: it is never cut
