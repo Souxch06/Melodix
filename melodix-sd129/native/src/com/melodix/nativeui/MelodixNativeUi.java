@@ -5782,12 +5782,14 @@ public final class MelodixNativeUi {
             p.setStrokeWidth(s * ICON_STROKE * 2f); // s is half the side: the same 0.085 of the side as the tabs
             if ("shuffle".equals(kind)) {
                 float a = s * 0.75f;
+                c.save(); c.translate(a * 0.075f, 0f); // the glyph spans -a..+0.85a: re-centre it (measured 3 px off in the real render)
                 Path up = new Path(), down = new Path();
                 down.moveTo(cx - a, cy - a * 0.55f); down.lineTo(cx - a * 0.25f, cy - a * 0.55f); down.cubicTo(cx + a * 0.1f, cy - a * 0.55f, cx + a * 0.2f, cy + a * 0.55f, cx + a * 0.55f, cy + a * 0.55f); down.lineTo(cx + a * 0.85f, cy + a * 0.55f);
                 up.moveTo(cx - a, cy + a * 0.55f); up.lineTo(cx - a * 0.25f, cy + a * 0.55f); up.cubicTo(cx + a * 0.1f, cy + a * 0.55f, cx + a * 0.2f, cy - a * 0.55f, cx + a * 0.55f, cy - a * 0.55f); up.lineTo(cx + a * 0.85f, cy - a * 0.55f);
                 c.drawPath(down, p); c.drawPath(up, p);
                 c.drawLine(cx + a * 0.85f, cy + a * 0.55f, cx + a * 0.6f, cy + a * 0.82f, p); c.drawLine(cx + a * 0.85f, cy + a * 0.55f, cx + a * 0.6f, cy + a * 0.28f, p);
                 c.drawLine(cx + a * 0.85f, cy - a * 0.55f, cx + a * 0.6f, cy - a * 0.82f, p); c.drawLine(cx + a * 0.85f, cy - a * 0.55f, cx + a * 0.6f, cy - a * 0.28f, p);
+                c.restore();
             } else if ("repeat".equals(kind) || "repeat_one".equals(kind)) {
                 float rw = s * 0.74f, rh = s * 0.4f, rr = rh * 0.9f;
                 c.drawRoundRect(new android.graphics.RectF(cx - rw, cy - rh, cx + rw, cy + rh), rr, rr, p); // the loop
