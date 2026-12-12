@@ -3359,7 +3359,9 @@ public final class MelodixNativeUi {
         js("(function(){if(typeof window." + name + "!==\"function\")return \"missing\";" + guard + call + ";return \"ok\";})()", new ValueCallback<String>() {
             @Override public void onReceiveValue(String v) {
                 if (v != null && v.contains("\"ok\"")) return;  // "noop" and "missing" both mean: not run
-                holdPlay = 0; holdFav = 0; holdShuffle = 0; holdRepeat = 0; // the optimistic display is dropped
+                // only the failed command's optimistic display is dropped: another command's pending hold stays
+                if (name.equals("actPlayPause")) holdPlay = 0; else if (name.equals("actAddToFav")) holdFav = 0;
+                else if (name.equals("actShuffle")) holdShuffle = 0; else if (name.equals("actRepeat")) holdRepeat = 0;
                 toast("Commande non exécutée par Spotify" + (name.isEmpty() ? "" : " (" + name + ")"));
                 js(STATE_JS, new ValueCallback<String>() { @Override public void onReceiveValue(String sv) {
                     JSONObject st = parse(sv);
