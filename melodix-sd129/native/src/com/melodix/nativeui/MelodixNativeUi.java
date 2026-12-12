@@ -787,7 +787,7 @@ public final class MelodixNativeUi {
         if (sleep.active()) {
             if (sleep.endOfTrack() && sleep.trackDue(title, s.optDouble("pos", 0), s.optDouble("dur", 0))) {
                 sleep.cancel();
-                if (SleepTimer.shouldPause(ep)) act("window.actPlayPause&&window.actPlayPause(null)");
+                if (SleepTimer.shouldPause(ep)) act("window.actPlayPause&&window.actPlayPause(false)"); // explicit pause: never starts playback if the state changed meanwhile
             }
             paintSleep();
         }
@@ -4177,7 +4177,7 @@ public final class MelodixNativeUi {
         sleep.cancel(); paintSleep();
         js(STATE_JS, new ValueCallback<String>() { @Override public void onReceiveValue(String v) {
             JSONObject st = parse(v);
-            if (st != null && SleepTimer.shouldPause(st.optBoolean("playing", false))) act("window.actPlayPause&&window.actPlayPause(null)");
+            if (st != null && SleepTimer.shouldPause(st.optBoolean("playing", false))) act("window.actPlayPause&&window.actPlayPause(false)");
         } });
     } };
     private void startSleep(int minutes) {
