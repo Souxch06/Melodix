@@ -692,6 +692,8 @@ pdump_until() {
   local i tmp="$out/ui-player.tmp.xml"
   for i in $(seq 1 "${2:-8}"); do
     adb exec-out uiautomator dump /dev/tty > "$tmp" 2>>"$out/uiautomator-stderr.txt" || true
+    # one line per attempt: what the dump returned, and what window had the focus (diagnostic only)
+    echo "wait '$1' try $i: $(wc -c < "$tmp" | tr -d ' ') bytes, hierarchy=$(grep -c '</hierarchy>' "$tmp"), text=$(grep -cF "$1" "$tmp"), head=$(head -c 60 "$tmp" | tr '\n' ' '), focus=$(adb shell dumpsys window 2>/dev/null | grep -m1 -oE 'mCurrentFocus=[^ ]*' || echo none)" >> "$out/dump-attempts.txt"
     if grep -q '</hierarchy>' "$tmp" && grep -qF "$1" "$tmp"; then mv "$tmp" "$out/ui-player.xml"; return 0; fi
     sleep "${3:-2}"
   done
