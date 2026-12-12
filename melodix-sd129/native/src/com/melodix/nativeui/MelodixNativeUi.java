@@ -61,7 +61,8 @@ import java.util.concurrent.Executors;
 public final class MelodixNativeUi {
     // Layout facts of Spotify Android's mobile UI (Encore dimens), re-implemented: spacing and touch targets.
     private static final int BG = 0xff121212, SURFACE = 0xff1f1f1f, MINI = 0xff2a2a2a, TEXT = 0xffffffff,
-            SUBDUED = 0xffb3b3b3, NAV_INACTIVE = 0xffa7a7a7;
+            SUBDUED = 0xffb3b3b3, NAV_INACTIVE = 0xffa7a7a7,
+            CHIP = MINI, SKELETON = 0xff242424, ROW_PRESS = 0xff282828, AVATAR_NONE = 0xff303030, BANNER = 0xcc8a1c1c;
     private static final String TAB_HOME = "home", TAB_SEARCH = "search", TAB_LIBRARY = "library";
 
     private final Activity activity;
@@ -166,6 +167,33 @@ public final class MelodixNativeUi {
     /** A toggle's real state as the view's selected state (read by accessibility services and by the smoke test). */
     private static void setOn(View v, boolean on) {
         v.setSelected(on);
+        if (!(v.getTag(0x7f0b0001) instanceof Boolean)) { // one delegate per view: the node reports checkable + checked from the live selected state
+            v.setTag(0x7f0b0001, Boolean.TRUE);
+            v.setAccessibilityDelegate(new View.AccessibilityDelegate() {
+                @Override public void onInitializeAccessibilityNodeInfo(View h, android.view.accessibility.AccessibilityNodeInfo info) {
+                    super.onInitializeAccessibilityNodeInfo(h, info);
+                    info.setCheckable(true); info.setChecked(h.isSelected());
+                }
+            });
+        }
+    }
+
+    /** Rows and tiles that have no description of their own are read as their visible texts (title, artist, kind). */
+    private static void describeRows(ViewGroup box) {
+        for (int i = 0; i < box.getChildCount(); i++) {
+            View r = box.getChildAt(i);
+            if (!(r instanceof ViewGroup) || !r.isClickable() || r.getContentDescription() != null) continue;
+            StringBuilder sb = new StringBuilder();
+            collectTexts((ViewGroup) r, sb);
+            if (sb.length() > 0) r.setContentDescription(sb.toString());
+        }
+    }
+    private static void collectTexts(ViewGroup g, StringBuilder sb) {
+        for (int i = 0; i < g.getChildCount(); i++) {
+            View c = g.getChildAt(i);
+            if (c instanceof TextView && ((TextView) c).getText().length() > 0) sb.append(sb.length() > 0 ? ", " : "").append(((TextView) c).getText());
+            else if (c instanceof ViewGroup) collectTexts((ViewGroup) c, sb);
+        }
     }
 
     /** Position (ms) shown now: the last real one plus the time since, never past the duration; no known duration = not advanced on a guess. */
@@ -250,7 +278,7 @@ public final class MelodixNativeUi {
             int k = Math.min(11, (int) (f[0] / 30f));
             w[k] += wt; rs[k] += r * wt; gs[k] += g * wt; bs[k] += b * wt;
         }
-        if (n == 0) return 0xff303030;
+        if (n == 0) return AVATAR_NONE;
         int best = 0;
         for (int k = 1; k < 12; k++) if (w[k] > w[best]) best = k;
         if (w[best] < 0.02 * n) return 0xff000000 | ((int) (ar / n) << 16) | ((int) (ag / n) << 8) | (int) (ab / n);
@@ -470,7 +498,7 @@ public final class MelodixNativeUi {
         scroll.setVerticalScrollBarEnabled(false);
         homeContent = new LinearLayout(activity);
         homeContent.setOrientation(LinearLayout.VERTICAL);
-        homeContent.setPadding(0, 0, 0, dp(170));
+        homeContent.setPadding(0, 0, 0, listClearance());
         scroll.addView(homeContent, new ScrollView.LayoutParams(-1, -2));
         pageArea = scroll;
         root.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
@@ -493,6 +521,12 @@ public final class MelodixNativeUi {
         bottom.addView(buildMini(), new LinearLayout.LayoutParams(-1, -2));
         bottom.addView(buildNav(), new LinearLayout.LayoutParams(-1, -2));
         root.addView(bottom, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
+        bottom.addOnLayoutChangeListener(new View.OnLayoutChangeListener() { // mini shown/hidden, nav hidden by the keyboard, inset change
+            @Override public void onLayoutChange(View v, int l, int t, int r, int b, int ol, int ot, int or, int ob) {
+                int h = b - t;
+                if (h != barsHeight) { barsHeight = h; applyClearance(); }
+            }
+        });
         fullPane = buildFullPane();
         fullPane.setVisibility(View.GONE);
         root.addView(fullPane, new FrameLayout.LayoutParams(-1, -1)); // above the bar: the full player covers the screen
@@ -505,7 +539,7 @@ public final class MelodixNativeUi {
         root.addView(settingsScroll, new FrameLayout.LayoutParams(-1, -1));
         netBanner = text("Pas de connexion", 12, TEXT, true);
         netBanner.setGravity(Gravity.CENTER);
-        netBanner.setBackgroundColor(0xcc8a1c1c);
+        netBanner.setBackgroundColor(BANNER);
         netBanner.setVisibility(View.GONE);
         root.addView(netBanner, new FrameLayout.LayoutParams(-1, dp(24), Gravity.TOP));
         watchNetwork();
@@ -550,8 +584,23 @@ public final class MelodixNativeUi {
         } });
     }
 
+    /** Bottom padding that keeps the last row of every list above the mini-player and the bottom bar (their measured height + slack). */
+    static int clearance(int barsHeight, int slack) { return Math.max(0, barsHeight) + slack; }
+    private int barsHeight;
+    private int topInset;
+    private int listClearance() { return barsHeight > 0 ? clearance(barsHeight, dp(16)) : dp(170); } // 170 dp until the first layout
+    private void applyClearance() {
+        int c = listClearance();
+        if (homeContent != null) homeContent.setPadding(0, topInset + dp(8), 0, c);
+        if (searchResults != null) searchResults.setPadding(0, 0, 0, c);
+        if (libraryRows != null) libraryRows.setPadding(0, 0, 0, c);
+    }
+
     private void pageAreaTop(int top) {
-        if (homeContent != null) homeContent.setPadding(0, top + dp(8), 0, dp(170));
+        topInset = top;
+        if (netBanner != null) netBanner.setPadding(0, top, 0, 0);
+        if (netBanner != null) netBanner.setLayoutParams(new FrameLayout.LayoutParams(-1, top + dp(24), Gravity.TOP));
+        if (homeContent != null) homeContent.setPadding(0, top + dp(8), 0, listClearance());
         if (searchPane != null) searchPane.setPadding(dp(16), top + dp(8), dp(16), 0);
         if (libraryPane != null) libraryPane.setPadding(dp(16), top + dp(8), dp(16), 0);
         if (settingsPane != null) settingsPane.setPadding(dp(16), top + dp(8), dp(16), dp(24));
@@ -640,7 +689,7 @@ public final class MelodixNativeUi {
         miniArt.setBackground(round(SURFACE, 4));
         miniArt.setContentDescription("Pochette du titre");
         clip(miniArt, 4);
-        row.addView(miniArt, new LinearLayout.LayoutParams(dp(48), dp(48))); // cover_art_max_size 54 dp [res]
+        row.addView(miniArt, new LinearLayout.LayoutParams(dp(48), dp(48))); // 48 dp: the 64 dp row keeps 8 dp around it
         LinearLayout info = new LinearLayout(activity);
         info.setOrientation(LinearLayout.VERTICAL);
         info.setPadding(dp(10), 0, dp(8), 0);
@@ -1190,10 +1239,10 @@ public final class MelodixNativeUi {
         // Account: the real state read from Spotify's page (signed in or not) and the real login action.
         LinearLayout card = new LinearLayout(activity);
         card.setGravity(Gravity.CENTER_VERTICAL);
-        card.setBackground(round(0xff1f1f1f, 8));
+        card.setBackground(round(SURFACE, 8));
         card.setPadding(dp(12), dp(12), dp(12), dp(12));
         FrameLayout avatar = new FrameLayout(activity);
-        avatar.setBackground(round(0xff2a2a2a, 24));
+        avatar.setBackground(round(CHIP, 24));
         ToolIcon who = new ToolIcon(activity, "user");
         who.setClickable(false);
         avatar.addView(who, new FrameLayout.LayoutParams(dp(48), dp(48)));
@@ -1802,12 +1851,12 @@ public final class MelodixNativeUi {
         controls.setGravity(Gravity.CENTER);
         controls.setPadding(0, dp(16), 0, dp(24));
         fullShuffle = new ToolIcon(activity, "shuffle");
-        fullShuffle.setScale(0.8f); // about 22 dp wide: shuffle is drawn wider than tall, so it needs a larger scale
+        fullShuffle.setScale(0.667f); // about 22 dp wide: shuffle is drawn wider than tall, so it needs a larger scale
         fullShuffle.setContentDescription("Al\u00e9atoire");
         fullShuffle.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { toggleShuffle(v); } });
         NextIcon prev = new NextIcon(activity);
         prev.setRotation(180f);
-        prev.setGlyph(0.6f); // 24 dp glyph in its 40 dp target
+        prev.setGlyph(0.5f); // 24 dp glyph in its 48 dp target
         prev.setContentDescription("Pr\u00e9c\u00e9dent");
         prev.setClickable(true);
         prev.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { act("window.actSkipBack&&window.actSkipBack()"); } });
@@ -1818,17 +1867,17 @@ public final class MelodixNativeUi {
         fullPlay.setClickable(true);
         fullPlay.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { togglePlay(v); } });
         NextIcon next = new NextIcon(activity);
-        next.setGlyph(0.6f);
+        next.setGlyph(0.5f);
         next.setContentDescription("Suivant");
         next.setClickable(true);
         next.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { act("window.actSkipForward&&window.actSkipForward()"); } });
         fullRepeat = new ToolIcon(activity, "repeat");
-        fullRepeat.setScale(0.63f); // about 22 dp wide, like shuffle
+        fullRepeat.setScale(0.525f); // about 22 dp wide, like shuffle
         fullRepeat.setContentDescription("R\u00e9p\u00e9ter");
         fullRepeat.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { toggleRepeat(v); } });
         for (View c : new View[] { fullShuffle, prev, fullPlay, next, fullRepeat, fullHeart, miniHeart, miniPlay }) pressFx(c);
         View[] row = { fullShuffle, prev, fullPlay, next, fullRepeat };
-        int[] side = { 40, 40, 56, 40, 40 }; // the play button is the largest control, as in the reference
+        int[] side = { 48, 48, 56, 48, 48 }; // the play button is the largest control, as in the reference
         for (int k = 0; k < row.length; k++) {
             FrameLayout cell = new FrameLayout(activity);
             cell.addView(row[k], new FrameLayout.LayoutParams(dp(side[k]), dp(side[k]), Gravity.CENTER));
@@ -2110,7 +2159,7 @@ public final class MelodixNativeUi {
         styleSearchChips();
         searchResults = new LinearLayout(activity);
         searchResults.setOrientation(LinearLayout.VERTICAL);
-        searchResults.setPadding(0, 0, 0, dp(170));
+        searchResults.setPadding(0, 0, 0, listClearance());
         ScrollView sc = new ScrollView(activity);
         sc.setVerticalScrollBarEnabled(false);
         sc.addView(searchResults, new ScrollView.LayoutParams(-1, -2));
@@ -2288,7 +2337,7 @@ public final class MelodixNativeUi {
             }
             LinearLayout box = new LinearLayout(activity);
             box.setOrientation(LinearLayout.VERTICAL);
-            renderRows(box, g.getValue(), false); // the group header or the active chip already names the kind
+            renderRows(box, g.getValue(), false); describeRows(box); // the group header or the active chip already names the kind
             searchResults.addView(box, new LinearLayout.LayoutParams(-1, -2));
         }
     }
@@ -2297,7 +2346,8 @@ public final class MelodixNativeUi {
         for (int i = 0; i < searchChips.getChildCount(); i++) {
             TextView c = (TextView) searchChips.getChildAt(i);
             boolean on = searchKind.equals(c.getTag());
-            c.setBackground(round(on ? GREEN : 0xff2a2a2a, 16));
+            setOn(c, on);
+            c.setBackground(round(on ? GREEN : CHIP, 16));
             c.setTextColor(on ? 0xff000000 : TEXT);
         }
     }
@@ -2546,7 +2596,7 @@ public final class MelodixNativeUi {
                 String t0 = r.optString("t");
                 TextView tile = text(t0.substring(0, t0.offsetByCodePoints(0, 1)).toUpperCase(), 22, SUBDUED, true);
                 tile.setGravity(Gravity.CENTER);
-                tile.setBackground(round(0xff2a2a2a, href.startsWith("/artist/") ? 28 : 4));
+                tile.setBackground(round(CHIP, href.startsWith("/artist/") ? 28 : 4));
                 row.addView(tile, new LinearLayout.LayoutParams(dp(side), dp(side)));
             } else row.addView(img, new LinearLayout.LayoutParams(dp(side), dp(side)));
             LinearLayout col = new LinearLayout(activity);
@@ -2724,7 +2774,7 @@ public final class MelodixNativeUi {
         find.setTextColor(TEXT);
         find.setTextSize(14);
         find.setPadding(dp(12), 0, dp(12), 0);
-        find.setBackground(round(0xff2a2a2a, 6));
+        find.setBackground(round(CHIP, 6));
         find.addTextChangedListener(new android.text.TextWatcher() {
             @Override public void beforeTextChanged(CharSequence c, int a, int b, int d) { }
             @Override public void onTextChanged(CharSequence c, int a, int b, int d) { }
@@ -2734,7 +2784,7 @@ public final class MelodixNativeUi {
         sortChip = text("Tri : Récent", 13, TEXT, false);
         sortChip.setGravity(Gravity.CENTER);
         sortChip.setPadding(dp(14), 0, dp(14), 0);
-        sortChip.setBackground(round(0xff2a2a2a, 16));
+        sortChip.setBackground(round(CHIP, 16));
         sortChip.setContentDescription("Trier la bibliothèque");
         sortChip.setClickable(true);
         sortChip.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
@@ -2752,7 +2802,7 @@ public final class MelodixNativeUi {
         newPlaylistChip = text("+ Playlist", 13, TEXT, false);
         newPlaylistChip.setGravity(Gravity.CENTER);
         newPlaylistChip.setPadding(dp(14), 0, dp(14), 0);
-        newPlaylistChip.setBackground(round(0xff2a2a2a, 16));
+        newPlaylistChip.setBackground(round(CHIP, 16));
         newPlaylistChip.setContentDescription("Créer une playlist");
         newPlaylistChip.setVisibility(View.GONE); // shown only once the engine reports it can create playlists
         newPlaylistChip.setClickable(true);
@@ -2767,7 +2817,7 @@ public final class MelodixNativeUi {
         p.addView(libraryStatus);
         libraryRows = new LinearLayout(activity);
         libraryRows.setOrientation(LinearLayout.VERTICAL);
-        libraryRows.setPadding(0, 0, 0, dp(170));
+        libraryRows.setPadding(0, 0, 0, listClearance());
         ScrollView sc = new ScrollView(activity);
         sc.setVerticalScrollBarEnabled(false);
         sc.addView(libraryRows, new ScrollView.LayoutParams(-1, -2));
@@ -2845,7 +2895,7 @@ public final class MelodixNativeUi {
         sheetPanel = new LinearLayout(activity);
         sheetPanel.setOrientation(LinearLayout.VERTICAL);
         GradientDrawable bg = new GradientDrawable();
-        bg.setColor(0xff282828);
+        bg.setColor(ROW_PRESS);
         float r = dp(16);
         bg.setCornerRadii(new float[] { r, r, r, r, 0, 0, 0, 0 });
         sheetPanel.setBackground(bg);
@@ -2968,7 +3018,7 @@ public final class MelodixNativeUi {
         String t0 = title.trim();
         TextView tile = text(t0.isEmpty() ? "" : t0.substring(0, t0.offsetByCodePoints(0, 1)).toUpperCase(), 40, SUBDUED, true);
         tile.setGravity(Gravity.CENTER);
-        tile.setBackground(round(0xff2a2a2a, radiusDp));
+        tile.setBackground(round(CHIP, radiusDp));
         clip(tile, radiusDp);
         return tile;
     }
@@ -3179,7 +3229,7 @@ public final class MelodixNativeUi {
         } }));
         if (sleepRowPending) {
             sleepRowPending = false;
-            sheetPanel.addView(sheetRow("open", sleep.active() ? "Minuteur de veille (" + sleep.label(android.os.SystemClock.uptimeMillis()) + ")" : "Minuteur de veille", new Runnable() { @Override public void run() { showSleepSheet(); } }));
+            sheetPanel.addView(sheetRow("history", sleep.active() ? "Minuteur de veille (" + sleep.label(android.os.SystemClock.uptimeMillis()) + ")" : "Minuteur de veille", new Runnable() { @Override public void run() { showSleepSheet(); } }));
         }
         addManageRows(title, href, kind);
         sheetPanel.animate().cancel();
@@ -3314,13 +3364,13 @@ public final class MelodixNativeUi {
             row.setGravity(Gravity.CENTER_VERTICAL);
             row.setPadding(0, dp(8), 0, dp(8));
             View art = new View(activity);
-            art.setBackground(round(0xff2a2a2a, 4));
+            art.setBackground(round(CHIP, 4));
             row.addView(art, new LinearLayout.LayoutParams(dp(56), dp(56)));
             LinearLayout col = new LinearLayout(activity);
             col.setOrientation(LinearLayout.VERTICAL);
             View l1 = new View(activity), l2 = new View(activity);
-            l1.setBackground(round(0xff2a2a2a, 4));
-            l2.setBackground(round(0xff242424, 4));
+            l1.setBackground(round(CHIP, 4));
+            l2.setBackground(round(SKELETON, 4));
             col.addView(l1, new LinearLayout.LayoutParams(dp(180 - i * 9), dp(12)));
             LinearLayout.LayoutParams p2 = new LinearLayout.LayoutParams(dp(110), dp(10));
             p2.topMargin = dp(8);
@@ -3369,7 +3419,8 @@ public final class MelodixNativeUi {
         for (int i = 0; i < libraryChips.getChildCount(); i++) {
             TextView c = (TextView) libraryChips.getChildAt(i);
             boolean on = startsWithAny((String) c.getTag(), libFilter);
-            c.setBackground(round(on ? GREEN : 0xff2a2a2a, 16));
+            setOn(c, on);
+            c.setBackground(round(on ? GREEN : CHIP, 16));
             c.setTextColor(on ? 0xff000000 : TEXT);
         }
     }
@@ -3507,7 +3558,7 @@ public final class MelodixNativeUi {
                 shown = withLiked;
             } catch (Exception ignored) { }
         }
-        if (libGrid) renderGrid(libraryRows, shown); else renderRows(libraryRows, shown);
+        if (libGrid) renderGrid(libraryRows, shown); else { renderRows(libraryRows, shown); describeRows(libraryRows); }
         shown("library");
         libraryStatus.setText(shown.length() == 0 ? (libQuery.trim().isEmpty() ? "Aucun élément de ce type dans votre bibliothèque." : "Aucun résultat pour « " + libQuery.trim() + " » dans votre bibliothèque.") : "");
     }
@@ -3989,7 +4040,7 @@ public final class MelodixNativeUi {
             LinearLayout list = new LinearLayout(activity);
             list.setOrientation(LinearLayout.VERTICAL);
             box.addView(list, new LinearLayout.LayoutParams(-1, -2));
-            renderRows(list, items, false, true);
+            renderRows(list, items, false, true); describeRows(list);
             for (int k = 0; k < list.getChildCount() && k < items.length(); k++) {
                 final JSONObject r = items.optJSONObject(k);
                 LinearLayout row = (LinearLayout) list.getChildAt(k);
@@ -4149,6 +4200,7 @@ public final class MelodixNativeUi {
         JSONArray hit = sortTracks(q == null || q.trim().isEmpty() ? all : searchLibraryItems(all, q), detailSort);
         if (detailSort == 0 && (q == null || q.trim().isEmpty()) && detailHref != null && detailHref.startsWith("/album/")) discAt = discPositions(all, o.optJSONArray("dc"));
         try { renderRows(box, hit, false, true); } finally { discAt = null; }
+        describeRows(box);
         if (hit.length() == 0 && q != null && !q.trim().isEmpty()) box.addView(empty("Aucun titre ne correspond \u00e0 \u00ab " + q.trim() + " \u00bb."));
     }
 
@@ -4204,7 +4256,7 @@ public final class MelodixNativeUi {
                         libraryRows.addView(disco);
                         LinearLayout albumBox = new LinearLayout(activity);
                         albumBox.setOrientation(LinearLayout.VERTICAL);
-                        renderRows(albumBox, albums);
+                        renderRows(albumBox, albums); describeRows(albumBox);
                         libraryRows.addView(albumBox, new LinearLayout.LayoutParams(-1, -2));
                     }
                     // An artist's own sections (discography, appears on, fans also like…), as Spotify titles them: cards that open the album or artist.
@@ -4321,7 +4373,7 @@ public final class MelodixNativeUi {
                             TextView ch = text(names[ai], 13, TEXT, false);
                             ch.setGravity(Gravity.CENTER);
                             ch.setPadding(dp(14), 0, dp(14), 0);
-                            ch.setBackground(round(0xff2a2a2a, 16));
+                            ch.setBackground(round(CHIP, 16));
                             ch.setContentDescription(names[ai]);
                             ch.setClickable(true);
                             final String pageName = name;
@@ -4354,7 +4406,7 @@ public final class MelodixNativeUi {
                         inner.setTextColor(TEXT);
                         inner.setTextSize(14);
                         inner.setPadding(dp(12), 0, dp(12), 0);
-                        inner.setBackground(round(0xff2a2a2a, 6));
+                        inner.setBackground(round(CHIP, 6));
                         inner.addTextChangedListener(new android.text.TextWatcher() {
                             @Override public void beforeTextChanged(CharSequence c, int x, int y, int z) { }
                             @Override public void onTextChanged(CharSequence c, int x, int y, int z) { }
@@ -4366,7 +4418,7 @@ public final class MelodixNativeUi {
                         final TextView sortChip = text(SORT_NAMES[detailSort], 13, TEXT, false);
                         sortChip.setGravity(Gravity.CENTER);
                         sortChip.setPadding(dp(12), 0, dp(12), 0);
-                        sortChip.setBackground(round(0xff2a2a2a, 16));
+                        sortChip.setBackground(round(CHIP, 16));
                         sortChip.setContentDescription("Trier : " + SORT_NAMES[detailSort]);
                         sortChip.setClickable(true);
                         sortChip.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
@@ -4579,9 +4631,9 @@ public final class MelodixNativeUi {
         sheetPanel.setPadding(dp(16), dp(16), dp(16), dp(8) + navInset);
         sheetPanel.addView(text("Minuteur de veille", 16, TEXT, true));
         int[] mins = {5, 10, 15, 30, 45, 60};
-        for (final int m : mins) sheetPanel.addView(sheetRow("open", m + " minutes", new Runnable() { @Override public void run() { startSleep(m); } }));
-        sheetPanel.addView(sheetRow("open", "Fin du titre", new Runnable() { @Override public void run() { startSleep(0); } }));
-        if (sleep.active()) sheetPanel.addView(sheetRow("open", "Annuler le minuteur", new Runnable() { @Override public void run() { cancelSleep(); hideSheet(); } }));
+        for (final int m : mins) sheetPanel.addView(sheetRow("history", m + " minutes", new Runnable() { @Override public void run() { startSleep(m); } }));
+        sheetPanel.addView(sheetRow("history", "Fin du titre", new Runnable() { @Override public void run() { startSleep(0); } }));
+        if (sleep.active()) sheetPanel.addView(sheetRow("close", "Annuler le minuteur", new Runnable() { @Override public void run() { cancelSleep(); hideSheet(); } }));
         sheetPanel.animate().cancel(); sheetScrim.animate().cancel();
         sheetLayer.setVisibility(View.VISIBLE);
         sheetScrim.setAlpha(0f); sheetScrim.animate().alpha(1f).setDuration(150).start();
@@ -4765,7 +4817,7 @@ public final class MelodixNativeUi {
             LinearLayout shelf = new LinearLayout(activity);
             shelf.setOrientation(LinearLayout.VERTICAL);
             View title = new View(activity);
-            title.setBackground(round(0xff2a2a2a, 4));
+            title.setBackground(round(CHIP, 4));
             LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(dp(150), dp(20));
             tl.leftMargin = dp(16); tl.topMargin = dp(28); tl.bottomMargin = dp(12);
             shelf.addView(title, tl);
@@ -4775,15 +4827,15 @@ public final class MelodixNativeUi {
                 LinearLayout card = new LinearLayout(activity);
                 card.setOrientation(LinearLayout.VERTICAL);
                 View art = new View(activity);
-                art.setBackground(round(0xff2a2a2a, 6));
+                art.setBackground(round(CHIP, 6));
                 card.addView(art, new LinearLayout.LayoutParams(dp(150), dp(150)));
                 View l1 = new View(activity);
-                l1.setBackground(round(0xff2a2a2a, 4));
+                l1.setBackground(round(CHIP, 4));
                 LinearLayout.LayoutParams p1 = new LinearLayout.LayoutParams(dp(110), dp(12));
                 p1.topMargin = dp(10);
                 card.addView(l1, p1);
                 View l2 = new View(activity);
-                l2.setBackground(round(0xff242424, 4));
+                l2.setBackground(round(SKELETON, 4));
                 LinearLayout.LayoutParams p2 = new LinearLayout.LayoutParams(dp(80), dp(10));
                 p2.topMargin = dp(8);
                 card.addView(l2, p2);
@@ -4974,7 +5026,8 @@ public final class MelodixNativeUi {
             TextView chip = text(c[0], 13, on ? 0xff000000 : TEXT, false);
             chip.setGravity(Gravity.CENTER);
             chip.setPadding(dp(14), 0, dp(14), 0);
-            chip.setBackground(round(on ? GREEN : 0xff2a2a2a, 16));
+            setOn(chip, on);
+            chip.setBackground(round(on ? GREEN : CHIP, 16));
             chip.setContentDescription("Filtre accueil " + c[0]);
             chip.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
                 homeFilter = c[1];
@@ -5027,7 +5080,7 @@ public final class MelodixNativeUi {
             }
             LinearLayout tile = new LinearLayout(activity);
             tile.setGravity(Gravity.CENTER_VERTICAL);
-            tile.setBackground(round(0xff2a2a2a, 4));
+            tile.setBackground(round(CHIP, 4));
             clip(tile, 4);
             ImageView art = new ImageView(activity);
             art.setScaleType(ImageView.ScaleType.CENTER_CROP);
@@ -5040,6 +5093,7 @@ public final class MelodixNativeUi {
             tile.addView(t, new LinearLayout.LayoutParams(0, -2, 1f));
             loadTitled(art, p.optString("i"), 56, p.optString("t"));
             tile.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { openNative(p.optString("h")); } });
+            tile.setContentDescription("Ouvrir la playlist " + p.optString("t"));
             attachMenu(tile, p.optString("t"), "Playlist", p.optString("i"), p.optString("h"));
             pressFx(tile);
             LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(0, -1, 1f);
@@ -5201,7 +5255,7 @@ public final class MelodixNativeUi {
     private Bitmap initialBitmap(String label, int px) {
         Bitmap b = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888);
         Canvas c = new Canvas(b);
-        c.drawColor(0xff2a2a2a);
+        c.drawColor(CHIP);
         Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         p.setColor(SUBDUED);
         p.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
@@ -5230,7 +5284,7 @@ public final class MelodixNativeUi {
     static final float ICON_STROKE = 0.085f;
 
     static final class ToolIcon extends View {
-        private String kind;
+        String kind;
         void setKind(String k) { kind = k; invalidate(); }
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         private float scale = 1f;

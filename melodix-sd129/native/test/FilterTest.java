@@ -233,6 +233,7 @@ public final class FilterTest {
         java.util.List<String> two = java.util.Arrays.asList("a", "b");
         check(MelodixNativeUi.mergeLiked(hm, two, new JSONArray().put(true).put(false)) && hm.get("a") && !hm.get("b"), "hearts: answer merged by position");
         check(!MelodixNativeUi.mergeLiked(hm, two, new JSONArray().put(false)) && hm.get("a") && !MelodixNativeUi.mergeLiked(hm, two, null), "hearts: an answer of the wrong length changes nothing");
+        check(MelodixNativeUi.clearance(300, 40) == 340 && MelodixNativeUi.clearance(0, 40) == 40 && MelodixNativeUi.clearance(-5, 40) == 40, "clearance: measured bars height plus slack, never negative");
         System.exit(failures == 0 ? 0 : 1);
     }
 }
