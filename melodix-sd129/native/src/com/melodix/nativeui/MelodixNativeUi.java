@@ -155,7 +155,7 @@ public final class MelodixNativeUi {
     private final Runnable progressTick = new Runnable() { @Override public void run() {
         if (!basePlaying || activity.isFinishing() || activity.isDestroyed()) return; // also ends with the activity
         // Without a known duration the position is shown as the engine reported it: it is not advanced on a guess.
-        double pos = baseDur > 0 ? Math.min(basePos + (android.os.SystemClock.uptimeMillis() - baseAt), baseDur) : basePos; // milliseconds, as the engine reports them
+        double pos = interpPos(basePos, baseDur, baseAt, android.os.SystemClock.uptimeMillis(), true); // milliseconds, as the engine reports them
         paintMini(pos, baseDur);
         if (!seeking && fullPane.getVisibility() == View.VISIBLE) paintProgress(pos, baseDur);
         main.postDelayed(this, 100);
@@ -165,6 +165,24 @@ public final class MelodixNativeUi {
     private static void setOn(View v, boolean on) {
         v.setSelected(on);
     }
+
+    /** Position (ms) shown now: the last real one plus the time since, never past the duration; no known duration = not advanced on a guess. */
+    static double interpPos(double basePos, double baseDur, long baseAt, long now, boolean playing) {
+        if (!playing || !(baseDur > 0)) return basePos;
+        return Math.min(basePos + Math.max(0, now - baseAt), baseDur);
+    }
+    /** A reported position kept inside 0..dur (dur unknown: only the negative/NaN guard). */
+    static double clampPos(double pos, double dur) {
+        if (Double.isNaN(pos) || pos < 0) return 0;
+        return dur > 0 && !Double.isInfinite(dur) ? Math.min(pos, dur) : pos;
+    }
+    /** An optimistic hold ends when it has expired or the engine already agrees with what is shown. */
+    static boolean holdSettled(long now, long hold, boolean engineAgrees) { return now >= hold || engineAgrees; }
+    /** Where the bar should be after a seek to target at seekAt: the target, moving on if playing. */
+    static double seekExpected(double target, long seekAt, long now, boolean playing) { return target + (playing ? Math.max(0, now - seekAt) : 0); }
+    /** The displayed seek position is kept while the hold lasts and the engine is still reporting somewhere else than expected. */
+    static boolean seekHeld(long now, long until, double enginePos, double expected, double tol) { return until != 0 && now < until && Math.abs(enginePos - expected) > tol; }
+    private double seekTarget; private long seekAt, seekUntil; private String seekTrack = "";
 
     private void paintMini(double pos, double dur) {
         View track = (View) miniProgress.getParent();
@@ -785,7 +803,7 @@ public final class MelodixNativeUi {
         if (s.optBoolean("playing", false)) recordPlayed(title, s.optString("artist", ""), s.optString("cover", ""));
         long now = android.os.SystemClock.uptimeMillis();
         boolean ep = s.optBoolean("playing", false);
-        if (now >= holdPlay || ep == curPlaying) { if (holdPlay != 0) settled("play", curPlaying, ep); holdPlay = 0; curPlaying = ep; }
+        if (holdSettled(now, holdPlay, ep == curPlaying)) { if (holdPlay != 0) settled("play", curPlaying, ep); holdPlay = 0; curPlaying = ep; }
         boolean playing = curPlaying;
         paintPlaying(playing);
         if (sleep.active()) {
@@ -796,6 +814,10 @@ public final class MelodixNativeUi {
             paintSleep();
         }
         double pos = s.optDouble("pos", 0), dur = s.optDouble("dur", 0);
+        if (seekUntil != 0) { // after a seek the bar stays at the asked point until the engine reports it (or the hold expires, or the track changes)
+            double exp = seekExpected(seekTarget, seekAt, now, playing);
+            if (title.equals(seekTrack) && seekHeld(now, seekUntil, pos, exp, 2500)) pos = exp; else seekUntil = 0;
+        }
         fullDur = dur;
         lastPos = pos;
         basePos = pos; baseDur = dur; baseAt = android.os.SystemClock.uptimeMillis(); basePlaying = playing;
@@ -830,13 +852,13 @@ public final class MelodixNativeUi {
         if (!cover.equals(lastFullCover)) { lastFullCover = cover; load(fullArt, cover, 360, null, true); }
         // The toggles show the state read from the player (green = on); a press is shown at once and the engine's answer settles it.
         boolean es = s.optBoolean("shuffle");
-        if (now >= holdShuffle || es == curShuffle) { if (holdShuffle != 0) settled("shuffle", curShuffle, es); holdShuffle = 0; curShuffle = es; }
+        if (holdSettled(now, holdShuffle, es == curShuffle)) { if (holdShuffle != 0) settled("shuffle", curShuffle, es); holdShuffle = 0; curShuffle = es; }
         paintShuffle(curShuffle);
         int er = s.optInt("repeat", 0);
-        if (now >= holdRepeat || er == curRepeat) { if (holdRepeat != 0) settled("repeat", curRepeat, er); holdRepeat = 0; curRepeat = er; }
+        if (holdSettled(now, holdRepeat, er == curRepeat)) { if (holdRepeat != 0) settled("repeat", curRepeat, er); holdRepeat = 0; curRepeat = er; }
         paintRepeat(curRepeat);
         boolean ef = s.optBoolean("fav");
-        if (now >= holdFav || ef == curFav) { if (holdFav != 0) settled("fav", curFav, ef); holdFav = 0; curFav = ef; }
+        if (holdSettled(now, holdFav, ef == curFav)) { if (holdFav != 0) settled("fav", curFav, ef); holdFav = 0; curFav = ef; }
         paintFav(curFav);
         // The cover shrinks a little while paused and grows back when playing, as in Spotify.
         float coverScale = playing || !pref("player_shrink", true) ? 1f : 0.88f;
@@ -857,7 +879,7 @@ public final class MelodixNativeUi {
         int w = ft.getWidth();
         // The engine reports milliseconds. A missing, non-numeric or negative value is not shown as a time: unknown total is "--:--".
         boolean known = dur > 0 && !Double.isInfinite(dur) && !Double.isNaN(dur);
-        double at = Double.isNaN(pos) || pos < 0 ? 0 : (known ? Math.min(pos, dur) : pos);
+        double at = clampPos(pos, dur);
         double f = known ? at / dur : 0;
         ViewGroup.LayoutParams flp = fullProgress.getLayoutParams();
         flp.width = (int) (w * f);
@@ -1749,8 +1771,8 @@ public final class MelodixNativeUi {
                 if (a == MotionEvent.ACTION_DOWN) { seeking = true; fullElapsed.setTextColor(TEXT); v.getParent().requestDisallowInterceptTouchEvent(true); growThumb(true); }
                 if (seeking) paintProgress(f * fullDur, fullDur);
                 if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) { fullElapsed.setTextColor(0xffd0d0d0); growThumb(false); }
-                if (a == MotionEvent.ACTION_UP) { seeking = false; act("window.actSeek&&window.actSeek(" + (f * fullDur) + ")"); }
-                if (a == MotionEvent.ACTION_CANCEL) seeking = false;
+                if (a == MotionEvent.ACTION_UP) { seeking = false; seekTarget = f * fullDur; seekAt = android.os.SystemClock.uptimeMillis(); seekUntil = seekAt + 3000; seekTrack = String.valueOf(miniTitle.getText()); basePos = seekTarget; baseAt = seekAt; act("window.actSeek&&window.actSeek(" + (f * fullDur) + ")"); }
+                if (a == MotionEvent.ACTION_CANCEL) { seeking = false; paintProgress(lastPos, fullDur); } // nothing was sought: the bar goes back to the real position
                 return true;
             }
         });

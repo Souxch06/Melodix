@@ -213,6 +213,16 @@ public final class FilterTest {
         java.util.Map<Integer, String> dp = MelodixNativeUi.discPositions(tr, discs);
         check(dp.size() == 2 && "Disque 1".equals(dp.get(0)) && "Disque 2".equals(dp.get(3)), "discs: each heading sits before the first track of its disc");
         check(MelodixNativeUi.discPositions(tr, null).isEmpty() && MelodixNativeUi.discPositions(new JSONArray(), discs).isEmpty(), "discs: no heading without discs or tracks");
+        // audio sync: progress interpolation, clamp, holds, seek hold
+        check(MelodixNativeUi.interpPos(1000, 200000, 5000, 5400, true) == 1400 && MelodixNativeUi.interpPos(1000, 200000, 5000, 9999, false) == 1000, "sync: interpolates while playing, frozen when paused");
+        check(MelodixNativeUi.interpPos(199900, 200000, 0, 5000, true) == 200000 && MelodixNativeUi.interpPos(5000, 0, 0, 9000, true) == 5000 && MelodixNativeUi.interpPos(5, 1, 0, 9, true) == 1, "sync: never past the duration, unknown duration not advanced");
+        check(MelodixNativeUi.interpPos(1000, 200000, 5000, 4000, true) == 1000, "sync: a base anchored in the future never moves the bar back");
+        check(MelodixNativeUi.interpPos(0, 180000, 100, 100, true) == 0, "sync: a track change re-anchored at 0 shows 0");
+        check(MelodixNativeUi.clampPos(-5, 100) == 0 && MelodixNativeUi.clampPos(Double.NaN, 100) == 0 && MelodixNativeUi.clampPos(150, 100) == 100 && MelodixNativeUi.clampPos(50, 0) == 50 && MelodixNativeUi.clampPos(50, Double.NaN) == 50, "sync: clamp: end-of-track overshoot, negative, unknown duration");
+        check(MelodixNativeUi.holdSettled(100, 1500, true) && !MelodixNativeUi.holdSettled(100, 1500, false) && MelodixNativeUi.holdSettled(1500, 1500, false) && MelodixNativeUi.holdSettled(5, 0, false), "sync: hold ends on agreement or expiry, never permanent; no hold = engine rules");
+        check(MelodixNativeUi.seekExpected(60000, 1000, 1500, true) == 60500 && MelodixNativeUi.seekExpected(60000, 1000, 1500, false) == 60000, "sync: expected seek position moves on only while playing");
+        check(MelodixNativeUi.seekHeld(1100, 4000, 10000, 60100, 2500), "sync: engine still on the old position after a seek: held, no snap back");
+        check(!MelodixNativeUi.seekHeld(1100, 4000, 59000, 60100, 2500) && !MelodixNativeUi.seekHeld(4000, 4000, 10000, 60000, 2500) && !MelodixNativeUi.seekHeld(1100, 0, 10000, 60000, 2500), "sync: engine near the target, hold expired or no seek: released");
         System.exit(failures == 0 ? 0 : 1);
     }
 }
