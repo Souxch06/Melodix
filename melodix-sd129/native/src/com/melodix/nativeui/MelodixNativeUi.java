@@ -603,7 +603,10 @@ public final class MelodixNativeUi {
         settingsPane = buildSettingsPane();
         settingsScroll = new ScrollView(activity);
         settingsScroll.setBackgroundColor(BG);
-        settingsScroll.addView(settingsPane, new ScrollView.LayoutParams(-1, -2));
+        ScrollView.LayoutParams spLp = new ScrollView.LayoutParams(-1, -2);
+        int spMax = dp(640); // cap content width on wide/landscape screens
+        if (activity.getResources().getDisplayMetrics().widthPixels > spMax) { spLp.width = spMax; spLp.gravity = Gravity.CENTER_HORIZONTAL; }
+        settingsScroll.addView(settingsPane, spLp);
         settingsScroll.setVisibility(View.GONE);
         root.addView(settingsScroll, new FrameLayout.LayoutParams(-1, -1));
         netBanner = text("Pas de connexion", 12, TEXT, true);
@@ -5828,8 +5831,9 @@ public final class MelodixNativeUi {
                 t.moveTo(cx - s * 0.4f, cy - s * 0.6f); t.lineTo(cx + s * 0.6f, cy); t.lineTo(cx - s * 0.4f, cy + s * 0.6f); t.close();
                 c.drawPath(t, p);
             } else if ("link".equals(kind)) {
-                c.drawRoundRect(new RectF(cx - s * 0.75f, cy - s * 0.3f, cx + s * 0.08f, cy + s * 0.3f), s * 0.3f, s * 0.3f, p);
-                c.drawRoundRect(new RectF(cx - s * 0.08f, cy - s * 0.3f, cx + s * 0.75f, cy + s * 0.3f), s * 0.3f, s * 0.3f, p);
+                // About 1.1 s wide like the other menu glyphs (it was 1.5 s: on the real render it was ~40 % wider than its neighbours).
+                c.drawRoundRect(new RectF(cx - s * 0.55f, cy - s * 0.27f, cx + s * 0.07f, cy + s * 0.27f), s * 0.27f, s * 0.27f, p);
+                c.drawRoundRect(new RectF(cx - s * 0.07f, cy - s * 0.27f, cx + s * 0.55f, cy + s * 0.27f), s * 0.27f, s * 0.27f, p);
             } else if ("share".equals(kind)) {
                 float r = s * 0.22f;
                 c.drawLine(cx - s * 0.55f, cy, cx + s * 0.5f, cy - s * 0.55f, p);
