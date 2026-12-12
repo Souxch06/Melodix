@@ -91,6 +91,29 @@ public final class MelodixNativeUi {
     private String detailHref = "";
     private final NavStack backStack = new NavStack(); // each tab's opened pages, as Spotify keeps one back stack per tab
 
+    /** Sleep timer state machine (pure): a delay in minutes, or the end of the track playing when it was set. */
+    static final class SleepTimer {
+        private long endAt;      // uptime ms the delay ends, 0 = no delay
+        private String track;    // title the end-of-track mode watches, null = not in that mode
+        void start(long now, int minutes) { endAt = now + minutes * 60000L; track = null; }
+        void startEndOfTrack(String title) { endAt = 0; track = title == null ? "" : title; }
+        void cancel() { endAt = 0; track = null; }
+        boolean active() { return endAt != 0 || track != null; }
+        boolean endOfTrack() { return track != null; }
+        /** Remaining ms of the delay (0 when none or over). */
+        long remaining(long now) { return endAt == 0 ? 0 : Math.max(0, endAt - now); }
+        boolean delayDue(long now) { return endAt != 0 && now >= endAt; }
+        /** End-of-track mode: the title changed, or the track reached its end (the last second). */
+        boolean trackDue(String cur, double pos, double dur) {
+            if (track == null) return false;
+            if (!track.isEmpty() && cur != null && !cur.isEmpty() && !cur.equals(track)) return true;
+            return dur > 0 && pos >= dur - 1;
+        }
+        /** Pausing is a toggle: only ever sent while the engine reports it is playing. */
+        static boolean shouldPause(boolean enginePlaying) { return enginePlaying; }
+        String label(long now) { return track != null ? "fin du titre" : (remaining(now) + 59999) / 60000 + " min"; }
+    }
+
     /** Back stacks of opened page hrefs, one per tab; the top is the page shown. The tab itself is the root under its stack. */
     static final class NavStack {
         static final int CAP = 50; // memory sanity only: hours of tapping through pages must not grow a list forever; the oldest goes
@@ -127,6 +150,7 @@ public final class MelodixNativeUi {
     private double basePos, baseDur;
     private long baseAt;
     private boolean basePlaying;
+    private TextView fullCaption;
     /** While playing, the bars move 10 times a second from the last real position instead of jumping once a second. */
     private final Runnable progressTick = new Runnable() { @Override public void run() {
         if (!basePlaying || activity.isFinishing() || activity.isDestroyed()) return; // also ends with the activity
@@ -455,6 +479,12 @@ public final class MelodixNativeUi {
         settingsScroll.addView(settingsPane, new ScrollView.LayoutParams(-1, -2));
         settingsScroll.setVisibility(View.GONE);
         root.addView(settingsScroll, new FrameLayout.LayoutParams(-1, -1));
+        netBanner = text("Pas de connexion", 12, TEXT, true);
+        netBanner.setGravity(Gravity.CENTER);
+        netBanner.setBackgroundColor(0xcc8a1c1c);
+        netBanner.setVisibility(View.GONE);
+        root.addView(netBanner, new FrameLayout.LayoutParams(-1, dp(24), Gravity.TOP));
+        watchNetwork();
         buildSheet();
         root.addView(sheetLayer, new FrameLayout.LayoutParams(-1, -1)); // above every pane
         final View bottomView = bottom;
@@ -754,6 +784,13 @@ public final class MelodixNativeUi {
         if (now >= holdPlay || ep == curPlaying) { if (holdPlay != 0) settled("play", curPlaying, ep); holdPlay = 0; curPlaying = ep; }
         boolean playing = curPlaying;
         paintPlaying(playing);
+        if (sleep.active()) {
+            if (sleep.endOfTrack() && sleep.trackDue(title, s.optDouble("pos", 0), s.optDouble("dur", 0))) {
+                sleep.cancel();
+                if (SleepTimer.shouldPause(ep)) act("window.actPlayPause&&window.actPlayPause(null)");
+            }
+            paintSleep();
+        }
         double pos = s.optDouble("pos", 0), dur = s.optDouble("dur", 0);
         fullDur = dur;
         lastPos = pos;
@@ -1602,6 +1639,8 @@ public final class MelodixNativeUi {
         down.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { showFull(false); } });
         header.addView(down, new LinearLayout.LayoutParams(dp(48), dp(48)));
         TextView caption = text("LECTURE EN COURS", 11, TEXT, true);
+        fullCaption = caption;
+        caption.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { if (sleep.active()) { cancelSleep(); toast("Minuteur annul\u00e9"); } } });
         caption.setGravity(Gravity.CENTER);
         caption.setLetterSpacing(0.1f);
         header.addView(caption, new LinearLayout.LayoutParams(0, -2, 1f));
@@ -1611,7 +1650,7 @@ public final class MelodixNativeUi {
         more.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
             String h = !curTrackHref.isEmpty() ? curTrackHref : curAlbumHref, t = fullTitle.getText().toString();
             if (t.isEmpty() || h.isEmpty()) { toast("Aucun titre en cours"); return; }
-            buzz(v); showSheet(t, fullArtist.getText().toString(), lastFullCover, h);
+            buzz(v); sleepRowPending = true; showSheet(t, fullArtist.getText().toString(), lastFullCover, h);
         } });
         pressFx(more);
         header.addView(more, new LinearLayout.LayoutParams(dp(48), dp(48)));
@@ -2928,6 +2967,10 @@ public final class MelodixNativeUi {
             Intent send = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, link).putExtra(Intent.EXTRA_SUBJECT, title);
             activity.startActivity(Intent.createChooser(send, "Partager"));
         } }));
+        if (sleepRowPending) {
+            sleepRowPending = false;
+            sheetPanel.addView(sheetRow("open", sleep.active() ? "Minuteur de veille (" + sleep.label(android.os.SystemClock.uptimeMillis()) + ")" : "Minuteur de veille", new Runnable() { @Override public void run() { showSleepSheet(); } }));
+        }
         addManageRows(title, href, kind);
         sheetPanel.animate().cancel();
         sheetScrim.animate().cancel();
@@ -4126,9 +4169,80 @@ public final class MelodixNativeUi {
         } }, 1700);
     }
 
+    // ---------------------------------------------------------------- sleep timer
+    private final SleepTimer sleep = new SleepTimer();
+    private boolean sleepRowPending; // set by the full player's ⋯ only: showSheet adds the timer row once
+    private final Runnable sleepRun = new Runnable() { @Override public void run() {
+        if (!sleep.delayDue(android.os.SystemClock.uptimeMillis())) return;
+        sleep.cancel(); paintSleep();
+        js(STATE_JS, new ValueCallback<String>() { @Override public void onReceiveValue(String v) {
+            JSONObject st = parse(v);
+            if (st != null && SleepTimer.shouldPause(st.optBoolean("playing", false))) act("window.actPlayPause&&window.actPlayPause(null)");
+        } });
+    } };
+    private void startSleep(int minutes) {
+        main.removeCallbacks(sleepRun);
+        if (minutes > 0) { sleep.start(android.os.SystemClock.uptimeMillis(), minutes); main.postDelayed(sleepRun, minutes * 60000L); }
+        else sleep.startEndOfTrack(fullTitle.getText().toString());
+        paintSleep(); hideSheet();
+        toast("Minuteur : " + sleep.label(android.os.SystemClock.uptimeMillis()));
+    }
+    private void cancelSleep() { main.removeCallbacks(sleepRun); sleep.cancel(); paintSleep(); }
+    private void paintSleep() {
+        if (fullCaption == null) return;
+        fullCaption.setText(sleep.active() ? "MINUTEUR \u00b7 " + sleep.label(android.os.SystemClock.uptimeMillis()).toUpperCase() + " (toucher pour annuler)" : "LECTURE EN COURS");
+    }
+    private void showSleepSheet() {
+        clearBox(sheetPanel);
+        sheetPanel.setPadding(dp(16), dp(16), dp(16), dp(8) + navInset);
+        sheetPanel.addView(text("Minuteur de veille", 16, TEXT, true));
+        int[] mins = {5, 10, 15, 30, 45, 60};
+        for (final int m : mins) sheetPanel.addView(sheetRow("open", m + " minutes", new Runnable() { @Override public void run() { startSleep(m); } }));
+        sheetPanel.addView(sheetRow("open", "Fin du titre", new Runnable() { @Override public void run() { startSleep(0); } }));
+        if (sleep.active()) sheetPanel.addView(sheetRow("open", "Annuler le minuteur", new Runnable() { @Override public void run() { cancelSleep(); hideSheet(); } }));
+        sheetPanel.animate().cancel(); sheetScrim.animate().cancel();
+        sheetLayer.setVisibility(View.VISIBLE);
+        sheetScrim.setAlpha(0f); sheetScrim.animate().alpha(1f).setDuration(150).start();
+        sheetPanel.setTranslationY(dp(400));
+        sheetPanel.animate().translationY(0f).setDuration(220).setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
+    }
+
+    // ---------------------------------------------------------------- connectivity
+    private TextView netBanner;
+    private boolean offline;
+    private android.net.ConnectivityManager.NetworkCallback netCb;
+    private void watchNetwork() {
+        try {
+            final android.net.ConnectivityManager cm = (android.net.ConnectivityManager) activity.getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (cm == null || android.os.Build.VERSION.SDK_INT < 24) return;
+            netCb = new android.net.ConnectivityManager.NetworkCallback() {
+                @Override public void onAvailable(android.net.Network n) { main.post(new Runnable() { @Override public void run() { setOffline(false); } }); }
+                @Override public void onLost(android.net.Network n) { main.post(new Runnable() { @Override public void run() { setOffline(true); } }); }
+            };
+            cm.registerDefaultNetworkCallback(netCb);
+        } catch (Exception e) { netCb = null; android.util.Log.w("MelodixNativeUi", "network watch: " + e); }
+    }
+    private void setOffline(boolean off) {
+        if (activity.isFinishing() || activity.isDestroyed() || off == offline || netBanner == null) return;
+        offline = off;
+        netBanner.setVisibility(off ? View.VISIBLE : View.GONE);
+        if (off) return;
+        // back online: the screen shown reads once more (the same paths as "Relancer"; the list stays until the new read replaces it)
+        if (detailOpen && !detailHref.isEmpty()) openDetail(detailHref);
+        else if (libraryPane != null && libraryPane.getVisibility() == View.VISIBLE && TAB_LIBRARY.equals(tab)) loadLibrary(true);
+    }
+    private void cleanup() {
+        main.removeCallbacks(sleepRun); sleep.cancel();
+        try {
+            android.net.ConnectivityManager cm = (android.net.ConnectivityManager) activity.getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (cm != null && netCb != null) cm.unregisterNetworkCallback(netCb);
+        } catch (Exception e) { /* already gone */ }
+        netCb = null;
+    }
+
     private void tick() {
         // The activity is gone (finished or destroyed): the polling loop ends here instead of running on a dead WebView.
-        if (activity.isFinishing() || activity.isDestroyed()) return;
+        if (activity.isFinishing() || activity.isDestroyed()) { cleanup(); return; }
         if (libraryPane != null && libraryPane.getVisibility() == View.VISIBLE && TAB_LIBRARY.equals(tab) && !detailOpen && libItems != null
                 && !signedOut() && libReadingTok != libToken && android.os.SystemClock.uptimeMillis() - libFetchedAt > 60000) {
             libFetchedAt = android.os.SystemClock.uptimeMillis();

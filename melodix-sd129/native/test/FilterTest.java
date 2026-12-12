@@ -185,6 +185,22 @@ public final class FilterTest {
             for (int i = 0; i < MelodixNativeUi.PlayLog.CAP + 5; i++) lg = MelodixNativeUi.PlayLog.append(lg, MelodixNativeUi.PlayLog.entry("T" + i, "Z", "", "/track/t" + i, "", "", "", i));
             check(lg.length() == MelodixNativeUi.PlayLog.CAP && "T104".equals(lg.optJSONObject(0).optString("t")), "playlog: capped, newest kept");
         } catch (Exception e) { check(false, "playlog threw " + e); }
+        // sleep timer
+        MelodixNativeUi.SleepTimer st = new MelodixNativeUi.SleepTimer();
+        check(!st.active() && st.remaining(5) == 0 && !st.delayDue(5), "sleep: idle at first");
+        st.start(1000, 5);
+        check(st.active() && !st.endOfTrack() && st.remaining(1000) == 300000 && st.remaining(61000) == 240000, "sleep: remaining counts down from the delay");
+        check(!st.delayDue(300999) && st.delayDue(301000) && st.remaining(999999) == 0, "sleep: due exactly at the delay, remaining never negative");
+        check(st.label(1000).equals("5 min") && st.label(300999).equals("1 min"), "sleep: label rounds up to the minute");
+        st.cancel();
+        check(!st.active() && !st.delayDue(10000000), "sleep: cancel clears the timer");
+        st.startEndOfTrack("A");
+        check(st.active() && st.endOfTrack() && st.remaining(0) == 0 && !st.delayDue(1L << 40), "sleep: end of track has no delay");
+        check(!st.trackDue("A", 10, 200) && !st.trackDue("", 10, 200) && !st.trackDue(null, 0, 0), "sleep: same track mid-way is not due");
+        check(st.trackDue("B", 1, 200) && st.trackDue("A", 199.5, 200), "sleep: a changed title or the end of the track is due");
+        st.start(0, 10);
+        check(!st.endOfTrack() && !st.trackDue("B", 0, 0), "sleep: a delay replaces end-of-track mode");
+        check(MelodixNativeUi.SleepTimer.shouldPause(true) && !MelodixNativeUi.SleepTimer.shouldPause(false), "sleep: only pauses what plays, never starts it");
         System.exit(failures == 0 ? 0 : 1);
     }
 }
