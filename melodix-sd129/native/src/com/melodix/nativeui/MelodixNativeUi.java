@@ -3022,22 +3022,56 @@ public final class MelodixNativeUi {
         }
         else skeleton(libraryRows);
         boolean fresh = !force && libItems != null && android.os.SystemClock.uptimeMillis() - libFetchedAt < 45000;
-        if (!fresh) { diagStart("Bibliothèque"); navigate("/collection"); pollLibrary(tok, 0); }
+        if (!fresh) { diagStart("Bibliothèque"); navigate("/collection"); pollLibrary(tok); }
     }
 
-    private void pollLibrary(final int tok, final int n) {
-        js(LIBRARY_JS, new ValueCallback<String>() {
+    private int libReadSeq, libReadingTok = -1; // one id per library read; the token of the read still running, -1 when none
+
+    private void pollLibrary(final int tok) {
+        libReadingTok = tok;
+        pollLibrary(tok, ++libReadSeq, android.os.SystemClock.uptimeMillis(), -1, 0, 0);
+    }
+
+    /** Spotify's library list is virtualised: scrolls it step by step (LIBRARY_JS keeps every item seen) and shows the items as they
+     *  come, until the real end (the bottom, and no new item for several steps). No count cap: only a time limit as a safety net. */
+    private void pollLibrary(final int tok, final int rid, final long t0, final int lastN, final int still, final int idle) {
+        js(LIBRARY_JS.replace("__ID__", String.valueOf(rid)), new ValueCallback<String>() {
             @Override public void onReceiveValue(String v) {
                 if (tok != libToken) return;
+                final long spent = android.os.SystemClock.uptimeMillis() - t0;
                 JSONObject o = parse(v);
                 JSONArray a = o == null ? null : o.optJSONArray("items");
-                if (a != null && (a.length() > 0 || (o != null && o.optBoolean("lib")))) { libFetchedAt = android.os.SystemClock.uptimeMillis();
-                    diag("Bibliothèque", "ok", a.length(), "page Spotify /collection (WebView)", "", "", String.valueOf(v));
-                    if (libItems == null || !a.toString().equals(libItems.toString())) { libItems = a; saveCache("library", a.toString()); renderLibrary(); } return; }
-                if (n >= 64 && (a == null || a.length() == 0)) diag("Bibliothèque", "erreur", 0, "page Spotify /collection (WebView)",
-                        "aucune ligne lue après 64 essais", signedOut() ? "compte non connecté : pas de bibliothèque" : "page non chargée ou structure changée", String.valueOf(v));
-                if (n < 64) main.postDelayed(new Runnable() { @Override public void run() { pollLibrary(tok, n + 1); } }, 250);
-                else if (libItems == null && !signedOut()) libraryStatus.setText("Votre biblioth\u00e8que est vide ou n\u2019est pas encore charg\u00e9e. Connectez-vous \u00e0 Spotify (\u00ab Se connecter \u00bb sur l\u2019accueil), puis actualisez.");
+                final int n = a == null ? 0 : a.length();
+                final boolean found = a != null && (n > 0 || o.optBoolean("lib"));
+                if (!found) {
+                    if (spent < 16000) { main.postDelayed(new Runnable() { @Override public void run() { pollLibrary(tok, rid, t0, lastN, still, idle); } }, 250); return; }
+                    if (libReadingTok == tok) libReadingTok = -1;
+                    diag("Bibliothèque", "erreur", 0, "page Spotify /collection (WebView)",
+                            "aucune ligne lue après 16 s", signedOut() ? "compte non connecté : pas de bibliothèque" : "page non chargée ou structure changée", String.valueOf(v));
+                    if (libItems == null && !signedOut()) libraryStatus.setText("Votre biblioth\u00e8que est vide ou n\u2019est pas encore charg\u00e9e. Connectez-vous \u00e0 Spotify (\u00ab Se connecter \u00bb sur l\u2019accueil), puis actualisez.");
+                    return;
+                }
+                final int nextStill = o.optBoolean("moved") ? 0 : still + 1;
+                final int nextIdle = n == lastN ? idle + 1 : 0; // steps since the last new item
+                int total = o.optInt("total", 0); // the list's aria-rowcount, 0 when absent: it only shortens the wait at the end
+                boolean atEnd = o.optBoolean("bottom") && nextStill >= 3 && nextIdle >= (total > 0 && n >= total ? 6 : 25);
+                boolean timeUp = spent > 300000; // safety net only: 5 min
+                boolean done = atEnd || timeUp;
+                // a refresh does not shrink the list on screen while it is read: partial reads show only when they add items
+                if (n != lastN && (libItems == null || n > libItems.length() || done) || done && libItems != null && !a.toString().equals(libItems.toString())) {
+                    libItems = a; renderLibrary();
+                }
+                if (!done) {
+                    diag("Bibliothèque", "en cours", n, "page Spotify /collection (WebView)", "", "lecture par défilement : " + n + " éléments lus", "");
+                    main.postDelayed(new Runnable() { @Override public void run() { pollLibrary(tok, rid, t0, n, nextStill, nextIdle); } }, 400);
+                    return;
+                }
+                if (libReadingTok == tok) libReadingTok = -1;
+                libFetchedAt = android.os.SystemClock.uptimeMillis();
+                saveCache("library", a.toString());
+                diag("Bibliothèque", "ok", n, "page Spotify /collection (WebView)", "", atEnd
+                        ? "bibliothèque lue jusqu’au bout : " + n + " éléments" + (total > 0 ? ", total de la liste : " + total : "")
+                        : "lecture arrêtée après 5 min : " + n + " éléments lus", "");
             }
         });
     }
@@ -3472,22 +3506,33 @@ public final class MelodixNativeUi {
     // Playlists, albums and artists listed on Spotify's library page (link, title, subtitle, cover); nothing invented.
     // Signed in, Spotify lists the library in "Your Library" rows (aria-labelledby="listrow-title-spotify:playlist:ID"),
     // outside <main>: read those first, then the page's own links (signed out, the collection page).
-    private static final String LIBRARY_JS = "(function(){"
+    // Both lists are virtualised (only rows near the screen exist): each call keeps what it sees in window.__mlLibM (by link,
+    // ordered by aria-rowindex), scrolls each list on by most of a screen and says whether it reached the bottom. No count cap.
+    // __ID__: one id per read; a new id goes back to the top with an empty map and returns no items (the rows render after the scroll).
+    private static final String LIBRARY_JS =
+            "(function(id){"
             + "function xt(e){var t=e.innerText,b=e.querySelector('[aria-label=\"Explicit\"],[aria-label=\"Explicite\"],[title=\"Explicit\"],[title=\"Explicite\"]');if(!b)return t;var x=(b.textContent||'').trim(),L=t.split('\\n');if(!x)return t;for(var i=1;i<L.length;i++){var y=L[i].trim();if(y.indexOf(x)===0&&y.length>x.length){L[i]=y.slice(x.length).trim();break;}}return L.join('\\n');}"
-            + "var seen={},out=[];"
-            + "document.querySelectorAll('[aria-labelledby*=\"listrow-title-spotify:\"]').forEach(function(r){"
-            + "var m=/listrow-title-(spotify:(playlist|album|artist|show|collection):([\\w:]+))/.exec(r.getAttribute('aria-labelledby')||'');if(!m||out.length>=60)return;"
-            + "var h=m[2]==='collection'?'/collection/tracks':'/'+m[2]+'/'+m[3];if(seen[h])return;seen[h]=1;"
-            + "var te=document.getElementById('listrow-title-'+m[1]),se=document.getElementById('listrow-subtitle-'+m[1]);"
-            + "var img=r.querySelector('img');var t=te?te.textContent.trim():'';if(!t)return;"
-            + "out.push({h:h,t:t,s:se?xt(se).replace(/\\s+/g,' ').trim():'',i:img?img.src:''});});"
-            + "if(/^\\/collection/.test(location.pathname))document.querySelectorAll('main a[href]').forEach(function(a){"
-            + "var h=(a.getAttribute('href')||'').split('?')[0];if(!/^\\/(playlist|album|artist)\\//.test(h)||seen[h]||out.length>=60)return;seen[h]=1;"
+            + "var w=window,col=/^\\/collection/.test(location.pathname);"
+            + "function SC(el){while(el&&el!==document.body){if(el.scrollHeight>el.clientHeight+20&&/(auto|scroll)/.test(getComputedStyle(el).overflowY))return el;el=el.parentElement;}return null;}"
+            + "function LR(){return [].slice.call(document.querySelectorAll('[aria-labelledby*=\"listrow-title-spotify:\"]'));}"
+            + "function ML(){return col?[].slice.call(document.querySelectorAll('main a[href]')).filter(function(a){return /^\\/(playlist|album|artist)\\//.test((a.getAttribute('href')||'').split('?')[0]);}):[];}"
+            + "function SS(){var s=[],r=LR(),m=ML(),a=r.length&&SC(r[0].parentElement),b=m.length&&(SC(m[0].parentElement)||document.scrollingElement||document.documentElement);if(a)s.push(a);if(b&&s.indexOf(b)<0)s.push(b);return s;}"
+            + "if(w.__mlLibId!==id){w.__mlLibId=id;w.__mlLibM={};w.__mlLibK={};w.__mlLibN=0;SS().forEach(function(s){s.scrollTop=0;});return JSON.stringify({path:location.pathname,reset:1});}"
+            + "var M=w.__mlLibM,K=w.__mlLibK;"
+            + "function RI(e){var x=e.closest('[aria-rowindex]');return x?+x.getAttribute('aria-rowindex')||0:0;}"
+            + "function add(o,g,e){var img=e&&e.querySelector('img');o.i=img?img.src:'';if(M[o.h]){if(!M[o.h].i)M[o.h].i=o.i;return;}o.g=g;o.r=RI(e);o.k=w.__mlLibN++;M[o.h]=o;}"
+            + "LR().forEach(function(r){var m=/listrow-title-(spotify:(playlist|album|artist|show|collection):([\\w:]+))/.exec(r.getAttribute('aria-labelledby')||'');if(!m)return;"
+            + "var h=m[2]==='collection'?'/collection/tracks':'/'+m[2]+'/'+m[3];"
+            + "var te=document.getElementById('listrow-title-'+m[1]),se=document.getElementById('listrow-subtitle-'+m[1]);var t=te?te.textContent.trim():'';if(!t)return;"
+            + "add({h:h,t:t,s:se?xt(se).replace(/\\s+/g,' ').trim():''},0,r);});"
+            + "ML().forEach(function(a){var h=(a.getAttribute('href')||'').split('?')[0];if(M[h])return;"
             + "var card=a.closest('[data-encore-id=card]')||a.closest('[role=row]')||a.parentElement;"
             + "var lines=card?xt(card).split('\\n').map(function(x){return x.trim()}).filter(Boolean):[];"
-            + "var img=card&&card.querySelector('img');var t=lines[0]||a.textContent.trim();var k=t+'|'+(lines[1]||'');if(seen[k])return;seen[k]=1;"
-            + "out.push({h:h,t:t,s:lines[1]||'',i:img?img.src:''});});"
-            + "return JSON.stringify({path:location.pathname,lib:/^\\/collection/.test(location.pathname)&&!!document.querySelector('main'),items:out});})()";
+            + "var t=lines[0]||a.textContent.trim(),k=t+'|'+(lines[1]||'');if(K[k])return;K[k]=1;add({h:h,t:t,s:lines[1]||''},1,card);});"
+            + "var moved=false,bottom=true;SS().forEach(function(s){var b=s.scrollTop;s.scrollTop=b+Math.max(200,Math.floor(s.clientHeight*0.8));if(s.scrollTop>b)moved=true;if(s.scrollTop+s.clientHeight<s.scrollHeight-4)bottom=false;});"
+            + "var r0=LR()[0],gr=r0&&r0.closest('[aria-rowcount]'),tot=gr?parseInt(gr.getAttribute('aria-rowcount'),10)||0:0;"
+            + "var out=Object.keys(M).map(function(h){return M[h];}).sort(function(a,b){return a.g-b.g||(a.r&&b.r?a.r-b.r:0)||a.k-b.k;}).map(function(o){return {h:o.h,t:o.t,s:o.s,i:o.i};});"
+            + "return JSON.stringify({path:location.pathname,lib:col&&!!document.querySelector('main'),items:out,n:out.length,total:tot,bottom:bottom,moved:moved});})(__ID__)";
 
     // Spotify's own search page: every result in page order (top result, track rows, artist/album/playlist/show cards), read only.
     // Track rows are read as rows: with no /track/ link (Spotify's current markup) the row keeps h:'' and its title/artist lines,
@@ -3565,9 +3610,9 @@ public final class MelodixNativeUi {
         // The activity is gone (finished or destroyed): the polling loop ends here instead of running on a dead WebView.
         if (activity.isFinishing() || activity.isDestroyed()) return;
         if (libraryPane != null && libraryPane.getVisibility() == View.VISIBLE && TAB_LIBRARY.equals(tab) && !detailOpen && libItems != null
-                && !signedOut() && android.os.SystemClock.uptimeMillis() - libFetchedAt > 60000) {
+                && !signedOut() && libReadingTok != libToken && android.os.SystemClock.uptimeMillis() - libFetchedAt > 60000) {
             libFetchedAt = android.os.SystemClock.uptimeMillis();
-            pollLibrary(libToken, 0);
+            pollLibrary(libToken);
         }
         js(STATE_JS, new ValueCallback<String>() {
             @Override public void onReceiveValue(String v) {
