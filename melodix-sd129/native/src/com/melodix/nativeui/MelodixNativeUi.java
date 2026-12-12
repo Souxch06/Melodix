@@ -774,6 +774,13 @@ public final class MelodixNativeUi {
     }
 
     // ---------------------------------------------------------------- mini-player
+    static final int MINI_CARD_DP = 64, MINI_ART_DP = 48, MINI_LINE_DP = 2, NAV_BAR_DP = 56, NAV_ICON_DP = 24, NAV_LABEL_SP = 11;
+    /** Vertical padding of the mini row so that row + progress line is exactly the card height around the cover. */
+    static int miniRowPad() { return (MINI_CARD_DP - MINI_LINE_DP - MINI_ART_DP) / 2; }
+    /** Width left to the title block of the mini row: screen minus card margins, cover, paddings and the three 48 dp controls. */
+    static int miniTextWidth(int screenDp) { return screenDp - 16 - (8 + MINI_ART_DP + 12 + 8 + 4) - 3 * 48; }
+    /** Width of one bottom-bar tab: the screen shared by three. */
+    static int navTabWidth(int screenDp) { return screenDp / 3; }
     private View buildMini() {
         mini = new LinearLayout(activity);
         mini.setOrientation(LinearLayout.VERTICAL);
@@ -782,7 +789,7 @@ public final class MelodixNativeUi {
         mini.setElevation(dp(4));
         LinearLayout row = new LinearLayout(activity);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(8), dp(8), dp(4), dp(8));
+        row.setPadding(dp(8), dp(miniRowPad()), dp(4), dp(miniRowPad())); // card 64 dp = row + 2 dp progress line
         miniArt = new ImageView(activity);
         miniArt.setScaleType(ImageView.ScaleType.CENTER_CROP);
         miniArt.setBackground(round(SURFACE, 4));
@@ -791,7 +798,7 @@ public final class MelodixNativeUi {
         row.addView(miniArt, new LinearLayout.LayoutParams(dp(48), dp(48))); // 48 dp: the 64 dp row keeps 8 dp around it
         LinearLayout info = new LinearLayout(activity);
         info.setOrientation(LinearLayout.VERTICAL);
-        info.setPadding(dp(10), 0, dp(8), 0);
+        info.setPadding(dp(12), 0, dp(8), 0);
         miniTitle = text("", 14, TEXT, true);
         marquee(miniTitle);
         miniArtist = text("", 13, 0xffd0d0d0, false);
@@ -855,7 +862,7 @@ public final class MelodixNativeUi {
         miniProgress.setBackgroundColor(TEXT);
         track.addView(miniProgress, new FrameLayout.LayoutParams(0, -1));
         LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(-1, dp(2));
-        tp.leftMargin = dp(8); tp.rightMargin = dp(8); tp.bottomMargin = dp(2);
+        tp.leftMargin = dp(8); tp.rightMargin = dp(8); // flush with the card's bottom edge
         mini.addView(track, tp);
         FrameLayout wrap = new FrameLayout(activity);
         wrap.setPadding(dp(8), 0, dp(8), 0);
@@ -1054,22 +1061,24 @@ public final class MelodixNativeUi {
                 if (nav.getVisibility() != want) nav.setVisibility(want);
             }
         });
-        nav.setPadding(0, dp(6), 0, dp(4));
+        nav.setPadding(0, 0, 0, 0);
         String[][] tabs = {{TAB_HOME, "Accueil"}, {TAB_SEARCH, "Rechercher"}, {TAB_LIBRARY, "Bibliothèque"}};
         for (final String[] t : tabs) {
             LinearLayout b = new LinearLayout(activity);
             b.setOrientation(LinearLayout.VERTICAL);
             b.setGravity(Gravity.CENTER);
             b.setTag(t[0]);
-            b.setMinimumHeight(dp(56));
+            b.setMinimumHeight(dp(NAV_BAR_DP));
             b.setContentDescription(t[1]);
             NavIcon icon = new NavIcon(activity, t[0]);
-            b.addView(icon, new LinearLayout.LayoutParams(dp(26), dp(26)));
-            TextView l = text(t[1], 10, NAV_INACTIVE, false);
+            b.addView(icon, new LinearLayout.LayoutParams(dp(NAV_ICON_DP), dp(NAV_ICON_DP)));
+            TextView l = text(t[1], NAV_LABEL_SP, NAV_INACTIVE, false);
             l.setGravity(Gravity.CENTER);
+            l.setSingleLine(true); l.setEllipsize(TextUtils.TruncateAt.END); // never wraps or clips on 360 dp
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
-            lp.topMargin = dp(4);
+            lp.topMargin = dp(2);
             b.addView(l, lp);
+            b.setPadding(dp(2), 0, dp(2), 0);
             b.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { buzz(v); selectTab(t[0]); } });
             nav.addView(b, new LinearLayout.LayoutParams(0, -2, 1f));
         }

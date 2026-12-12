@@ -13,6 +13,7 @@ public final class FilterTest {
 
     private static JSONObject item(String h, String t) throws Exception { return new JSONObject().put("h", h).put("t", t); }
 
+    static int dpFake(int d) { return d; }
     public static void main(String[] a) throws Exception {
         JSONArray lib = new JSONArray().put(item("/playlist/1", "P1")).put(item("/album/2", "A2")).put(item("/artist/3", "R3")).put(item("/album/4", "A4"));
         check(MelodixNativeUi.filterLibraryItems(lib, "").length() == 4, "no filter keeps every row");
@@ -272,6 +273,11 @@ public final class FilterTest {
         check(MelodixNativeUi.Hero.cover(360) == 214 && MelodixNativeUi.Hero.cover(390) == 232, "hero: cover is 60 % of the width (232 dp on 390)");
         check(MelodixNativeUi.Hero.cover(200) == 200 && MelodixNativeUi.Hero.cover(900) == 280, "hero: cover clamped to 200..280 dp");
         check(MelodixNativeUi.Hero.AVATAR == 120 && MelodixNativeUi.Hero.PLAY == 56 && MelodixNativeUi.Hero.TARGET >= 48, "hero: avatar 120, play 56, targets >= 48 dp");
+        // mini-player and bottom bar sizing
+        check(MelodixNativeUi.miniRowPad() * 2 + MelodixNativeUi.MINI_ART_DP + MelodixNativeUi.MINI_LINE_DP == MelodixNativeUi.MINI_CARD_DP, "mini: cover + paddings + progress line = 64 dp card");
+        check(MelodixNativeUi.miniTextWidth(360) >= 100 && MelodixNativeUi.miniTextWidth(411) > MelodixNativeUi.miniTextWidth(360), "mini: the title block keeps at least 100 dp at 360 dp and grows with the screen");
+        check(MelodixNativeUi.navTabWidth(360) == 120 && MelodixNativeUi.navTabWidth(360) >= 80, "nav: three tabs of 120 dp at 360 dp, room for the longest label");
+        check(MelodixNativeUi.NAV_BAR_DP == 56 && MelodixNativeUi.clearance(dpFake(64 + 56), 16) > 64 + 56, "nav: 56 dp bar, the list clearance covers mini + bar");
         System.exit(failures == 0 ? 0 : 1);
     }
 }
