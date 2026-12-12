@@ -1079,9 +1079,42 @@ layout_pass() { # $1 = label of the screen configuration
   if [ -z "$mplay" ] || [ -z "$mnext" ] || [ -z "$mart" ] || [ -z "$nav" ] || [ -z "$mheart" ]; then layout_mini_failed=1; echo "FAIL: mini player ($lab) is missing a control" >> "$out/result.txt"
   elif [ "${mplay##* }" -gt "${nav%% *}" ]; then layout_mini_failed=1; echo "FAIL: mini player ($lab) overlaps the bottom bar" >> "$out/result.txt"; fi
 }
+# Landscape: the portrait rules (times under the cover...) do not apply, so it has its own geometry checks: every control present, the five
+# controls on one centre line in the order shuffle, previous, play, next, repeat without horizontal overlap, play fully on screen.
+landscape_pass() {
+  local pane lf lm H D b l t r bt prevR=-1 cyp tol bad=0 ctrl cy
+  H=$(adb shell wm size | grep -oE '[0-9]+x[0-9]+$' | tail -1 | cut -dx -f2); D=$(adb shell wm density | grep -oE '[0-9]+$' | tail -1)
+  for pane in full mini; do
+    adb shell log -t melodix-smoke "EXPECTED_STOP $pkg"
+    adb shell am force-stop $pkg; sleep 2
+    adb shell am start -W -n "$pkg/com.melodix.music.MainActivity" --es melodix_layout_check $pane > /dev/null; sleep 14
+    adb exec-out screencap -p > "$out/native-layout-landscape-$pane.png"
+    adb exec-out uiautomator dump /dev/tty > "$out/ui-native-layout-landscape-$pane.xml" 2>>"$out/uiautomator-stderr.txt" || true
+  done
+  lf="$out/ui-native-layout-landscape-full.xml"; lm="$out/ui-native-layout-landscape-mini.xml"
+  tol=$(( 6 * D / 160 ))
+  local all="" missing=0
+  for ctrl in 'Aléatoire' 'Précédent' 'Lecture' 'Suivant' 'Répéter'; do
+    b=$(pbox "$lf" "content-desc=\"$ctrl\""); all="$all|$ctrl=${b:-none}"; [ -n "$b" ] || missing=1
+  done
+  echo "layout landscape full (${H}px high at ${D}dpi): $all" >> "$out/result.txt"
+  if [ "$missing" = 1 ]; then layout_full_failed=1; echo "FAIL: landscape full player is missing a control (or the screen could not be read)" >> "$out/result.txt"; return; fi
+  b=$(pbox "$lf" 'content-desc="Lecture"'); read -r l t r bt <<< "$b"; cyp=$(( (t + bt) / 2 ))
+  [ "$t" -ge 0 ] && [ "$bt" -le "$H" ] || { bad=1; echo "FAIL: landscape play button is not fully on screen (${t}..${bt} of ${H})" >> "$out/result.txt"; }
+  for ctrl in 'Aléatoire' 'Précédent' 'Lecture' 'Suivant' 'Répéter'; do
+    b=$(pbox "$lf" "content-desc=\"$ctrl\""); read -r l t r bt <<< "$b"; cy=$(( (t + bt) / 2 ))
+    { [ $(( cy - cyp )) -ge -"$tol" ] && [ $(( cy - cyp )) -le "$tol" ]; } || { bad=1; echo "FAIL: landscape control $ctrl is off the centre line" >> "$out/result.txt"; }
+    [ "$l" -ge "$prevR" ] || { bad=1; echo "FAIL: landscape control $ctrl overlaps or precedes its neighbour (left $l < previous right $prevR)" >> "$out/result.txt"; }
+    prevR=$r
+  done
+  [ "$bad" = 0 ] || layout_full_failed=1
+  echo "layout landscape full: controls $([ "$bad" = 0 ] && echo aligned || echo MISALIGNED)" >> "$out/result.txt"
+}
 layout_pass default
 adb shell wm size 720x1280; adb shell wm density 240; sleep 4
 layout_pass small
+adb shell wm size 1280x720; adb shell wm density 240; sleep 4
+landscape_pass
 adb shell wm size reset; adb shell wm density reset; sleep 4
 # Branding as the system itself shows it: the app info page draws the real adaptive icon (with the launcher mask) and the label.
 adb shell am start -a android.settings.APPLICATION_DETAILS_SETTINGS -d "package:$pkg" > /dev/null 2>&1; sleep 5
