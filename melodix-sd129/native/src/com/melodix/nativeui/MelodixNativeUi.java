@@ -73,7 +73,7 @@ public final class MelodixNativeUi {
     /** Active chip: white with black text; inactive: surface with white text. */
     private void styleChip(TextView c, boolean on) {
         setOn(c, on);
-        c.setBackground(round(on ? TEXT : CHIP, CHIP_R));
+        c.setBackground(round(on ? GREEN : CHIP, CHIP_R)); // the selected chip is the accent green with black text, as on Spotify Android
         c.setTextColor(on ? 0xff000000 : TEXT);
     }
     private static final String TAB_HOME = "home", TAB_SEARCH = "search", TAB_LIBRARY = "library";
