@@ -2734,7 +2734,9 @@ public final class MelodixNativeUi {
     private static final String CAPS_JS = "(function(){var P=window.Melodix&&window.Melodix.Platform;"
             + "function f(o,n){return !!o&&typeof o[n]==='function';}"
             + "return JSON.stringify({platform:!!P,libAdd:f(P&&P.LibraryAPI,'add'),libRemove:f(P&&P.LibraryAPI,'remove'),libContains:f(P&&P.LibraryAPI,'contains'),"
-            + "plAdd:f(P&&P.PlaylistAPI,'add'),plCreate:f(P&&P.RootlistAPI,'createPlaylist'),queueAdd:f(P&&P.PlayerAPI,'addToQueue')});})()";
+            + "plAdd:f(P&&P.PlaylistAPI,'add'),plCreate:f(P&&P.RootlistAPI,'createPlaylist'),queueAdd:f(P&&P.PlayerAPI,'addToQueue'),"
+            + "queueGet:f(P&&P.PlayerAPI,'getQueue'),queueRemove:f(P&&P.PlayerAPI,'removeFromQueue'),queueReorder:f(P&&P.PlayerAPI,'reorderQueue'),"
+            + "queueClear:f(P&&P.PlayerAPI,'clearQueue'),queueInsert:f(P&&P.PlayerAPI,'insertIntoQueue')});})()";
 
     /** engineOp's page side: runs the Platform expression (__E__) and leaves its answer or error in window.__melRes. */
     private static final String ENGINE_OP_JS = "(function(){window.__melRes=null;try{var P=window.Melodix.Platform;Promise.resolve(__E__).then(function(v){window.__melRes=JSON.stringify({ok:1,v:v===undefined?null:v});},"
@@ -2798,6 +2800,12 @@ public final class MelodixNativeUi {
                     engineOp("P.PlayerAPI.addToQueue([{uri:" + JSONObject.quote(uri) + "}])", new OpDone() { @Override public void done(boolean ok, JSONObject r) {
                         toast(ok ? "Ajouté à la file d\u2019attente" : "Spotify a refusé : " + r.optString("e"));
                     } });
+                } }));
+            }
+            if ("titre".equals(kind) && caps.optBoolean("queueGet") && caps.optBoolean("queueInsert") && caps.optBoolean("queueAdd")) {
+                sheetPanel.addView(sheetRow("queue", "Lire ensuite", new Runnable() { @Override public void run() {
+                    hideSheet(); toast("Ajout en tête de file…");
+                    queueOp("next", uri, 0, "Sera lu ensuite");
                 } }));
             }
             if ("titre".equals(kind) && caps.optBoolean("plAdd") && !signedOut()) addToPlaylistRow(title, uri);
@@ -3612,6 +3620,51 @@ public final class MelodixNativeUi {
         readQueueLater(tok, android.os.SystemClock.uptimeMillis(), -1, 0, 0);
     }
 
+    /** Queue edits through Spotify's PlayerAPI (U: track uri, N: which of its copies in the user's queue, A: the action).
+     *  The queued item ({uri,uid}) and its neighbour are taken from getQueue() at the moment of the call, never from the screen.
+     *  shortcut: assumes getQueue().queued holds the user-added items as {contextTrack:{uri,uid}} or {uri,uid}; check on a real engine. */
+    private static final String QUEUE_OP_JS = "(function(U,N,A){var PA=P.PlayerAPI;return Promise.resolve(PA.getQueue()).then(function(q){"
+            + "var L=(q&&q.queued||[]).map(function(x){var c=x&&x.contextTrack||x||{};return {uri:c.uri,uid:c.uid}});"
+            + "if(A==='next')return L.length?PA.insertIntoQueue([{uri:U}],{before:L[0]}):PA.addToQueue([{uri:U}]);"
+            + "var i=-1;for(var k=0,n=N;k<L.length;k++)if(L[k].uri===U&&n--===0){i=k;break}if(i<0)throw new Error('titre absent de la file');"
+            + "if(A==='remove')return PA.removeFromQueue([L[i]]);"
+            + "if(A==='up'){if(i<1)throw new Error('déjà en tête');return PA.reorderQueue([L[i]],{before:L[i-1]})}"
+            + "if(i>=L.length-1)throw new Error('déjà en dernier');return PA.reorderQueue([L[i]],{after:L[i+1]})})})(__U__,__N__,__A__)";
+
+    /** Runs one queue edit, shows Spotify's answer (a refusal as a refusal), then reads the queue again for its real state. */
+    private void queueOp(String action, String uri, int occ, final String okText) {
+        engineOp(QUEUE_OP_JS.replace("__U__", JSONObject.quote(uri)).replace("__N__", String.valueOf(occ)).replace("__A__", JSONObject.quote(action)), new OpDone() { @Override public void done(boolean ok, JSONObject r) {
+            toast(ok ? okText : "Spotify a refusé : " + r.optString("e"));
+            refreshQueue();
+        } });
+    }
+
+    /** The section of the tracks the user added ("Ensuite dans la file d'attente"), not "Ensuite de : …" nor the current track. */
+    static boolean isUserQueueSection(String t) { return t != null && t.matches("(?is).*(file d.attente|in queue).*"); }
+
+    /** A user-queued row's menu: the usual sheet plus the queue edits the engine really has (k: position, n: rows in the section). */
+    private void showQueueSheet(final JSONObject r, final int occ, final int k, final int n) {
+        showSheet(r.optString("t"), r.optString("s"), r.optString("i"), r.optString("h"));
+        final String uri = uriOf(r.optString("h"));
+        js(CAPS_JS, new ValueCallback<String>() { @Override public void onReceiveValue(String v) {
+            JSONObject caps = parse(v);
+            if (caps == null || !sheetShown() || !caps.optBoolean("queueGet")) return;
+            if (caps.optBoolean("queueRemove")) sheetPanel.addView(sheetRow("close", "Retirer de la file d\u2019attente", new Runnable() { @Override public void run() {
+                hideSheet(); queueOp("remove", uri, occ, "Retiré de la file d\u2019attente");
+            } }));
+            if (caps.optBoolean("queueReorder") && k > 0) {
+                LinearLayout up = (LinearLayout) sheetRow("chevron", "Monter", new Runnable() { @Override public void run() {
+                    hideSheet(); queueOp("up", uri, occ, "Monté");
+                } });
+                up.getChildAt(0).setRotation(180); // the chevron is drawn pointing down
+                sheetPanel.addView(up);
+            }
+            if (caps.optBoolean("queueReorder") && k < n - 1) sheetPanel.addView(sheetRow("chevron", "Descendre", new Runnable() { @Override public void run() {
+                hideSheet(); queueOp("down", uri, occ, "Descendu");
+            } }));
+        } });
+    }
+
     /** The queue as Spotify shows it: each section under its heading, the current track in green; o == null while loading. */
     private void renderQueue(JSONObject o) {
         clearBox(libraryRows);
@@ -3634,9 +3687,13 @@ public final class MelodixNativeUi {
             JSONObject s = secs.optJSONObject(i);
             final JSONArray items = s == null ? null : s.optJSONArray("items");
             if (items == null || items.length() == 0) continue;
-            TextView st = text(s.optString("t"), 20, TEXT, true);
-            st.setPadding(0, dp(20), 0, dp(6));
-            box.addView(st);
+            final boolean userQ = !s.optBoolean("np") && isUserQueueSection(s.optString("t"));
+            LinearLayout sh = new LinearLayout(activity);
+            sh.setGravity(Gravity.CENTER_VERTICAL);
+            sh.setPadding(0, dp(20), 0, dp(6));
+            sh.addView(text(s.optString("t"), 20, TEXT, true), new LinearLayout.LayoutParams(0, -2, 1f));
+            box.addView(sh, new LinearLayout.LayoutParams(-1, -2));
+            if (userQ) addClearQueueButton(sh);
             LinearLayout list = new LinearLayout(activity);
             list.setOrientation(LinearLayout.VERTICAL);
             box.addView(list, new LinearLayout.LayoutParams(-1, -2));
@@ -3645,6 +3702,14 @@ public final class MelodixNativeUi {
                 final JSONObject r = items.optJSONObject(k);
                 LinearLayout row = (LinearLayout) list.getChildAt(k);
                 if (s.optBoolean("np")) ((TextView) ((LinearLayout) row.getChildAt(1)).getChildAt(0)).setTextColor(GREEN);
+                if (userQ && r.optString("h").startsWith("/track/") && row.getChildAt(row.getChildCount() - 1) instanceof ToolIcon) {
+                    int occ = 0;
+                    for (int j = 0; j < k; j++) if (items.optJSONObject(j) != null && r.optString("h").equals(items.optJSONObject(j).optString("h"))) occ++;
+                    final int fo = occ, fk = k, fn = items.length();
+                    View.OnClickListener menu = new View.OnClickListener() { @Override public void onClick(View v) { buzz(v); showQueueSheet(r, fo, fk, fn); } };
+                    row.getChildAt(row.getChildCount() - 1).setOnClickListener(menu);
+                    row.setOnLongClickListener(new View.OnLongClickListener() { @Override public boolean onLongClick(View v) { buzz(v, android.view.HapticFeedbackConstants.LONG_PRESS); showQueueSheet(r, fo, fk, fn); return true; } });
+                }
                 row.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
                     buzz(v);
                     // bring the row back on the page's screen first: a long list keeps only the rows near the viewport
@@ -3658,6 +3723,28 @@ public final class MelodixNativeUi {
         }
         if (box.getChildCount() == 0) box.addView(empty("La file d’attente est vide"));
         shown("queue");
+    }
+
+    /** "Effacer la file" in the user's queue heading, only when the engine has clearQueue; asks first, then reads the queue again. */
+    private void addClearQueueButton(final LinearLayout head) {
+        js(CAPS_JS, new ValueCallback<String>() { @Override public void onReceiveValue(String v) {
+            JSONObject caps = parse(v);
+            if (caps == null || !caps.optBoolean("queueClear") || head.getParent() == null) return;
+            TextView b = text("Effacer la file", 14, SUBDUED, true);
+            b.setPadding(dp(12), dp(10), 0, dp(10));
+            b.setContentDescription("Effacer la file d\u2019attente");
+            b.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View x) {
+                buzz(x);
+                confirm("Effacer la file", "Les titres ajoutés à la file d\u2019attente seront retirés.", "Effacer", new Runnable() { @Override public void run() {
+                    engineOp("P.PlayerAPI.clearQueue()", new OpDone() { @Override public void done(boolean ok, JSONObject r) {
+                        toast(ok ? "File d\u2019attente effacée" : "Spotify a refusé : " + r.optString("e"));
+                        refreshQueue();
+                    } });
+                } });
+            } });
+            pressFx(b);
+            head.addView(b);
+        } });
     }
 
     private String detailStaleKey = "";
