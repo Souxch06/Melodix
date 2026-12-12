@@ -151,6 +151,26 @@ public final class FilterTest {
         check(MelodixNativeUi.initialOf("").isEmpty() && MelodixNativeUi.initialOf("   ").isEmpty(), "no title gives no initial");
         check(MelodixNativeUi.initialOf(null).isEmpty(), "a missing title gives no initial");
         check(MelodixNativeUi.initialOf("\uD83C\uDFB5 Mix").equals("\uD83C\uDFB5"), "a non-BMP first character is one whole code point");
+        // per-tab back stacks
+        MelodixNativeUi.NavStack ns = new MelodixNativeUi.NavStack();
+        ns.open("home", "/genre/g", true); ns.open("home", "/section/s", false); ns.open("home", "/playlist/p", false); ns.open("home", "/artist/a", false);
+        check(ns.size("home") == 4 && "/artist/a".equals(ns.top("home")), "nav: pages stack in the order opened");
+        ns.open("home", "/artist/a", false);
+        check(ns.size("home") == 4, "nav: reopening the page shown (refresh, Back) does not stack it twice");
+        ns.open("search", "/album/x", true);
+        check(ns.size("home") == 4 && "/album/x".equals(ns.top("search")), "nav: another tab has its own stack, the first one is kept");
+        check("/playlist/p".equals(ns.pop("home")) && "/section/s".equals(ns.pop("home")) && "/genre/g".equals(ns.pop("home")), "nav: Back pops one level at a time");
+        check(ns.pop("home") == null && ns.pop("home") == null && ns.size("home") == 0, "nav: at the root Back gives no page, and stays there");
+        ns.open("search", "/album/x", true);
+        check(ns.size("search") == 1, "nav: a tab's last page reopened from its root keeps its stack");
+        ns.open("search", "/album/y", true);
+        check(ns.size("search") == 1 && "/album/y".equals(ns.top("search")), "nav: another page opened from the root starts a fresh stack");
+        ns.clear("search");
+        check(ns.top("search") == null && ns.size("library") == 0, "nav: re-tapping a tab clears its stack");
+        for (int i = 0; i < MelodixNativeUi.NavStack.CAP + 5; i++) ns.open("library", "/playlist/" + i, i == 0);
+        check(ns.size("library") == MelodixNativeUi.NavStack.CAP && ("/playlist/" + (MelodixNativeUi.NavStack.CAP + 4)).equals(ns.top("library")), "nav: beyond the cap the oldest pages go, the newest stays on top");
+        for (int i = 1; i < MelodixNativeUi.NavStack.CAP; i++) ns.pop("library");
+        check("/playlist/5".equals(ns.top("library")), "nav: the cap drops exactly the oldest pages");
         System.exit(failures == 0 ? 0 : 1);
     }
 }

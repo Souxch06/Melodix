@@ -89,8 +89,39 @@ public final class MelodixNativeUi {
     private boolean loginRequested;
     private boolean homeRequested;
     private String detailHref = "";
-    private boolean detailFromSearch;
-    private boolean detailFromHome;
+    private final NavStack backStack = new NavStack(); // each tab's opened pages, as Spotify keeps one back stack per tab
+
+    /** Back stacks of opened page hrefs, one per tab; the top is the page shown. The tab itself is the root under its stack. */
+    static final class NavStack {
+        static final int CAP = 50; // memory sanity only: hours of tapping through pages must not grow a list forever; the oldest goes
+        private final java.util.HashMap<String, java.util.ArrayList<String>> stacks = new java.util.HashMap<String, java.util.ArrayList<String>>();
+        private java.util.ArrayList<String> of(String tab) {
+            java.util.ArrayList<String> l = stacks.get(tab);
+            if (l == null) stacks.put(tab, l = new java.util.ArrayList<String>());
+            return l;
+        }
+        /** Opens a page on the tab; the page already on top (a refresh, a reopen on Back) is not stacked twice. */
+        void push(String tab, String href) {
+            java.util.ArrayList<String> l = of(tab);
+            if (href.equals(top(tab))) return;
+            l.add(href);
+            if (l.size() > CAP) l.remove(0);
+        }
+        /** A page opened from the tab's root starts a fresh stack, except the tab's own last page reopened on a tab switch. */
+        void open(String tab, String href, boolean fromRoot) {
+            if (fromRoot && !href.equals(top(tab))) clear(tab);
+            push(tab, href);
+        }
+        /** Leaves the page shown; returns the page now on top, null at the tab's root. */
+        String pop(String tab) {
+            java.util.ArrayList<String> l = of(tab);
+            if (!l.isEmpty()) l.remove(l.size() - 1);
+            return top(tab);
+        }
+        String top(String tab) { java.util.ArrayList<String> l = of(tab); return l.isEmpty() ? null : l.get(l.size() - 1); }
+        int size(String tab) { return of(tab).size(); }
+        void clear(String tab) { of(tab).clear(); }
+    }
     private double fullDur;
     private boolean seeking;
     private double basePos, baseDur;
@@ -804,12 +835,12 @@ public final class MelodixNativeUi {
 
     private void selectTab(String t) {
         final long t0 = android.os.SystemClock.uptimeMillis();
+        final boolean retap = t.equals(tab);
         tab = t;
         android.util.Log.i("MelodixNativeUi", "selectTab resets detailOpen t=" + t);
-        detailOpen = false; // a tab change leaves any open detail: back must not return to it
+        detailOpen = false; // the root is shown first; a tab switched to reopens its own last page below
         playAfterRenderHref = null;
-        detailFromSearch = false;
-        detailFromHome = false;
+        if (retap) backStack.clear(t); // re-tapping the current tab returns to its root, as on Spotify
         paintNav();
         if (TAB_HOME.equals(t)) { if (!"/".equals(lastPath)) navigate("/"); showWeb(false); }
         else if (TAB_SEARCH.equals(t)) { showWeb(false); if (!lastPath.startsWith("/search")) navigate("/search"); logSearchLayout("tab");
@@ -818,6 +849,8 @@ public final class MelodixNativeUi {
         else { showWeb(true); }
         View shownPane = TAB_HOME.equals(t) ? (View) pageArea : TAB_SEARCH.equals(t) ? (View) searchPane : TAB_LIBRARY.equals(t) ? (View) libraryPane : null;
         if (shownPane != null && shownPane.getVisibility() == View.VISIBLE) { rest(libraryPane); enter(shownPane, 0f); }
+        String last = backStack.top(t);
+        if (last != null) openDetail(last); // switching tabs keeps each tab's stack: the user finds the page they left there
         panel("tab-" + t, t0);
     }
 
@@ -850,6 +883,7 @@ public final class MelodixNativeUi {
     }
     /** Opens the native search on a title and artist: the real way to reach a song played before (no link is read for it). */
     private void searchFor(String q) {
+        backStack.clear(TAB_SEARCH); // a new search is the tab's root: its old pages must not cover the results
         selectTab(TAB_SEARCH);
         searchInput.setText(q);
         searchInput.setSelection(q.length());
@@ -3240,17 +3274,16 @@ public final class MelodixNativeUi {
         if (sheetShown()) { hideSheet(); return true; }
         if (fullPane.getVisibility() == View.VISIBLE) { showFull(false); return true; }
         if (settingsScroll.getVisibility() == View.VISIBLE) { settingsBack(); return true; }
-        if (detailOpen && browseParent != null) { String b = browseParent; openDetail(b); return true; }
         if (detailOpen) {
+            String prev = backStack.pop(tab);
+            if (prev != null) { openDetail(prev); return true; } // one level up, instant from detailCache when it was read
             detailOpen = false;
             playAfterRenderHref = null; // a play asked before the page was read does not follow the user to another screen
-            if (detailFromSearch) { // back to the results the user came from
-                detailFromSearch = false;
+            if (TAB_SEARCH.equals(tab)) { // back to the results the user came from
                 exit(libraryPane, new Runnable() { @Override public void run() { libraryPane.setVisibility(View.GONE); rest(libraryPane); } });
                 searchPane.setVisibility(View.VISIBLE);
                 enter(searchPane, 0f);
-            } else if (detailFromHome) { // back to the home page the user came from
-                detailFromHome = false;
+            } else if (TAB_HOME.equals(tab)) { // back to the home page the user came from
                 exit(libraryPane, new Runnable() { @Override public void run() { libraryPane.setVisibility(View.GONE); rest(libraryPane); } });
                 pageArea.setVisibility(View.VISIBLE);
                 enter(pageArea, 0f);
@@ -3266,12 +3299,8 @@ public final class MelodixNativeUi {
         // A search leaves the soft keyboard open: close it, so the first Back goes to the detail instead of the keyboard.
         InputMethodManager imm = (InputMethodManager) activity.getSystemService(Context.INPUT_METHOD_SERVICE);
         if (imm != null) imm.hideSoftInputFromWindow(root.getWindowToken(), 0);
-        if (!detailOpen) { // the origin is the page the user left: a detail opened from a detail keeps it
-            detailFromSearch = TAB_SEARCH.equals(tab) && searchPane.getVisibility() == View.VISIBLE;
-            detailFromHome = TAB_HOME.equals(tab) && pageArea.getVisibility() == View.VISIBLE;
-        }
+        backStack.open(tab, href, !detailOpen);
         if (!href.equals(playAfterRenderHref)) playAfterRenderHref = null; // another page: a pending play does not follow it
-        browseParent = detailOpen && isBrowse(detailHref) && !isBrowse(href) ? detailHref : null; // Back from its card returns to the category
         detailOpen = true;
         android.util.Log.i("MelodixNativeUi", "openDetail set true href=" + href);
         detailHref = href;
@@ -3472,7 +3501,6 @@ public final class MelodixNativeUi {
 
     private String detailStaleKey = "";
     private boolean detailStaleReady;
-    private String browseParent; // the category page a detail was opened from, while that detail is shown
     private long openedAt;
     private boolean waitNoteShown; // the "lecture en cours" note after 15 s, once per opened page
     private long attachAt;
