@@ -2470,6 +2470,7 @@ public final class MelodixNativeUi {
             JSONObject r = a.optJSONObject(i);
             if (r == null) continue;
             final String href = r.optString("h");
+            if (numbered && discAt != null && discAt.containsKey(i)) { TextView dh = text(discAt.get(i), 15, TEXT, true); dh.setPadding(0, dp(12), 0, dp(4)); box.addView(dh); }
             LinearLayout row = new LinearLayout(activity);
             row.setGravity(Gravity.CENTER_VERTICAL);
             row.setPadding(0, dp(8), 0, dp(8));
@@ -2987,7 +2988,7 @@ public final class MelodixNativeUi {
     private String playAfterRenderHref; // the page a "Lire" asked for before it was read: only that page plays when it renders
     /** Spotify's track list renders only the rows on screen. Each call keeps the rows on screen (by aria-rowindex), scrolls the list
      *  on by most of a screen, and says whether it reached the end. Nothing is invented: every row comes from the page. */
-    private static final String TRACK_SCROLL_JS = "(function(){var w=window;function TR(){var a=[].slice.call(document.querySelectorAll('[data-testid=tracklist-row]'));var b=[].slice.call(document.querySelectorAll('[role=row][aria-rowindex]')).filter(function(r){return +r.getAttribute('aria-rowindex')>1&&!r.querySelector('[role=columnheader]')});return b.length>a.length?b:a;}"
+    private static final String TRACK_SCROLL_JS = "(function(){var w=window;function TR(){var a=[].slice.call(document.querySelectorAll('[data-testid=tracklist-row]'));var b=[].slice.call(document.querySelectorAll('[role=row][aria-rowindex]')).filter(function(r){return +r.getAttribute('aria-rowindex')>1&&!r.querySelector('[role=columnheader]')&&!/^(Disque|Disc|CD)\\s*\\d+$/i.test((r.innerText||'').trim())});return b.length>a.length?b:a;}"
             + "var rows=TR();"
             + "var sc=null;if(rows.length){var el=rows[0].parentElement;while(el&&el!==document.body){if(el.scrollHeight>el.clientHeight+20&&/(auto|scroll)/.test(getComputedStyle(el).overflowY)){sc=el;break;}el=el.parentElement;}}"
             + "if(!sc)sc=document.scrollingElement||document.documentElement;"
@@ -2995,7 +2996,7 @@ public final class MelodixNativeUi {
             + "rows=TR();"
             + "for(var i=0;i<rows.length;i++){var L=(rows[i].innerText||'').split('\\n').map(function(x){return x.trim()}).filter(function(x){return x&&x!=='E'&&!/^\\d+$/.test(x)&&!/^\\d+:\\d\\d$/.test(x)});"
             + "if(!L.length)continue;var t=L[0],u=L[1]||'';var D=(rows[i].innerText||'').split('\\n').map(function(x){return x.trim()}).filter(function(x){return /^\\d+:\\d\\d$/.test(x)})[0]||'';var ri=rows[i].getAttribute('aria-rowindex');var key=ri?'r'+ri:t+'|'+u+'|'+D;"
-            + "if(!w.__mlMap[key]){var img=rows[i].querySelector('img');w.__mlMap[key]=1;w.__mlOrder.push({h:'',k:w.__mlOrder.length,t:t,s:u,i:img?img.src:''});}}"
+            + "if(!w.__mlMap[key]){var img=rows[i].querySelector('img');w.__mlMap[key]=1;w.__mlOrder.push({h:'',k:w.__mlOrder.length,t:t,s:u,i:img?img.src:'',r:+ri||0});}}"
             + "var before=sc.scrollTop;sc.scrollTop=before+Math.max(200,Math.floor(sc.clientHeight*0.8));"
             + "var moved=sc.scrollTop>before;var bottom=sc.scrollTop+sc.clientHeight>=sc.scrollHeight-4;"
             + "var tot=0;var hs=document.querySelectorAll('main span,main div,main p');for(var j=0;j<hs.length&&!tot;j++){var e=hs[j],tx=(e.textContent||'').trim();if(tx.length>60||e.closest('[data-testid=tracklist-row]'))continue;"
@@ -3046,7 +3047,7 @@ public final class MelodixNativeUi {
     /** A track row with no link (Spotify's current markup): play the page's own row with the same title and artist. */
     private void playRowByTitle(final String title, final String artist) {
         js("(function(t,u){var rows=(function(){var a=[].slice.call(document.querySelectorAll('[data-testid=tracklist-row]'));"
-            + "var b=[].slice.call(document.querySelectorAll('[role=row][aria-rowindex]')).filter(function(r){return +r.getAttribute('aria-rowindex')>1&&!r.querySelector('[role=columnheader]')});return b.length>a.length?b:a;})();"
+            + "var b=[].slice.call(document.querySelectorAll('[role=row][aria-rowindex]')).filter(function(r){return +r.getAttribute('aria-rowindex')>1&&!r.querySelector('[role=columnheader]')&&!/^(Disque|Disc|CD)\\s*\\d+$/i.test((r.innerText||'').trim())});return b.length>a.length?b:a;})();"
             + "for(var i=0;i<rows.length;i++){var L=(rows[i].innerText||'').split('\\n').map(function(x){return x.trim()}).filter(function(x){return x&&x!=='E'&&!/^\\d+$/.test(x)&&!/^\\d+:\\d\\d$/.test(x)});"
             + "if(L[0]===t&&(L[1]||'')===u){rows[i].dispatchEvent(new MouseEvent('dblclick',{bubbles:true,cancelable:true,view:window}));return 'ok';}}"
             + "return 'norow';})(" + JSONObject.quote(title) + "," + JSONObject.quote(artist) + ")", new ValueCallback<String>() { @Override public void onReceiveValue(String v) {
@@ -3856,9 +3857,57 @@ public final class MelodixNativeUi {
         @Override protected boolean removeEldestEntry(java.util.Map.Entry<String, JSONObject> eldest) { return size() > 40; }
     };
 
-    private void renderDetail(JSONObject o, JSONArray a) {
+    /** Inner sort of a playlist/album: 0 page order, 1 title A-Z, 2 artist A-Z. Stable (equal keys keep page order); the input is not changed. */
+    static final String[] SORT_NAMES = { "Ordre de la liste", "Titre A-Z", "Artiste A-Z" };
+    static JSONArray sortTracks(JSONArray a, int mode) {
+        if (a == null || mode <= 0 || mode >= SORT_NAMES.length) return a == null ? new JSONArray() : a;
+        final java.text.Collator col = java.text.Collator.getInstance(java.util.Locale.FRENCH);
+        col.setStrength(java.text.Collator.PRIMARY);
+        final String key = mode == 1 ? "t" : "s";
+        java.util.List<Object[]> l = new java.util.ArrayList<Object[]>();
+        for (int i = 0; i < a.length(); i++) { JSONObject r = a.optJSONObject(i); if (r != null) l.add(new Object[] { r, i }); }
+        final int m = mode;
+        java.util.Collections.sort(l, new java.util.Comparator<Object[]>() { @Override public int compare(Object[] x, Object[] y) {
+            JSONObject p = (JSONObject) x[0], q = (JSONObject) y[0];
+            int c = col.compare(p.optString(key), q.optString(key));
+            if (c == 0 && m == 2) c = col.compare(p.optString("t"), q.optString("t")); // same artist: by title
+            return c != 0 ? c : (Integer) x[1] - (Integer) y[1];
+        } });
+        JSONArray out = new JSONArray();
+        for (Object[] e : l) out.put(e[0]);
+        return out;
+    }
+
+    /** Position (index in tracks) -> disc heading: the first track whose aria-rowindex "r" reaches the disc's first row index. */
+    static java.util.Map<Integer, String> discPositions(JSONArray tracks, JSONArray discs) {
+        java.util.Map<Integer, String> m = new java.util.HashMap<Integer, String>();
+        if (tracks == null || discs == null) return m;
+        for (int d = 0; d < discs.length(); d++) {
+            JSONObject dj = discs.optJSONObject(d);
+            if (dj == null || dj.optInt("r") <= 0) continue;
+            for (int i = 0; i < tracks.length(); i++) {
+                JSONObject t = tracks.optJSONObject(i);
+                if (t != null && t.optInt("r") >= dj.optInt("r")) { if (!m.containsKey(i)) m.put(i, dj.optString("t")); break; }
+            }
+        }
+        return m;
+    }
+
+    private int detailSort; private String detailSortFor = ""; // sort chosen in the open page, reset when another page opens
+    private java.util.Map<Integer, String> discAt; // set only while renderRows draws an album in page order
+
+    /** Draws the open page's tracks as sorted and searched; disc headings only in page order with no search. */
+    private void renderTrackView(LinearLayout box, JSONObject o, JSONArray all, String q) {
+        JSONArray hit = sortTracks(q == null || q.trim().isEmpty() ? all : searchLibraryItems(all, q), detailSort);
+        if (detailSort == 0 && (q == null || q.trim().isEmpty()) && detailHref != null && detailHref.startsWith("/album/")) discAt = discPositions(all, o.optJSONArray("dc"));
+        try { renderRows(box, hit, false, true); } finally { discAt = null; }
+        if (hit.length() == 0 && q != null && !q.trim().isEmpty()) box.addView(empty("Aucun titre ne correspond \u00e0 \u00ab " + q.trim() + " \u00bb."));
+    }
+
+    private void renderDetail(final JSONObject o, JSONArray a) {
         if (isBrowse(detailHref)) { renderBrowse(o); return; }
         if (isQueue(detailHref)) { renderQueue(o); return; }
+        if (detailHref != null && !detailHref.equals(detailSortFor)) { detailSortFor = detailHref; detailSort = 0; }
         int withCover = 0;
         for (int k = 0; k < a.length(); k++) { JSONObject r = a.optJSONObject(k); if (r != null && !r.optString("i").isEmpty()) withCover++; }
         android.util.Log.i("MelodixNativeUi", "detail covers rows=" + a.length() + " withCover=" + withCover + " href=" + detailHref);
@@ -3881,13 +3930,28 @@ public final class MelodixNativeUi {
                     final JSONArray allTracks = a;
                     final boolean provisional = o.optBoolean("provisional");
                     detailTrackBox = trackBox;
-                    renderRows(trackBox, a, false, true);
+                    renderTrackView(trackBox, o, a, "");
                     if (provisional) skeleton(trackBox);
                     else if (a.length() == 0) trackBox.addView(empty("Aucun titre lisible sur cette page pour le moment."));
                     shown("detail");
+                    final boolean albumPage = detailHref != null && detailHref.startsWith("/album/");
+                    if (albumPage && !provisional) { // release date and copyright, only what the page gave
+                        StringBuilder fine = new StringBuilder(o.optString("rel"));
+                        JSONArray cps = o.optJSONArray("cp");
+                        for (int k = 0; cps != null && k < cps.length(); k++) fine.append(fine.length() > 0 ? "\n" : "").append(cps.optString(k));
+                        if (fine.length() > 0) { TextView ft = text(fine.toString(), 12, SUBDUED, false); ft.setPadding(0, dp(12), 0, 0); libraryRows.addView(ft); }
+                    }
                     JSONArray albums = o.optJSONArray("albums");
+                    String moreBy = "Discographie";
+                    if (albumPage && albums != null) { // the page's "more by" shelf, without the album itself
+                        JSONArray ar0 = o.optJSONArray("ar");
+                        JSONArray others = new JSONArray();
+                        for (int k = 0; k < albums.length(); k++) { JSONObject al = albums.optJSONObject(k); if (al != null && !al.optString("h").equals(detailHref)) others.put(al); }
+                        albums = others;
+                        if (ar0 != null && ar0.length() > 0) moreBy = "Plus de " + ar0.optJSONObject(0).optString("t");
+                    }
                     if (albums != null && albums.length() > 0) {
-                        TextView disco = text("Discographie", 20, TEXT, true);
+                        TextView disco = text(moreBy, 20, TEXT, true);
                         disco.setPadding(0, dp(20), 0, dp(8)); // same left edge as the album rows below
                         libraryRows.addView(disco);
                         LinearLayout albumBox = new LinearLayout(activity);
@@ -3940,6 +4004,20 @@ public final class MelodixNativeUi {
                         nt.setSingleLine(false);
                         nt.setMaxLines(2);
                         header.addView(nt);
+                    }
+                    JSONArray artistLinks = detailHref != null && detailHref.startsWith("/album/") ? o.optJSONArray("ar") : null;
+                    if (artistLinks != null && artistLinks.length() > 0) {
+                        LinearLayout arRow = new LinearLayout(activity);
+                        arRow.setPadding(0, dp(6), 0, 0);
+                        for (int k = 0; k < artistLinks.length(); k++) {
+                            final String ah = artistLinks.optJSONObject(k).optString("h");
+                            TextView at = text(artistLinks.optJSONObject(k).optString("t") + (k < artistLinks.length() - 1 ? " \u00b7 " : ""), 14, TEXT, false);
+                            at.setClickable(true);
+                            at.setContentDescription(artistLinks.optJSONObject(k).optString("t"));
+                            at.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { openDetail(ah); } });
+                            arRow.addView(at);
+                        }
+                        header.addView(arRow);
                     }
                     // Spotify's own one-line description of the page (artist listeners, album artist and year, playlist owner).
                     String desc = provisional ? o.optString("sub", "").trim() : o.optString("desc", "").trim();
@@ -4013,6 +4091,9 @@ public final class MelodixNativeUi {
                     }
                     // Search inside this page's tracks (already loaded: nothing is fetched).
                     if (a.length() >= 8) {
+                        final String[] curQ = { "" };
+                        LinearLayout innerRow = new LinearLayout(activity);
+                        innerRow.setGravity(Gravity.CENTER_VERTICAL);
                         EditText inner = new EditText(activity);
                         inner.setSingleLine(true);
                         inner.setHint("Rechercher dans cette page");
@@ -4026,15 +4107,31 @@ public final class MelodixNativeUi {
                             @Override public void beforeTextChanged(CharSequence c, int x, int y, int z) { }
                             @Override public void onTextChanged(CharSequence c, int x, int y, int z) { }
                             @Override public void afterTextChanged(android.text.Editable e) {
-                                String q = e.toString();
-                                JSONArray hit = searchLibraryItems(allTracks, q);
-                                renderRows(trackBox, hit, false, true);
-                                if (hit.length() == 0) trackBox.addView(empty("Aucun titre ne correspond à « " + q.trim() + " »."));
+                                curQ[0] = e.toString();
+                                renderTrackView(trackBox, o, allTracks, curQ[0]);
                             }
                         });
-                        LinearLayout.LayoutParams il = new LinearLayout.LayoutParams(-1, dp(40));
+                        final TextView sortChip = text(SORT_NAMES[detailSort], 13, TEXT, false);
+                        sortChip.setGravity(Gravity.CENTER);
+                        sortChip.setPadding(dp(12), 0, dp(12), 0);
+                        sortChip.setBackground(round(0xff2a2a2a, 16));
+                        sortChip.setContentDescription("Trier : " + SORT_NAMES[detailSort]);
+                        sortChip.setClickable(true);
+                        sortChip.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
+                            buzz(v);
+                            detailSort = (detailSort + 1) % SORT_NAMES.length;
+                            sortChip.setText(SORT_NAMES[detailSort]);
+                            sortChip.setContentDescription("Trier : " + SORT_NAMES[detailSort]);
+                            renderTrackView(trackBox, o, allTracks, curQ[0]);
+                        } });
+                        pressFx(sortChip);
+                        innerRow.addView(inner, new LinearLayout.LayoutParams(0, dp(40), 1f));
+                        LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(-2, dp(40));
+                        sl.leftMargin = dp(8);
+                        innerRow.addView(sortChip, sl);
+                        LinearLayout.LayoutParams il = new LinearLayout.LayoutParams(-1, -2);
                         il.topMargin = dp(12);
-                        header.addView(inner, il);
+                        header.addView(innerRow, il);
                     }
                     libraryRows.addView(header, 0);
                     root.requestFocus(); // rows added after the tap take no focus: the Android back key needs the root to hold it
@@ -4048,13 +4145,14 @@ public final class MelodixNativeUi {
     private static final String DETAIL_JS = "(function(){"
             + "function TRR(){var a=[].slice.call(document.querySelectorAll('[data-testid=tracklist-row]'));var b=[].slice.call(document.querySelectorAll('[role=row][aria-rowindex]')).filter(function(r){return +r.getAttribute('aria-rowindex')>1&&!r.querySelector('[role=columnheader]')});return b.length>a.length?b:a;}"
             + "function xt(e){var t=e.innerText,b=e.querySelector('[aria-label=\"Explicit\"],[aria-label=\"Explicite\"],[title=\"Explicit\"],[title=\"Explicite\"]');if(!b)return t;var x=(b.textContent||'').trim(),L=t.split('\\n');if(!x)return t;for(var i=1;i<L.length;i++){var y=L[i].trim();if(y.indexOf(x)===0&&y.length>x.length){L[i]=y.slice(x.length).trim();break;}}return L.join('\\n');}"
+            + "function RI(e){var x=e&&e.closest&&e.closest('[aria-rowindex]');return x?+x.getAttribute('aria-rowindex')||0:0;}"
             + "var seen={},out=[];document.querySelectorAll('main a[href^=\"/track/\"]').forEach(function(a){"
             + "var h=(a.getAttribute('href')||'').split('?')[0];if(seen[h])return;seen[h]=1;"
             + "var row=a.closest('[data-testid=tracklist-row]')||a.closest('[role=row]')||a.parentElement;"
             + "var lines=row?xt(row).split('\\n').map(function(x){return x.trim()}).filter(function(x){return x&&x!=='E';}):[];"
             + "var img=row&&row.querySelector('img');"
-            + "out.push({h:h,t:lines[0]||a.textContent.trim(),s:lines[1]||'',i:img?img.src:''});});"
-            + "if(!out.length)TRR().forEach(function(row,ix){var L=xt(row).split('\\n').map(function(x){return x.trim()}).filter(function(x){return x&&x!=='E'&&!/^\\d+$/.test(x)&&!/^\\d+:\\d\\d$/.test(x)});var img=row.querySelector('img');out.push({h:'',k:ix,t:L[0]||'',s:L[1]||'',i:img?img.src:''});});"
+            + "out.push({h:h,t:lines[0]||a.textContent.trim(),s:lines[1]||'',i:img?img.src:'',r:RI(row)});});"
+            + "if(!out.length)TRR().forEach(function(row,ix){var L=xt(row).split('\\n').map(function(x){return x.trim()}).filter(function(x){return x&&x!=='E'&&!/^\\d+$/.test(x)&&!/^\\d+:\\d\\d$/.test(x)});var img=row.querySelector('img');out.push({h:'',k:ix,t:L[0]||'',s:L[1]||'',i:img?img.src:'',r:RI(row)});});"
             + "var al=[],as={};document.querySelectorAll('main a[href^=\"/album/\"]').forEach(function(a){"
             + "var h=(a.getAttribute('href')||'').split('?')[0];if(as[h]||al.length>=60)return;as[h]=1;"
             + "var card=a.closest('[data-encore-id=card]')||a.closest('[role=row]')||a.parentElement;"
@@ -4063,8 +4161,17 @@ public final class MelodixNativeUi {
             + "var h1=document.querySelector('main h1');var hi=null,cdn=/scdn\\.co\\/image\\/|mosaic\\.scdn\\.co/;"
             + "document.querySelectorAll('main img[src^=\"https://\"]').forEach(function(im){var u=im.currentSrc||im.src||'';if(!hi&&cdn.test(u))hi=im;});"
             + "var md=document.querySelector('meta[property=\"og:description\"]'),oi=document.querySelector('meta[property=\"og:image\"]');"
+            // Album page only, real page text: release date, copyright lines, artist links, disc headings (with the first row index of each disc).
+            + "var ex={};if(/^\\/album\\//.test(location.pathname)){var r0=TRR()[0],LF=[].slice.call(document.querySelectorAll('main span,main p,main div,main a')).filter(function(e){return !e.children.length&&!e.closest('[data-testid=tracklist-row]')&&(e.textContent||'').trim();});"
+            + "function TX(e){return e.textContent.trim().replace(/\\s+/g,' ');}"
+            + "var cp=[],rel='',dc=[],ar=[],asn={};LF.forEach(function(e){var t=TX(e);"
+            + "if(/^(\\u00a9|\\u2117|\\(c\\)|\\(p\\))/i.test(t)){if(cp.indexOf(t)<0)cp.push(t);}"
+            + "else if(!rel&&(/^\\d{1,2}\\s+\\S+\\s+\\d{4}$/.test(t)||/^[A-Za-z]+\\s+\\d{1,2},\\s+\\d{4}$/.test(t)))rel=t;"
+            + "else if(/^(Disque|Disc|CD)\\s*\\d+$/i.test(t)){var nx=TRR().filter(function(rw){return e.compareDocumentPosition(rw)&4;})[0],ri=RI(nx);if(ri)dc.push({t:t,r:ri});}"
+            + "else if(e.tagName==='A'&&/^\\/artist\\//.test(e.getAttribute('href')||'')&&(!r0||(r0.compareDocumentPosition(e)&2))&&!e.closest('[data-encore-id=card]')){var ah=e.getAttribute('href').split('?')[0];if(!asn[ah]&&ar.length<8){asn[ah]=1;ar.push({h:ah,t:t});}}});"
+            + "ex={rel:rel,cp:cp.slice(0,4),ar:ar,dc:dc};}"
             + "var cnt={mainTrack:document.querySelectorAll('main a[href^=\"/track/\"]').length,testidRow:document.querySelectorAll('[data-testid=tracklist-row]').length,roleRow:document.querySelectorAll('[role=row]').length,allTrack:document.querySelectorAll('a[href^=\"/track/\"]').length};"
-            + "return JSON.stringify({cnt:cnt,path:location.pathname,desc:md?(md.getAttribute('content')||''):'',ogimg:oi?(oi.getAttribute('content')||''):'',name:h1?h1.textContent.trim():'',image:hi?(hi.currentSrc||hi.src):'',items:out,albums:al});})()";
+            + "return JSON.stringify({cnt:cnt,path:location.pathname,desc:md?(md.getAttribute('content')||''):'',ogimg:oi?(oi.getAttribute('content')||''):'',name:h1?h1.textContent.trim():'',image:hi?(hi.currentSrc||hi.src):'',items:out,albums:al,rel:ex.rel||'',cp:ex.cp||[],ar:ex.ar||[],dc:ex.dc||[]});})()";
 
     // Playlists, albums and artists listed on Spotify's library page (link, title, subtitle, cover); nothing invented.
     // Signed in, Spotify lists the library in "Your Library" rows (aria-labelledby="listrow-title-spotify:playlist:ID"),

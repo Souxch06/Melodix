@@ -201,6 +201,18 @@ public final class FilterTest {
         st.start(0, 10);
         check(!st.endOfTrack() && !st.trackDue("B", 0, 0), "sleep: a delay replaces end-of-track mode");
         check(MelodixNativeUi.SleepTimer.shouldPause(true) && !MelodixNativeUi.SleepTimer.shouldPause(false), "sleep: only pauses what plays, never starts it");
+        // inner sort of a playlist/album and disc headings
+        JSONArray tr = new JSONArray().put(new JSONObject().put("t", "Zebra").put("s", "Bob").put("r", 2)).put(new JSONObject().put("t", "\u00e9clair").put("s", "alice").put("r", 3))
+                .put(new JSONObject().put("t", "Apple").put("s", "Bob").put("r", 4)).put(new JSONObject().put("t", "Mango").put("s", "alice").put("r", 6));
+        JSONArray byT = MelodixNativeUi.sortTracks(tr, 1), byA = MelodixNativeUi.sortTracks(tr, 2);
+        check(byT.getJSONObject(0).getString("t").equals("Apple") && byT.getJSONObject(1).getString("t").equals("\u00e9clair") && byT.getJSONObject(3).getString("t").equals("Zebra"), "sort: title A-Z ignores case and accents");
+        check(byA.getJSONObject(0).getString("t").equals("\u00e9clair") && byA.getJSONObject(1).getString("t").equals("Mango") && byA.getJSONObject(2).getString("t").equals("Apple"), "sort: artist A-Z, same artist by title");
+        check(MelodixNativeUi.sortTracks(tr, 0) == tr && tr.getJSONObject(0).getString("t").equals("Zebra"), "sort: page order is the input itself, never altered");
+        check(MelodixNativeUi.sortTracks(null, 1).length() == 0, "sort: no list gives an empty list");
+        JSONArray discs = new JSONArray().put(new JSONObject().put("t", "Disque 1").put("r", 2)).put(new JSONObject().put("t", "Disque 2").put("r", 5));
+        java.util.Map<Integer, String> dp = MelodixNativeUi.discPositions(tr, discs);
+        check(dp.size() == 2 && "Disque 1".equals(dp.get(0)) && "Disque 2".equals(dp.get(3)), "discs: each heading sits before the first track of its disc");
+        check(MelodixNativeUi.discPositions(tr, null).isEmpty() && MelodixNativeUi.discPositions(new JSONArray(), discs).isEmpty(), "discs: no heading without discs or tracks");
         System.exit(failures == 0 ? 0 : 1);
     }
 }
