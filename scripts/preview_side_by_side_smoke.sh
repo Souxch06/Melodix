@@ -689,11 +689,19 @@ ptap() { pdump; tapbox "$1"; }
 # only a dump that shows $1 is kept as ui-player.xml. After the last try the last dump is kept too, and the function returns 1,
 # so a check can say "not visible after N tries" instead of reading a screen from a transition.
 pdump_until() {
-  local i tmp="$out/ui-player.tmp.xml"
+  local i tmp="$out/ui-player.tmp.xml" d rc t0 ms
+  mkdir -p "$out/dumps"
   for i in $(seq 1 "${2:-8}"); do
-    adb exec-out uiautomator dump /dev/tty > "$tmp" 2>>"$out/uiautomator-stderr.txt" || true
-    # one line per attempt: what the dump returned, and what window had the focus (diagnostic only)
-    echo "wait '$1' try $i: $(wc -c < "$tmp" | tr -d ' ') bytes, hierarchy=$(grep -c '</hierarchy>' "$tmp"), text=$(grep -cF "$1" "$tmp"), head=$(head -c 60 "$tmp" | tr '\n' ' '), focus=$(adb shell dumpsys window 2>/dev/null | grep -m1 -oE 'mCurrentFocus=[^ ]*' || echo none)" >> "$out/dump-attempts.txt"
+    # Every attempt keeps its own files (never overwritten later): XML, stderr, screenshot, activity and focused window.
+    dump_seq=$(( ${dump_seq:-0} + 1 )); d="$out/dumps/$(printf '%03d' "$dump_seq")-try$i"
+    rc=0; t0=$(date +%s%N)
+    adb exec-out uiautomator dump /dev/tty > "$tmp" 2> "$d.err" || rc=$?
+    ms=$(( ($(date +%s%N) - t0) / 1000000 ))
+    cp "$tmp" "$d.xml"; cat "$d.err" >> "$out/uiautomator-stderr.txt"
+    adb exec-out screencap -p > "$d.png" 2>/dev/null || true
+    { adb shell dumpsys activity activities 2>/dev/null | grep -m2 -E 'mResumedActivity|topResumedActivity'
+      adb shell dumpsys window 2>/dev/null | grep -m2 -E 'mCurrentFocus|mFocusedApp'; } > "$d.activity.txt" || true
+    echo "wait '$1' try $i (#$dump_seq): rc=$rc ${ms}ms, $(wc -c < "$tmp" | tr -d ' ') bytes, hierarchy=$(grep -c '</hierarchy>' "$tmp"), text=$(grep -cF "$1" "$tmp"), stderr=$(head -c 120 "$d.err" | tr '\n' ' '), head=$(head -c 60 "$tmp" | tr '\n' ' '), $(tr '\n' ' ' < "$d.activity.txt" | head -c 300)" >> "$out/dump-attempts.txt"
     if grep -q '</hierarchy>' "$tmp" && grep -qF "$1" "$tmp"; then mv "$tmp" "$out/ui-player.xml"; return 0; fi
     sleep "${3:-2}"
   done
