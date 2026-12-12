@@ -1866,6 +1866,30 @@ public final class MelodixNativeUi {
         searchStatus.setSingleLine(false);
         searchStatus.setPadding(0, dp(16), 0, dp(8));
         p.addView(searchStatus);
+        // Spotify's own result filters: the tag is the link prefix filtered natively, the hint the segment of Spotify's type page.
+        searchChips = new LinearLayout(activity);
+        searchChips.setPadding(0, 0, 0, dp(8));
+        String[][] chips = { { "Tout", "", "" }, { "Titres", "/track/", "tracks" }, { "Artistes", "/artist/", "artists" },
+                { "Albums", "/album/", "albums" }, { "Playlists", "/playlist/", "playlists" } };
+        for (final String[] c : chips) {
+            TextView chip = text(c[0], 14, TEXT, false);
+            chip.setTag(c[1]);
+            chip.setContentDescription("Filtre " + c[0]);
+            chip.setGravity(Gravity.CENTER);
+            chip.setPadding(dp(16), 0, dp(16), 0);
+            chip.setClickable(true);
+            chip.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { searchFilter(c[1], c[2]); } });
+            LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(-2, dp(32));
+            cl.rightMargin = dp(8);
+            searchChips.addView(chip, cl);
+        }
+        android.widget.HorizontalScrollView chipScroll = new android.widget.HorizontalScrollView(activity);
+        chipScroll.setHorizontalScrollBarEnabled(false);
+        chipScroll.addView(searchChips);
+        searchChipBar = chipScroll;
+        searchChipBar.setVisibility(View.GONE);
+        p.addView(chipScroll, new LinearLayout.LayoutParams(-1, -2));
+        styleSearchChips();
         searchResults = new LinearLayout(activity);
         searchResults.setOrientation(LinearLayout.VERTICAL);
         searchResults.setPadding(0, 0, 0, dp(170));
@@ -1897,6 +1921,11 @@ public final class MelodixNativeUi {
     private String searchCachedKey = "";
     private String searchStaleKey = "";
     private boolean searchStaleReady, searchFailed;
+    private LinearLayout searchChips;
+    private View searchChipBar;
+    private String searchKind = "", searchPath = ""; // the active filter (link prefix) and the page path of the last read results
+    private JSONArray searchRows = new JSONArray();
+    private int searchKindToken;
 
     /** The first links of a page, as one string: two reads with the same key are the same page content. */
     private static String fingerprint(JSONObject o) {
@@ -1914,6 +1943,10 @@ public final class MelodixNativeUi {
         searchStaleReady = false;
         logSearchLayout("submit");
         final int tok = ++searchToken;
+        ++searchKindToken; // a type page still being read belongs to the previous query
+        searchKind = "";
+        searchPath = "";
+        searchChipBar.setVisibility(View.GONE);
         openedAt = android.os.SystemClock.uptimeMillis();
         JSONArray cached = searchCache.optJSONArray(q.toLowerCase());
         searchFromCache = cached != null && cached.length() > 0;
@@ -1968,11 +2001,12 @@ public final class MelodixNativeUi {
                 if (mine && a != null && a.length() > 0 && !fingerprint(o).equals(searchStaleKey)) {
                     diag("Recherche", "ok", a.length(), "page Spotify /search (WebView)", "", "", o.toString());
                     String key = a.toString();
+                    searchPath = o.optString("path");
                     saveSearch(q, a);
+                    searchStatus.setText(""); // before the render: an active filter with no row of its kind says so
                     if (!searchFromCache || !key.equals(searchCachedKey)) { renderSearch(a); shown("search"); }
                     searchFromCache = false;
                     searchRetried = "";
-                    searchStatus.setText("");
                     return;
                 }
                 if (n < 80) main.postDelayed(new Runnable() { @Override public void run() { pollSearch(tok, q, n + 1); } }, 250);
@@ -1997,12 +2031,93 @@ public final class MelodixNativeUi {
         } catch (Exception e) { return null; }
     }
 
-    private void renderSearch(JSONArray a) { renderRows(searchResults, a); }
+    private void renderSearch(JSONArray a) {
+        searchRows = a;
+        searchChipBar.setVisibility(View.VISIBLE);
+        styleSearchChips();
+        renderSearchGroups(a, searchKind);
+    }
+
+    /** The kind of a search row, as its link prefix; a row with no link is a track row of the page (SEARCH_JS reads only those). */
+    static String searchKindOf(String h) {
+        if (h.isEmpty()) return "/track/";
+        String[] p = h.split("/");
+        return p.length > 1 ? "/" + p[1] + "/" : h;
+    }
+
+    /** The results of one kind, or all of them grouped by kind in the order the page first shows each kind (Spotify's own order). */
+    private void renderSearchGroups(JSONArray a, String kind) {
+        clearBox(searchResults);
+        java.util.LinkedHashMap<String, JSONArray> groups = new java.util.LinkedHashMap<String, JSONArray>();
+        for (int i = 0; i < a.length(); i++) {
+            JSONObject r = a.optJSONObject(i);
+            if (r == null) continue;
+            String g = searchKindOf(r.optString("h"));
+            if (!kind.isEmpty() && !g.equals(kind)) continue;
+            if (!groups.containsKey(g)) groups.put(g, new JSONArray());
+            groups.get(g).put(r);
+        }
+        if (groups.isEmpty()) { searchStatus.setText("Aucun résultat de ce type sur la page Spotify."); return; }
+        searchStatus.setText("");
+        for (java.util.Map.Entry<String, JSONArray> g : groups.entrySet()) {
+            if (kind.isEmpty()) {
+                String k = g.getKey();
+                TextView h = text(k.equals("/track/") ? "Titres" : k.equals("/artist/") ? "Artistes" : k.equals("/album/") ? "Albums"
+                        : k.equals("/playlist/") ? "Playlists" : k.equals("/show/") ? "Podcasts" : "Autres", 18, TEXT, true);
+                h.setPadding(0, dp(12), 0, dp(4));
+                searchResults.addView(h);
+            }
+            LinearLayout box = new LinearLayout(activity);
+            box.setOrientation(LinearLayout.VERTICAL);
+            renderRows(box, g.getValue(), false); // the group header or the active chip already names the kind
+            searchResults.addView(box, new LinearLayout.LayoutParams(-1, -2));
+        }
+    }
+
+    private void styleSearchChips() {
+        for (int i = 0; i < searchChips.getChildCount(); i++) {
+            TextView c = (TextView) searchChips.getChildAt(i);
+            boolean on = searchKind.equals(c.getTag());
+            c.setBackground(round(on ? GREEN : 0xff2a2a2a, 16));
+            c.setTextColor(on ? 0xff000000 : TEXT);
+        }
+    }
+
+    /** A filter chip: the rows already read are filtered at once; then the hidden page opens Spotify's own type page
+     *  (/search/<q>/tracks…, which lists more than the "Tout" page) and its rows replace the filtered ones as they render. */
+    private void searchFilter(final String kind, String seg) {
+        searchKind = kind;
+        styleSearchChips();
+        renderSearchGroups(searchRows, kind);
+        final int tok = ++searchKindToken;
+        if (searchPath.isEmpty()) return; // results from the cache only: Spotify's page for this query is not read yet
+        final String target = kind.isEmpty() ? searchPath : searchPath + "/" + seg;
+        navigate(target); // clicks Spotify's own chip link when the page has it
+        if (!kind.isEmpty()) main.postDelayed(new Runnable() { @Override public void run() { pollSearchKind(tok, target, kind, 0, 0); } }, 300);
+    }
+
+    private void pollSearchKind(final int tok, final String target, final String kind, final int n, final int shownCount) {
+        js(SEARCH_JS, new ValueCallback<String>() { @Override public void onReceiveValue(String v) {
+            if (tok != searchKindToken) return;
+            JSONObject o = parse(v);
+            int count = shownCount;
+            if (o != null && target.equals(o.optString("path"))) {
+                JSONArray a = o.optJSONArray("items"), keep = new JSONArray();
+                for (int i = 0; a != null && i < a.length(); i++) { JSONObject r = a.optJSONObject(i); if (r != null && kind.equals(searchKindOf(r.optString("h")))) keep.put(r); }
+                // The URL changes before the content: keep reading for a while and repaint only when the page lists more.
+                if (keep.length() > shownCount) { renderSearchGroups(keep, kind); count = keep.length(); }
+            }
+            final int c = count;
+            if (n < 40) main.postDelayed(new Runnable() { @Override public void run() { pollSearchKind(tok, target, kind, n + 1, c); } }, 250);
+        } });
+    }
 
     /** The search page without a query: the user's own recent searches (each opens its cached results at once), or the hint. */
     private void showSearchHome() {
         clearBox(searchResults);
         ++searchToken; // a search still running must not paint over this page
+        ++searchKindToken;
+        if (searchChipBar != null) searchChipBar.setVisibility(View.GONE);
         if (recents.length() == 0) { searchStatus.setText("Recherchez un titre, un artiste, un album ou une playlist."); return; }
         searchStatus.setText("");
         TextView h = text("Recherches r\u00e9centes", 18, TEXT, true);
@@ -3374,14 +3489,28 @@ public final class MelodixNativeUi {
             + "out.push({h:h,t:t,s:lines[1]||'',i:img?img.src:''});});"
             + "return JSON.stringify({path:location.pathname,lib:/^\\/collection/.test(location.pathname)&&!!document.querySelector('main'),items:out});})()";
 
-    // Spotify's own search page: result cards with their link, title, subtitle and cover (read only, nothing invented).
+    // Spotify's own search page: every result in page order (top result, track rows, artist/album/playlist/show cards), read only.
+    // Track rows are read as rows: with no /track/ link (Spotify's current markup) the row keeps h:'' and its title/artist lines,
+    // filtered as playRowByTitle() matches them, so a tap plays the page's own row (not the artist link inside it).
+    // Deduped by link (a linkless row by title|artist, the only thing playRowByTitle can tell apart). No cap: the page itself
+    // renders a bounded set (one /search/<q> page or one type page), and the old 30 cut the albums and playlists shelves.
     private static final String SEARCH_JS = "(function(){"
             + "function xt(e){var t=e.innerText,b=e.querySelector('[aria-label=\"Explicit\"],[aria-label=\"Explicite\"],[title=\"Explicit\"],[title=\"Explicite\"]');if(!b)return t;var x=(b.textContent||'').trim(),L=t.split('\\n');if(!x)return t;for(var i=1;i<L.length;i++){var y=L[i].trim();if(y.indexOf(x)===0&&y.length>x.length){L[i]=y.slice(x.length).trim();break;}}return L.join('\\n');}"
-            + "var seen={},out=[];document.querySelectorAll('main a[href]').forEach(function(a){"
-            + "var h=(a.getAttribute('href')||'').split('?')[0];if(!/^\\/(track|album|artist|playlist|show)\\//.test(h)||seen[h]||out.length>=30)return;seen[h]=1;"
-            + "var card=a.closest('[data-encore-id=card]')||a.closest('[role=row]')||a.parentElement;"
-            + "var lines=card?xt(card).split('\\n').map(function(x){return x.trim()}).filter(Boolean):[];"
-            + "var img=card&&card.querySelector('img');var k=(lines[0]||a.textContent.trim())+'|'+(lines[1]||'');if(seen[k])return;seen[k]=1;out.push({h:h,t:lines[0]||a.textContent.trim(),s:lines[1]||'',i:img?img.src:''});});"
+            + "function T(x){return x.trim()}function H(a){return (a.getAttribute('href')||'').split('?')[0]}var D=/^\\d+:\\d\\d$/;"
+            + "var RS='[data-testid=tracklist-row],[role=row][aria-rowindex]',CS='[data-encore-id=card],[data-testid=top-result-card]',TY=/^\\/(track|album|artist|playlist|show)\\//;"
+            + "var seen={},done=new Set(),out=[];"
+            + "function card(a,c){var h=H(a);if(done.has(c))return;done.add(c);if(seen[h])return;seen[h]=1;"
+            + "var L=xt(c).split('\\n').map(T).filter(Boolean),img=c.querySelector('img'),t=L[0]||a.textContent.trim(),k=t+'|'+(L[1]||'');if(seen[k])return;seen[k]=1;"
+            + "out.push({h:h,t:t,s:L[1]||'',i:img?img.src:''});}"
+            + "document.querySelectorAll('main a[href],main [data-testid=tracklist-row],main [role=row][aria-rowindex]').forEach(function(e){"
+            + "if(e.tagName==='A'){if(!TY.test(H(e)))return;var r=e.closest(RS);if(r&&done.has(r))return;card(e,e.closest(CS)||r||e.parentElement);return;}"
+            + "var up=e.parentElement&&e.parentElement.closest(RS);if(up&&done.has(up)){done.add(e);return;}"
+            + "if(e.querySelector('[role=columnheader]'))return;"
+            + "var raw=(e.innerText||'').split('\\n').map(T).filter(Boolean),L=raw.filter(function(x){return x!=='E'&&!/^\\d+$/.test(x)&&!D.test(x)});if(!L[0])return;"
+            + "var tl=e.querySelector('a[href^=\"/track/\"]');"
+            + "if(!tl&&!e.matches('[data-testid=tracklist-row]')&&!e.querySelector('[data-testid=tracklist-row]')&&!raw.some(function(x){return D.test(x)}))return;" // not a track row: its links are read as cards
+            + "done.add(e);var h=tl?H(tl):'',k=h||('row|'+L[0]+'|'+(L[1]||''));if(seen[k])return;seen[k]=1;"
+            + "var img=e.querySelector('img');out.push({h:h,t:L[0],s:L[1]||'',i:img?img.src:''});});"
             + "return JSON.stringify({path:location.pathname,items:out});})()";
 
     private static final java.util.regex.Pattern ACT_NAME = java.util.regex.Pattern.compile("window\\.(act\\w+)");
