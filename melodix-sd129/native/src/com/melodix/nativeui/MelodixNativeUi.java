@@ -44,7 +44,9 @@ import org.json.JSONObject;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.util.ArrayList;
 import java.util.Calendar;
+import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -731,6 +733,8 @@ public final class MelodixNativeUi {
         setOn(fullRepeat, rp > 0);
     }
     private void paintFav(boolean fav) {
+        if (lastFavSeen != null && lastFavSeen != fav) likedMap.clear(); // the like state changed elsewhere: the rows' answers are stale
+        lastFavSeen = fav;
         fullHeart.setKind(fav ? "heart_on" : "heart");
         fullHeart.setTint(fav ? GREEN : TEXT);
         setOn(fullHeart, fav); setOn(miniHeart, fav);
@@ -2509,6 +2513,8 @@ public final class MelodixNativeUi {
     /** numbered: the tracks of an album or playlist; a track without a cover shows its number, as in Spotify's album pages. */
     private void renderRows(LinearLayout box, JSONArray a, boolean showKind, boolean numbered) {
         clearBox(box);
+        final List<String> heartUris = new ArrayList<String>();
+        final List<ToolIcon> hearts = new ArrayList<ToolIcon>();
         for (int i = 0; i < a.length(); i++) {
             JSONObject r = a.optJSONObject(i);
             if (r == null) continue;
@@ -2563,11 +2569,95 @@ public final class MelodixNativeUi {
             attachMenu(row, r.optString("t"), r.optString("s"), r.optString("i"), href);
             // Album and playlist tracks only (numbered): the text column has weight 1, so it ellipsizes before the button.
             ToolIcon dots = numbered ? dotsButton(r.optString("t"), r.optString("s"), r.optString("i"), href) : null;
+            // A heart per track row (hidden until the engine has answered), before the dots.
+            String hu = numbered ? trackUri(href) : null;
+            if (hu != null) { ToolIcon hb = heartButton(hu); row.addView(hb, new LinearLayout.LayoutParams(dp(40), dp(48))); heartUris.add(hu); hearts.add(hb); }
             if (dots != null) row.addView(dots, new LinearLayout.LayoutParams(dp(48), dp(48)));
             pressFx(row);
             box.addView(row, new LinearLayout.LayoutParams(-1, -2));
             stagger(row, i);
         }
+        if (!hearts.isEmpty()) queryHearts(heartUris, hearts);
+    }
+
+    // ---------------------------------------------------------------- Row hearts (liked state of the rows shown, only when the page exposes LibraryAPI)
+    private final java.util.Map<String, Boolean> likedMap = new java.util.HashMap<String, Boolean>(); // uri -> liked, as Spotify last answered
+    private final java.util.Map<String, List<ToolIcon>> heartViews = new java.util.HashMap<String, List<ToolIcon>>();
+    private boolean heartBusy;
+    private Boolean lastFavSeen;
+    private int heartGen;
+
+    /** "/track/ID?si=x" -> "spotify:track:ID"; null for any other link (no guess). */
+    static String trackUri(String href) {
+        if (href == null || !href.startsWith("/track/")) return null;
+        String id = href.substring(7).split("[?#/]")[0];
+        return id.isEmpty() ? null : "spotify:track:" + id;
+    }
+    /** The uris in order, without duplicates, split in lists of at most n. */
+    static List<List<String>> chunk(List<String> uris, int n) {
+        List<List<String>> out = new ArrayList<List<String>>();
+        java.util.LinkedHashSet<String> seen = new java.util.LinkedHashSet<String>(uris);
+        List<String> cur = new ArrayList<String>();
+        for (String u : seen) { if (cur.size() == n) { out.add(cur); cur = new ArrayList<String>(); } cur.add(u); }
+        if (!cur.isEmpty()) out.add(cur);
+        return out;
+    }
+    /** Records the engine's answer; an answer whose length differs from the question is ignored whole (never guess). */
+    static boolean mergeLiked(java.util.Map<String, Boolean> m, List<String> uris, JSONArray ans) {
+        if (ans == null || ans.length() != uris.size()) return false;
+        for (int i = 0; i < uris.size(); i++) m.put(uris.get(i), ans.optBoolean(i));
+        return true;
+    }
+
+    private ToolIcon heartButton(final String uri) {
+        final ToolIcon h = new ToolIcon(activity, "heart");
+        h.setTint(SUBDUED);
+        h.setVisibility(View.GONE);
+        h.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
+            Boolean was = likedMap.get(uri);
+            if (was == null || heartBusy) return;
+            buzz(v);
+            heartBusy = true;
+            engineOp("P.LibraryAPI." + (was ? "remove" : "add") + "({uris:[" + JSONObject.quote(uri) + "]})", new OpDone() { @Override public void done(boolean ok, JSONObject r) {
+                heartBusy = false;
+                if (ok) { likedMap.put(uri, !was); paintHearts(uri); libFetchedAt = 0; }
+                else toast("Spotify a refus\u00e9 : " + (r == null ? "" : r.optString("e")));
+            } });
+        } });
+        return h;
+    }
+    private void paintHearts(String uri) {
+        List<ToolIcon> l = heartViews.get(uri);
+        Boolean b = likedMap.get(uri);
+        if (l == null || b == null) return;
+        for (ToolIcon h : l) { h.setKind(b ? "heart_on" : "heart"); h.setTint(b ? GREEN : SUBDUED); h.setVisibility(View.VISIBLE);
+            h.setContentDescription(b ? "Retirer des titres aim\u00e9s" : "J\u2019aime"); }
+    }
+    private void queryHearts(final List<String> uris, final List<ToolIcon> hs) {
+        final int gen = ++heartGen;
+        heartViews.clear();
+        for (int i = 0; i < uris.size(); i++) {
+            List<ToolIcon> l = heartViews.get(uris.get(i));
+            if (l == null) heartViews.put(uris.get(i), l = new ArrayList<ToolIcon>());
+            l.add(hs.get(i));
+        }
+        js(CAPS_JS, new ValueCallback<String>() { @Override public void onReceiveValue(String v) {
+            JSONObject caps = parse(v);
+            if (gen != heartGen || caps == null || !(caps.optBoolean("libContains") && caps.optBoolean("libAdd") && caps.optBoolean("libRemove"))) return; // no API: no hearts
+            List<String> todo = new ArrayList<String>();
+            for (String u : uris) if (likedMap.containsKey(u)) paintHearts(u); else todo.add(u);
+            queryChunks(chunk(todo, 50), 0, gen);
+        } });
+    }
+    private void queryChunks(final List<List<String>> chunks, final int i, final int gen) {
+        if (i >= chunks.size() || gen != heartGen) return;
+        final List<String> c = chunks.get(i);
+        StringBuilder e = new StringBuilder("P.LibraryAPI.contains(");
+        for (int k = 0; k < c.size(); k++) e.append(k > 0 ? "," : "").append(JSONObject.quote(c.get(k)));
+        engineOp(e.append(")").toString(), new OpDone() { @Override public void done(boolean ok, JSONObject r) {
+            if (ok && mergeLiked(likedMap, c, r.optJSONArray("v"))) for (String u : c) paintHearts(u);
+            queryChunks(chunks, i + 1, gen);
+        } });
     }
 
     // ---------------------------------------------------------------- Library (Spotify's own /collection page, read from the hidden WebView)

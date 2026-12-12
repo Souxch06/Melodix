@@ -223,6 +223,16 @@ public final class FilterTest {
         check(MelodixNativeUi.seekExpected(60000, 1000, 1500, true) == 60500 && MelodixNativeUi.seekExpected(60000, 1000, 1500, false) == 60000, "sync: expected seek position moves on only while playing");
         check(MelodixNativeUi.seekHeld(1100, 4000, 10000, 60100, 2500), "sync: engine still on the old position after a seek: held, no snap back");
         check(!MelodixNativeUi.seekHeld(1100, 4000, 59000, 60100, 2500) && !MelodixNativeUi.seekHeld(4000, 4000, 10000, 60000, 2500) && !MelodixNativeUi.seekHeld(1100, 0, 10000, 60000, 2500), "sync: engine near the target, hold expired or no seek: released");
+        // row hearts
+        check("spotify:track:T1".equals(MelodixNativeUi.trackUri("/track/T1?si=x")) && MelodixNativeUi.trackUri("/album/A") == null && MelodixNativeUi.trackUri("") == null && MelodixNativeUi.trackUri("/track/") == null && MelodixNativeUi.trackUri(null) == null, "hearts: uri only from a /track/ link");
+        java.util.List<String> hu = new java.util.ArrayList<String>();
+        for (int i = 0; i < 120; i++) hu.add("u" + (i % 110));
+        java.util.List<java.util.List<String>> hc = MelodixNativeUi.chunk(hu, 50);
+        check(hc.size() == 3 && hc.get(0).size() == 50 && hc.get(2).size() == 10 && MelodixNativeUi.chunk(new java.util.ArrayList<String>(), 50).isEmpty(), "hearts: duplicates dropped, chunks of 50");
+        java.util.Map<String, Boolean> hm = new java.util.HashMap<String, Boolean>();
+        java.util.List<String> two = java.util.Arrays.asList("a", "b");
+        check(MelodixNativeUi.mergeLiked(hm, two, new JSONArray().put(true).put(false)) && hm.get("a") && !hm.get("b"), "hearts: answer merged by position");
+        check(!MelodixNativeUi.mergeLiked(hm, two, new JSONArray().put(false)) && hm.get("a") && !MelodixNativeUi.mergeLiked(hm, two, null), "hearts: an answer of the wrong length changes nothing");
         System.exit(failures == 0 ? 0 : 1);
     }
 }
