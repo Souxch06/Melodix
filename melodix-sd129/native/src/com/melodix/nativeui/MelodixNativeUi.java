@@ -2647,6 +2647,10 @@ public final class MelodixNativeUi {
             + "return JSON.stringify({platform:!!P,libAdd:f(P&&P.LibraryAPI,'add'),libRemove:f(P&&P.LibraryAPI,'remove'),libContains:f(P&&P.LibraryAPI,'contains'),"
             + "plAdd:f(P&&P.PlaylistAPI,'add'),plCreate:f(P&&P.RootlistAPI,'createPlaylist'),queueAdd:f(P&&P.PlayerAPI,'addToQueue')});})()";
 
+    /** engineOp's page side: runs the Platform expression (__E__) and leaves its answer or error in window.__melRes. */
+    private static final String ENGINE_OP_JS = "(function(){window.__melRes=null;try{var P=window.Melodix.Platform;Promise.resolve(__E__).then(function(v){window.__melRes=JSON.stringify({ok:1,v:v===undefined?null:v});},"
+            + "function(e){window.__melRes=JSON.stringify({ok:0,e:String(e&&e.message||e)});});}catch(e){window.__melRes=JSON.stringify({ok:0,e:String(e)});}return 'started';})()";
+
     interface OpDone { void done(boolean ok, JSONObject result); }
     private int opToken;
 
@@ -2659,8 +2663,7 @@ public final class MelodixNativeUi {
             android.util.Log.i("MelodixNativeUi", "engineOp result ok=" + ok + " " + (r == null ? "null" : r.toString()));
             raw.done(ok, r);
         } };
-        js("(function(){window.__melRes=null;try{var P=window.Melodix.Platform;Promise.resolve(" + expr + ").then(function(v){window.__melRes=JSON.stringify({ok:1,v:v===undefined?null:v});},"
-                + "function(e){window.__melRes=JSON.stringify({ok:0,e:String(e&&e.message||e)});});}catch(e){window.__melRes=JSON.stringify({ok:0,e:String(e)});}return 'started';})()", null);
+        js(ENGINE_OP_JS.replace("__E__", expr), null);
         pollOp(tok, 0, logged);
     }
 
@@ -2709,6 +2712,7 @@ public final class MelodixNativeUi {
                 } }));
             }
             if ("titre".equals(kind) && caps.optBoolean("plAdd") && !signedOut()) addToPlaylistRow(title, uri);
+            if ("titre".equals(kind)) addTrackLinkRows(href);
             if (caps.optBoolean("libContains") && caps.optBoolean("libAdd") && caps.optBoolean("libRemove")) {
                 engineOp("P.LibraryAPI.contains(" + JSONObject.quote(uri) + ")", new OpDone() { @Override public void done(boolean ok, JSONObject r) {
                     org.json.JSONArray a = r == null ? null : r.optJSONArray("v");
@@ -2729,6 +2733,33 @@ public final class MelodixNativeUi {
                         if (saved) confirm(what, "« " + title + " » sera retiré de votre bibliothèque Spotify.", "Retirer", go); else go.run();
                     } }));
                 } });
+            }
+        } });
+    }
+
+    /** The album and artist links of a track's row on the current Spotify page (none when the page has no such row). */
+    private static final String TRACK_LINKS_JS = "(function(h){var a=document.querySelector('main a[href^=\"'+h+'\"]');if(!a)return JSON.stringify({});"
+            + "var r=a.closest('[data-testid=tracklist-row]')||a.closest('[role=row]');if(!r)return JSON.stringify({});"
+            + "function L(x){return {h:x.getAttribute('href').split('?')[0],t:(x.textContent||'').trim()};}"
+            + "var al=r.querySelector('a[href^=\"/album/\"]'),ar=[].slice.call(r.querySelectorAll('a[href^=\"/artist/\"]')).map(L);"
+            + "return JSON.stringify({album:al?L(al):null,artists:ar});})(__H__)";
+
+    /** "Aller à l'album" / "Aller à l'artiste" for a track, only with the links its page row really has. */
+    private void addTrackLinkRows(String href) {
+        js(TRACK_LINKS_JS.replace("__H__", JSONObject.quote(href)), new ValueCallback<String>() { @Override public void onReceiveValue(String v) {
+            JSONObject r = parse(v);
+            if (r == null || !sheetShown()) return;
+            final JSONObject al = r.optJSONObject("album");
+            if (al != null && !al.optString("h").isEmpty()) sheetPanel.addView(sheetRow("open", "Aller à l’album", new Runnable() { @Override public void run() {
+                hideSheet(); openDetail(al.optString("h"));
+            } }));
+            JSONArray ar = r.optJSONArray("artists");
+            for (int i = 0; ar != null && i < Math.min(ar.length(), 3); i++) {
+                final JSONObject a = ar.optJSONObject(i);
+                if (a == null || a.optString("h").isEmpty()) continue;
+                sheetPanel.addView(sheetRow("user", "Aller à l’artiste" + (ar.length() > 1 ? " : " + a.optString("t") : ""), new Runnable() { @Override public void run() {
+                    hideSheet(); openDetail(a.optString("h"));
+                } }));
             }
         } });
     }
