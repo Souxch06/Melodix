@@ -1803,7 +1803,8 @@ public final class MelodixNativeUi {
     /** Spotify's home shelves. Each card goes to its innermost shelf container (a section, a component-shelf, a region,
      *  an aria-labelled block, or a block with exactly one heading) that holds links beyond that card; shelves are told
      *  apart by element, never by title, so untitled or same-titled shelves are all kept. One item per card (its first link).
-     *  20 items per shelf, as before: one horizontal row. No cap on the number of shelves. path: the scan merges only "/". */
+     *  Every card present in the shelf is read (no cap), and the shelf's own "show all" link (more: /section/ or /genre/, or text
+     *  "Tout afficher"/"Show all", outside the cards). No cap on the number of shelves. path: the scan merges only "/". */
     private static final String HOME_JS = "(function(){"
             + "function xt(e){var t=e.innerText,b=e.querySelector('[aria-label=\"Explicit\"],[aria-label=\"Explicite\"],[title=\"Explicit\"],[title=\"Explicite\"]');if(!b)return t;var x=(b.textContent||'').trim(),L=t.split('\\n');if(!x)return t;for(var i=1;i<L.length;i++){var y=L[i].trim();if(y.indexOf(x)===0&&y.length>x.length){L[i]=y.slice(x.length).trim();break;}}return L.join('\\n');}"
             + "var L='a[href*=\"/playlist/\"],a[href*=\"/album/\"],a[href*=\"/artist/\"],a[href*=\"/show/\"],a[href*=\"/episode/\"]';"
@@ -1817,23 +1818,34 @@ public final class MelodixNativeUi {
             + "function title(el){var hs=heads(el);for(var i=0;i<hs.length;i++){var p=hs[i].parentElement,own=true;for(;p&&p!==el;p=p.parentElement)if(p.matches(CS)){own=false;break;}"
             + "if(own&&hs[i].textContent.trim())return hs[i].textContent;}var lb=el.getAttribute('aria-labelledby'),le=lb&&document.getElementById(lb.split(' ')[0]);"
             + "return (le&&le.textContent)||el.getAttribute('aria-label')||'';}"
+            + "function more(el){var m=[].filter.call(el.querySelectorAll('a[href]'),function(a){var h=a.getAttribute('href');return !a.closest('[data-encore-id=\"card\"]')&&(/^\\/(section|genre)\\//.test(h)||/^(tout afficher|show all)$/i.test((a.textContent||'').trim()));})[0];return m?m.getAttribute('href'):'';}"
             + "document.querySelectorAll(L.split(',').map(function(s){return 'main '+s;}).join(',')).forEach(function(a){"
             + "var href=a.getAttribute('href');if(!href)return;var card=a.closest('[data-encore-id=\"card\"]')||a.closest('[role=\"group\"]')||a.parentElement;"
             + "if(!card||done.has(card))return;var el=shelfOf(card),s=box.get(el);"
-            + "if(!s){s={t:(title(el)||'').replace(/\\s+/g,' ').trim().slice(0,80)||'S\\u00e9lections Spotify',items:[],seen:{}};box.set(el,s);sh.push(s);}"
-            + "if(s.seen[href]||s.items.length>=20)return;s.seen[href]=1;done.add(card);var img=card.querySelector('img');"
+            + "if(!s){s={t:(title(el)||'').replace(/\\s+/g,' ').trim().slice(0,80)||'S\\u00e9lections Spotify',more:more(el),items:[],seen:{}};box.set(el,s);sh.push(s);}"
+            + "if(s.seen[href])return;s.seen[href]=1;done.add(card);var img=card.querySelector('img');"
             + "var lines=xt(card).split('\\n').map(function(x){return x.trim();}).filter(Boolean);"
             + "var name=(a.textContent||a.getAttribute('aria-label')||'').replace(/\\s+/g,' ').trim()||lines[0]||'';"
             + "s.items.push({t:name,s:lines.filter(function(x){return x!==name;})[0]||'',i:img?(img.currentSrc||img.src||''):'',h:href,"
             + "round:/\\/artist\\//.test(href)});});"
             + "var lib=window.mediaLib,pls=lib&&Array.isArray(lib.playlists)?lib.playlists.filter(function(p){return p&&p.name&&p.id;}).slice(0,7):[];"
-            + "return JSON.stringify({user:user,login:login,path:location.pathname,shelves:sh.map(function(s){return {t:s.t,items:s.items};}),quick:pls.map(function(p){var m=/^spotify:playlist:(\\w+)$/.exec(p.id);"
+            + "return JSON.stringify({user:user,login:login,path:location.pathname,shelves:sh.map(function(s){return {t:s.t,more:s.more,items:s.items};}),quick:pls.map(function(p){var m=/^spotify:playlist:(\\w+)$/.exec(p.id);"
             + "return {t:p.name,i:p.image||'',h:m?'/playlist/'+m[1]:''};}).filter(function(p){return p.h;})});})()";
 
     /** A browse page (/genre/<id>, /section/<id>) is shelves of cards like the home: HOME_JS reads them, plus the page's h1 as name
      *  and every card as items (the detail poll waits for items and compares their links to reject the previous page). */
     private static final String BROWSE_JS = "(function(){var d=JSON.parse(" + HOME_JS + ");var h1=document.querySelector('main h1');"
             + "d.name=h1?h1.textContent.trim():'';d.items=[];d.shelves.forEach(function(s){d.items=d.items.concat(s.items);});return JSON.stringify(d);})()";
+
+    /** One step of reading a whole browse page (a "Tout afficher" /section/ page is virtualised: cards leave the DOM as it scrolls):
+     *  BROWSE_JS's cards are added to those kept since the page opened (keyed by link, page order), then the page scrolls on by
+     *  HOME_SCROLL_JS. n: cards kept so far; moved/bottom: the scroll step. Reset when the path changes or openDetail clears __mbStarted. */
+    private static final String BROWSE_SCROLL_JS = "(function(){var w=window,d=JSON.parse(" + BROWSE_JS + ");"
+            + "if(w.__mbPath!==d.path||!w.__mbStarted){w.__mbPath=d.path;w.__mbStarted=1;w.__mbSh=[];w.__mbBy={};w.__mbSeen={};}"
+            + "d.shelves.forEach(function(s){var k=s.t+'|'+(s.more||''),m=w.__mbBy[k];if(!m){m=w.__mbBy[k]={t:s.t,more:s.more,items:[]};w.__mbSh.push(m);}"
+            + "s.items.forEach(function(x){if(!w.__mbSeen[x.h]){w.__mbSeen[x.h]=1;m.items.push(x);}});});"
+            + "var c=JSON.parse(" + HOME_SCROLL_JS + ");d.shelves=w.__mbSh.filter(function(m){return m.items.length;});d.items=[];"
+            + "d.shelves.forEach(function(s){d.items=d.items.concat(s.items);});d.n=d.items.length;d.moved=c.moved;d.bottom=c.bottom;return JSON.stringify(d);})()";
 
     /** "Parcourir tout" of Spotify's /search page: each card linking to /genre/ or /section/ (link, first text line, image,
      *  and the card's own background colour as [r,g,b], looked for inside the link, then up to the block shared with another card). */
@@ -3266,7 +3278,7 @@ public final class MelodixNativeUi {
         String dscreen = diagScreenOf(href);
         if (!dscreen.isEmpty()) { diagStart(dscreen); diagHrefs.put(dscreen, href); diag(dscreen, "en cours", 0, "page Spotify " + href.split("\\?")[0] + " (WebView)", "", "chargement en cours : 0 s", ""); }
         setWebPrerender(true);
-        js("window.__mlStarted=0", null);
+        js("window.__mlStarted=0;window.__mbStarted=0", null);
         pageArea.setVisibility(View.GONE);
         // The detail is shown in the library pane; from the search, it covers the results.
         searchPane.setVisibility(View.GONE);
@@ -3326,6 +3338,7 @@ public final class MelodixNativeUi {
                     if (before == null || !before.toString().equals(o.toString()) || libraryRows.getChildCount() == 0) renderDetail(o, a);
                     if ((href.startsWith("/playlist/") || href.startsWith("/album/") || href.startsWith("/queue")) || (a.optJSONObject(0) != null && a.optJSONObject(0).optString("h").isEmpty()))
                         main.postDelayed(new Runnable() { @Override public void run() { collectTracks(tok, href, 0, -1, 0, 0); } }, 500);
+                    if (isBrowse(href)) { final int got = a.length(); final long t0 = android.os.SystemClock.uptimeMillis(); main.postDelayed(new Runnable() { @Override public void run() { collectBrowse(tok, href, got, 0, 0, t0); } }, 400); }
                     setWebPrerender(false); // the rows are shown: the page does not need its layout any more
                     if (href.equals(playAfterRenderHref)) {
                         playAfterRenderHref = null;
@@ -3354,6 +3367,47 @@ public final class MelodixNativeUi {
                 }
             }
         });
+    }
+
+    /** Safety limit of the whole-page read of a browse page; the read normally stops at the page's real end (collectBrowse). */
+    static final long BROWSE_READ_MS = 10 * 60 * 1000;
+
+    /** Reads a whole browse page (every card of a "Tout afficher" section) by scrolling it step by step like a playlist:
+     *  each step's cards are kept by link (BROWSE_SCROLL_JS) and shown as they arrive. Stops at the bottom once no new card came
+     *  for 10 steps (~4 s) while the page no longer moves, or after BROWSE_READ_MS. */
+    private void collectBrowse(final int tok, final String href, final int lastN, final int still, final int idle, final long t0) {
+        if (tok != libToken || !detailOpen) return;
+        js(BROWSE_SCROLL_JS, new ValueCallback<String>() { @Override public void onReceiveValue(String v) {
+            if (tok != libToken || !detailOpen) return;
+            JSONObject c = parse(v);
+            if (c != null && !href.split("\\?")[0].equals(c.optString("path"))) c = null; // not this page (yet): no step counted as data
+            final int n = c == null ? lastN : Math.max(lastN, c.optInt("n"));
+            if (c != null && c.optInt("n") > lastN) { detailCache.put(href, c); renderBrowse(c); }
+            final int nextStill = c != null && c.optBoolean("moved") ? 0 : still + 1;
+            final int nextIdle = n > lastN ? 0 : idle + 1;
+            boolean atEnd = c != null && c.optBoolean("bottom") && nextStill >= 3 && nextIdle >= 10;
+            if (atEnd || android.os.SystemClock.uptimeMillis() - t0 > BROWSE_READ_MS) {
+                saveDetails();
+                android.util.Log.i("MelodixNativeUi", "browse read " + (atEnd ? "end" : "time limit") + " cards=" + n + " href=" + href);
+                return;
+            }
+            main.postDelayed(new Runnable() { @Override public void run() { collectBrowse(tok, href, n, nextStill, nextIdle, t0); } }, 400);
+        } });
+    }
+
+    /** A shelf title, with Spotify's "Tout afficher" at its right when the page gave the shelf's own browse link (opened natively). */
+    private View shelfHead(final String title, final String more) {
+        LinearLayout head = new LinearLayout(activity);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.addView(text(title, 20, TEXT, true), new LinearLayout.LayoutParams(0, -2, 1f));
+        if (isBrowse(more)) {
+            TextView all = text("Tout afficher", 13, SUBDUED, true);
+            all.setPadding(dp(12), dp(8), 0, dp(8));
+            all.setContentDescription("Tout afficher : " + title);
+            all.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View x) { rememberHint(more, title, "", ""); openDetail(more); } });
+            head.addView(all);
+        }
+        return head;
     }
 
     /** Shows a state in the open detail page: in its track box when the page has one, else in the list itself (no stale box). */
@@ -3404,7 +3458,7 @@ public final class MelodixNativeUi {
             JSONObject s = sh.optJSONObject(i);
             JSONArray items = s == null ? null : s.optJSONArray("items");
             if (items == null || items.length() == 0) continue;
-            TextView st = text(s.optString("t"), 20, TEXT, true);
+            View st = shelfHead(s.optString("t"), s.optString("more"));
             st.setPadding(0, dp(20), 0, dp(10));
             box.addView(st);
             LinearLayout grid = new LinearLayout(activity);
@@ -4214,7 +4268,7 @@ public final class MelodixNativeUi {
     private View shelf(JSONObject s) {
         LinearLayout box = new LinearLayout(activity);
         box.setOrientation(LinearLayout.VERTICAL);
-        TextView title = text(s.optString("t"), 20, TEXT, true);
+        View title = shelfHead(s.optString("t"), s.optString("more"));
         title.setPadding(dp(16), dp(28), dp(16), dp(12));
         box.addView(title);
         HorizontalScrollView hs = new HorizontalScrollView(activity);
