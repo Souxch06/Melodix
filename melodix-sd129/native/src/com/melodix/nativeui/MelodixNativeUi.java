@@ -3694,7 +3694,7 @@ public final class MelodixNativeUi {
         String dscreen = diagScreenOf(href);
         if (!dscreen.isEmpty()) { diagStart(dscreen); diagHrefs.put(dscreen, href); diag(dscreen, "en cours", 0, "page Spotify " + href.split("\\?")[0] + " (WebView)", "", "chargement en cours : 0 s", ""); }
         setWebPrerender(true);
-        js("window.__mlStarted=0;window.__mbStarted=0", null);
+        js("window.__mlStarted=0;window.__mbStarted=0;window.__msPath=''", null);
         pageArea.setVisibility(View.GONE);
         // The detail is shown in the library pane; from the search, it covers the results.
         searchPane.setVisibility(View.GONE);
@@ -3744,8 +3744,60 @@ public final class MelodixNativeUi {
     /** A Spotify browse page (a "Parcourir tout" category): shelves of playlists and albums, read by BROWSE_JS. */
     static boolean isBrowse(String href) { return href != null && (href.startsWith("/genre/") || href.startsWith("/section/")); }
 
+    /** Reads a /show/ page (header + episodes, accumulated while it scrolls one step per call) or an /episode/ page (one item). */
+    private static final String SHOW_JS = "(function(){var w=window,P=location.pathname,M=document.querySelector('main')||document.body;"
+            + "function T(e){return (e&&e.textContent||'').replace(/\\s+/g,' ').trim()}"
+            + "var isE=/^\\/episode\\//.test(P),isS=/^\\/show\\//.test(P);"
+            + "var h1=M.querySelector('h1'),name=T(h1);"
+            + "if(!(isE||isS)||!name)return JSON.stringify({path:P,items:[]});"
+            + "var DUR=/^\\d+\\s*(h|hr|min|m|sec|s)\\b|^\\d+:\\d\\d(:\\d\\d)?$/i,DAT=/(jan|f[ée]v|feb|mar|avr|apr|mai|may|juin|jun|juil|jul|ao[uû]|aug|sep|oct|nov|d[ée]c|\\d{4}|hier|yesterday)/i;"
+            + "function D(e){var s={},n=0;[].forEach.call(e.querySelectorAll('a[href^=\"/episode/\"]'),function(x){var k=x.getAttribute('href').split('?')[0];if(!s[k]){s[k]=1;n++}});return n}"
+            + "function IMG(){var im=[].filter.call(M.querySelectorAll('img'),function(i){return i.src&&!i.closest('[role=row],[data-testid=tracklist-row],[data-testid=episode-row]')});return im.length?im[0].src:''}"
+            + "function LONG(skip){var best='';[].forEach.call(M.querySelectorAll('[data-testid*=description],p,span,div'),function(e){if(e.children.length>3||(skip&&e.closest(skip)))return;var t=T(e);if(t.length>best.length&&t.length>60&&t.length<4000&&!e.contains(h1)&&!D(e))best=t});return best}"
+            + "if(isE){var sa=M.querySelector('a[href^=\"/show/\"]'),dt='',du='';[].forEach.call(M.querySelectorAll('span,div,p'),function(e){if(e.children.length)return;var t=T(e);if(t.length>24||!t)return;if(!du&&DUR.test(t))du=t;else if(!dt&&/\\d/.test(t)&&DAT.test(t))dt=t});"
+            + "return JSON.stringify({path:P,name:name,show:T(sa),showH:sa?sa.getAttribute('href').split('?')[0]:'',date:dt,dur:du,desc:LONG(),image:IMG(),items:[{h:P,t:name}]})}"
+            + "function ER(){var seen={},out=[];[].forEach.call(M.querySelectorAll('a[href^=\"/episode/\"]'),function(a){var h=a.getAttribute('href').split('?')[0];if(seen[h])return;seen[h]=1;var p=a.closest('[data-testid=tracklist-row],[role=row],[data-testid=episode-row]');if(!p){p=a;while(p.parentElement&&p.parentElement!==M&&D(p.parentElement)<=1)p=p.parentElement}out.push({a:a,h:h,r:p})});return out}"
+            + "var E=ER(),sc=null;if(E.length){var el=E[0].r.parentElement;while(el&&el!==document.body){if(el.scrollHeight>el.clientHeight+20&&/(auto|scroll)/.test(getComputedStyle(el).overflowY)){sc=el;break}el=el.parentElement}}"
+            + "if(!sc)sc=document.scrollingElement||document.documentElement;"
+            + "if(w.__msPath!==P){w.__msPath=P;w.__msOrder=[];w.__msMap={};sc.scrollTop=0}"
+            + "E.forEach(function(x){if(w.__msMap[x.h])return;var A=(x.r.innerText||'').split('\\n').map(function(s){return s.trim()}).filter(Boolean),t=T(x.a)||A[0]||'',du='',dt='',ds='',pr='';"
+            + "A.forEach(function(s){if(s===t)return;if(!du&&DUR.test(s))du=s;else if(!pr&&/(left|restant|termin|played|lu\\b)/i.test(s)&&s.length<30)pr=s;else if(!dt&&s.length<=24&&/\\d/.test(s)&&DAT.test(s))dt=s;else if(s.length>ds.length)ds=s});"
+            + "var pb=x.r.querySelector('[role=progressbar]');if(pb&&!pr)pr=Math.round(100*(+pb.getAttribute('aria-valuenow')||0)/(+pb.getAttribute('aria-valuemax')||100))+'%';"
+            + "var im=x.r.querySelector('img'),ri=(x.r.closest('[aria-rowindex]')||x.r).getAttribute('aria-rowindex');"
+            + "w.__msMap[x.h]=1;w.__msOrder.push({h:x.h,t:t,d:dt,l:du,x:ds.slice(0,200),p:pr,i:im?im.src:'',r:ri?+ri:0})});"
+            + "var before=sc.scrollTop;sc.scrollTop=before+Math.max(200,Math.floor(sc.clientHeight*0.8));var moved=sc.scrollTop>before,bottom=sc.scrollTop+sc.clientHeight>=sc.scrollHeight-4;"
+            + "var tot=0;[].forEach.call(M.querySelectorAll('span,div,p'),function(e){if(tot||e.children.length)return;var m=/^(\\d[\\d\\s.,]*)\\s*(episodes?|épisodes?)\\b/i.exec(T(e));if(m)tot=parseInt(m[1].replace(/\\D/g,''),10)||0});"
+            + "var fb=[].filter.call(M.querySelectorAll('button'),function(b){return /^(follow|following|suivre|suivi|abonn)/i.test(T(b))&&!b.closest('[role=row],[data-testid=tracklist-row],[data-testid=episode-row]')})[0],pu=M.querySelector('[data-testid=creator-link],a[href^=\"/publisher/\"]')||(h1&&h1.nextElementSibling);"
+            + "return JSON.stringify({path:P,name:name,pub:T(pu).slice(0,80),desc:LONG(),image:IMG(),follow:fb?T(fb):'',total:tot,items:w.__msOrder,n:w.__msOrder.length,bottom:bottom,moved:moved})})()";
+
+    /** A podcast page: a show (its episode list) or a single episode, read by SHOW_JS. */
+    static boolean isShow(String href) { return href != null && (href.startsWith("/show/") || href.startsWith("/episode/")); }
+
+    /** Safety limit of the whole-page read of a show; the read normally stops at the list's end or at the declared episode count. */
+    static final long SHOW_READ_MS = 10 * 60 * 1000;
+
+    /** Reads every episode of a show: each call keeps the new rows (by link) and scrolls one step; stops at the declared count,
+     *  or at the bottom once nothing new came for 10 steps, or after SHOW_READ_MS. */
+    private void collectShow(final int tok, final String href, final int lastN, final int still, final int idle, final long t0) {
+        if (dead()) return;
+        if (tok != libToken || !detailOpen) return;
+        js(SHOW_JS, new ValueCallback<String>() { @Override public void onReceiveValue(String v) {
+            if (tok != libToken || !detailOpen) return;
+            JSONObject c = parse(v);
+            if (c != null && !href.split("\\?")[0].equals(c.optString("path"))) c = null;
+            final int n = c == null ? lastN : Math.max(lastN, c.optInt("n"));
+            if (c != null && c.optInt("n") > lastN) { detailCache.put(href, c); renderShow(c); }
+            final int nextStill = c != null && c.optBoolean("moved") ? 0 : still + 1;
+            final int nextIdle = n > lastN ? 0 : idle + 1;
+            boolean all = c != null && c.optInt("total") > 0 && n >= c.optInt("total");
+            boolean atEnd = c != null && c.optBoolean("bottom") && nextStill >= 3 && nextIdle >= 10;
+            if (all || atEnd || android.os.SystemClock.uptimeMillis() - t0 > SHOW_READ_MS) { saveDetails(); return; }
+            main.postDelayed(new Runnable() { @Override public void run() { collectShow(tok, href, n, nextStill, nextIdle, t0); } }, 400);
+        } });
+    }
+
     /** The reader of a detail page: browse shelves, an artist's sections, or a playlist/album/liked-songs track list. */
-    static String detailJs(String href) { return isBrowse(href) ? BROWSE_JS : href != null && href.startsWith("/artist/") ? ARTIST_JS : DETAIL_JS; }
+    static String detailJs(String href) { return isShow(href) ? SHOW_JS : isBrowse(href) ? BROWSE_JS : href != null && href.startsWith("/artist/") ? ARTIST_JS : DETAIL_JS; }
 
     private boolean artistBusy;
     /** Clicks a control of the artist page, then re-reads the page until what it reports differs from {@code before} (6 reads, 600 ms apart).
@@ -3801,6 +3853,7 @@ public final class MelodixNativeUi {
                     if (before == null || !before.toString().equals(o.toString()) || libraryRows.getChildCount() == 0) renderDetail(o, a);
                     if (fullTrackRead(href, a))
                         main.postDelayed(new Runnable() { @Override public void run() { collectTracks(tok, href, 0, -1, 0, 0); } }, 500);
+                    if (href.startsWith("/show/")) { final int got0 = a.length(); final long t0 = android.os.SystemClock.uptimeMillis(); main.postDelayed(new Runnable() { @Override public void run() { collectShow(tok, href, got0, 0, 0, t0); } }, 400); }
                     if (isBrowse(href)) { final int got = a.length(); final long t0 = android.os.SystemClock.uptimeMillis(); main.postDelayed(new Runnable() { @Override public void run() { collectBrowse(tok, href, got, 0, 0, t0); } }, 400); }
                     setWebPrerender(false); // the rows are shown: the page does not need its layout any more
                     if (href.equals(playAfterRenderHref)) {
@@ -3934,6 +3987,91 @@ public final class MelodixNativeUi {
         }
         if (box.getChildCount() == 0) box.addView(empty("Aucune playlist ni album lisible sur cette page pour le moment."));
         shown("browse");
+    }
+
+    /** A podcast page: a show (header, then every episode read so far) or one episode (cover, show, date, description, Play).
+     *  Episodes play through the page's own row / play button (playTrack); the page structure is assumed, not seen on the real site. */
+    private void renderShow(final JSONObject o) {
+        clearBox(libraryRows);
+        libraryPane.setBackgroundColor(BG);
+        ToolIcon back = new ToolIcon(activity, "back");
+        back.setContentDescription("Retour");
+        back.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View x) { handleBack(); } });
+        libraryRows.addView(back, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        final boolean episode = detailHref != null && detailHref.startsWith("/episode/");
+        JSONObject hint = hints.get(detailHref);
+        String name = o.optString("name").isEmpty() && hint != null ? hint.optString("name") : o.optString("name");
+        String img = o.optString("image");
+        if (!img.isEmpty()) {
+            ImageView hero = new ImageView(activity);
+            hero.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            clip(hero, 8);
+            loadTitled(hero, img, 200, name);
+            LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(dp(200), dp(200));
+            hp.gravity = Gravity.CENTER_HORIZONTAL; hp.topMargin = dp(8); hp.bottomMargin = dp(12);
+            libraryRows.addView(hero, hp);
+        }
+        TextView nt = text(name, 26, TEXT, true);
+        nt.setSingleLine(false);
+        nt.setPadding(0, dp(8), 0, dp(4));
+        libraryRows.addView(nt);
+        String sub = episode ? o.optString("show") : o.optString("pub");
+        if (!sub.isEmpty()) {
+            final String showH = o.optString("showH");
+            TextView st = text(sub, 14, episode && !showH.isEmpty() ? TEXT : SUBDUED, episode);
+            if (episode && !showH.isEmpty()) { st.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View x) { rememberHint(showH, o.optString("show"), "", ""); openDetail(showH); } }); st.setContentDescription("Ouvrir le podcast " + sub); }
+            libraryRows.addView(st);
+        }
+        String meta = episode ? (o.optString("date") + (o.optString("date").isEmpty() || o.optString("dur").isEmpty() ? "" : " \u00b7 ") + o.optString("dur")) : o.optString("follow");
+        if (!meta.isEmpty()) { TextView mt = text(meta, 13, SUBDUED, false); mt.setPadding(0, dp(2), 0, 0); libraryRows.addView(mt); }
+        if (!o.optString("desc").isEmpty()) { TextView dt = text(o.optString("desc"), 13, SUBDUED, false); dt.setPadding(0, dp(10), 0, dp(4)); libraryRows.addView(dt); }
+        LinearLayout box = new LinearLayout(activity);
+        box.setOrientation(LinearLayout.VERTICAL);
+        libraryRows.addView(box, new LinearLayout.LayoutParams(-1, -2));
+        detailTrackBox = box; // where detailNote writes the waiting and timeout states
+        JSONArray a = o.optJSONArray("items");
+        if (o.optBoolean("provisional") || a == null) { skeleton(box); return; }
+        if (episode) {
+            TextView play = text("\u25b6  Lecture", 15, 0xff000000, true);
+            play.setGravity(Gravity.CENTER);
+            play.setBackground(round(TEXT, 22));
+            play.setPadding(dp(28), dp(12), dp(28), dp(12));
+            play.setContentDescription("Lire l\u2019\u00e9pisode");
+            final String eh = detailHref;
+            play.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View x) { playTrack(eh, false); } });
+            LinearLayout.LayoutParams pl = new LinearLayout.LayoutParams(-2, -2);
+            pl.topMargin = dp(16);
+            box.addView(play, pl);
+            shown("episode");
+            return;
+        }
+        if (o.optInt("total") > a.length()) { TextView cnt = text(a.length() + " / " + o.optInt("total") + " \u00e9pisodes lus\u2026", 12, SUBDUED, false); cnt.setPadding(0, dp(8), 0, dp(4)); box.addView(cnt); }
+        for (int i = 0; i < a.length(); i++) {
+            final JSONObject r = a.optJSONObject(i);
+            if (r == null) continue;
+            LinearLayout row = new LinearLayout(activity);
+            row.setPadding(0, dp(10), 0, dp(10));
+            LinearLayout col = new LinearLayout(activity);
+            col.setOrientation(LinearLayout.VERTICAL);
+            TextView t = text(r.optString("t"), 15, TEXT, true);
+            t.setSingleLine(false); t.setMaxLines(2);
+            col.addView(t);
+            String m = r.optString("d") + (r.optString("d").isEmpty() || r.optString("l").isEmpty() ? "" : " \u00b7 ") + r.optString("l");
+            if (!r.optString("p").isEmpty()) m += (m.isEmpty() ? "" : " \u00b7 ") + r.optString("p");
+            if (!m.isEmpty()) col.addView(text(m, 12, SUBDUED, false));
+            if (!r.optString("x").isEmpty()) { TextView d = text(r.optString("x"), 12, SUBDUED, false); d.setMaxLines(2); col.addView(d); }
+            row.addView(col, new LinearLayout.LayoutParams(0, -2, 1f));
+            TextView more = text("\u22ef", 22, SUBDUED, true);
+            more.setPadding(dp(12), 0, 0, 0);
+            more.setContentDescription("Plus d\u2019options : " + r.optString("t"));
+            more.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View x) { showSheet(r.optString("t"), o.optString("name"), r.optString("i"), r.optString("h")); } });
+            row.addView(more);
+            row.setContentDescription(r.optString("t") + ", " + m);
+            row.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View x) { playTrack(r.optString("h"), true); } });
+            box.addView(row);
+        }
+        if (a.length() == 0) box.addView(empty("Aucun \u00e9pisode lisible sur cette page pour le moment."));
+        shown("show");
     }
 
     // ---------------------------------------------------------------- Queue (Spotify's own /queue page)
@@ -4248,6 +4386,7 @@ public final class MelodixNativeUi {
     }
 
     private void renderDetail(final JSONObject o, JSONArray a) {
+        if (isShow(detailHref)) { renderShow(o); return; }
         if (isBrowse(detailHref)) { renderBrowse(o); return; }
         if (isQueue(detailHref)) { renderQueue(o); return; }
         if (detailHref != null && !detailHref.equals(detailSortFor)) { detailSortFor = detailHref; detailSort = 0; }
