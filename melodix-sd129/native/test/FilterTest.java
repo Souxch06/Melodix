@@ -234,6 +234,13 @@ public final class FilterTest {
         check(MelodixNativeUi.mergeLiked(hm, two, new JSONArray().put(true).put(false)) && hm.get("a") && !hm.get("b"), "hearts: answer merged by position");
         check(!MelodixNativeUi.mergeLiked(hm, two, new JSONArray().put(false)) && hm.get("a") && !MelodixNativeUi.mergeLiked(hm, two, null), "hearts: an answer of the wrong length changes nothing");
         check(MelodixNativeUi.clearance(300, 40) == 340 && MelodixNativeUi.clearance(0, 40) == 40 && MelodixNativeUi.clearance(-5, 40) == 40, "clearance: measured bars height plus slack, never negative");
+        // pull to refresh
+        check(PullRefresh.resist(100, 96) == 50 && PullRefresh.resist(400, 96) == 96 && PullRefresh.resist(-30, 96) == 0, "pull: half the finger travel, capped, never negative");
+        check(PullRefresh.next(0, 0, 64, false) == 0 && PullRefresh.next(0, 10, 64, false) == 1 && PullRefresh.next(1, 64, 64, false) == 2 && PullRefresh.next(2, 20, 64, false) == 1 && PullRefresh.next(2, 0, 64, false) == 0, "pull: idle, pulling, armed, and back when the finger returns");
+        check(PullRefresh.next(2, 80, 64, true) == 3 && PullRefresh.next(1, 30, 64, true) == 0 && PullRefresh.next(0, 0, 64, true) == 0, "pull: release refreshes only when armed");
+        check(PullRefresh.next(3, 90, 64, false) == 3 && PullRefresh.next(3, 0, 64, true) == 3, "pull: refreshing ignores further pulls and releases, once");
+        check(PullRefresh.startsPull(5, 30, 16) && !PullRefresh.startsPull(40, 30, 16) && !PullRefresh.startsPull(0, 10, 16) && !PullRefresh.startsPull(0, -40, 16), "pull: downward, past the slop, not a horizontal drag");
+        check("raison".equals(MelodixNativeUi.failText(" raison ", "x")) && "x".equals(MelodixNativeUi.failText("  ", "x")) && "x".equals(MelodixNativeUi.failText(null, "x")), "empty state: the diagnostic reason wins, else the fallback");
         System.exit(failures == 0 ? 0 : 1);
     }
 }

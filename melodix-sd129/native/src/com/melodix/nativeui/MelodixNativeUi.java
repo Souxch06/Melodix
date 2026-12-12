@@ -74,6 +74,7 @@ public final class MelodixNativeUi {
     private FrameLayout root;
     private LinearLayout homeContent;
     private View pageArea;
+    private PullRefresh homePull, libPull;
     private LinearLayout searchPane, searchResults;
     private EditText searchInput;
     private TextView searchStatus;
@@ -500,8 +501,11 @@ public final class MelodixNativeUi {
         homeContent.setOrientation(LinearLayout.VERTICAL);
         homeContent.setPadding(0, 0, 0, listClearance());
         scroll.addView(homeContent, new ScrollView.LayoutParams(-1, -2));
-        pageArea = scroll;
-        root.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
+        homePull = new PullRefresh(activity, scroll, GREEN, new Runnable() { @Override public void run() {
+            homeScanTok++; homeScanStarted = false; navigate("/"); // the shelves on screen stay until the new read replaces them; tick restarts the scan
+        } });
+        pageArea = homePull;
+        root.addView(homePull, new FrameLayout.LayoutParams(-1, -1));
         searchPane = buildSearchPane();
         searchPane.setVisibility(View.GONE);
         root.addView(searchPane, new FrameLayout.LayoutParams(-1, -1));
@@ -2287,7 +2291,8 @@ public final class MelodixNativeUi {
                 else if (!searchFromCache) { searchFailed = true;
                     clearBox(searchResults); // the skeleton rows must not pulse under the end message
                     diag("Recherche", "erreur", 0, "page Spotify /search (WebView)", "aucun résultat à l’attente maximale",
-                            "la page de recherche n’a pas répondu : réseau ou session", o == null ? "" : o.toString()); searchStatus.setText("Aucun r\u00e9sultat Spotify pour \u00ab " + q + " \u00bb (d\u00e9lai d\u00e9pass\u00e9)."); }
+                            "la page de recherche n’a pas répondu : réseau ou session", o == null ? "" : o.toString()); searchStatus.setText("Aucun r\u00e9sultat Spotify pour \u00ab " + q + " \u00bb (d\u00e9lai d\u00e9pass\u00e9).");
+                    searchResults.addView(errorBlock("Recherche", "")); }
             }
         });
     }
@@ -2821,7 +2826,10 @@ public final class MelodixNativeUi {
         ScrollView sc = new ScrollView(activity);
         sc.setVerticalScrollBarEnabled(false);
         sc.addView(libraryRows, new ScrollView.LayoutParams(-1, -2));
-        p.addView(sc, new LinearLayout.LayoutParams(-1, 0, 1f));
+        libPull = new PullRefresh(activity, sc, GREEN, new Runnable() { @Override public void run() {
+            if (detailOpen) libPull.done(); else loadLibrary(true); // a playlist or album page open in this pane is not the list
+        } });
+        p.addView(libPull, new LinearLayout.LayoutParams(-1, 0, 1f));
         return p;
     }
 
@@ -3615,9 +3623,10 @@ public final class MelodixNativeUi {
                 if (!found) {
                     if (spent < 16000) { main.postDelayed(new Runnable() { @Override public void run() { pollLibrary(tok, rid, t0, lastN, still, idle); } }, 250); return; }
                     if (libReadingTok == tok) libReadingTok = -1;
+                    libPull.done();
                     diag("Bibliothèque", "erreur", 0, "page Spotify /collection (WebView)",
                             "aucune ligne lue après 16 s", signedOut() ? "compte non connecté : pas de bibliothèque" : "page non chargée ou structure changée", String.valueOf(v));
-                    if (libItems == null && !signedOut()) libraryStatus.setText("Votre biblioth\u00e8que est vide ou n\u2019est pas encore charg\u00e9e. Connectez-vous \u00e0 Spotify (\u00ab Se connecter \u00bb sur l\u2019accueil), puis actualisez.");
+                    if (libItems == null && !signedOut()) { clearBox(libraryRows); libraryRows.addView(errorBlock("Bibliothèque", "Votre biblioth\u00e8que est vide ou n\u2019est pas encore charg\u00e9e. Connectez-vous \u00e0 Spotify (\u00ab Se connecter \u00bb sur l\u2019accueil).")); }
                     return;
                 }
                 final int nextStill = o.optBoolean("moved") ? 0 : still + 1;
@@ -3636,6 +3645,7 @@ public final class MelodixNativeUi {
                     return;
                 }
                 if (libReadingTok == tok) libReadingTok = -1;
+                libPull.done();
                 libFetchedAt = android.os.SystemClock.uptimeMillis();
                 saveCache("library", a.toString());
                 diag("Bibliothèque", "ok", n, "page Spotify /collection (WebView)", "", atEnd
@@ -4793,6 +4803,7 @@ public final class MelodixNativeUi {
                     boolean atEnd = c != null && c.optBoolean("bottom") && nextStill >= 3;
                     boolean stuck = nextStill >= 15 || tries >= 60;
                     if (atEnd || stuck) {
+                        homePull.done();
                         diag("Accueil", "ok", n, "page Spotify / (WebView, lecture par défilement)", "",
                                 atEnd ? "lecture jusqu’en bas de page : " + n + " sections" : "lecture arrêtée avant la fin (" + n + " sections) : la page ne défile plus", "");
                         return;
@@ -4857,17 +4868,30 @@ public final class MelodixNativeUi {
     private void stallNotice() {
         if (homeNoticeShown) return;
         homeNoticeShown = true;
-        homeContent.addView(empty("Le contenu Spotify de l\u2019accueil n\u2019est toujours pas charg\u00e9. V\u00e9rifiez la connexion."));
+        homeContent.addView(errorBlock("Accueil", "Le contenu Spotify de l\u2019accueil n\u2019est toujours pas charg\u00e9. V\u00e9rifiez la connexion."));
+    }
+
+    /** What an empty or failed read shows, on every screen: the real reason from the diagnostic record when there is one, else the fallback,
+     *  and a Réessayer button on diagRetry (the diagnostic's own retry path). */
+    static String failText(String reason, String fallback) { return reason == null || reason.trim().isEmpty() ? fallback : reason.trim(); }
+
+    private View errorBlock(final String screen, String fallback) {
+        JSONObject r = diagRecords.get(screen);
+        boolean bad = r != null && !"ok".equals(r.optString("state"));
+        LinearLayout b = new LinearLayout(activity);
+        b.setOrientation(LinearLayout.VERTICAL);
+        b.addView(empty(failText(bad ? r.optString("reason") : "", fallback)));
         TextView again = text("R\u00e9essayer", 15, TEXT, true);
         again.setGravity(Gravity.CENTER);
         again.setBackground(round(SURFACE, 24));
         again.setPadding(dp(28), 0, dp(28), 0);
-        again.setContentDescription("R\u00e9essayer le chargement de l\u2019accueil");
-        again.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { buzz(v); diagRetry("Accueil"); } });
+        again.setContentDescription("R\u00e9essayer le chargement : " + screen);
+        again.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { buzz(v); diagRetry(screen); } });
         pressFx(again);
         LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(-2, dp(48));
         rp.leftMargin = dp(16); rp.topMargin = dp(8);
-        homeContent.addView(again, rp);
+        b.addView(again, rp);
+        return b;
     }
 
     /** Shows the stalled notice once the home has had 25 s since attach without sections (checked again then, not only at render). */
