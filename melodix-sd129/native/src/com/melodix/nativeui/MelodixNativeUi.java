@@ -2578,6 +2578,7 @@ public final class MelodixNativeUi {
             JSONObject base = detailCache.get(href);
             if (c == null || base == null) {
                 if (tries < 120) main.postDelayed(new Runnable() { @Override public void run() { collectTracks(tok, href, tries + 1, lastN, still, idle); } }, 400);
+                else diag(diagScreenOf(href), "erreur", lastN < 0 ? 0 : lastN, "page Spotify " + href.split("\\?")[0] + " (WebView)", "", "lecture par défilement abandonnée : détail introuvable après 120 essais", ""); // was silent
                 return;
             }
             JSONArray items = c.optJSONArray("items");
@@ -2597,6 +2598,7 @@ public final class MelodixNativeUi {
                         + ", défilement " + c.optInt("st") + "/" + c.optInt("sh") + " (affiché " + c.optInt("ch") + ")", "");
                 return;
             }
+            diag(diagScreenOf(href), "en cours", n, "page Spotify " + href.split("\\?")[0] + " (WebView)", "", "lecture par défilement : " + n + " titres lus, défilement en cours", "");
             main.postDelayed(new Runnable() { @Override public void run() { collectTracks(tok, href, tries + 1, n, nextStill, nextIdle); } }, 400);
         } });
     }
