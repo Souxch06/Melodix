@@ -706,7 +706,7 @@ public final class MelodixNativeUi {
         }
         miniTitle.setText(title);
         miniArtist.setText(s.optString("artist", ""));
-        if (!title.equals(lastLoggedTrack)) { lastLoggedTrack = title; android.util.Log.i("MelodixNativeUi", "state " + s); } // what the engine reported for this track
+        if (!title.equals(lastLoggedTrack)) { lastLoggedTrack = title; android.util.Log.i("MelodixNativeUi", "state " + s); refreshQueue(); } // what the engine reported for this track; an open queue is read again
         if (s.optBoolean("playing", false)) recordPlayed(title, s.optString("artist", ""), s.optString("cover", ""));
         long now = android.os.SystemClock.uptimeMillis();
         boolean ep = s.optBoolean("playing", false);
@@ -3321,6 +3321,7 @@ public final class MelodixNativeUi {
         libraryStatus.setText("");
         openedAt = android.os.SystemClock.uptimeMillis();
         waitNoteShown = false;
+        if (isQueue(href)) { renderQueue(null); js("window.__mq=null", null); navigate(href); readQueueLater(tok, openedAt, -1, 0, 0); return; } // the queue has its own reader
         JSONObject cached = detailCache.get(href);
         JSONObject hint = hints.get(href);
         if (cached != null) renderDetail(cached, cached.optJSONArray("items"));
@@ -3499,6 +3500,123 @@ public final class MelodixNativeUi {
         shown("browse");
     }
 
+    // ---------------------------------------------------------------- Queue (Spotify's own /queue page)
+    static boolean isQueue(String href) { return href != null && href.startsWith("/queue"); }
+
+    /** Reads Spotify's /queue page: each section (its heading: "En cours de lecture", "Ensuite dans la file d'attente", "Ensuite de : …")
+     *  with its rows, accumulated while the page is scrolled step by step (the lists may render only the rows on screen).
+     *  Nothing is read until a queue heading is on the page (the previous page's rows are not taken for the queue).
+     *  Each row keeps the scroll position it was seen at (y), so a tap can bring it back on screen before playing it. */
+    private static final String QUEUE_JS = "(function(){var w=window,P=location.pathname;if(P.indexOf('/queue')!==0)return JSON.stringify({path:P,n:0,sections:[]});"
+            + "var M=document.querySelector('main')||document.body,S='[data-testid=tracklist-row],[role=row]',HS='h1,h2,h3,h4,[role=heading]',RX=/en cours|now playing|ensuite|next/i;"
+            + "if(![].some.call(M.querySelectorAll(HS),function(h){return RX.test(h.textContent||'')}))return JSON.stringify({path:P,n:0,sections:[],wait:1});"
+            + "function RW(){return [].slice.call(M.querySelectorAll(S)).filter(function(r){return !(r.parentElement&&r.parentElement.closest(S))&&!r.querySelector('[role=columnheader]')})}"
+            // the heading of a list: the nearest heading before it, remembered on the list element (it can leave the DOM when scrolled away)
+            + "function HD(e){if(e.__mqT)return e.__mqT;var g=e;while(g&&g!==M){var p=g.previousElementSibling;while(p){var h=p.matches(HS)?p:null;if(!h){var q=p.querySelectorAll(HS);h=q.length?q[q.length-1]:null}"
+            + "if(h){var t=(h.textContent||'').trim();if(t){e.__mqT=t;return t}}p=p.previousElementSibling}g=g.parentElement}return ''}"
+            + "var rows=RW(),sc=null;if(rows.length){var el=rows[0].parentElement;while(el&&el!==document.body){if(el.scrollHeight>el.clientHeight+20&&/(auto|scroll)/.test(getComputedStyle(el).overflowY)){sc=el;break}el=el.parentElement}}"
+            + "if(!sc)sc=document.scrollingElement||document.documentElement;w.__mqSc=sc;"
+            // a new read starts at the top; the rows on screen are read at the next call, once the list has rendered there
+            + "if(!w.__mq||w.__mq.p!==P){w.__mq={p:P,secs:[],by:{}};sc.scrollTop=0;return JSON.stringify({path:P,n:0,sections:[],moved:true})}"
+            + "var Q=w.__mq;for(var i=0;i<rows.length;i++){var r=rows[i],tx=r.innerText||'';var A=tx.split('\\n').map(function(x){return x.trim()});"
+            + "var L=A.filter(function(x){return x&&x!=='E'&&!/^\\d+$/.test(x)&&!/^\\d+:\\d\\d$/.test(x)});if(!L.length)continue;var D=A.filter(function(x){return /^\\d+:\\d\\d$/.test(x)})[0]||'';"
+            + "var g=r.closest('[role=grid],[role=list],[role=table]');var st=HD(g||r)||(g&&g.getAttribute('aria-label'))||'';"
+            + "var sec=Q.by[st];if(!sec){sec=Q.by[st]={t:st,np:/en cours|now playing/i.test(st),items:[],keys:{}};Q.secs.push(sec)}"
+            + "var re=r.closest('[aria-rowindex]'),ri=re?+re.getAttribute('aria-rowindex'):0;var key=ri?'r'+ri:L[0]+'|'+(L[1]||'')+'|'+D;if(sec.keys[key])continue;sec.keys[key]=1;"
+            + "var a=r.querySelector('a[href*=\"/track/\"]'),img=r.querySelector('img');"
+            + "sec.items.push({t:L[0],s:L[1]||'',i:img?img.src:'',h:a?a.getAttribute('href').replace(/^https?:\\/\\/[^\\/]+/,''):'',ri:ri,y:Math.round(sc.scrollTop)})}"
+            + "var before=sc.scrollTop;sc.scrollTop=before+Math.max(200,Math.floor(sc.clientHeight*0.8));var moved=sc.scrollTop>before,bottom=sc.scrollTop+sc.clientHeight>=sc.scrollHeight-4;"
+            + "var n=0,out=Q.secs.map(function(s){var it=s.items.slice();if(it.every(function(x){return x.ri}))it.sort(function(a,b){return a.ri-b.ri});n+=it.length;return {t:s.t,np:s.np,items:it}});"
+            + "return JSON.stringify({path:P,n:n,sections:out,bottom:bottom,moved:moved})})()";
+
+    /** 400 ms between steps (the page renders its rows after a scroll); a read stops at the bottom or after 3 minutes (safety only). */
+    static final long QUEUE_READ_MS = 180000;
+
+    private void readQueueLater(final int tok, final long t0, final int lastN, final int still, final int idle) {
+        main.postDelayed(new Runnable() { @Override public void run() { readQueue(tok, t0, lastN, still, idle); } }, 400);
+    }
+
+    private void readQueue(final int tok, final long t0, final int lastN, final int still, final int idle) {
+        if (tok != libToken || !detailOpen || !isQueue(detailHref)) return;
+        js(QUEUE_JS, new ValueCallback<String>() { @Override public void onReceiveValue(String v) {
+            if (tok != libToken || !detailOpen || !isQueue(detailHref)) return;
+            JSONObject o = parse(v);
+            long el = android.os.SystemClock.uptimeMillis() - t0;
+            int n = o != null && isQueue(o.optString("path")) ? o.optInt("n") : 0;
+            int shownN = lastN;
+            if (n > 0 && n != lastN) { renderQueue(o); setWebPrerender(false); shownN = n; }
+            else if (n == 0 && lastN < 0 && el >= 10000 && o != null && isQueue(o.optString("path"))) { renderQueue(o); shownN = 0; } // 10 s on the queue page without a row: it is empty (rows still replace this if they come)
+            else if (n == 0 && lastN < 0 && libraryRows.getChildCount() > 0) libraryStatus.setText("Chargement de la file d’attente… " + (el / 1000) + " s");
+            int nextStill = o != null && o.optBoolean("moved") ? 0 : still + 1;
+            int nextIdle = n == lastN ? idle + 1 : 0;
+            boolean done = n > 0 && o.optBoolean("bottom") && nextStill >= 3 && nextIdle >= 5;
+            if (done || el >= QUEUE_READ_MS) {
+                libraryStatus.setText("");
+                setWebPrerender(false);
+                diag("File d’attente", n > 0 ? "ok" : "vide", n, "page Spotify /queue (WebView)", "", done ? "file lue jusqu’au bout : " + n + " titres" : "lecture arrêtée après " + (el / 1000) + " s : " + n + " titres", "");
+                return;
+            }
+            diag("File d’attente", "en cours", n, "page Spotify /queue (WebView)", "", "lecture par défilement : " + n + " titres lus", "");
+            readQueueLater(tok, t0, shownN, nextStill, nextIdle);
+        } });
+    }
+
+    /** The engine's track changed: an open queue screen is read again from the top (the shown list stays until the new one is read). */
+    private void refreshQueue() {
+        if (!detailOpen || !isQueue(detailHref) || libraryPane.getVisibility() != View.VISIBLE) return;
+        final int tok = ++libToken;
+        js("window.__mq=null", null);
+        readQueueLater(tok, android.os.SystemClock.uptimeMillis(), -1, 0, 0);
+    }
+
+    /** The queue as Spotify shows it: each section under its heading, the current track in green; o == null while loading. */
+    private void renderQueue(JSONObject o) {
+        clearBox(libraryRows);
+        libraryStatus.setText("");
+        libraryPane.setBackgroundColor(BG);
+        ToolIcon back = new ToolIcon(activity, "back");
+        back.setContentDescription("Retour");
+        back.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View x) { handleBack(); } });
+        libraryRows.addView(back, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        TextView nt = text("File d’attente", 28, TEXT, true);
+        nt.setPadding(0, dp(8), 0, dp(4));
+        libraryRows.addView(nt);
+        LinearLayout box = new LinearLayout(activity);
+        box.setOrientation(LinearLayout.VERTICAL);
+        libraryRows.addView(box, new LinearLayout.LayoutParams(-1, -2));
+        detailTrackBox = box;
+        JSONArray secs = o == null ? null : o.optJSONArray("sections");
+        if (secs == null) { skeleton(box); return; }
+        for (int i = 0; i < secs.length(); i++) {
+            JSONObject s = secs.optJSONObject(i);
+            final JSONArray items = s == null ? null : s.optJSONArray("items");
+            if (items == null || items.length() == 0) continue;
+            TextView st = text(s.optString("t"), 20, TEXT, true);
+            st.setPadding(0, dp(20), 0, dp(6));
+            box.addView(st);
+            LinearLayout list = new LinearLayout(activity);
+            list.setOrientation(LinearLayout.VERTICAL);
+            box.addView(list, new LinearLayout.LayoutParams(-1, -2));
+            renderRows(list, items, false, true);
+            for (int k = 0; k < list.getChildCount() && k < items.length(); k++) {
+                final JSONObject r = items.optJSONObject(k);
+                LinearLayout row = (LinearLayout) list.getChildAt(k);
+                if (s.optBoolean("np")) ((TextView) ((LinearLayout) row.getChildAt(1)).getChildAt(0)).setTextColor(GREEN);
+                row.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
+                    buzz(v);
+                    // bring the row back on the page's screen first: a long list keeps only the rows near the viewport
+                    js("(function(){var s=window.__mqSc;if(s)s.scrollTop=" + r.optInt("y") + "})()", null);
+                    main.postDelayed(new Runnable() { @Override public void run() {
+                        if (r.optString("h").startsWith("/track/")) playTrack(r.optString("h"), true);
+                        else playRowByTitle(r.optString("t"), r.optString("s"));
+                    } }, 400);
+                } });
+            }
+        }
+        if (box.getChildCount() == 0) box.addView(empty("La file d’attente est vide"));
+        shown("queue");
+    }
+
     private String detailStaleKey = "";
     private boolean detailStaleReady;
     private long openedAt;
@@ -3567,6 +3685,7 @@ public final class MelodixNativeUi {
 
     private void renderDetail(JSONObject o, JSONArray a) {
         if (isBrowse(detailHref)) { renderBrowse(o); return; }
+        if (isQueue(detailHref)) { renderQueue(o); return; }
         int withCover = 0;
         for (int k = 0; k < a.length(); k++) { JSONObject r = a.optJSONObject(k); if (r != null && !r.optString("i").isEmpty()) withCover++; }
         android.util.Log.i("MelodixNativeUi", "detail covers rows=" + a.length() + " withCover=" + withCover + " href=" + detailHref);
