@@ -514,30 +514,64 @@ native_tap "Accueil"; sleep 6
 gear=$(adb exec-out uiautomator dump /dev/tty 2>>"$out/uiautomator-stderr.txt" | grep -oE 'content-desc="Paramètres"[^>]*bounds="\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' | grep -oE '\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' | head -1 | tr '][,' '  ')
 if [ -n "$gear" ]; then read -r g1 h1 g2 h2 <<< "$gear"; adb shell input tap $(( (g1 + g2) / 2 )) $(( (h1 + h2) / 2 )); sleep 4; else echo "settings: gear content-desc not found on home" >> "$out/result.txt"; fi
 adb exec-out screencap -p > "$out/native-settings.png"; adb exec-out uiautomator dump /dev/tty > "$out/ui-native-settings.xml" 2>>"$out/uiautomator-stderr.txt" || true
-# Root page: account card + the real categories. Each category opens a native sub-page (no fictitious rows).
+# NEW structure (Spotify-style "Paramètres et confidentialité"): root = profile row, then bold group headers over 64 dp rows.
+# Helpers: row_tap finds a row (scrolling down from the top) and taps it; scan_rows reads a page in steps and checks rows, glyphs, logout.
+glyph_check() { # settings pages draw their icons: no unicode glyph characters may remain in a settings dump
+  if grep -qE '▲|▼|✕|›' "$1"; then settings_failed=1; echo "FAIL: unicode glyph icon (▲ ▼ ✕ ›) found in a settings dump: $1" >> "$out/result.txt"; fi
+  # Signed out (the CI emulator has no account): the logout row must never be offered.
+  if grep -q 'text="Se déconnecter"' "$1"; then settings_failed=1; echo "FAIL: 'Se déconnecter' shown while signed out ($1)" >> "$out/result.txt"; fi
+}
+row_tap() { # $1 = text|content-desc, $2 = regex of its value; scrolls down until the row is on screen, then taps it
+  local k b
+  for k in 0 1 2 3 4 5 6 7; do
+    adb exec-out uiautomator dump /dev/tty > "$out/ui-native.xml" 2>>"$out/uiautomator-stderr.txt" || true
+    b=$(grep -oE "$1=\"$2\"[^>]*bounds=\"\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]" "$out/ui-native.xml" | head -1 | grep -oE '\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' | tr '][,' '  ')
+    if [ -n "$b" ]; then read -r a1 b1 a2 b2 <<< "$b"; adb shell input tap $(( (a1 + a2) / 2 )) $(( (b1 + b2) / 2 )); return 0; fi
+    adb shell input swipe 540 1700 540 800 500; sleep 1
+  done
+  echo "native: row $1=$2 not found" >> "$out/result.txt"; return 1
+}
+scan_rows() { # $1.. = texts that must all be seen while reading the page from its top down; sets scan_miss, checks glyphs/logout on every dump
+  local k t found=""; scan_miss=""
+  for k in 1 2 3 4 5 6 7 8; do
+    adb exec-out uiautomator dump /dev/tty > "$out/ui-settings-scan.xml" 2>>"$out/uiautomator-stderr.txt" || true
+    glyph_check "$out/ui-settings-scan.xml"
+    for t in "$@"; do case "$found" in *"[$t]"*) ;; *) grep -q "text=\"$t\"" "$out/ui-settings-scan.xml" && found="$found[$t]";; esac; done
+    scan_miss=""; for t in "$@"; do case "$found" in *"[$t]"*) ;; *) scan_miss="$scan_miss [$t]";; esac; done
+    [ -z "$scan_miss" ] && break
+    if [ "$k" = 1 ]; then for _ in 1 2 3 4; do adb shell input swipe 540 900 540 1900 300; sleep 1; done; fi # back to the top first
+    adb shell input swipe 540 1700 540 800 500; sleep 1
+  done
+}
+to_top() { for _ in 1 2 3 4; do adb shell input swipe 540 900 540 1900 300; sleep 1; done; }
+root_shown() { adb exec-out uiautomator dump /dev/tty > "$out/ui-settings-root-check.xml" 2>>"$out/uiautomator-stderr.txt" || true; grep -q 'text="Paramètres et confidentialité"' "$out/ui-settings-root-check.xml"; }
+tog_state() { grep -oE "content-desc=\"$2\" checkable=\"true\" checked=\"(true|false)\"" "$1" | head -1 | grep -oE '(true|false)'; } # SettingsToggle reports checkable+checked from its selected state
 cp "$out/ui-native-settings.xml" "$out/ui-native-settings-root.xml"
+glyph_check "$out/ui-native-settings-root.xml"
+# old: 8 categories (Moteur SpotiDuck, Accueil, Bibliothèque, Apparence, Lecteur, Données et stockage, À propos, Diagnostic) -> new: the title, every group header and row of the root
 cats_missing=""
-for c in "Moteur SpotiDuck" "Accueil" "Bibliothèque" "Apparence" "Lecteur" "Données et stockage" "À propos" "Diagnostic"; do
-  grep -q "text=\"$c\"" "$out/ui-native-settings-root.xml" || cats_missing="$cats_missing [$c]"
-done
-echo "settings root categories missing:${cats_missing:- none}" >> "$out/result.txt"
-[ -z "$cats_missing" ] || { settings_failed=1; echo "FAIL: Paramètres root misses categories:$cats_missing" >> "$out/result.txt"; }
+scan_rows "Paramètres et confidentialité" "Compte" "Plan Premium" "Données personnelles" "Confidentialité" "Contenu et affichage" "Langue de l’appli" "Thème et accent" "Accueil" "Bibliothèque" "Lecture" "Qualité audio" "Qualité du flux" "Appareils" "Appareils audio et Bluetooth" "Notifications" "Données et stockage" "À propos" "Diagnostic"
+cats_missing="$scan_miss"
+echo "settings root rows missing:${cats_missing:- none}" >> "$out/result.txt"
+[ -z "$cats_missing" ] || { settings_failed=1; echo "FAIL: Paramètres root misses rows:$cats_missing" >> "$out/result.txt"; }
+to_top
+adb exec-out uiautomator dump /dev/tty > "$out/ui-native-settings.xml" 2>>"$out/uiautomator-stderr.txt" || true
 rec_panel settings
 acc=$(grep -c 'text="Compte Spotify"' "$out/ui-native-settings.xml"); acc_out=$(grep -c 'text="Non connecté"' "$out/ui-native-settings.xml")
 echo "settings account card: title=$acc state-not-connected=$acc_out" >> "$out/result.txt"
 if [ "$acc" -lt 1 ] || [ "$acc_out" -lt 1 ]; then account_failed=1; echo "FAIL: Paramètres account card missing or wrong state (the CI emulator has no Spotify account)" >> "$out/result.txt"; fi
-tap_text "Moteur SpotiDuck" || echo "settings: Moteur SpotiDuck row not tapped" >> "$out/result.txt"; sleep 2
+# old: tap the 'Moteur SpotiDuck' row -> new: Canvas lives on 'Contenu et affichage' (row opened by its subtitle: the header shares its title)
+row_tap text "Contenu explicite, Canvas, langue de Spotify" || echo "settings: Contenu et affichage row not tapped" >> "$out/result.txt"; sleep 2
 adb exec-out uiautomator dump /dev/tty > "$out/ui-native-settings.xml" 2>>"$out/uiautomator-stderr.txt" || true
-adb exec-out screencap -p > "$out/native-settings-engine.png"
+adb exec-out screencap -p > "$out/native-settings-content.png"
+glyph_check "$out/ui-native-settings.xml"
 echo "native settings texts: $(grep -oE 'text="[^"]{3,}"' "$out/ui-native-settings.xml" | head -8 | tr '\n' ' ')" >> "$out/result.txt"
-# The audit of the page's own management functions, as the engine reports it (signed out: the Platform is not there, said so honestly).
-cap_txt=$(grep -oE 'text="(Détectées dans la page Spotify|L’interface interne de Spotify)[^"]*"' "$out/ui-native-settings.xml" | head -1 | cut -c1-260)
-echo "engine management capabilities: ${cap_txt:-NOT SHOWN}" >> "$out/result.txt"
-[ -n "$cap_txt" ] || { settings_failed=1; echo "FAIL: Moteur SpotiDuck page shows no management capabilities line" >> "$out/result.txt"; }
-echo "native settings engine page prefs link: $(grep -c 'Préférences du moteur' "$out/ui-native-settings.xml")" >> "$out/result.txt"
+# old: engine capability line on the Moteur page -> it now lives in Diagnostic (checked below, after the Diagnostic page opens);
+# old: 'Préférences du moteur' link on the engine page -> now a row of the Lecture page (checked with that page).
 echo "native settings canvas row: $(grep -c 'text="Canvas"' "$out/ui-native-settings.xml") state: $(grep -oE 'text="(Activé|Désactivé)[^"]*"' "$out/ui-native-settings.xml" | head -1)" >> "$out/result.txt"
 # Canvas switch: tap the row, then the engine's own preference must be persisted (DisableCanvas in the app's shared_prefs).
 cb=$(grep -oE 'text="Canvas"[^>]*bounds="\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' "$out/ui-native-settings.xml" | grep -oE '\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' | head -1 | tr '][,' '  ')
+canvas_sw_before=$(tog_state "$out/ui-native-settings.xml" "Canvas")
 if [ -n "$cb" ]; then read -r c1 d1 c2 d2 <<< "$cb"; adb shell input tap $(( (c1 + c2) / 2 )) $(( (d1 + d2) / 2 )); sleep 3; fi
 # The preview build is not debuggable, so run-as cannot read its prefs: read them as root (google_apis emulator image).
 adb root >/dev/null 2>&1 || true; adb wait-for-device
@@ -545,6 +579,10 @@ prefs=$(adb shell "cat /data/data/com.melodix.music.preview/shared_prefs/*.xml 2
 echo "canvas persisted after tap: ${prefs:-NOT FOUND}" >> "$out/result.txt"
 adb exec-out uiautomator dump /dev/tty > "$out/ui-canvas-after-tap.xml" 2>>"$out/uiautomator-stderr.txt" || true
 echo "canvas state after tap: $(grep -oE 'text="(Activé|Désactivé)[^"]*"' "$out/ui-canvas-after-tap.xml" | head -1)" >> "$out/result.txt"
+# new: the Canvas SettingsToggle itself (content-desc Canvas, checkable/checked) must have flipped with the tap
+canvas_sw_after=$(tog_state "$out/ui-canvas-after-tap.xml" "Canvas")
+echo "canvas switch: before=${canvas_sw_before:-none} after=${canvas_sw_after:-none}" >> "$out/result.txt"
+if [ -z "$canvas_sw_before" ] || [ "$canvas_sw_before" = "$canvas_sw_after" ]; then settings_failed=1; echo "FAIL: the Canvas switch did not flip its checked state on tap" >> "$out/result.txt"; fi
 # Restart: the switch must come back with the state set before the app is killed (read from the real preference).
 before_restart=$(grep -oE 'text="(Activé|Désactivé)[^"]*"' "$out/ui-canvas-after-tap.xml" | head -1)
 # Keep the display times measured so far, then clear the log: the panel times read after the restart are then the restarted
@@ -556,7 +594,7 @@ adb shell am force-stop "$pkg"; sleep 2
 adb shell monkey -p "$pkg" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; sleep 20
 # The relaunched app may take a while to show its native home: retry the gear a few times before reading the switch.
 for try in 1 2 3; do
-  if native_tap "Paramètres"; then sleep 4; tap_text "Moteur SpotiDuck" || true; sleep 2; adb exec-out uiautomator dump /dev/tty > "$out/ui-canvas-after-restart.xml" 2>>"$out/uiautomator-stderr.txt" || true; break; fi
+  if native_tap "Paramètres"; then sleep 4; row_tap text "Contenu explicite, Canvas, langue de Spotify" || true; sleep 2; adb exec-out uiautomator dump /dev/tty > "$out/ui-canvas-after-restart.xml" 2>>"$out/uiautomator-stderr.txt" || true; break; fi
   sleep 10
 done
 # After the relaunch the native home must be on screen (the WebView stays under it while logged out).
@@ -570,43 +608,73 @@ restart_pref=$(adb shell "cat /data/data/com.melodix.music.preview/shared_prefs/
 after_restart=$(grep -oE 'text="(Activé|Désactivé)[^"]*"' "$out/ui-canvas-after-restart.xml" 2>/dev/null | head -1)
 echo "canvas after restart: switch=${after_restart:-none} pref=${restart_pref:-NOT FOUND} (before tap: ${before_restart:-none})" >> "$out/result.txt"
 if [ -z "$restart_pref" ] || ! echo "$restart_pref" | grep -q 'value="false"'; then restart_failed=1; echo "FAIL: DisableCanvas not kept across an app restart" >> "$out/result.txt"; fi
-back=$(grep -oE 'content-desc="Retour"[^>]*bounds="\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' "$out/ui-native-settings.xml" | grep -oE '\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' | head -1 | tr '][,' '  ')
-if [ -n "$back" ]; then read -r b1 c1 b2 c2 <<< "$back"; adb shell input tap $(( (b1 + b2) / 2 )) $(( (c1 + c2) / 2 )); sleep 3; fi
-adb exec-out uiautomator dump /dev/tty > "$out/ui-after-settings-back.xml" 2>>"$out/uiautomator-stderr.txt" || true
-echo "after settings back: pane closed=$([ "$(grep -c 'text="Préférences du moteur"' "$out/ui-after-settings-back.xml")" = 0 ] && echo yes || echo no) native home tab present=$(grep -c 'text="Accueil"' "$out/ui-after-settings-back.xml")" >> "$out/result.txt"
+# old: Retour from the Moteur page then 'pane closed' -> new: Retour from a sub-page returns to the root (still in Paramètres), a second Retour closes the pane
+native_tap "Retour"; sleep 3
+if root_shown; then echo "after Contenu et affichage back: root shown=yes" >> "$out/result.txt"; else settings_failed=1; echo "FAIL: Retour from Contenu et affichage did not return to the Paramètres root" >> "$out/result.txt"; fi
 # Every other category opens its native sub-page with its real rows, and Retour comes back to the root.
-sub_check() { # $1 category, $2.. texts that must be on the sub-page
-  local cat="$1" via="${1}"; shift
-  case "$cat" in Accueil) via="Sections affichées sur l’accueil";; Bibliothèque) via="Tri et affichage par défaut";; esac # tab bar shares these two titles
-  tap_text "$via" || { settings_failed=1; echo "FAIL: Paramètres category $cat not tappable" >> "$out/result.txt"; return; }
+sub_check() { # $1 title of the sub-page, $2 = how to open it (kind:regex, kind = text | content-desc), $3.. rows that must be on the sub-page
+  local cat="$1" via="$2"; shift; shift
+  row_tap "${via%%:*}" "${via#*:}" || { settings_failed=1; echo "FAIL: Paramètres row $cat not tappable" >> "$out/result.txt"; return; }
   sleep 2
-  local k t miss found=""
-  for k in 1 2 3 4 5 6 7; do # a long page is read in steps from its top down; each row is kept once it is seen
-    adb exec-out uiautomator dump /dev/tty > "$out/ui-settings-sub.xml" 2>>"$out/uiautomator-stderr.txt" || true
-    for t in "$@"; do case "$found" in *"[$t]"*) ;; *) grep -q "text=\"$t\"" "$out/ui-settings-sub.xml" && found="$found[$t]";; esac; done
-    miss=""; for t in "$@"; do case "$found" in *"[$t]"*) ;; *) miss="$miss [$t]";; esac; done
-    [ -z "$miss" ] && break
-    if [ "$k" = 1 ]; then for _ in 1 2 3 4; do adb shell input swipe 540 900 540 1900 300; sleep 1; done; fi # back to the top first
-    adb shell input swipe 540 1700 540 800 500; sleep 1
-  done
-  echo "settings page $cat: missing rows:${miss:- none}" >> "$out/result.txt"
-  [ -z "$miss" ] || { settings_failed=1; echo "FAIL: Paramètres page $cat misses rows:$miss" >> "$out/result.txt"; }
-  for _ in 1 2 3 4; do adb shell input swipe 540 900 540 1900 300; sleep 1; done
+  scan_rows "$cat" "$@"
+  echo "settings page $cat: missing rows:${scan_miss:- none}" >> "$out/result.txt"
+  [ -z "$scan_miss" ] || { settings_failed=1; echo "FAIL: Paramètres page $cat misses rows:$scan_miss" >> "$out/result.txt"; }
+  to_top
   adb exec-out screencap -p > "$out/native-settings-$(echo "$cat" | tr -c 'A-Za-z\n' '_').png"
   native_tap "Retour"; sleep 2
-  adb exec-out uiautomator dump /dev/tty > "$out/ui-settings-back.xml" 2>>"$out/uiautomator-stderr.txt" || true
-  if ! grep -q 'text="Moteur SpotiDuck"' "$out/ui-settings-back.xml"; then settings_failed=1; echo "FAIL: Retour from $cat did not return to Paramètres" >> "$out/result.txt"; fi
+  # old: the root was recognised by the 'Moteur SpotiDuck' row -> new: by its title 'Paramètres et confidentialité'
+  if ! root_shown; then settings_failed=1; echo "FAIL: Retour from $cat did not return to Paramètres" >> "$out/result.txt"; fi
 }
-sub_check "À propos" "Version"
-sub_check "Données et stockage"
-sub_check "Accueil" "Rétablir l’ordre" "Reprendre la lecture"
-sub_check "Bibliothèque"
-sub_check "Apparence" "Animations"
-sub_check "Lecteur"
+toggle_check() { # $1 = text of a switch row on the open page: a tap must flip the SettingsToggle's checked state, a second tap restores it
+  local before after again
+  row_tap text "$1" || { settings_failed=1; echo "FAIL: switch row $1 not found" >> "$out/result.txt"; return; }
+  before=$(tog_state "$out/ui-native.xml" "$1") # the dump row_tap took just before its tap
+  sleep 1; adb exec-out uiautomator dump /dev/tty > "$out/ui-toggle.xml" 2>>"$out/uiautomator-stderr.txt" || true; after=$(tog_state "$out/ui-toggle.xml" "$1")
+  tap_text "$1"; sleep 1; adb exec-out uiautomator dump /dev/tty > "$out/ui-toggle.xml" 2>>"$out/uiautomator-stderr.txt" || true; again=$(tog_state "$out/ui-toggle.xml" "$1")
+  echo "switch $1: before=${before:-none} after-tap=${after:-none} after-second-tap=${again:-none}" >> "$out/result.txt"
+  if [ -z "$before" ] || [ "$before" = "$after" ] || [ "$before" != "$again" ]; then settings_failed=1; echo "FAIL: switch $1 did not flip then restore its checked state" >> "$out/result.txt"; fi
+}
+# Rows are opened by content-desc (a clickable row's description is its title, or 'title, value'); Accueil/Bibliothèque share their title with the tab bar, so they are opened by their subtitle.
+sub_check "À propos" 'content-desc:À propos, [^"]*' "Version" "Conditions d’utilisation" "Politique de confidentialité"
+sub_check "Données et stockage" 'content-desc:Données et stockage' "Vider le cache d’images" "Économiseur de données" "Batterie" "Réinitialiser les réglages Melodix"
+sub_check "Accueil" 'text:Sections affichées et leur ordre' "Rétablir l’ordre" "Reprendre la lecture"
+sub_check "Bibliothèque" 'text:Tri et affichage par défaut' "Tri par défaut" "Affichage par défaut"
+# old: Apparence page (accent, Animations) -> new: 'Thème et accent'; the Animations switch really flips
+sub_check "Thème et accent" 'content-desc:Thème et accent, [^"]*' "Couleur d’accent" "Animations"
+if row_tap content-desc 'Thème et accent, [^"]*'; then sleep 2; toggle_check "Animations"; native_tap "Retour"; sleep 2; fi
+# old: Lecteur page (Pochette, haptique) -> new: 'Lecture' (its web switches are 'Non lu' or absent signed out: not asserted; the native rows are)
+sub_check "Lecture" 'content-desc:Lecture' "Pochette réduite en pause" "Retour haptique" "Préférences du moteur"
+if row_tap content-desc 'Lecture'; then sleep 2; toggle_check "Retour haptique"; native_tap "Retour"; sleep 2; fi
+# new: Qualité audio page (a web select; signed out it says it cannot read it: only its header is asserted, the radios need a real signed-in page)
+sub_check "Qualité audio" 'content-desc:Qualité du flux(, [^"]*)?' "Qualité du flux"
+# new: Contenu et affichage page (Contenu explicite is a web row: 'Non lu' signed out)
+sub_check "Contenu et affichage" 'text:Contenu explicite, Canvas, langue de Spotify' "Canvas" "Contenu explicite"
+# new: a radio page: Bibliothèque > Tri par défaut lists its three choices (exactly one selected) and Retour returns to Bibliothèque (its parent), not the root
+if row_tap text 'Tri et affichage par défaut'; then
+  sleep 2; tap_text "Tri par défaut"; sleep 2
+  scan_rows "Récent" "Alphabétique" "Créateur"
+  radio_sel=$(grep -oE 'content-desc="(Récent|Alphabétique|Créateur)" checkable="true" checked="true"' "$out/ui-settings-scan.xml" | wc -l | tr -d ' ')
+  echo "settings radio page Tri par défaut: missing:${scan_miss:- none} selected=$radio_sel" >> "$out/result.txt"
+  { [ -z "$scan_miss" ] && [ "$radio_sel" = 1 ]; } || { settings_failed=1; echo "FAIL: radio page Tri par défaut: choices missing or not exactly one selected" >> "$out/result.txt"; }
+  native_tap "Retour"; sleep 2
+  adb exec-out uiautomator dump /dev/tty > "$out/ui-settings-back.xml" 2>>"$out/uiautomator-stderr.txt" || true
+  if ! grep -q 'text="Affichage par défaut"' "$out/ui-settings-back.xml" || grep -q 'text="Paramètres et confidentialité"' "$out/ui-settings-back.xml"; then settings_failed=1; echo "FAIL: Retour from a radio page did not return to its parent page (Bibliothèque)" >> "$out/result.txt"; fi
+  native_tap "Retour"; sleep 2
+  root_shown || { settings_failed=1; echo "FAIL: Retour from Bibliothèque did not return to the root" >> "$out/result.txt"; }
+else settings_failed=1; echo "FAIL: Bibliothèque page not reachable for the radio check" >> "$out/result.txt"; fi
 # Diagnostic (temporary, read-only): every watched screen has its retry row; the page lists what each screen really got
-sub_check "Diagnostic" "Relancer : Playlist" "Relancer : File d’attente" "Relancer : Recherche" "Détails techniques"
+sub_check "Diagnostic" 'content-desc:Diagnostic' "Relancer : Playlist" "Relancer : File d’attente" "Relancer : Recherche" "Détails techniques"
+# old: capability line on the Moteur SpotiDuck page -> it now lives at the top of Diagnostic (signed out: the Platform is not there, said so honestly)
+if row_tap content-desc 'Diagnostic'; then
+  sleep 3; to_top; adb exec-out uiautomator dump /dev/tty > "$out/ui-settings-diag.xml" 2>>"$out/uiautomator-stderr.txt" || true
+  cap_txt=$(grep -oE 'text="(Fonctions détectées dans la page Spotify|Fonctions du moteur : l’interface interne de Spotify)[^"]*"' "$out/ui-settings-diag.xml" | head -1 | cut -c1-260)
+  echo "engine management capabilities (Diagnostic): ${cap_txt:-NOT SHOWN}" >> "$out/result.txt"
+  [ -n "$cap_txt" ] || { settings_failed=1; echo "FAIL: Diagnostic page shows no engine capabilities line" >> "$out/result.txt"; }
+  native_tap "Retour"; sleep 2
+fi
 adb exec-out uiautomator dump /dev/tty > "$out/ui-settings-root-again.xml" 2>>"$out/uiautomator-stderr.txt" || true
-echo "settings back to root after sub-pages: $(grep -c 'text="Moteur SpotiDuck"' "$out/ui-settings-root-again.xml")" >> "$out/result.txt"
+echo "settings back to root after sub-pages: $(grep -c 'text="Paramètres et confidentialité"' "$out/ui-settings-root-again.xml")" >> "$out/result.txt"
+[ "$(grep -c 'text="Paramètres et confidentialité"' "$out/ui-settings-root-again.xml")" -ge 1 ] || { settings_failed=1; echo "FAIL: not on the Paramètres root after the sub-pages" >> "$out/result.txt"; }
 native_tap "Retour"; sleep 2
 echo "legacy web listener removed: $(grep -c 'now-playing-widget' melodix-sd129/native/src/com/melodix/nativeui/MelodixNativeUi.java)" >> "$out/result.txt"
 if native_tap "Bibliothèque"; then sleep 8; adb exec-out screencap -p > "$out/native-library.png"; echo "native tab Bibliothèque: url $(tour state | grep -oE '"url":"[^"]*"')" >> "$out/result.txt"; fi
