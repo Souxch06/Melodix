@@ -3166,6 +3166,35 @@ public final class MelodixNativeUi {
     /** Cheap signature of a list of rows: count, first and last link, hash of every title. Equal signatures = nothing to redraw. */
     /** A list read by scrolling may replace the rows on screen only when it is not shorter than them, or when the read reached the real end of the page (the playlist really shrank). */
     static boolean mayRender(int readLen, int shownLen, boolean atRealEnd) { return readLen >= shownLen || atRealEnd; }
+    /** The rows a read step may draw: the read itself, unless the saved copy is longer (a stalled re-read must never replace 51 saved rows by the 26 it reached). */
+    static JSONArray rowsToShow(JSONArray read, JSONArray saved) {
+        return read != null && (saved == null || read.length() >= saved.length()) ? read : saved;
+    }
+    /** The saved copy of the pages as JSON: the last `keep` entries, in order; every row of each page is kept (no row cap). */
+    static String detailsJson(java.util.Collection<java.util.Map.Entry<String, JSONObject>> entries, int keep) {
+        java.util.List<java.util.Map.Entry<String, JSONObject>> l = new java.util.ArrayList<java.util.Map.Entry<String, JSONObject>>(entries);
+        JSONObject all = new JSONObject();
+        for (int i = Math.max(0, l.size() - keep); i < l.size(); i++) {
+            try { all.put(l.get(i).getKey(), l.get(i).getValue()); } catch (Exception ignored) { }
+        }
+        return all.toString();
+    }
+    static void detailsParse(String json, java.util.Map<String, JSONObject> into) throws org.json.JSONException {
+        JSONObject all = new JSONObject(json);
+        java.util.Iterator<String> it = all.keys();
+        while (it.hasNext()) { String k = it.next(); into.put(k, all.getJSONObject(k)); }
+    }
+    static final int ROWS_FIRST = 80, ROWS_CHUNK = 120; // 2000 rows built in one frame (~16000 views) froze the UI: the rest is added in later messages
+    /** End (exclusive) of the first batch of rows built at once. */
+    static int firstEnd(int n, boolean noChunk) { return noChunk ? n : Math.min(n, ROWS_FIRST); }
+    /** End (exclusive) of the batch that starts at `from`. */
+    static int chunkEnd(int from, int n) { return Math.min(n, from + ROWS_CHUNK); }
+    /** Rows built when every batch has run: must equal n. */
+    static int rowsBuilt(int n, boolean noChunk) {
+        int built = firstEnd(n, noChunk);
+        for (int at = built; at < n; at = chunkEnd(at, n)) built = chunkEnd(at, n);
+        return built;
+    }
     static String listSig(JSONArray a) {
         if (a == null) return "0";
         int n = a.length(), h = 17;
@@ -3678,7 +3707,7 @@ public final class MelodixNativeUi {
     private void renderRows(LinearLayout box, JSONArray a, boolean showKind) { renderRows(box, a, showKind, false); }
 
     /** numbered: the tracks of an album or playlist; a track without a cover shows its number, as in Spotify's album pages. */
-    private static final int ROWS_FIRST = 80, ROWS_CHUNK = 120; // 2000 rows built in one frame (~16000 views) froze the UI: the rest is added in later messages
+    private int detailBuilt; // rows of the open detail's list built so far (the log line proves read == rendered)
     private boolean noChunk;
     private final java.util.WeakHashMap<View, Integer> rowsGen = new java.util.WeakHashMap<View, Integer>(); // removed boxes do not stay referenced
 
@@ -3693,7 +3722,8 @@ public final class MelodixNativeUi {
         final Integer prev = rowsGen.get(box);
         final int gen = prev == null ? 1 : prev + 1;
         rowsGen.put(box, gen);
-        final int first80 = noChunk ? a.length() : ROWS_FIRST; // noChunk: a caller that customises every row right after this returns
+        final int first80 = firstEnd(a.length(), noChunk); // noChunk: a caller that customises every row right after this returns
+        if (box == detailTrackBox) detailBuilt = 0;
         addRows(box, a, 0, Math.min(a.length(), first80), showKind, numbered, doStagger, heartUris, hearts, disc);
         if (a.length() > first80) scheduleRows(box, a, ROWS_FIRST, gen, showKind, numbered, heartUris, hearts, disc);
         else if (!hearts.isEmpty()) queryHearts(heartUris, hearts);
@@ -3701,14 +3731,19 @@ public final class MelodixNativeUi {
 
     private void scheduleRows(final LinearLayout box, final JSONArray a, final int from, final int gen, final boolean showKind, final boolean numbered,
                               final List<String> heartUris, final List<ToolIcon> hearts, final java.util.Map<Integer, String> disc) {
-        final int added = box.getChildCount();
+        final View lastRow = box.getChildCount() > 0 ? box.getChildAt(box.getChildCount() - 1) : null; // renderDetail may add a banner after the rows: the batches go before it
         rowsPending++;
         main.post(new Runnable() { @Override public void run() {
             rowsPending--;
             Integer g = rowsGen.get(box);
-            if (dead() || g == null || g != gen || box.getChildCount() != added || box.getWindowToken() == null) { if (rowsPending == 0) scrollWait = 0; return; } // replaced, cleared or gone
-            int to = Math.min(a.length(), from + ROWS_CHUNK);
+            if (dead() || g == null || g != gen || lastRow == null || lastRow.getParent() != box || box.getWindowToken() == null) { if (rowsPending == 0) scrollWait = 0; return; } // replaced, cleared or gone
+            int to = chunkEnd(from, a.length());
+            int at = box.indexOfChild(lastRow) + 1;
+            java.util.List<View> tail = new ArrayList<View>();
+            while (box.getChildCount() > at) { tail.add(box.getChildAt(at)); box.removeViewAt(at); }
             addRows(box, a, from, to, showKind, numbered, false, heartUris, hearts, disc);
+            for (View tv : tail) box.addView(tv);
+            if (to >= a.length() && box == detailTrackBox) android.util.Log.i("MelodixNativeUi", "detail rendered built=" + detailBuilt + " items=" + a.length() + " final=1");
             describeRows(box);
             if (to < a.length()) scheduleRows(box, a, to, gen, showKind, numbered, heartUris, hearts, disc);
             else if (!hearts.isEmpty()) queryHearts(heartUris, hearts);
@@ -3741,6 +3776,7 @@ public final class MelodixNativeUi {
         for (int i = from; i < to; i++) {
             JSONObject r = a.optJSONObject(i);
             if (r == null) continue;
+            if (box == detailTrackBox) detailBuilt++;
             final String href = r.optString("h");
             if (numbered && discAt != null && discAt.containsKey(i)) { TextView dh = text(discAt.get(i), 15, TEXT, true); dh.setPadding(0, dp(12), 0, dp(4)); box.addView(dh); }
             LinearLayout row = new LinearLayout(activity);
@@ -4616,8 +4652,9 @@ public final class MelodixNativeUi {
             }
             if (atEnd || stuck) android.util.Log.i("MelodixNativeUi", "detail read end atEnd=" + atEnd + " stuck=" + stuck + " n=" + n + " total=" + total + " idle=" + nextIdle + " still=" + nextStill + " href=" + href);
             if (atEnd || stuck) {
-                String gap = gapNote(n, total);
-                if (!gap.equals(detailGap)) { detailGap = gap; detailGapHref = href; if (items != null && n > 0) renderDetail(base, items); }
+                JSONArray keptRows = base.optJSONArray("items");
+                String gap = gapNote(Math.max(n, keptRows == null ? 0 : keptRows.length()), total); // the saved copy on screen counts, not only this read
+                if (!gap.equals(detailGap)) { detailGap = gap; detailGapHref = href; if (items != null && n > 0) renderDetail(base, rowsToShow(items, base.optJSONArray("items"))); }
                 diag(diagScreenOf(href), "ok", n, "page Spotify " + href.split("\\?")[0] + " (WebView)", "",
                         (atEnd ? "liste lue jusqu’au bout : " + n + " titres (toute la liste parcourue)" + (total > 0 ? ", total annoncé par Spotify : " + total : ", aucun total annoncé")
                               : "lecture arrêtée (" + n + " titres lus" + (total > 0 ? " sur " + total + " annoncés" : "") + ") : la page ne charge plus de nouveaux titres")
@@ -4725,9 +4762,7 @@ public final class MelodixNativeUi {
             if (sc != null) searchCache = new JSONObject(sc);
             String det = uiCache().getString("details", null);
             if (det != null) {
-                JSONObject all = new JSONObject(det);
-                java.util.Iterator<String> it = all.keys();
-                while (it.hasNext()) { String k = it.next(); detailCache.put(k, all.getJSONObject(k)); }
+                detailsParse(det, detailCache);
             }
         } catch (Exception e) { android.util.Log.w("MelodixNativeUi", "cache unreadable, ignored: " + e.getClass().getSimpleName()); }
     }
@@ -4742,12 +4777,7 @@ public final class MelodixNativeUi {
     private void saveDetailsNow() {
         // The cache is in access order: the last entries are the most recent pages. Keep those 30 (a copy of the entries, so reading
         // them does not change the order).
-        java.util.List<java.util.Map.Entry<String, JSONObject>> entries = new java.util.ArrayList<java.util.Map.Entry<String, JSONObject>>(detailCache.entrySet());
-        JSONObject all = new JSONObject();
-        for (int i = Math.max(0, entries.size() - 30); i < entries.size(); i++) {
-            try { all.put(entries.get(i).getKey(), entries.get(i).getValue()); } catch (Exception ignored) { }
-        }
-        saveCache("details", all.toString());
+        saveCache("details", detailsJson(detailCache.entrySet(), 30));
     }
 
     private void styleChips() {
@@ -5857,6 +5887,7 @@ public final class MelodixNativeUi {
                     final boolean provisional = o.optBoolean("provisional");
                     detailTrackBox = trackBox;
                     renderTrackView(trackBox, o, a, "");
+                    android.util.Log.i("MelodixNativeUi", "detail rendered built=" + detailBuilt + " items=" + a.length() + " final=" + (detailBuilt >= a.length() ? 1 : 0));
                     if (provisional) skeleton(trackBox);
                     else if (!detailGap.isEmpty() && detailHref != null && detailHref.equals(detailGapHref)) { // subtle banner with a reload that re-runs the read
                         LinearLayout gb = new LinearLayout(activity);
