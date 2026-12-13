@@ -3549,14 +3549,14 @@ public final class MelodixNativeUi {
     private String playAfterRenderHref; // the page a "Lire" asked for before it was read: only that page plays when it renders
     /** Spotify's track list renders only the rows on screen. Each call keeps the rows on screen (by aria-rowindex), scrolls the list
      *  on by most of a screen, and says whether it reached the end. Nothing is invented: every row comes from the page. */
-    private static final String TRACK_SCROLL_JS = "(function(){var w=window;function TR(){var a=[].slice.call(document.querySelectorAll('[data-testid=tracklist-row]'));var b=[].slice.call(document.querySelectorAll('[role=row][aria-rowindex]')).filter(function(r){return +r.getAttribute('aria-rowindex')>1&&!r.querySelector('[role=columnheader]')&&!/^(Disque|Disc|CD)\\s*\\d+$/i.test((r.innerText||'').trim())});return b.length>a.length?b:a;}"
+    private static final String TRACK_SCROLL_JS = "(function(){var w=window;function TR(){var a=[].slice.call(document.querySelectorAll('[data-testid=tracklist-row]'));var b=[].slice.call(document.querySelectorAll('[role=row][aria-rowindex]')).filter(function(r){return +r.getAttribute('aria-rowindex')>1&&!r.querySelector('[role=columnheader]')&&!/^(Disque|Disc|CD)\\s*\\d+$/i.test((r.innerText||'').trim())});var c=[].slice.call(document.querySelectorAll('[role=grid] [role=row],[role=treegrid] [role=row]')).filter(function(r){return !r.querySelector('[role=columnheader]')&&!/^(Disque|Disc|CD)\\s*\\d+$/i.test((r.innerText||'').trim())});var m=b.length>a.length?b:a;return c.length>m.length?c:m;}"
             + "var rows=TR();"
             + "var sc=null;if(rows.length){var el=rows[0].parentElement;while(el&&el!==document.body){if(el.scrollHeight>el.clientHeight+20&&/(auto|scroll)/.test(getComputedStyle(el).overflowY)){sc=el;break;}el=el.parentElement;}}"
             + "if(!sc)sc=document.scrollingElement||document.documentElement;"
             + "if(w.__mlPath!==location.pathname||!w.__mlStarted){w.__mlPath=location.pathname;w.__mlStarted=1;w.__mlOrder=[];w.__mlMap={};sc.scrollTop=0;}"
             + "rows=TR();"
-            + "for(var i=0;i<rows.length;i++){var L=(rows[i].innerText||'').split('\\n').map(function(x){return x.trim()}).filter(function(x){return x&&x!=='E'&&!/^\\d+$/.test(x)&&!/^\\d+:\\d\\d$/.test(x)});"
-            + "if(!L.length)continue;var t=L[0],u=L[1]||'';var D=(rows[i].innerText||'').split('\\n').map(function(x){return x.trim()}).filter(function(x){return /^\\d+:\\d\\d$/.test(x)})[0]||'';var ri=rows[i].getAttribute('aria-rowindex');var key=ri?'r'+ri:t+'|'+u+'|'+D;"
+            + "var occ={};for(var i=0;i<rows.length;i++){var ri=rows[i].getAttribute('aria-rowindex'),dg=0;var L=(rows[i].innerText||'').split('\\n').map(function(x){return x.trim()}).filter(function(x){if(!x||x==='E'||/^\\d+:\\d\\d$/.test(x))return false;if(/^\\d+$/.test(x)){if(ri&&dg++>0)return true;return false;}return true;});"
+            + "if(!L.length)continue;var t=L[0],u=L[1]||'';var D=(rows[i].innerText||'').split('\\n').map(function(x){return x.trim()}).filter(function(x){return /^\\d+:\\d\\d$/.test(x)})[0]||'';var key=ri?'r'+ri:t+'|'+u+'|'+D;if(!ri){occ[key]=(occ[key]||0)+1;key+='#'+occ[key];}"
             + "if(!w.__mlMap[key]){var img=rows[i].querySelector('img'),lk=rows[i].querySelector('a[href^=\"/track/\"]');w.__mlMap[key]=1;w.__mlOrder.push({h:lk?lk.getAttribute('href').split('?')[0]:'',k:w.__mlOrder.length,r:ri?+ri:0,t:t,s:u,i:img?img.src:''});}}"
             + "var before=sc.scrollTop;sc.scrollTop=before+Math.max(200,Math.floor(sc.clientHeight*0.8));"
             + "var moved=sc.scrollTop>before;var bottom=sc.scrollTop+sc.clientHeight>=sc.scrollHeight-4;"
@@ -3572,8 +3572,13 @@ public final class MelodixNativeUi {
 
     /** Tapping a track plays it through Spotify's own page (same engine as every play button); the list stays on screen. */
     /** Scrolls a playlist's track list and shows its rows as they appear, until the end of the list (or a bounded number of steps). */
+    /** Set when a read ended with fewer titles than the page announces: renderDetail then says so instead of showing a silent partial list. */
+    private String detailGap = "", detailGapHref = "";
+    static String gapNote(int n, int total) { return total > 0 && n < total ? "Liste incompl\u00e8te : " + n + " titres lus sur " + total + " annonc\u00e9s par Spotify" : ""; }
+
     private void collectTracks(final int tok, final String href, final int tries, final int lastN, final int still, final int idle) {
         if (dead()) return; // activity gone: no more work
+        if (tries == 0) { detailGap = ""; detailGapHref = href; }
         if (tok != libToken || !detailOpen) return;
         js(TRACK_SCROLL_JS, new ValueCallback<String>() { @Override public void onReceiveValue(String v) {
             if (tok != libToken || !detailOpen) return;
@@ -3594,6 +3599,8 @@ public final class MelodixNativeUi {
             boolean atEnd = c.optBoolean("bottom") && nextStill >= 3 && nextIdle >= (total > 0 ? 6 : 60) && complete; // the bottom, no new title while it loaded (~24 s when no count is announced), and every announced title read
             boolean stuck = (nextStill >= 15 && total > 0 && complete && nextIdle >= 6) || nextIdle >= 120; // the list does not move once the announced count is read, or no new title for ~48 s
             if (atEnd || stuck) {
+                String gap = gapNote(n, total);
+                if (!gap.equals(detailGap)) { detailGap = gap; detailGapHref = href; if (items != null && n > 0) renderDetail(base, items); }
                 diag(diagScreenOf(href), "ok", n, "page Spotify " + href.split("\\?")[0] + " (WebView)", "",
                         (atEnd ? "liste lue jusqu’au bout : " + n + " titres (toute la liste parcourue)" + (total > 0 ? ", total annoncé par Spotify : " + total : ", aucun total annoncé")
                               : "lecture arrêtée (" + n + " titres lus" + (total > 0 ? " sur " + total + " annoncés" : "") + ") : la page ne charge plus de nouveaux titres")
@@ -3963,6 +3970,7 @@ public final class MelodixNativeUi {
                 libPull.done();
                 libFetchedAt = android.os.SystemClock.uptimeMillis();
                 saveCache("library", a.toString());
+                if (total > 0 && n < total - 3) toast("Biblioth\u00e8que incompl\u00e8te : " + n + " \u00e9l\u00e9ments lus sur " + total + " annonc\u00e9s"); // a few rows are folders/headers, so a small gap is normal
                 diag("Bibliothèque", "ok", n, "page Spotify /collection (WebView)", "", atEnd
                         ? "bibliothèque lue jusqu’au bout : " + n + " éléments" + (total > 0 ? ", total de la liste : " + total : "")
                         : "lecture arrêtée après 5 min : " + n + " éléments lus", "");
@@ -4139,7 +4147,7 @@ public final class MelodixNativeUi {
             final int nextIdle = n > lastN ? 0 : idle + 1;
             boolean all = c != null && c.optInt("total") > 0 && n >= c.optInt("total");
             boolean atEnd = c != null && c.optBoolean("bottom") && nextStill >= 3 && nextIdle >= 10;
-            if (all || atEnd || android.os.SystemClock.uptimeMillis() - t0 > SHOW_READ_MS) { saveDetails(); return; }
+            if (all || atEnd || android.os.SystemClock.uptimeMillis() - t0 > SHOW_READ_MS) { if (c != null && c.optInt("total") > n) toast("Liste incompl\u00e8te : " + n + " \u00e9pisodes lus sur " + c.optInt("total") + " annonc\u00e9s"); saveDetails(); return; }
             main.postDelayed(new Runnable() { @Override public void run() { collectShow(tok, href, n, nextStill, nextIdle, t0); } }, 400);
         } });
     }
@@ -4764,6 +4772,7 @@ public final class MelodixNativeUi {
                     detailTrackBox = trackBox;
                     renderTrackView(trackBox, o, a, "");
                     if (provisional) skeleton(trackBox);
+                    else if (!detailGap.isEmpty() && detailHref != null && detailHref.equals(detailGapHref)) { TextView gp = text(detailGap, 12, SUBDUED, false); gp.setPadding(0, dp(8), 0, dp(8)); trackBox.addView(gp); }
                     else if (a.length() == 0) trackBox.addView(empty("Aucun titre lisible sur cette page pour le moment."));
                     shown("detail");
                     final boolean albumPage = detailHref != null && detailHref.startsWith("/album/");
@@ -5115,7 +5124,7 @@ public final class MelodixNativeUi {
             + "ML().forEach(function(a){var h=(a.getAttribute('href')||'').split('?')[0];if(M[h])return;"
             + "var card=a.closest('[data-encore-id=card]')||a.closest('[role=row]')||a.parentElement;"
             + "var lines=card?xt(card).split('\\n').map(function(x){return x.trim()}).filter(Boolean):[];"
-            + "var t=lines[0]||a.textContent.trim(),k=t+'|'+(lines[1]||'');if(K[k])return;K[k]=1;add({h:h,t:t,s:lines[1]||''},1,card);});"
+            + "var t=lines[0]||a.textContent.trim();if(card&&card.__mlSeen)return;if(card)card.__mlSeen=1;add({h:h,t:t,s:lines[1]||''},1,card);});"
             + "var moved=false,bottom=true;SS().forEach(function(s){var b=s.scrollTop;s.scrollTop=b+Math.max(200,Math.floor(s.clientHeight*0.8));if(s.scrollTop>b)moved=true;if(s.scrollTop+s.clientHeight<s.scrollHeight-4)bottom=false;});"
             + "var r0=LR()[0],gr=r0&&r0.closest('[aria-rowcount]'),tot=gr?parseInt(gr.getAttribute('aria-rowcount'),10)||0:0;"
             + "var out=Object.keys(M).map(function(h){return M[h];}).sort(function(a,b){return a.g-b.g||(a.r&&b.r?a.r-b.r:0)||a.k-b.k;}).map(function(o){return {h:o.h,t:o.t,s:o.s,i:o.i};});"

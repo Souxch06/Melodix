@@ -22,6 +22,7 @@ public final class FilterTest {
         check(MelodixNativeUi.filterLibraryItems(lib, "/artist/").length() == 1, "artist filter keeps the artist");
         check(MelodixNativeUi.filterLibraryItems(lib, "/show/").length() == 0, "a kind with no row gives an empty list");
         check(MelodixNativeUi.filterLibraryItems(null, "/album/").length() == 0, "no list gives an empty list");
+        check(MelodixNativeUi.gapNote(6, 40).contains("6 titres lus sur 40") && MelodixNativeUi.gapNote(40, 40).isEmpty() && MelodixNativeUi.gapNote(5, 0).isEmpty(), "a partial list is announced, a complete or count-less one is not");
 
         JSONObject shelf = new JSONObject().put("t", "Shelf").put("items", new JSONArray()
                 .put(item("/album/9", "Album")).put(item("/show/8", "Show")).put(item("/episode/7", "Episode")).put(item("/artist/6", "Artist")));
