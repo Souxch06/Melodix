@@ -703,6 +703,15 @@ pdump_until() {
       adb shell dumpsys window 2>/dev/null | grep -m2 -E 'mCurrentFocus|mFocusedApp'; } > "$d.activity.txt" || true
     echo "wait '$1' try $i (#$dump_seq): rc=$rc ${ms}ms, $(wc -c < "$tmp" | tr -d ' ') bytes, hierarchy=$(grep -c '</hierarchy>' "$tmp"), text=$(grep -cF "$1" "$tmp"), stderr=$(head -c 120 "$d.err" | tr '\n' ' '), head=$(head -c 60 "$tmp" | tr '\n' ' '), $(tr '\n' ' ' < "$d.activity.txt" | head -c 300)" >> "$out/dump-attempts.txt"
     if grep -q '</hierarchy>' "$tmp" && grep -qF "$1" "$tmp"; then mv "$tmp" "$out/ui-player.xml"; return 0; fi
+    # Diagnosis, first two unreadable attempts only: which views keep emitting accessibility events (that is what stops uiautomator from
+    # finding an idle window), and the window's view tree from dumpsys, which does not need an idle window (a possible fallback reader).
+    if ! grep -q '</hierarchy>' "$tmp" && [ "${diag_n:-0}" -lt 2 ]; then
+      diag_n=$(( ${diag_n:-0} + 1 ))
+      adb shell timeout 5 uiautomator events > "$d.events.txt" 2>&1 || true
+      { echo "events in 5 s: $(grep -c 'EventType' "$d.events.txt")"; grep -oE 'EventType: [A-Z_]+|ClassName: [A-Za-z0-9_.$]+' "$d.events.txt" | paste - - 2>/dev/null | sort | uniq -c | sort -rn | head -8; } >> "$out/dump-attempts.txt"
+      adb shell dumpsys activity top > "$d.top.txt" 2>&1 || true
+      echo "dumpsys activity top: $(wc -c < "$d.top.txt" | tr -d ' ') bytes, mentions of the title: $(grep -cF "$1" "$d.top.txt")" >> "$out/dump-attempts.txt"
+    fi
     sleep "${3:-2}"
   done
   mv "$tmp" "$out/ui-player.xml"; return 1

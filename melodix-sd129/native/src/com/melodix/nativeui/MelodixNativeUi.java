@@ -981,8 +981,8 @@ public final class MelodixNativeUi {
             mini.setTranslationY(dp(24)); mini.setAlpha(0f);
             mini.animate().translationY(0f).alpha(1f).setDuration(220).start();
         }
-        miniTitle.setText(title);
-        miniArtist.setText(s.optString("artist", ""));
+        setIfChanged(miniTitle, title);
+        setIfChanged(miniArtist, s.optString("artist", ""));
         if (!title.equals(lastLoggedTrack)) { lastLoggedTrack = title; android.util.Log.i("MelodixNativeUi", "state " + s); refreshQueue(); } // what the engine reported for this track; an open queue is read again
         if (s.optBoolean("playing", false)) recordPlayed(title, s.optString("artist", ""), s.optString("cover", ""));
         long now = android.os.SystemClock.uptimeMillis();
@@ -1027,8 +1027,8 @@ public final class MelodixNativeUi {
             fullTitle.setAlpha(0f); fullArtist.setAlpha(0f);
             fullTitle.animate().alpha(1f).setDuration(220).start(); fullArtist.animate().alpha(1f).setDuration(220).start();
         }
-        fullTitle.setText(title);
-        fullArtist.setText(s.optString("artist", ""));
+        setIfChanged(fullTitle, title);
+        setIfChanged(fullArtist, s.optString("artist", ""));
         JSONArray ah = s.optJSONArray("artistHrefs");
         curAlbumHref = s.optString("albumHref", ""); curArtistHref = ah != null ? ah.optString(0, "") : ""; curTrackHref = s.optString("trackHref", "");
         fullTitle.setClickable(!curAlbumHref.isEmpty()); fullArtist.setClickable(!curArtistHref.isEmpty()); // no link read: the touch stays on the pane (swipe)
