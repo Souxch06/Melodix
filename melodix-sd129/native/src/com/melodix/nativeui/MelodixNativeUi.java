@@ -1807,10 +1807,10 @@ public final class MelodixNativeUi {
         row.setPadding(0, dp(14), 0, dp(14));
         row.setMinimumHeight(dp(60));
         TextView tt = text(title, 16, destructive ? 0xffe8736b : TEXT, false);
-        tt.setSingleLine(false); tt.setEllipsize(null); // a long label wraps instead of being cut with an ellipsis
+        tt.setSingleLine(false); tt.setEllipsize(null); tt.setMaxLines(3); // a long label wraps instead of being cut with an ellipsis
         row.addView(tt);
         TextView v = text(sub, 13, SUBDUED, false);
-        v.setSingleLine(false);
+        v.setSingleLine(false); v.setMaxLines(3); v.setEllipsize(TextUtils.TruncateAt.END);
         row.addView(v);
         row.setClickable(true);
         row.setContentDescription(title);
@@ -1910,7 +1910,7 @@ public final class MelodixNativeUi {
         row.setPadding(0, dp(14), 0, dp(14));
         row.addView(text(label, 16, TEXT, false));
         TextView v = text(value, 13, SUBDUED, false);
-        v.setSingleLine(false);
+        v.setSingleLine(false); v.setMaxLines(3); v.setEllipsize(TextUtils.TruncateAt.END);
         if (!value.isEmpty()) row.addView(v); // an empty line left a gap under "Canvas"
         if (onClick == null) return row;
         // A row that opens something gets Spotify's chevron on the right.
