@@ -5643,7 +5643,7 @@ public final class MelodixNativeUi {
         if (detailHref != null && !detailHref.equals(detailSortFor)) { detailSortFor = detailHref; detailSort = 0; }
         int withCover = 0;
         for (int k = 0; k < a.length(); k++) { JSONObject r = a.optJSONObject(k); if (r != null && !r.optString("i").isEmpty()) withCover++; }
-        android.util.Log.i("MelodixNativeUi", "detail covers rows=" + a.length() + " withCover=" + withCover + " href=" + detailHref);
+        android.util.Log.i("MelodixNativeUi", "detail covers rows=" + a.length() + " withCover=" + withCover + " href=" + detailHref + " sig=" + Integer.toHexString(listSig(a).hashCode()));
         {
             {
                 {

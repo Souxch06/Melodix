@@ -422,6 +422,13 @@ if tap_playlist_result; then
     again=$(adb logcat -d -s MelodixNativeUi:I 2>/dev/null | grep -oE 'shown detail ms=[0-9]+' | head -1 | grep -oE '[0-9]+$')
     again_last=$(adb logcat -d -s MelodixNativeUi:I 2>/dev/null | grep -oE 'shown detail ms=[0-9]+' | tail -1 | grep -oE '[0-9]+$')
     echo "playlist page reopened from the saved copy: first paint after ${again:-none} ms, last paint (complete list) after ${again_last:-none} ms" >> "$out/result.txt"
+    # Real behaviour, not just timing: every paint of this page after the tap, with its row count and list signature. A repaint with the SAME signature as the previous one
+    # is a redundant redraw (flicker); a repaint with more rows is the complete list replacing a partial saved copy (legitimate).
+    reopen_paints=$(adb logcat -d -s MelodixNativeUi:I 2>/dev/null | grep 'detail covers' | grep '/playlist/' | grep -oE 'rows=[0-9]+|sig=[0-9a-f-]+' | paste - - | tr '\t' ' ')
+    echo "playlist reopen paints (rows, signature): $(echo "$reopen_paints" | tr '\n' ';')" >> "$out/result.txt"
+    prev_sig=""; dup_paint=0
+    while read -r r sg; do [ -n "$sg" ] && [ "$sg" = "$prev_sig" ] && dup_paint=1; prev_sig=$sg; done <<< "$reopen_paints"
+    [ "$dup_paint" = 0 ] || { playlist_failed=1; echo "FAIL: a playlist reopened from its saved copy was redrawn with an identical list (redundant repaint = flicker)" >> "$out/result.txt"; }
     { [ -n "$again" ] && [ "$again" -le 400 ]; } || { playlist_failed=1; echo "FAIL: a playlist already seen was not shown at once from its saved copy (${again:-none} ms)" >> "$out/result.txt"; }
     adb shell input keyevent 4; sleep 2
   fi
