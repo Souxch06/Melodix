@@ -506,6 +506,42 @@ public final class FilterTest {
                         && MelodixNativeUi.titlesKey(null, false).equals(MelodixNativeUi.titlesKey(new org.json.JSONArray(), true)), "titles key: stable for the same titles, order-sensitive, empty-safe");
             } catch (Exception e) { check(false, "list signature test raised " + e); }
         }
+        {
+            String[][] tt = {
+                { "50", "9", "0", "1", "0", "50 titres" },       // announced total known: it is shown even while only 9 rows are read
+                { "0", "9", "0", "1", "0", "" },                 // loading, no total: no number at all
+                { "0", "9", "0", "0", "0", "9 titres lus" },     // the read ended without a total: only what was read, said so
+                { "0", "1", "0", "0", "0", "1 titre lu" },
+                { "0", "50", "1", "0", "0", "50 titres" },       // read to the real end, no total announced: the rows are the total
+                { "50", "50", "1", "0", "0", "50 titres" },
+                { "50", "30", "0", "0", "0", "50 titres" },      // partial read: still the announced total (the gap banner says 30 of 50)
+                { "28", "30", "1", "0", "0", "30 titres" },      // a total below what was seen cannot be right: never below the rows
+                { "0", "0", "1", "0", "0", "" },
+                { "1", "1", "1", "0", "0", "1 titre" },
+                { "0", "8", "0", "0", "1", "8 titres populaires" }, // artist page: the rows are the popular tracks, not the artist's titles
+                { "0", "1", "0", "1", "1", "1 titre populaire" },
+                { "0", "0", "0", "0", "1", "" } };
+            boolean ok = true;
+            for (String[] r : tt) {
+                String got = MelodixNativeUi.Hero.countLabel(Integer.parseInt(r[0]), Integer.parseInt(r[1]), r[2].equals("1"), r[3].equals("1"), r[4].equals("1"));
+                if (!got.equals(r[5])) { ok = false; System.out.println("countLabel(" + String.join(",", r[0], r[1], r[2], r[3], r[4]) + ") = '" + got + "' expected '" + r[5] + "'"); }
+            }
+            check(ok, "playlist counter: announced total when known, rows only as the total at the real end, 'N titres lus' when the read ended without total, nothing while loading, 'populaires' on artist pages");
+            check(MelodixNativeUi.Hero.metaWith("Playlist", "Zo\u00e9", "50 titres", 2700000).equals("Playlist \u2022 Zo\u00e9 \u2022 50 titres \u2022 45 min")
+                    && MelodixNativeUi.Hero.metaWith("Playlist", "Zo\u00e9", "", 2700000).equals("Playlist \u2022 Zo\u00e9 \u2022 45 min") && MelodixNativeUi.Hero.metaWith("Playlist", "", "", 0).equals("Playlist"),
+                    "playlist counter: the meta line leaves out an unknown count");
+            // a modified playlist: the total announced now replaces the old one; while the old rows are still shown the count never drops below them, then follows the real list
+            check(MelodixNativeUi.Hero.countLabel(28, 50, false, true, false).equals("50 titres") && MelodixNativeUi.Hero.countLabel(28, 28, true, false, false).equals("28 titres")
+                    && MelodixNativeUi.Hero.countLabel(60, 50, false, true, false).equals("60 titres"), "playlist counter: a shortened or extended playlist follows its new announced total");
+            try {
+                JSONObject saved = new JSONObject().put("name", "Mix").put("total", 50).put("complete", true);
+                JSONObject back = new JSONObject(saved.toString());
+                check(back.optInt("total") == 50 && back.optBoolean("complete") && MelodixNativeUi.Hero.countLabel(back.optInt("total"), 0, back.optBoolean("complete"), false, false).equals("50 titres"),
+                        "playlist counter: the total survives the saved copy (a reopened page shows it at once, before any row is read)");
+            } catch (Exception e) { check(false, "saved copy round trip raised " + e); }
+            check(MelodixNativeUi.readsWholeList("/playlist/37i9") && MelodixNativeUi.readsWholeList("/album/x?si=1") && MelodixNativeUi.readsWholeList("/queue") && MelodixNativeUi.readsWholeList("/collection/tracks")
+                    && !MelodixNativeUi.readsWholeList("/artist/z") && !MelodixNativeUi.readsWholeList("/show/q") && !MelodixNativeUi.readsWholeList(null), "playlist counter: only pages read by scrolling wait for the total (artist and show pages do not)");
+        }
         check(MelodixNativeUi.mayRender(50, 50, false) && MelodixNativeUi.mayRender(60, 50, false) && !MelodixNativeUi.mayRender(25, 50, false) && !MelodixNativeUi.mayRender(44, 50, false) && MelodixNativeUi.mayRender(44, 50, true) && MelodixNativeUi.mayRender(9, 0, false),
                 "playlist read: a partial scroll read never redraws a shorter list over the rows on screen (50 -> 25 -> 34 -> 44 -> 50 was observed), unless it reached the real end");
         check(MelodixNativeUi.deadPage(1000, 12000, true, true) && !MelodixNativeUi.deadPage(1000, 9999, true, true) && !MelodixNativeUi.deadPage(0, 99999, true, true)

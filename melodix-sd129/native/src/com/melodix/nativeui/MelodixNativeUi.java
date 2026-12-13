@@ -234,6 +234,25 @@ public final class MelodixNativeUi {
         static int cover(int widthDp) { return Math.max(200, Math.min(280, widthDp * 232 / 390)); }
         static final int AVATAR = 200, PLAY = 56, GLYPH = 32, TARGET = 48; // 200 dp: the round artist picture kept its size on the real render (120 looked small)
         /** Meta line under the title: "Playlist \u2022 owner \u2022 12 titres \u2022 45 min"; every part only when really known. */
+        /** What the header says about the size of the list, never a count of rows that are merely on screen as if it were the total.
+         *  announced = the total the page's own header states (0 when unknown); complete = the scroll read reached the real end;
+         *  loading = a read is still running; popular = an artist page, whose rows are only the popular tracks. "" means: say nothing (the caller shows "chargement…"). */
+        static String countLabel(int announced, int rows, boolean complete, boolean loading, boolean popular) {
+            if (popular) return rows > 0 ? rows + (rows > 1 ? " titres populaires" : " titre populaire") : "";
+            int n;
+            if (announced > 0) n = Math.max(announced, rows); // a total cannot be lower than what was seen
+            else if (complete && rows > 0) n = rows;
+            else if (!loading && rows > 0) return rows + (rows > 1 ? " titres lus" : " titre lu"); // the read ended without a total: say it is only what was read
+            else return "";
+            return n + (n > 1 ? " titres" : " titre");
+        }
+        /** The meta line with an already decided count label. */
+        static String metaWith(String kind, String owner, String countLabel, long ms) {
+            StringBuilder b = new StringBuilder();
+            String[] parts = { kind, owner, countLabel, duration(ms) };
+            for (String p : parts) if (p != null && !p.trim().isEmpty()) b.append(b.length() > 0 ? " \u2022 " : "").append(p.trim());
+            return b.toString();
+        }
         static String meta(String kind, String owner, int n, long ms) {
             StringBuilder b = new StringBuilder();
             String[] parts = { kind, owner, n > 0 ? n + (n > 1 ? " titres" : " titre") : "", duration(ms) };
@@ -4443,7 +4462,7 @@ public final class MelodixNativeUi {
             JSONObject base = detailCache.get(href);
             if (c == null || base == null) {
                 if (tries < 120) main.postDelayed(new Runnable() { @Override public void run() { collectTracks(tok, href, tries + 1, lastN, still, idle); } }, 400);
-                else diag(diagScreenOf(href), "erreur", lastN < 0 ? 0 : lastN, "page Spotify " + href.split("\\?")[0] + " (WebView)", "", "lecture par défilement abandonnée : détail introuvable après 120 essais", ""); // was silent
+                else { detailReading = false; diag(diagScreenOf(href), "erreur", lastN < 0 ? 0 : lastN, "page Spotify " + href.split("\\?")[0] + " (WebView)", "", "lecture par défilement abandonnée : détail introuvable après 120 essais", ""); } // was silent
                 return;
             }
             JSONArray items = c.optJSONArray("items");
@@ -4458,6 +4477,8 @@ public final class MelodixNativeUi {
             int nextStill = c.optBoolean("moved") ? 0 : still + 1;
             int nextIdle = n == lastN ? idle + 1 : 0; // steps since the last new title
             int total = c.optInt("total", 0); // the count the playlist header announces, 0 when not shown
+            // The announced total is the page's own number: kept with the saved copy (so a reopened page has it at once) and shown in the header; a changed total replaces the old one
+            if (total > 0 && base.optInt("total", 0) != total) { try { base.put("total", total); } catch (Exception e) { android.util.Log.w("MelodixNativeUi", "total not kept: " + e.getClass().getSimpleName()); } updateDetailMeta(base); }
             boolean complete = total <= 0 || n >= total;
             boolean atEnd = c.optBoolean("bottom") && nextStill >= 3 && nextIdle >= (total > 0 ? 6 : 60) && complete; // the bottom, no new title while it loaded (~24 s when no count is announced), and every announced title read
             boolean stuck = (nextStill >= 15 && total > 0 && complete && nextIdle >= 6) || nextIdle >= 120; // the list does not move once the announced count is read, or no new title for ~48 s
@@ -4469,6 +4490,12 @@ public final class MelodixNativeUi {
                 diag(diagScreenOf(href), "en cours", n, "page Spotify " + href.split("\\?")[0] + " (WebView)", "", "réparation " + detailPass + "/3 : " + trackReadReport(c, detailPass - 1), "");
                 main.postDelayed(new Runnable() { @Override public void run() { collectTracks(tok, href, tries + 1, n, 0, 0); } }, 400);
                 return;
+            }
+            if (atEnd || stuck) { // the read is over: what the header says becomes final
+                try { base.put("complete", atEnd); if (total > 0) base.put("total", total); } catch (Exception e) { android.util.Log.w("MelodixNativeUi", "read state not kept: " + e.getClass().getSimpleName()); }
+                detailReading = false;
+                updateDetailMeta(base);
+                saveDetails();
             }
             if ((atEnd || stuck) && items != null && n > 0 && n >= base.optJSONArray("items").length() && gapNote(n, total).isEmpty()) {
                 try { JSONObject full = new JSONObject(base.toString()); full.put("items", items); detailCache.put(href, full); detailFull.add(href); saveDetails(); } catch (Exception e) { android.util.Log.w("MelodixNativeUi", "full list not cached: " + e.getClass().getSimpleName()); }
@@ -4925,6 +4952,7 @@ public final class MelodixNativeUi {
     private void openDetail(final String href) {
         if (isDoubleOpen(detailOpen, tabRestore, href, detailHref, android.os.SystemClock.uptimeMillis(), openedAt)) return;
         homeScanTok++; lease.tryAcquire("detail", PageLease.USER, now(), 180000); // a page read takes the hidden page: the home scan stops
+        detailReading = readsWholeList(href);
         root.requestFocus(); // the Android back key reaches the native layer only while it holds the focus
         // A search leaves the soft keyboard open: close it, so the first Back goes to the detail instead of the keyboard.
         InputMethodManager imm = (InputMethodManager) activity.getSystemService(Context.INPUT_METHOD_SERVICE);
@@ -5654,6 +5682,35 @@ public final class MelodixNativeUi {
         if (hit.length() == 0 && q != null && !q.trim().isEmpty()) box.addView(empty("Aucun titre ne correspond \u00e0 \u00ab " + q.trim() + " \u00bb."));
     }
 
+    static String detailKindLabel(String hk) {
+        hk = hk == null ? "" : hk;
+        return hk.startsWith("/album/") ? "Album" : hk.startsWith("/playlist/") ? "Playlist" : hk.startsWith("/artist/") ? "Artiste" : hk.startsWith("/queue") ? "File d\u2019attente" : hk.equals("/collection/tracks") ? "Titres lik\u00e9s" : "";
+    }
+    /** Pages whose whole list is read by scrolling (the header count waits for that read: "chargement\u2026" until the announced total or the end is known). */
+    static boolean readsWholeList(String href) {
+        String h = href == null ? "" : href.split("\\?")[0];
+        return h.startsWith("/playlist/") || h.startsWith("/album/") || h.startsWith("/queue") || h.equals("/collection/tracks");
+    }
+    private boolean detailReading; // a scroll read of the open page is running
+    private TextView detailMetaView; private JSONArray detailMetaItems;
+    private String detailMetaText(JSONObject o, JSONArray a, boolean provisional, boolean artistPage) {
+        String hk = detailHref == null ? "" : detailHref, kind = detailKindLabel(hk);
+        if (provisional) return kind.isEmpty() ? "Chargement\u2026" : kind + " \u2022 chargement\u2026";
+        String cl = Hero.countLabel(o.optInt("total", 0), a.length(), o.optBoolean("complete"), detailReading, artistPage);
+        String text = Hero.metaWith(kind, o.optString("owner", ""), cl, Hero.totalMs(a));
+        if (cl.isEmpty() && detailReading && !kind.isEmpty() && !artistPage) text += (text.isEmpty() ? "" : " \u2022 ") + "chargement\u2026"; // honest state instead of a number
+        if (artistPage && o.has("follow")) text += o.optBoolean("follow") ? " \u2022 Abonn\u00e9" : " \u2022 Non suivi"; // only when the page shows its follow button
+        return text;
+    }
+    /** The announced total or the end of the read arrived: only the header text changes, the rows are not redrawn. */
+    private void updateDetailMeta(JSONObject base) {
+        if (detailMetaView == null || detailMetaItems == null || detailHref == null) return;
+        String t = detailMetaText(base, detailMetaItems, false, detailHref.startsWith("/artist/"));
+        if (!t.contentEquals(detailMetaView.getText())) {
+            detailMetaView.setText(t);
+            android.util.Log.i("MelodixNativeUi", "detail header tot=" + base.optInt("total", 0) + " cmp=" + (base.optBoolean("complete") ? 1 : 0) + " rows=" + detailMetaItems.length() + " hdr=" + t.replace(' ', '_') + " href=" + detailHref);
+        }
+    }
     private void renderDetail(final JSONObject o, JSONArray a) {
         if (isShow(detailHref)) { renderShow(o); return; }
         if (isBrowse(detailHref)) { renderBrowse(o); return; }
@@ -5662,7 +5719,8 @@ public final class MelodixNativeUi {
         if (detailHref != null && !detailHref.equals(detailSortFor)) { detailSortFor = detailHref; detailSort = 0; }
         int withCover = 0;
         for (int k = 0; k < a.length(); k++) { JSONObject r = a.optJSONObject(k); if (r != null && !r.optString("i").isEmpty()) withCover++; }
-        android.util.Log.i("MelodixNativeUi", "detail covers rows=" + a.length() + " withCover=" + withCover + " href=" + detailHref + " sig=" + Integer.toHexString(listSig(a).hashCode()) + " head=" + titlesKey(a, false) + " tail=" + titlesKey(a, true));
+        android.util.Log.i("MelodixNativeUi", "detail covers rows=" + a.length() + " withCover=" + withCover + " href=" + detailHref + " sig=" + Integer.toHexString(listSig(a).hashCode()) + " head=" + titlesKey(a, false) + " tail=" + titlesKey(a, true)
+                + " tot=" + o.optInt("total", 0) + " cmp=" + (o.optBoolean("complete") ? 1 : 0) + " hdr=" + (detailMetaView == null ? "" : detailMetaView.getText().toString().replace(' ', '_')));
         {
             {
                 {
@@ -5818,11 +5876,9 @@ public final class MelodixNativeUi {
                     LinearLayout bar = new LinearLayout(activity);
                     bar.setGravity(Gravity.CENTER_VERTICAL);
                     String hk = detailHref == null ? "" : detailHref;
-                    String kindLabel = hk.startsWith("/album/") ? "Album" : hk.startsWith("/playlist/") ? "Playlist" : hk.startsWith("/artist/") ? "Artiste" : hk.startsWith("/queue") ? "File d\u2019attente" : hk.equals("/collection/tracks") ? "Titres lik\u00e9s" : "";
-                    String countText = provisional ? (kindLabel.isEmpty() ? "Chargement\u2026" : kindLabel + " \u2022 chargement\u2026")
-                            : Hero.meta(kindLabel, o.optString("owner", ""), a.length(), Hero.totalMs(a));
-                    if (artistPage && o.has("follow")) countText += o.optBoolean("follow") ? " \u2022 Abonn\u00e9" : " \u2022 Non suivi"; // only when the page shows its follow button
+                    String countText = detailMetaText(o, a, provisional, artistPage);
                     TextView metaT = text(countText, 13, SUBDUED, false);
+                    detailMetaView = metaT; detailMetaItems = a;
                     metaT.setPadding(0, dp(4), 0, 0);
                     header.addView(metaT);
                     final String pageLink = shareLink(hk);
@@ -5842,7 +5898,7 @@ public final class MelodixNativeUi {
                         sp.leftMargin = dp(-12); // the glyph, not its touch target, sits on the page margin
                         bar.addView(sh, sp); firstIcon = false;
                     }
-                    ToolIcon pageDots = acts.contains("dots") ? dotsButton(name, kindLabel, head, hk) : null;
+                    ToolIcon pageDots = acts.contains("dots") ? dotsButton(name, detailKindLabel(hk), head, hk) : null;
                     if (pageDots != null) {
                         LinearLayout.LayoutParams dl = new LinearLayout.LayoutParams(dp(Hero.TARGET), dp(Hero.TARGET));
                         if (firstIcon) dl.leftMargin = dp(-12);

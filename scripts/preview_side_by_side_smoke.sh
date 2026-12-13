@@ -378,13 +378,13 @@ tap_playlist_result() { # the rows no longer carry the word "Playlist": select t
 # Artist page: open the real Daft Punk artist from the saved search results (public page, no account): header, kind, back.
 artist_failed=0
 if tap_text "Daft Punk"; then
-  for i in $(seq 1 20); do adb exec-out uiautomator dump /dev/tty > "$out/ui-native-artist.xml" 2>>"$out/uiautomator-stderr.txt" || true; grep -q 'content-desc="Retour"' "$out/ui-native-artist.xml" && grep -qE 'text="Artiste [·•] [0-9]+ titres?( [·•] (Abonné|Non suivi))?"' "$out/ui-native-artist.xml" && break; sleep 3; done  # the final line, not the provisional "Artiste · chargement…" 
+  for i in $(seq 1 20); do adb exec-out uiautomator dump /dev/tty > "$out/ui-native-artist.xml" 2>>"$out/uiautomator-stderr.txt" || true; grep -q 'content-desc="Retour"' "$out/ui-native-artist.xml" && grep -qE 'text="Artiste [·•] [0-9]+ titres? populaires?( [·•] (Abonné|Non suivi))?"' "$out/ui-native-artist.xml" && break; sleep 3; done  # the final line, not the provisional "Artiste · chargement…" 
   sleep 3; adb exec-out screencap -p > "$out/native-artist.png"; adb exec-out uiautomator dump /dev/tty > "$out/ui-native-artist.xml" 2>>"$out/uiautomator-stderr.txt" || true
-  echo "artist page: back=$(grep -c 'content-desc="Retour"' "$out/ui-native-artist.xml") kind=$(grep -oE 'text="Artiste [·•] [0-9]+ titres?( [·•] (Abonné|Non suivi))?"' "$out/ui-native-artist.xml" | head -1) title=$(grep -c 'text="Daft Punk"' "$out/ui-native-artist.xml")" >> "$out/result.txt"
+  echo "artist page: back=$(grep -c 'content-desc="Retour"' "$out/ui-native-artist.xml") kind=$(grep -oE 'text="Artiste [·•] [0-9]+ titres? populaires?( [·•] (Abonné|Non suivi))?"' "$out/ui-native-artist.xml" | head -1) title=$(grep -c 'text="Daft Punk"' "$out/ui-native-artist.xml")" >> "$out/result.txt"
   grep -q 'content-desc="Retour"' "$out/ui-native-artist.xml" || { artist_failed=1; echo "FAIL: the artist page has no back button" >> "$out/result.txt"; }
   grep -q 'text="Daft Punk"' "$out/ui-native-artist.xml" || { artist_failed=1; echo "FAIL: the artist page does not show the artist's name" >> "$out/result.txt"; }
   grep -q 'text="Titres populaires"' "$out/ui-native-artist.xml" || { artist_failed=1; echo "FAIL: the artist page has no Titres populaires section" >> "$out/result.txt"; }
-  grep -qE 'text="Artiste [·•] [0-9]+ titres?( [·•] (Abonné|Non suivi))?"' "$out/ui-native-artist.xml" || { artist_failed=1; echo "FAIL: the artist page does not say it is an artist page with its track count" >> "$out/result.txt"; }
+  grep -qE 'text="Artiste [·•] [0-9]+ titres? populaires?( [·•] (Abonné|Non suivi))?"' "$out/ui-native-artist.xml" || { artist_failed=1; echo "FAIL: the artist page does not say it is an artist page with its track count" >> "$out/result.txt"; }
   adb shell input keyevent 4; sleep 2
 else artist_failed=1; echo "FAIL: no Daft Punk artist row to open" >> "$out/result.txt"; fi
 adb logcat -c
@@ -420,6 +420,8 @@ if tap_playlist_result; then
   pl_paint_line() { adb logcat -d -s MelodixNativeUi:I 2>/dev/null | grep 'detail covers' | grep '/playlist/'; }
   pl_field() { echo "$1" | grep -oE "$2=[^ ]+" | head -1 | cut -d= -f2; }
   fv_line=$(pl_paint_line | tail -1); fv_rows=$(pl_field "$fv_line" rows); fv_head=$(pl_field "$fv_line" head)
+  pl_hdr_lines() { adb logcat -d -s MelodixNativeUi:I 2>/dev/null | grep -E 'detail (covers|header)' | grep '/playlist/'; }
+  fv_all=$(pl_hdr_lines)
   adb logcat -c
   if tap_playlist_result; then sleep 3
     adb exec-out screencap -p > "$out/native-playlist-reopen.png" # what the user sees 3 s after reopening a playlist already seen
@@ -442,6 +444,28 @@ if tap_playlist_result; then
     f_cov=$(pl_field "$first_line" withCover); l_cov=$(pl_field "$last_line" withCover); fv_cov=$(pl_field "$fv_line" withCover)
     echo "playlist reopen covers (rows with a cover): first visit ended ${fv_cov:-?}/${fv_rows:-?}; first paint ${f_cov:-?}/${f_rows:-?}; last paint ${l_cov:-?}/${l_rows:-?}" >> "$out/result.txt"
     { [ -z "$f_cov" ] || [ -z "$f_rows" ] || [ -z "$fv_cov" ] || [ "$fv_cov" -lt "$fv_rows" ] || [ "$f_cov" -ge "$f_rows" ]; } || { playlist_failed=1; echo "FAIL: covers were lost after reopening: first paint has $f_cov covers for $f_rows rows although the first visit had every cover" >> "$out/result.txt"; }
+    # The header counter: the page's announced total when there is one, never the rows collected so far presented as the total, and the same number after the reopen.
+    hdr_token() { echo "$1" | grep -oE 'hdr=[^ ]+' | head -1 | grep -oE '[0-9]+_titres?(_lus?|_populaires?)?' | head -1; }   # e.g. 50_titres, 9_titres_lus
+    hdr_check() { # $1 = label, $2.. = log lines
+      local lab="$1" ln tok num tot cmp rw; shift
+      while IFS= read -r ln; do [ -n "$ln" ] || continue
+        tok=$(hdr_token "$ln"); [ -n "$tok" ] || continue
+        case "$tok" in *_lu|*_lus|*_populaire|*_populaires) continue;; esac           # an explicit "read so far" / popular-tracks label is honest
+        num=${tok%%_*}; tot=$(pl_field "$ln" tot); cmp=$(pl_field "$ln" cmp); rw=$(pl_field "$ln" rows)
+        if [ "${tot:-0}" -gt 0 ]; then
+          want=$(( rw > tot ? rw : tot ))
+          [ "$num" -eq "$want" ] || { playlist_failed=1; echo "FAIL: playlist header ($lab) says $num titres while Spotify announced $tot (rows read $rw)" >> "$out/result.txt"; return; }
+        elif [ "${cmp:-0}" -eq 0 ]; then
+          playlist_failed=1; echo "FAIL: playlist header ($lab) presents $num collected rows as the total although no total was announced and the read was not finished" >> "$out/result.txt"; return
+        fi
+      done <<< "$*"
+    }
+    hdr_check "first visit" "$fv_all"
+    reopen_all=$(pl_hdr_lines)
+    hdr_check "reopen" "$reopen_all"
+    fv_tok=$(hdr_token "$(echo "$fv_all" | tail -1)"); fr_tok=$(hdr_token "$(echo "$reopen_all" | head -1)")
+    echo "playlist counter: first visit last header '${fv_tok:-none}', reopen first header '${fr_tok:-none}', announced total tot=$(pl_field "$(echo "$reopen_all" | head -1)" tot), complete=$(pl_field "$(echo "$reopen_all" | head -1)" cmp)" >> "$out/result.txt"
+    case "$fv_tok$fr_tok" in *_lu*|*_lus*|"") ;; *) [ "${fv_tok%%_*}" = "${fr_tok%%_*}" ] || { playlist_failed=1; echo "FAIL: the playlist total changed across a reopen (${fv_tok} -> ${fr_tok})" >> "$out/result.txt"; };; esac
     echo "playlist reopen content: first visit ended rows=${fv_rows:-?} head=${fv_head:-?}; first paint rows=${f_rows:-?} head=${f_head:-?}; last paint rows=${l_rows:-?} head=${l_head:-?}" >> "$out/result.txt"
     if [ -z "$f_rows" ]; then echo "NOT VERIFIED: no paint of the reopened playlist was logged" >> "$out/result.txt"
     else
