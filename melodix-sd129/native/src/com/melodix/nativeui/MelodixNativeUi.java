@@ -378,6 +378,19 @@ public final class MelodixNativeUi {
     }
     /** An optimistic hold ends when it has expired or the engine already agrees with what is shown. */
     static boolean holdSettled(long now, long hold, boolean engineAgrees) { return now >= hold || engineAgrees; }
+    /** Spotify's shuffle button: aria-checked "true" is shuffle, "mixed" is smart shuffle (also a shuffled queue); anything else is off. */
+    static boolean shuffleAria(String a) { return "true".equals(a) || "mixed".equals(a); }
+    /** What the shuffle control shows: a read without the button (track change, page not ready) is no read, so it never turns the display off. */
+    static boolean shuffleShown(long now, long hold, boolean cur, boolean present, boolean engineOn) {
+        return !present ? cur : holdSettled(now, hold, engineOn == cur) ? engineOn : cur;
+    }
+    /** Whether the retry fires: the engine still differs from the pressed target, and no newer press replaced it. */
+    static boolean shuffleRetry(boolean present, boolean engineOn, boolean target, int pressId, int nowId) { return present && engineOn != target && pressId == nowId; }
+    /** The engine only has a toggle: it is called only when the button's real state differs from the target (never a blind flip). */
+    static String shuffleCall(boolean target) {
+        return "(function(){var b=document.querySelector('button[data-testid=\"control-button-shuffle\"]');"
+            + "return !b||((b.getAttribute('aria-checked')==='true'||b.getAttribute('aria-checked')==='mixed')!==" + target + ");})()&&window.actShuffle&&window.actShuffle()";
+    }
     /** Where the bar should be after a seek to target at seekAt: the target, moving on if playing. */
     static double seekExpected(double target, long seekAt, long now, boolean playing) { return target + (playing ? Math.max(0, now - seekAt) : 0); }
     /** The displayed seek position is kept while the hold lasts and the engine is still reporting somewhere else than expected. */
@@ -1188,8 +1201,19 @@ public final class MelodixNativeUi {
         curShuffle = !curShuffle; holdShuffle = android.os.SystemClock.uptimeMillis() + 1500;
         android.util.Log.i("MelodixNativeUi", "press shuffle shown=" + curShuffle);
         paintShuffle(curShuffle); pop(v);
-        act("window.actShuffle&&window.actShuffle()");
+        act(shuffleCall(curShuffle));
+        final boolean target = curShuffle; final int id = ++shufflePress;
+        main.postDelayed(new Runnable() { @Override public void run() { // one retry when the engine did not take the command
+            js(STATE_JS, new ValueCallback<String>() { @Override public void onReceiveValue(String v) {
+                JSONObject st = parse(v);
+                if (st == null || !shuffleRetry(st.optBoolean("shuffleRead"), st.optBoolean("shuffle"), target, id, shufflePress)) return;
+                android.util.Log.i("MelodixNativeUi", "shuffle retry target=" + target + " engine=" + st.optBoolean("shuffle"));
+                holdShuffle = android.os.SystemClock.uptimeMillis() + 1500;
+                act(shuffleCall(target));
+            } });
+        } }, 900);
     }
+    private int shufflePress;
     private void toggleRepeat(View v) {
         if (!tap("repeat")) return; // a double tap is one command: the display and the engine would otherwise run two steps apart
         buzz(v);
@@ -1293,7 +1317,9 @@ public final class MelodixNativeUi {
         if (!cover.equals(lastFullCover)) { lastFullCover = cover; load(fullArt, cover, 360, null, true); }
         // The toggles show the state read from the player (green = on); a press is shown at once and the engine's answer settles it.
         boolean es = s.optBoolean("shuffle");
-        if (holdSettled(now, holdShuffle, es == curShuffle)) { if (holdShuffle != 0) settled("shuffle", curShuffle, es); holdShuffle = 0; curShuffle = es; }
+        boolean shNew = shuffleShown(now, holdShuffle, curShuffle, s.optBoolean("shuffleRead"), es);
+        if (s.optBoolean("shuffleRead") && shNew == es && (holdShuffle == 0 || now >= holdShuffle || es == curShuffle)) { if (holdShuffle != 0) settled("shuffle", curShuffle, es); holdShuffle = 0; }
+        curShuffle = shNew;
         paintShuffle(curShuffle);
         int er = s.optInt("repeat", 0);
         if (holdSettled(now, holdRepeat, er == curRepeat)) { if (holdRepeat != 0) settled("repeat", curRepeat, er); holdRepeat = 0; curRepeat = er; }
@@ -2892,7 +2918,7 @@ public final class MelodixNativeUi {
             + "return JSON.stringify({broken:bk,host:location.host,path:location.pathname,track:typeof window.track==='string'?window.track:'',"
             + "artist:typeof window.artist==='string'?window.artist:'',cover:typeof window.cover==='string'?window.cover:'',"
             + "playing:window.playing===true,pos:r?+r.getAttribute('value')||0:0,dur:r?+r.getAttribute('max')||0:0,"
-            + "shuffle:!!sh&&sh.getAttribute('aria-checked')==='true',repeat:rc==='mixed'?2:rc==='true'?1:0,fav:fc==='true',"
+            + "shuffle:!!sh&&(sh.getAttribute('aria-checked')==='true'||sh.getAttribute('aria-checked')==='mixed'),shuffleRead:!!sh,repeat:rc==='mixed'?2:rc==='true'?1:0,fav:fc==='true',"
             + "albumHref:al[0]||'',artistHrefs:lk('artist'),trackHref:tk[0]||''});})()";
 
     /** One step of the home scroll: the largest scrollable block in <main> (else the page) moves down by most of a screen. */
