@@ -44,6 +44,11 @@ public final class FilterTest {
         for (int i = 0; i < 2000; i++) colorsOk &= MelodixNativeUi.contrastWithWhite(MelodixNativeUi.tileColor("Cat" + i)) >= 4.5;
         check(colorsOk && distinct.size() == MelodixNativeUi.SHORTCUTS.length, "tile colours: deterministic, distinct per shortcut, white text contrast >= 4.5");
         check(MelodixNativeUi.categoriesDelay(0) == 250 && MelodixNativeUi.categoriesDelay(10) == 1000 && MelodixNativeUi.categoriesDelay(30) == 2500, "categories read backs off");
+        JSONObject rd = new JSONObject("{\"total\":26,\"n\":24,\"miss\":[7,12],\"rlo\":2,\"rhi\":27,\"steps\":18,\"st\":1200,\"sh\":1250,\"ch\":600,\"lz\":false,\"kind\":\"row+rowindex\",\"sc\":\"DIV.x\"}");
+        String rep = MelodixNativeUi.trackReadReport(rd, 1);
+        check(MelodixNativeUi.needsRepair(rd, 2) && !MelodixNativeUi.needsRepair(rd, 3) && !MelodixNativeUi.needsRepair(new JSONObject("{\"total\":26,\"n\":26,\"miss\":[]}"), 0)
+                && rep.contains("annoncés 26 · lus 24") && rep.contains("manquants 7,12") && rep.contains("pas 18") && rep.contains("paresseux non") && rep.contains("lignes row+rowindex")
+                && MelodixNativeUi.repairStep(3) < MelodixNativeUi.repairStep(1), "playlist read report and repair decision");
         check(MelodixNativeUi.gapNote(6, 40).contains("6 titres lus sur 40") && MelodixNativeUi.gapNote(40, 40).isEmpty() && MelodixNativeUi.gapNote(5, 0).isEmpty(), "a partial list is announced, a complete or count-less one is not");
 
         JSONObject shelf = new JSONObject().put("t", "Shelf").put("items", new JSONArray()

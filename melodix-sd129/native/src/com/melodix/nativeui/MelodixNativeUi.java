@@ -4201,20 +4201,25 @@ public final class MelodixNativeUi {
     private String playAfterRenderHref; // the page a "Lire" asked for before it was read: only that page plays when it renders
     /** Spotify's track list renders only the rows on screen. Each call keeps the rows on screen (by aria-rowindex), scrolls the list
      *  on by most of a screen, and says whether it reached the end. Nothing is invented: every row comes from the page. */
-    private static final String TRACK_SCROLL_JS = "(function(){var w=window;function IN(r){var m=document.querySelector('main');return(!m||m.contains(r))&&!r.closest('nav,aside,[role=navigation],[data-testid=left-sidebar],#Desktop_LeftSidebar_Id')}function TR(){var a=[].slice.call(document.querySelectorAll('[data-testid=tracklist-row]'));var b=[].slice.call(document.querySelectorAll('[role=row][aria-rowindex]')).filter(function(r){return +r.getAttribute('aria-rowindex')>1&&!r.querySelector('[role=columnheader]')&&!/^(Disque|Disc|CD)\\s*\\d+$/i.test((r.innerText||'').trim())});var c=[].slice.call(document.querySelectorAll('[role=grid] [role=row],[role=treegrid] [role=row]')).filter(function(r){return !r.querySelector('[role=columnheader]')&&!/^(Disque|Disc|CD)\\s*\\d+$/i.test((r.innerText||'').trim())});var m=b.length>a.length?b:a;return (c.length>m.length?c:m).filter(IN);}"
+    private static final String TRACK_SCROLL_JS = "(function(){var w=window;function IN(r){var m=document.querySelector('main');return(!m||m.contains(r))&&!r.closest('nav,aside,[role=navigation],[data-testid=left-sidebar],#Desktop_LeftSidebar_Id')}function TR(){var a=[].slice.call(document.querySelectorAll('[data-testid=tracklist-row]'));var b=[].slice.call(document.querySelectorAll('[role=row][aria-rowindex]')).filter(function(r){return +r.getAttribute('aria-rowindex')>1&&!r.querySelector('[role=columnheader]')&&!/^(Disque|Disc|CD)\\s*\\d+$/i.test((r.innerText||'').trim())});var c=[].slice.call(document.querySelectorAll('[role=grid] [role=row],[role=treegrid] [role=row]')).filter(function(r){return !r.querySelector('[role=columnheader]')&&!/^(Disque|Disc|CD)\\s*\\d+$/i.test((r.innerText||'').trim())});var m=b.length>a.length?b:a;var best=c.length>m.length?c:m;w.__mlKind=best===c?'grid-row':best===b?'row+rowindex':'testid';return best.filter(IN);}"
             + "var rows=TR();"
             + "var sc=null;if(rows.length){var el=rows[0].parentElement;while(el&&el!==document.body){if(el.scrollHeight>el.clientHeight+20&&/(auto|scroll)/.test(getComputedStyle(el).overflowY)){sc=el;break;}el=el.parentElement;}}"
             + "if(!sc)sc=document.scrollingElement||document.documentElement;"
-            + "if(w.__mlPath!==location.pathname||!w.__mlStarted){w.__mlPath=location.pathname;w.__mlStarted=1;w.__mlOrder=[];w.__mlMap={};sc.scrollTop=0;}"
+            + "if(w.__mlPath!==location.pathname||!w.__mlStarted){w.__mlPath=location.pathname;w.__mlStarted=1;w.__mlOrder=[];w.__mlMap={};w.__mlSteps=0;w.__mlResets=0;w.__mlStepF=0.8;w.__mlRewind=0;sc.scrollTop=0;}w.__mlSteps=(w.__mlSteps||0)+1;"
             + "rows=TR();"
             + "var occ={};for(var i=0;i<rows.length;i++){var ri=rows[i].getAttribute('aria-rowindex'),dg=0;var L=(rows[i].innerText||'').split('\\n').map(function(x){return x.trim()}).filter(function(x){if(!x||x==='E'||/^\\d+:\\d\\d$/.test(x))return false;if(/^\\d+$/.test(x)){if(ri&&dg++>0)return true;return false;}return true;});"
             + "if(!L.length)continue;var t=L[0],u=L[1]||'';var D=(rows[i].innerText||'').split('\\n').map(function(x){return x.trim()}).filter(function(x){return /^\\d+:\\d\\d$/.test(x)})[0]||'';var key=ri?'r'+ri:t+'|'+u+'|'+D;if(!ri){occ[key]=(occ[key]||0)+1;key+='#'+occ[key];}"
-            + "if(!w.__mlMap[key]){var img=rows[i].querySelector('img'),lk=rows[i].querySelector('a[href^=\"/track/\"]');w.__mlMap[key]=1;w.__mlOrder.push({h:lk?lk.getAttribute('href').split('?')[0]:'',k:w.__mlOrder.length,r:ri?+ri:0,t:t,s:u,i:img?img.src:''});}}"
-            + "var before=sc.scrollTop;sc.scrollTop=before+Math.max(200,Math.floor(sc.clientHeight*0.8));"
-            + "var moved=sc.scrollTop>before;var bottom=sc.scrollTop+sc.clientHeight>=sc.scrollHeight-4;"
-            + "var tot=0;var hs=document.querySelectorAll('main span,main div,main p');for(var j=0;j<hs.length&&!tot;j++){var e=hs[j],tx=(e.textContent||'').trim();if(tx.length>60||e.closest('[data-testid=tracklist-row]'))continue;"
-            + "var m=/^(\\d[\\d\\s.,]*)\\s*(titres?|songs?|morceaux)\\b/i.exec(tx);if(m)tot=parseInt(m[1].replace(/\\D/g,''),10)||0;}"
-            + "if(!tot){var g=document.querySelector('[role=grid][aria-rowcount]');if(g)tot=Math.max(0,(parseInt(g.getAttribute('aria-rowcount'),10)||0)-1);}var anyH=w.__mlOrder.some(function(o){return o.h});w.__mlOrder.forEach(function(o){o.u=anyH&&!o.h?1:0});return JSON.stringify({n:w.__mlOrder.length,total:tot,bottom:bottom,moved:moved,items:w.__mlOrder,rowsOn:rows.length,sc:(sc.tagName||'')+'.'+String(sc.className||'').slice(0,40),st:Math.round(sc.scrollTop),sh:sc.scrollHeight,ch:sc.clientHeight});})()";
+            + "var sig=t+'|'+u;if(ri&&w.__mlMap[key]&&w.__mlMap[key]!==1&&w.__mlMap[key]!==sig&&(w.__mlResets||0)<3){w.__mlResets=(w.__mlResets||0)+1;w.__mlOrder=[];w.__mlMap={};w.__mlRewind=1;break;}"
+            + "if(!w.__mlMap[key]){var img=rows[i].querySelector('img'),lk=rows[i].querySelector('a[href^=\"/track/\"]');w.__mlMap[key]=ri?sig:1;w.__mlOrder.push({h:lk?lk.getAttribute('href').split('?')[0]:'',k:w.__mlOrder.length,r:ri?+ri:0,t:t,s:u,i:img?img.src:''});}}"
+            + "var alt=document.scrollingElement||document.documentElement;function AB(e){return e.scrollTop+e.clientHeight>=e.scrollHeight-4}"
+            + "var before=sc.scrollTop;if(w.__mlRewind){w.__mlRewind=0;sc.scrollTop=0;if(alt!==sc)alt.scrollTop=0;}else sc.scrollTop=before+Math.max(120,Math.floor(sc.clientHeight*(w.__mlStepF||0.8)));"
+            + "var moved=sc.scrollTop!==before;if(!moved&&alt!==sc&&!AB(alt)){alt.scrollTop+=Math.max(120,Math.floor(alt.clientHeight*(w.__mlStepF||0.8)));moved=true;}"
+            + "var bottom=AB(sc)&&(sc===alt||AB(alt));"
+            // the announced count is read only inside the playlist header (the first h1's block, before any track row), never from the sidebar or a row
+            + "var tot=0,h1=document.querySelector('main h1'),hr=h1;while(hr&&hr.parentElement&&hr.parentElement!==document.body&&!hr.parentElement.querySelector('[data-testid=tracklist-row],[role=row]')&&hr.parentElement.tagName!=='MAIN')hr=hr.parentElement;"
+            + "if(hr){var hs=[].slice.call(hr.querySelectorAll('span,div,p,h2'));hs.push(hr);for(var j=0;j<hs.length&&!tot;j++){var e=hs[j],tx=(e.textContent||'').replace(/\\s+/g,' ').trim();if(tx.length>120||!IN(e))continue;"
+            + "var m=/(?:^|[^\\d])(\\d[\\d\\s.,\\u202f\\u00a0]*)\\s*(titres?|songs?|morceaux|canciones|canci\\u00f3n|titel|lieder|tracks?|brani|nummers?)\\b/i.exec(tx);if(m)tot=parseInt(m[1].replace(/\\D/g,''),10)||0;}}"
+            + "if(!tot){var g=document.querySelector('[role=grid][aria-rowcount]');if(g)tot=Math.max(0,(parseInt(g.getAttribute('aria-rowcount'),10)||0)-1);}var anyH=w.__mlOrder.some(function(o){return o.h});w.__mlOrder.forEach(function(o){o.u=anyH&&!o.h?1:0});var allR=w.__mlOrder.length>0&&w.__mlOrder.every(function(o){return o.r>0});if(allR)w.__mlOrder.sort(function(a,b){return a.r-b.r});var rs=w.__mlOrder.map(function(o){return o.r}).filter(function(x){return x>0}),miss=[];if(rs.length&&rs.length===w.__mlOrder.length){var lo=Math.min.apply(null,rs),hi=Math.max.apply(null,rs),hs2={};rs.forEach(function(x){hs2[x]=1});for(var q=Math.min(2,lo);q<=hi&&miss.length<60;q++)if(!hs2[q])miss.push(q);}var lz=!!document.querySelector('main [data-testid*=sentinel],main [data-testid*=load-more],main [data-testid*=loading]');return JSON.stringify({n:w.__mlOrder.length,total:tot,bottom:bottom,moved:moved,items:w.__mlOrder,rowsOn:rows.length,miss:miss,rlo:rs.length?Math.min.apply(null,rs):0,rhi:rs.length?Math.max.apply(null,rs):0,steps:w.__mlSteps,resets:w.__mlResets||0,lz:lz,kind:w.__mlKind||'',sc:(sc.tagName||'')+'.'+String(sc.className||'').slice(0,40),st:Math.round(sc.scrollTop),sh:sc.scrollHeight,ch:sc.clientHeight});})()";
 
     private static final String ROW_PLAY_JS = "(function(h){var a=document.querySelector('main a[href^=\"'+h+'\"]');if(!a)return 'norow';"
             + "var r=a.closest('[data-testid=tracklist-row]')||a.closest('[role=row]');if(!r)return 'norow';"
@@ -4228,9 +4233,31 @@ public final class MelodixNativeUi {
     private String detailGap = "", detailGapHref = "";
     static String gapNote(int n, int total) { return total > 0 && n < total ? "Liste incompl\u00e8te : " + n + " titres lus sur " + total + " annonc\u00e9s par Spotify" : ""; }
 
+    private int detailPass; // repair passes already run for the list being read
+
+    /** Rows read but not complete: an aria-rowindex gap, or fewer titles than announced. At most 3 repair passes. */
+    static boolean needsRepair(JSONObject c, int pass) {
+        JSONArray miss = c.optJSONArray("miss");
+        return pass < 3 && ((miss != null && miss.length() > 0) || (c.optInt("total", 0) > 0 && c.optInt("n", 0) < c.optInt("total", 0)));
+    }
+    /** Each repair pass rewinds to the top and scrolls in smaller steps, so a window skipped by a fast scroll is rendered. */
+    static double repairStep(int pass) { return pass <= 0 ? 0.8 : pass == 1 ? 0.5 : pass == 2 ? 0.3 : 0.15; }
+    /** One compact line for the Diagnostic record (copyable): announced total, rows read, row index range and gaps, steps, scroll, lazy marker, row kind. */
+    static String trackReadReport(JSONObject c, int pass) {
+        StringBuilder b = new StringBuilder();
+        b.append("annoncés ").append(c.optInt("total", 0)).append(" · lus ").append(c.optInt("n", 0));
+        JSONArray miss = c.optJSONArray("miss");
+        b.append(" · rowindex ").append(c.optInt("rlo", 0)).append("-").append(c.optInt("rhi", 0)).append(" manquants ");
+        if (miss == null || miss.length() == 0) b.append("aucun"); else { for (int i = 0; i < miss.length(); i++) b.append(i > 0 ? "," : "").append(miss.optInt(i)); }
+        b.append(" · pas ").append(c.optInt("steps", 0)).append(" · passes de réparation ").append(pass).append(" · tris détectés ").append(c.optInt("resets", 0));
+        b.append(" · défilement ").append(c.optInt("st")).append("/").append(c.optInt("sh")).append(" (affiché ").append(c.optInt("ch")).append(")");
+        b.append(" · chargement paresseux ").append(c.optBoolean("lz") ? "oui" : "non").append(" · lignes ").append(c.optString("kind", "?")).append(" · conteneur ").append(c.optString("sc"));
+        return b.toString();
+    }
+
     private void collectTracks(final int tok, final String href, final int tries, final int lastN, final int still, final int idle) {
         if (dead()) return; // activity gone: no more work
-        if (tries == 0) { detailGap = ""; detailGapHref = href; }
+        if (tries == 0) { detailGap = ""; detailGapHref = href; detailPass = 0; }
         if (tok != libToken || !detailOpen) return;
         js(TRACK_SCROLL_JS, new ValueCallback<String>() { @Override public void onReceiveValue(String v) {
             if (tok != libToken || !detailOpen) return;
@@ -4250,14 +4277,22 @@ public final class MelodixNativeUi {
             boolean complete = total <= 0 || n >= total;
             boolean atEnd = c.optBoolean("bottom") && nextStill >= 3 && nextIdle >= (total > 0 ? 6 : 60) && complete; // the bottom, no new title while it loaded (~24 s when no count is announced), and every announced title read
             boolean stuck = (nextStill >= 15 && total > 0 && complete && nextIdle >= 6) || nextIdle >= 120; // the list does not move once the announced count is read, or no new title for ~48 s
+            boolean settledShort = c.optBoolean("bottom") && nextStill >= 3 && nextIdle >= 10 && !complete; // at the bottom with titles missing: no need to wait ~48 s
+            if (settledShort && detailPass >= 3) stuck = true;
+            if ((atEnd || stuck || settledShort) && needsRepair(c, detailPass)) {
+                detailPass++;
+                js("window.__mlRewind=1;window.__mlStepF=" + repairStep(detailPass), null);
+                diag(diagScreenOf(href), "en cours", n, "page Spotify " + href.split("\\?")[0] + " (WebView)", "", "réparation " + detailPass + "/3 : " + trackReadReport(c, detailPass - 1), "");
+                main.postDelayed(new Runnable() { @Override public void run() { collectTracks(tok, href, tries + 1, n, 0, 0); } }, 400);
+                return;
+            }
             if (atEnd || stuck) {
                 String gap = gapNote(n, total);
                 if (!gap.equals(detailGap)) { detailGap = gap; detailGapHref = href; if (items != null && n > 0) renderDetail(base, items); }
                 diag(diagScreenOf(href), "ok", n, "page Spotify " + href.split("\\?")[0] + " (WebView)", "",
                         (atEnd ? "liste lue jusqu’au bout : " + n + " titres (toute la liste parcourue)" + (total > 0 ? ", total annoncé par Spotify : " + total : ", aucun total annoncé")
                               : "lecture arrêtée (" + n + " titres lus" + (total > 0 ? " sur " + total + " annoncés" : "") + ") : la page ne charge plus de nouveaux titres")
-                        + " · diag: lignes à l’écran " + c.optInt("rowsOn") + ", conteneur " + c.optString("sc")
-                        + ", défilement " + c.optInt("st") + "/" + c.optInt("sh") + " (affiché " + c.optInt("ch") + ")", "");
+                        + " · " + trackReadReport(c, detailPass) + " · lignes à l’écran " + c.optInt("rowsOn"), "");
                 return;
             }
             diag(diagScreenOf(href), "en cours", n, "page Spotify " + href.split("\\?")[0] + " (WebView)", "", "lecture par défilement : " + n + " titres lus, défilement en cours", "");
