@@ -49,6 +49,10 @@ public final class FilterTest {
         check(MelodixNativeUi.needsRepair(rd, 2) && !MelodixNativeUi.needsRepair(rd, 3) && !MelodixNativeUi.needsRepair(new JSONObject("{\"total\":26,\"n\":26,\"miss\":[]}"), 0)
                 && rep.contains("annoncés 26 · lus 24") && rep.contains("manquants 7,12") && rep.contains("pas 18") && rep.contains("paresseux non") && rep.contains("lignes row+rowindex")
                 && MelodixNativeUi.repairStep(3) < MelodixNativeUi.repairStep(1), "playlist read report and repair decision");
+        check(MelodixNativeUi.readStep(true, 5, 12, 26, 51, false, 0) == 1 && MelodixNativeUi.readStep(true, 5, 12, 26, 51, false, 9) == 1 && MelodixNativeUi.readStep(true, 5, 100, 26, 51, false, 9) == 1
+            && MelodixNativeUi.readStep(true, 40, 139, 26, 51, false, 9) != 3 && MelodixNativeUi.readStep(false, 0, 140, 26, 51, false, 9) == 3
+            && MelodixNativeUi.readStep(true, 3, 6, 51, 51, false, 0) == 2 && MelodixNativeUi.readStep(true, 3, 60, 30, 0, false, 0) == 2 && MelodixNativeUi.readStep(true, 3, 6, 51, 51, true, 3) == 2 && MelodixNativeUi.readStep(false, 0, 3, 26, 51, false, 0) == 0,
+            "an incomplete read keeps repairing/nudging until 140 idle steps since the last new title, then is abandoned (3); a complete one ends (2)");
         check(MelodixNativeUi.gapNote(6, 40).contains("6 titres lus sur 40") && MelodixNativeUi.gapNote(40, 40).isEmpty() && MelodixNativeUi.gapNote(5, 0).isEmpty(), "a partial list is announced, a complete or count-less one is not");
 
         JSONObject shelf = new JSONObject().put("t", "Shelf").put("items", new JSONArray()

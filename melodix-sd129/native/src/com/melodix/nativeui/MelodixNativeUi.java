@@ -4483,8 +4483,8 @@ public final class MelodixNativeUi {
             + "if(!sc)sc=document.scrollingElement||document.documentElement;"
             + "if(w.__mlPath!==location.pathname||!w.__mlStarted){w.__mlPath=location.pathname;w.__mlStarted=1;w.__mlOrder=[];w.__mlMap={};w.__mlSteps=0;w.__mlResets=0;w.__mlStepF=0.8;w.__mlRewind=0;sc.scrollTop=0;}w.__mlSteps=(w.__mlSteps||0)+1;"
             + "rows=TR();"
-            + "var occ={};for(var i=0;i<rows.length;i++){var ri=rows[i].getAttribute('aria-rowindex'),dg=0;var L=(rows[i].innerText||'').split('\\n').map(function(x){return x.trim()}).filter(function(x){if(!x||x==='E'||/^\\d+:\\d\\d$/.test(x))return false;if(/^\\d+$/.test(x)){if(ri&&dg++>0)return true;return false;}return true;});"
-            + "if(!L.length)continue;var t=L[0],u=L[1]||'';var D=(rows[i].innerText||'').split('\\n').map(function(x){return x.trim()}).filter(function(x){return /^\\d+:\\d\\d$/.test(x)})[0]||'';var key=ri?'r'+ri:t+'|'+u+'|'+D;if(!ri){occ[key]=(occ[key]||0)+1;key+='#'+occ[key];}"
+            + "var alt0=document.scrollingElement||document.documentElement;for(var i=0;i<rows.length;i++){var ri=rows[i].getAttribute('aria-rowindex'),dg=0;var L=(rows[i].innerText||'').split('\\n').map(function(x){return x.trim()}).filter(function(x){if(!x||x==='E'||/^\\d+:\\d\\d$/.test(x))return false;if(/^\\d+$/.test(x)){if(ri&&dg++>0)return true;return false;}return true;});"
+            + "if(!L.length)continue;var t=L[0],u=L[1]||'';var D=(rows[i].innerText||'').split('\\n').map(function(x){return x.trim()}).filter(function(x){return /^\\d+:\\d\\d$/.test(x)})[0]||'';var key=ri?'r'+ri:t+'|'+u+'|'+D;if(!ri){var rh=Math.max(20,rows[i].offsetHeight||56),py=rows[i].getBoundingClientRect().top+sc.scrollTop-(sc===alt0?0:sc.getBoundingClientRect().top);key+='@'+Math.round(py/rh);}"
             + "var sig=t+'|'+u;if(ri&&w.__mlMap[key]&&w.__mlMap[key]!==1&&w.__mlMap[key]!==sig&&(w.__mlResets||0)<3){w.__mlResets=(w.__mlResets||0)+1;w.__mlOrder=[];w.__mlMap={};w.__mlRewind=1;break;}"
             + "if(!w.__mlMap[key]){var img=rows[i].querySelector('img'),lk=rows[i].querySelector('a[href^=\"/track/\"]');w.__mlMap[key]=ri?sig:1;w.__mlOrder.push({h:lk?lk.getAttribute('href').split('?')[0]:'',k:w.__mlOrder.length,r:ri?+ri:0,t:t,s:u,i:img?img.src:''});}}"
             + "var alt=document.scrollingElement||document.documentElement;function AB(e){return e.scrollTop+e.clientHeight>=e.scrollHeight-4}"
@@ -4517,7 +4517,19 @@ public final class MelodixNativeUi {
         return pass < 3 && ((miss != null && miss.length() > 0) || (c.optInt("total", 0) > 0 && c.optInt("n", 0) < c.optInt("total", 0)));
     }
     /** Each repair pass rewinds to the top and scrolls in smaller steps, so a window skipped by a fast scroll is rendered. */
-    static double repairStep(int pass) { return pass <= 0 ? 0.8 : pass == 1 ? 0.5 : pass == 2 ? 0.3 : 0.15; }
+    static double repairStep(int pass) { return pass <= 0 ? 0.8 : pass == 1 ? 0.5 : pass == 2 ? 0.3 : pass == 3 ? 0.15 : 0.5; }
+    static final int GIVE_UP_IDLE = 140; // steps (~400 ms) without a new title before an incomplete read is abandoned: ~56 s
+    /** What a read does after a step: 0 keep going, 1 repair (rewind and scroll again: also a nudge for a slow lazy chunk), 2 over and complete, 3 over and abandoned.
+     *  With an announced total not reached, the read keeps trying until GIVE_UP_IDLE steps passed since the LAST new title. */
+    static int readStep(boolean bottom, int still, int idle, int n, int total, boolean miss, int pass) {
+        boolean inc = total > 0 && n < total;
+        if (inc && idle >= GIVE_UP_IDLE) return 3;
+        boolean atEnd = bottom && still >= 3 && idle >= (total > 0 ? 6 : 60) && !inc;
+        boolean stuck = (still >= 15 && total > 0 && !inc && idle >= 6) || (!inc && idle >= 120);
+        boolean settledShort = bottom && still >= 3 && idle >= 10 && inc;
+        if ((atEnd || stuck || settledShort) && ((miss && pass < 3) || inc)) return 1;
+        return atEnd ? 2 : stuck ? 3 : 0;
+    }
     /** One compact line for the Diagnostic record (copyable): announced total, rows read, row index range and gaps, steps, scroll, lazy marker, row kind. */
     static String trackReadReport(JSONObject c, int pass) {
         StringBuilder b = new StringBuilder();
@@ -4560,21 +4572,20 @@ public final class MelodixNativeUi {
             int total = c.optInt("total", 0); // the count the playlist header announces, 0 when not shown
             // The announced total is the page's own number: kept with the saved copy (so a reopened page has it at once) and shown in the header; a changed total replaces the old one
             if (total > 0 && base.optInt("total", 0) != total) { try { base.put("total", total); } catch (Exception e) { android.util.Log.w("MelodixNativeUi", "total not kept: " + e.getClass().getSimpleName()); } updateDetailMeta(base); }
-            boolean complete = total <= 0 || n >= total;
-            boolean atEnd = c.optBoolean("bottom") && nextStill >= 3 && nextIdle >= (total > 0 ? 6 : 60) && complete; // the bottom, no new title while it loaded (~24 s when no count is announced), and every announced title read
-            boolean stuck = (nextStill >= 15 && total > 0 && complete && nextIdle >= 6) || nextIdle >= 120; // the list does not move once the announced count is read, or no new title for ~48 s
-            boolean settledShort = c.optBoolean("bottom") && nextStill >= 3 && nextIdle >= 10 && !complete; // at the bottom with titles missing: no need to wait ~48 s
-            if (settledShort && detailPass >= 3) stuck = true;
-            if ((atEnd || stuck || settledShort) && needsRepair(c, detailPass)) {
+            JSONArray ms = c.optJSONArray("miss");
+            int act = readStep(c.optBoolean("bottom"), nextStill, nextIdle, n, total, ms != null && ms.length() > 0, detailPass);
+            final boolean atEnd = act == 2, stuck = act == 3;
+            if (act == 1) {
                 detailPass++;
                 js("window.__mlRewind=1;window.__mlStepF=" + repairStep(detailPass), null);
-                diag(diagScreenOf(href), "en cours", n, "page Spotify " + href.split("\\?")[0] + " (WebView)", "", "réparation " + detailPass + "/3 : " + trackReadReport(c, detailPass - 1), "");
-                main.postDelayed(new Runnable() { @Override public void run() { collectTracks(tok, href, tries + 1, n, 0, 0); } }, 400);
+                diag(diagScreenOf(href), "en cours", n, "page Spotify " + href.split("\\?")[0] + " (WebView)", "", "réparation " + detailPass + " : " + trackReadReport(c, detailPass - 1), "");
+                main.postDelayed(new Runnable() { @Override public void run() { collectTracks(tok, href, tries + 1, n, 0, nextIdle); } }, 400); // idle goes on: the give-up counts since the last NEW title
                 return;
             }
             if (atEnd || stuck) { // the read is over: what the header says becomes final
                 try { base.put("complete", atEnd); if (total > 0) base.put("total", total); } catch (Exception e) { android.util.Log.w("MelodixNativeUi", "read state not kept: " + e.getClass().getSimpleName()); }
                 detailReading = false;
+                lease.release("detail"); // the read is over (complete or abandoned): the hidden page is free again
                 updateDetailMeta(base);
                 saveDetails();
             }
