@@ -64,7 +64,7 @@ public final class MelodixNativeUi {
             SUBDUED = 0xffb3b3b3, NAV_INACTIVE = 0xffa7a7a7,
             CHIP = MINI, SKELETON = 0xff242424, ROW_PRESS = 0xff282828, AVATAR_NONE = 0xff303030, BANNER = 0xcc8a1c1c;
     // Shared list dimensions (dp / sp), Spotify Android proportions.
-    static final int SIDE_PAD = 16, GUTTER = 12, CHIP_H = 32, CHIP_R = 16, CHIP_SP = 14, SECTION_SP = 22,
+    static final int SIDE_PAD = 16, GUTTER = 12, CHIP_H = 32, CHIP_TAP = 48, CHIP_R = 16, CHIP_SP = 14, SECTION_SP = 22,
             ROW_COVER = 56, ROW_NUM_COVER = 48, ROW_VPAD = 4, COVER_R = 4, SHEET_ROW = 56, SHEET_R = 16;
     /** Cover side in dp of a list row: a numbered track row is smaller than a browse row. */
     static int rowCoverDp(boolean numbered) { return numbered ? ROW_NUM_COVER : ROW_COVER; }
@@ -73,7 +73,7 @@ public final class MelodixNativeUi {
     /** Active chip: white with black text; inactive: surface with white text. */
     private void styleChip(TextView c, boolean on) {
         setOn(c, on);
-        c.setBackground(round(on ? GREEN : CHIP, CHIP_R)); // the selected chip is the accent green with black text, as on Spotify Android
+        c.setBackground(pill(on ? GREEN : CHIP, CHIP_R)); // the selected chip is the accent green with black text, as on Spotify Android
         c.setTextColor(on ? 0xff000000 : TEXT);
     }
     private static final String TAB_HOME = "home", TAB_SEARCH = "search", TAB_LIBRARY = "library";
@@ -823,6 +823,12 @@ public final class MelodixNativeUi {
                 return false; // the click still happens
             }
         });
+    }
+
+    /** A chip's pill: drawn CHIP_H tall, centred in a CHIP_TAP (48 dp) view, so the touch target is 48 dp and the look is unchanged. */
+    private android.graphics.drawable.Drawable pill(int color, float radiusDp) {
+        int v = dp((CHIP_TAP - CHIP_H) / 2);
+        return new android.graphics.drawable.InsetDrawable(round(color, radiusDp), 0, v, 0, v);
     }
 
     private GradientDrawable round(int color, float radiusDp) {
@@ -2390,11 +2396,11 @@ public final class MelodixNativeUi {
         p.addView(field, fl);
         searchStatus = text("Recherchez un titre, un artiste, un album ou une playlist.", 14, SUBDUED, false);
         searchStatus.setSingleLine(false);
-        searchStatus.setPadding(0, dp(16), 0, dp(8));
+        searchStatus.setPadding(0, dp(16), 0, 0);
         p.addView(searchStatus);
         // Spotify's own result filters: the tag is the link prefix filtered natively, the hint the segment of Spotify's type page.
         searchChips = new LinearLayout(activity);
-        searchChips.setPadding(0, 0, 0, dp(8));
+        searchChips.setPadding(0, 0, 0, 0); // the chips are 48 dp tall now (pill 32 centred): 8 dp less below
         String[][] chips = { { "Tout", "", "" }, { "Titres", "/track/", "tracks" }, { "Artistes", "/artist/", "artists" },
                 { "Albums", "/album/", "albums" }, { "Playlists", "/playlist/", "playlists" } };
         for (final String[] c : chips) {
@@ -2405,7 +2411,7 @@ public final class MelodixNativeUi {
             chip.setPadding(dp(16), 0, dp(16), 0);
             chip.setClickable(true);
             chip.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { searchFilter(c[1], c[2]); } });
-            LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(-2, dp(CHIP_H));
+            LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(-2, dp(CHIP_TAP));
             cl.rightMargin = dp(8);
             searchChips.addView(chip, cl);
         }
@@ -3067,7 +3073,7 @@ public final class MelodixNativeUi {
                 settingsPrefs().edit().putString("lib_filter", libFilter).apply();
                 renderLibrary();
             } });
-            LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(-2, dp(CHIP_H));
+            LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(-2, dp(CHIP_TAP));
             cl.rightMargin = dp(8);
             libraryChips.addView(chip, cl);
         }
@@ -3093,7 +3099,7 @@ public final class MelodixNativeUi {
         sortChip = text("Tri : Récent", CHIP_SP, TEXT, false);
         sortChip.setGravity(Gravity.CENTER);
         sortChip.setPadding(dp(14), 0, dp(14), 0);
-        sortChip.setBackground(round(CHIP, CHIP_R));
+        sortChip.setBackground(pill(CHIP, CHIP_R));
         sortChip.setContentDescription("Trier la bibliothèque");
         sortChip.setClickable(true);
         sortChip.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
@@ -3105,18 +3111,18 @@ public final class MelodixNativeUi {
                 renderLibrary();
             } });
         } });
-        LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(-2, dp(CHIP_H));
+        LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(-2, dp(CHIP_TAP));
         sl.leftMargin = dp(8);
         libraryTools.addView(sortChip, sl);
         newPlaylistChip = text("+ Playlist", CHIP_SP, TEXT, false);
         newPlaylistChip.setGravity(Gravity.CENTER);
         newPlaylistChip.setPadding(dp(14), 0, dp(14), 0);
-        newPlaylistChip.setBackground(round(CHIP, 16));
+        newPlaylistChip.setBackground(pill(CHIP, 16));
         newPlaylistChip.setContentDescription("Créer une playlist");
         newPlaylistChip.setVisibility(View.GONE); // shown only once the engine reports it can create playlists
         newPlaylistChip.setClickable(true);
         newPlaylistChip.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { createPlaylistDialog(); } });
-        LinearLayout.LayoutParams nl = new LinearLayout.LayoutParams(-2, dp(CHIP_H));
+        LinearLayout.LayoutParams nl = new LinearLayout.LayoutParams(-2, dp(CHIP_TAP));
         nl.leftMargin = dp(8);
         libraryTools.addView(newPlaylistChip, nl);
         p.addView(libraryTools);
@@ -4943,7 +4949,7 @@ public final class MelodixNativeUi {
                             TextView ch = text(names[ai], 13, TEXT, false);
                             ch.setGravity(Gravity.CENTER);
                             ch.setPadding(dp(14), 0, dp(14), 0);
-                            ch.setBackground(round(CHIP, 16));
+                            ch.setBackground(pill(CHIP, 16));
                             ch.setContentDescription(names[ai]);
                             ch.setClickable(true);
                             final String pageName = name;
@@ -4957,7 +4963,7 @@ public final class MelodixNativeUi {
                                 }
                             } });
                             pressFx(ch);
-                            LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(-2, dp(CHIP_H));
+                            LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(-2, dp(CHIP_TAP));
                             cl.rightMargin = dp(8);
                             acts.addView(ch, cl);
                         }
@@ -5700,7 +5706,7 @@ public final class MelodixNativeUi {
                 homeFilter = c[1];
                 renderHome(parse(lastHome.isEmpty() ? uiCache().getString("home", null) : lastHome));
             } });
-            LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(-2, dp(CHIP_H));
+            LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(-2, dp(CHIP_TAP));
             cl.rightMargin = dp(8);
             row.addView(chip, cl);
         }
