@@ -2788,6 +2788,7 @@ public final class MelodixNativeUi {
 
     /** numbered: the tracks of an album or playlist; a track without a cover shows its number, as in Spotify's album pages. */
     private static final int ROWS_FIRST = 80, ROWS_CHUNK = 120; // 2000 rows built in one frame (~16000 views) froze the UI: the rest is added in later messages
+    private boolean noChunk;
     private final java.util.IdentityHashMap<View, Integer> rowsGen = new java.util.IdentityHashMap<View, Integer>();
 
     private void renderRows(final LinearLayout box, final JSONArray a, final boolean showKind, final boolean numbered) {
@@ -2801,8 +2802,9 @@ public final class MelodixNativeUi {
         final Integer prev = rowsGen.get(box);
         final int gen = prev == null ? 1 : prev + 1;
         rowsGen.put(box, gen);
-        addRows(box, a, 0, Math.min(a.length(), ROWS_FIRST), showKind, numbered, doStagger, heartUris, hearts, disc);
-        if (a.length() > ROWS_FIRST) scheduleRows(box, a, ROWS_FIRST, gen, showKind, numbered, heartUris, hearts, disc);
+        final int first80 = noChunk ? a.length() : ROWS_FIRST; // noChunk: a caller that customises every row right after this returns
+        addRows(box, a, 0, Math.min(a.length(), first80), showKind, numbered, doStagger, heartUris, hearts, disc);
+        if (a.length() > first80) scheduleRows(box, a, ROWS_FIRST, gen, showKind, numbered, heartUris, hearts, disc);
         else if (!hearts.isEmpty()) queryHearts(heartUris, hearts);
     }
 
@@ -4514,7 +4516,8 @@ public final class MelodixNativeUi {
             LinearLayout list = new LinearLayout(activity);
             list.setOrientation(LinearLayout.VERTICAL);
             box.addView(list, new LinearLayout.LayoutParams(-1, -2));
-            renderRows(list, items, false, true); describeRows(list);
+            try { noChunk = true; renderRows(list, items, false, true); } finally { noChunk = false; } // the loop below styles each row: all of them must exist now
+            describeRows(list);
             for (int k = 0; k < list.getChildCount() && k < items.length(); k++) {
                 final JSONObject r = items.optJSONObject(k);
                 LinearLayout row = (LinearLayout) list.getChildAt(k);

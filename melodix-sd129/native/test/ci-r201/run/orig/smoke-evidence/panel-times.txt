@@ -1,0 +1,8 @@
+home-skeleton none
+home-cache none
+home-live none
+tab-search none
+tab-home none
+settings none
+home-cache-restart none
+home-live-restart none

@@ -1,0 +1,22 @@
+sha256sum: a.apk: No such file or directory
+sha256sum: b.apk: No such file or directory
+sha256sum: c.apk: No such file or directory
+OK: side by side: package:com.melodix.music package:com.melodix.music.preview 
+OK: update in place: versionCode 1 -> 2
+NOT VERIFIED: app data kept across the update (marker not readable, run-as: )
+grep: melodix-sd129/native/src/com/melodix/nativeui/MelodixNativeUi.java: No such file or directory
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+    import struct,sys; d=open(sys.argv[1],'rb').read(24); print(*struct.unpack('>II', d[16:24]))
+                                                                 ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+struct.error: unpack requires a buffer of 8 bytes
+scripts/preview_side_by_side_smoke.sh: line 980: [: : integer expression expected
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+    import struct,sys; d=open(sys.argv[1],'rb').read(24); print(*struct.unpack('>II', d[16:24]))
+                                                                 ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+struct.error: unpack requires a buffer of 8 bytes
+scripts/preview_side_by_side_smoke.sh: line 986: [: : integer expression expected
+OK: normal app process started
+OK: no crash or ANR of com.melodix.music.preview
+FAIL: Preview process ended without a requested stop: no com.melodix.music.preview process started in the log

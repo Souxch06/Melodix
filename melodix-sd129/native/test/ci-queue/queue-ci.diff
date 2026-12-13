@@ -1,0 +1,15 @@
+--- a/melodix-sd129/native/src/com/melodix/nativeui/MelodixNativeUi.java
++++ b/melodix-sd129/native/src/com/melodix/nativeui/MelodixNativeUi.java
+@@ -2933,6 +2933,12 @@
+         } });
+         navigate(href);
+         main.postDelayed(new Runnable() { @Override public void run() { pollDetail(tok, href, 0); } }, 300);
++        // The 15 s note does not depend on the JS poll chain (which can be slow while the page loads): a timer sets it on its own.
++        main.postDelayed(new Runnable() { @Override public void run() {
++            if (tok != libToken || !detailOpen || waitNoteShown || detailCache.containsKey(href)) return;
++            waitNoteShown = true;
++            detailNote(href, "Contenu non lu depuis Spotify pour l\u2019instant : lecture en cours." + (signedOut() ? " Connectez-vous pour voir les titres." : ""), false);
++        } }, 15000);
+     }
+ 
+     /** Polls of a detail page: 250 ms each, so 720 is about 3 minutes of waiting for Spotify's own answer. */

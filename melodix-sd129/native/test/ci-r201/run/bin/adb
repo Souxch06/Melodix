@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+case "$*" in
+  *uiautomator*) echo "ERROR: fake dump failure (device offline)" >&2; exit 1 ;;
+  *"pm list packages"*) printf 'package:com.melodix.music\npackage:com.melodix.music.preview\n'; exit 0 ;;
+  *pidof*) echo 1234; exit 0 ;;
+  *"dumpsys package"*) f="$(dirname "$0")/vc-state"; if [ -e "$f" ]; then echo "versionCode=2"; else touch "$f"; echo "versionCode=1"; fi; exit 0 ;;
+  *"dumpsys activity"*) echo "com.melodix.music.preview/com.melodix.music.MainActivity"; exit 0 ;;
+  *) exit 0 ;;
+esac

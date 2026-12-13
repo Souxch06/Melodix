@@ -1,0 +1,399 @@
+OK: side by side: package:com.melodix.music package:com.melodix.music.preview 
+OK: update in place: versionCode 1 -> 2
+NOT VERIFIED: app data kept across the update (marker not readable, run-as: )
+webview origin: unknown
+glass settings: btnSettings not found in the UI dump
+classic link (page px): 
+glass home: 
+glass home stack: 
+glass search direct:  watch: 
+ime before dock taps: 
+glass search: dock button not found ()
+glass library: dock button not found ()
+glass home: dock button not found ()
+glass playlist: 
+glass parametres: gear not found in the UI dump
+native home texts: 
+foreground: 
+foreground: 
+foreground: 
+native: 'Rechercher' not found
+FAIL: search page shows neither the hint nor the history
+foreground: 
+search: native field not found
+search: native field not found
+native search results texts (Daft Punk): 0
+native search status: 
+native search log: 
+search: native field not found
+native search queen texts (Queen): 0
+native search queen first texts: 
+native search queen log: 
+foreground: 
+foreground: 
+foreground: 
+native: 'Effacer la recherche' not found
+search history: header=0 daft-punk=0 queen=0
+FAIL: search history does not list the two searches just made
+native: text 'daft punk' not found
+native: text 'Daft Punk' not found
+FAIL: no Daft Punk artist row to open
+playlist page: no playlist among the search results
+foreground: 
+foreground: 
+foreground: 
+foreground: 
+native: 'Bibliothèque' not found
+library signed out: connect-message=0 rows=0
+FAIL: signed-out library must show the connect message and no rows
+library signed out: login button=0
+FAIL: signed-out library offers no Se connecter button
+foreground: 
+foreground: 
+foreground: 
+foreground: 
+native: 'Filtre Albums' not found
+FAIL: library filter chip not found
+native library log: 
+foreground: 
+foreground: 
+foreground: 
+foreground: 
+native: 'Accueil' not found
+FAIL: no card to open a context menu on
+detail: no album/playlist/artist card found on the native home
+native detail texts: 
+after detail back: library back row gone=yes library title=0 foreground=
+foreground: 
+foreground: 
+foreground: 
+foreground: 
+native: 'Accueil' not found
+settings: gear content-desc not found on home
+settings root categories missing: [Moteur SpotiDuck] [Accueil] [Bibliothèque] [Apparence] [Lecteur] [Données et stockage] [À propos] [Diagnostic]
+FAIL: Paramètres root misses categories: [Moteur SpotiDuck] [Accueil] [Bibliothèque] [Apparence] [Lecteur] [Données et stockage] [À propos] [Diagnostic]
+settings account card: title=0 state-not-connected=0
+FAIL: Paramètres account card missing or wrong state (the CI emulator has no Spotify account)
+native: text 'Moteur SpotiDuck' not found
+settings: Moteur SpotiDuck row not tapped
+native settings texts: 
+engine management capabilities: NOT SHOWN
+FAIL: Moteur SpotiDuck page shows no management capabilities line
+native settings engine page prefs link: 0
+native settings canvas row: 0 state: 
+canvas persisted after tap: NOT FOUND
+canvas state after tap: 
+foreground: 
+foreground: 
+foreground: 
+native: 'Paramètres' not found
+foreground: 
+foreground: 
+foreground: 
+native: 'Paramètres' not found
+foreground: 
+foreground: 
+foreground: 
+native: 'Paramètres' not found
+native home after restart: accueil tab=0
+FAIL: native home not visible after an app restart
+canvas after restart: switch=none pref=NOT FOUND (before tap: none)
+FAIL: DisableCanvas not kept across an app restart
+after settings back: pane closed=yes native home tab present=0
+native: text 'À propos' not found
+FAIL: Paramètres category À propos not tappable
+native: text 'Données et stockage' not found
+FAIL: Paramètres category Données et stockage not tappable
+native: text 'Sections affichées sur l’accueil' not found
+FAIL: Paramètres category Accueil not tappable
+native: text 'Tri et affichage par défaut' not found
+FAIL: Paramètres category Bibliothèque not tappable
+native: text 'Apparence' not found
+FAIL: Paramètres category Apparence not tappable
+native: text 'Lecteur' not found
+FAIL: Paramètres category Lecteur not tappable
+native: text 'Diagnostic' not found
+FAIL: Paramètres category Diagnostic not tappable
+settings back to root after sub-pages: 0
+foreground: 
+foreground: 
+foreground: 
+native: 'Retour' not found
+legacy web listener removed: 
+foreground: 
+foreground: 
+foreground: 
+native: 'Bibliothèque' not found
+library search+sort controls: 0
+FAIL: library search field or sort control missing
+foreground: 
+foreground: 
+foreground: 
+native: 'Accueil' not found
+home viewed shelf: 0
+FAIL: home lacks the Consultés récemment shelf after opening detail pages
+foreground: 
+foreground: 
+foreground: 
+native: 'Accueil' not found
+FAIL: no card on the home to test management actions
+management C (REAL Spotify API with an account): NOT TESTABLE here, no Spotify account in CI
+player with a REAL track (real title, real duration, real audio): NOT TESTABLE here (no account, no audio). Only the MOCK engine below is exercised.
+foreground: 
+info: activity not resumed after 20 s (diagnostic, the checks below still decide)
+FAIL: player (MOCK engine): the mini-player does not show the title and artist the engine reports: NOT VERIFIED, aucun relevé exploitable après 8 tentatives (erreur ADB ou sortie non XML ; activité au premier plan : non)
+FAIL: player (MOCK engine): the native mini-player does not follow the engine's track while the WebView is hidden: NOT VERIFIED, aucun relevé exploitable après 8 tentatives (erreur ADB ou sortie non XML ; activité au premier plan : non)
+FAIL: player (MOCK engine): no Pause button on the mini-player while the engine reports playing: NOT VERIFIED, aucun relevé exploitable après 8 tentatives (erreur ADB ou sortie non XML ; activité au premier plan : non)
+FAIL: player (MOCK engine): the long title check: NOT VERIFIED, aucun relevé exploitable après 8 tentatives (erreur ADB ou sortie non XML ; activité au premier plan : non)
+FAIL: player (MOCK engine): tapping the mini-player did not open the full player
+player (MOCK engine) interactions: FAILED. Real audio and real engine state: NOT TESTABLE here.
+titres likés: shown signed out=0 (must be 0); shown for a connected account: NOT TESTABLE here
+foreground: 
+foreground: 
+foreground: 
+native: 'Bibliothèque' not found
+FAIL: library (MOCK rows): row Zeta Mix not shown (native reading of the page rows)
+FAIL: library (MOCK rows): row Alpha Hits not shown (native reading of the page rows)
+FAIL: library (MOCK rows): row Beta Album not shown (native reading of the page rows)
+FAIL: library (MOCK rows): row Gamma Band not shown (native reading of the page rows)
+FAIL: library (MOCK rows): row Eta Tile not shown (native reading of the page rows)
+FAIL: library (MOCK rows): item without picture shows no initial tile
+Traceback (most recent call last):
+  File "<stdin>", line 4, in <module>
+  File "/usr/local/lib/python3.13/site-packages/PIL/Image.py", line 3730, in open
+    raise UnidentifiedImageError(msg)
+PIL.UnidentifiedImageError: cannot identify image file 'smoke-evidence/native-library-mock.png'
+FAIL: library (MOCK rows): failed-download tiles show no initial (pixel check, see result.txt)
+library mock A-Z order: Hits,Album,Band,Mix,
+FAIL: library (MOCK rows): A-Z order is Hits,Album,Band,Mix,
+library mock creator order: Hits,Album,Band,Mix,
+FAIL: library (MOCK rows): creator order is Hits,Album,Band,Mix,
+library mock recent order: Hits,Album,Band,Mix,
+FAIL: library (MOCK rows): recent order is Hits,Album,Band,Mix,
+FAIL: library (MOCK rows): the Albums filter alone does not isolate the album
+FAIL: library (MOCK rows): Albums + Playlists do not combine
+FAIL: library (MOCK rows): no grid toggle in the library
+FAIL: library (MOCK rows): local search 'gam' does not isolate Gamma Band
+FAIL: library (MOCK rows): no empty-state message for a search without result
+FAIL: library (MOCK rows): row Zeta Mix not found for the menu
+foreground: 
+foreground: 
+foreground: 
+foreground: 
+native: 'Bibliothèque' not found
+FAIL: library (MOCK rows): the chosen sort did not survive a restart
+foreground: 
+foreground: 
+foreground: 
+native: 'Rechercher' not found
+foreground: 
+foreground: 
+foreground: 
+native: 'Bibliothèque' not found
+foreground: 
+foreground: 
+foreground: 
+native: 'Accueil' not found
+foreground: 
+foreground: 
+foreground: 
+native: 'Paramètres' not found
+foreground: 
+foreground: 
+foreground: 
+native: 'Retour' not found
+foreground: 
+foreground: 
+foreground: 
+native: 'Rechercher' not found
+foreground: 
+foreground: 
+foreground: 
+native: 'Bibliothèque' not found
+foreground: 
+foreground: 
+foreground: 
+native: 'Accueil' not found
+foreground: 
+foreground: 
+foreground: 
+native: 'Paramètres' not found
+foreground: 
+foreground: 
+foreground: 
+native: 'Retour' not found
+foreground: 
+foreground: 
+foreground: 
+native: 'Rechercher' not found
+foreground: 
+foreground: 
+foreground: 
+native: 'Bibliothèque' not found
+foreground: 
+foreground: 
+foreground: 
+native: 'Accueil' not found
+foreground: 
+foreground: 
+foreground: 
+native: 'Paramètres' not found
+foreground: 
+foreground: 
+foreground: 
+native: 'Retour' not found
+foreground: 
+foreground: 
+foreground: 
+native: 'Rechercher' not found
+foreground: 
+foreground: 
+foreground: 
+native: 'Bibliothèque' not found
+foreground: 
+foreground: 
+foreground: 
+native: 'Accueil' not found
+foreground: 
+foreground: 
+foreground: 
+native: 'Paramètres' not found
+foreground: 
+foreground: 
+foreground: 
+native: 'Retour' not found
+foreground: 
+foreground: 
+foreground: 
+native: 'Rechercher' not found
+foreground: 
+foreground: 
+foreground: 
+native: 'Bibliothèque' not found
+foreground: 
+foreground: 
+foreground: 
+native: 'Accueil' not found
+foreground: 
+foreground: 
+foreground: 
+native: 'Paramètres' not found
+foreground: 
+foreground: 
+foreground: 
+native: 'Retour' not found
+foreground: 
+foreground: 
+foreground: 
+native: 'Rechercher' not found
+foreground: 
+foreground: 
+foreground: 
+native: 'Bibliothèque' not found
+foreground: 
+foreground: 
+foreground: 
+native: 'Accueil' not found
+foreground: 
+foreground: 
+foreground: 
+native: 'Paramètres' not found
+foreground: 
+foreground: 
+foreground: 
+native: 'Retour' not found
+foreground: 
+foreground: 
+foreground: 
+native: 'Rechercher' not found
+foreground: 
+foreground: 
+foreground: 
+native: 'Bibliothèque' not found
+foreground: 
+foreground: 
+foreground: 
+native: 'Accueil' not found
+foreground: 
+foreground: 
+foreground: 
+native: 'Paramètres' not found
+foreground: 
+foreground: 
+foreground: 
+native: 'Retour' not found
+foreground: 
+foreground: 
+foreground: 
+native: 'Rechercher' not found
+foreground: 
+foreground: 
+foreground: 
+native: 'Bibliothèque' not found
+foreground: 
+foreground: 
+foreground: 
+native: 'Accueil' not found
+foreground: 
+foreground: 
+foreground: 
+native: 'Paramètres' not found
+foreground: 
+foreground: 
+foreground: 
+native: 'Retour' not found
+FAIL: panel tab-search warm openings: P95 none ms (test threshold 250 ms)
+FAIL: panel tab-search cold opening none ms (test threshold 500 ms)
+FAIL: panel tab-library warm openings: P95 none ms (test threshold 250 ms)
+FAIL: panel tab-library cold opening none ms (test threshold 500 ms)
+FAIL: panel tab-home warm openings: P95 none ms (test threshold 250 ms)
+FAIL: panel tab-home cold opening none ms (test threshold 500 ms)
+FAIL: panel settings warm openings: P95 none ms (test threshold 250 ms)
+FAIL: panel settings cold opening none ms (test threshold 500 ms)
+perf tab-search: cold(first opening after a restart)=nonems; warm n=1 p50=ms p95=ms max=ms
+perf tab-library: cold(first opening after a restart)=nonems; warm n=1 p50=ms p95=ms max=ms
+perf tab-home: cold(first opening after a restart)=nonems; warm n=1 p50=ms p95=ms max=ms
+perf settings: cold(first opening after a restart)=nonems; warm n=1 p50=ms p95=ms max=ms
+Traceback (most recent call last):
+  File "<stdin>", line 9, in <module>
+  File "<stdin>", line 5, in green
+  File "/usr/local/lib/python3.13/site-packages/PIL/Image.py", line 3730, in open
+    raise UnidentifiedImageError(msg)
+PIL.UnidentifiedImageError: cannot identify image file 'smoke-evidence/splash-1.png'
+FAIL: icon/splash pixel check failed (see above)
+perf thresholds are test limits (warm P95 250 ms, cold 500 ms); the observed values are the lines above. Pages never seen before depend on Spotify's own answer and are not in this table.
+library (MOCK rows) checks: FAILED. Real library data: NOT TESTABLE here.
+foreground: 
+foreground: 
+foreground: 
+native: 'Paramètres' not found
+native layer present (tabs Accueil/Rechercher): 0/0
+native home has content: 0
+spotify web nav present (should be 0 on native home): 0
+webViewContainer (native home): 
+orientation landscape: screen x
+FAIL: orientation/lifecycle: landscape capture is not wider than tall (x)
+FAIL: orientation/lifecycle: native layer lost after rotation to landscape
+orientation back to portrait: x
+FAIL: orientation/lifecycle: not back to portrait (x)
+FAIL: orientation/lifecycle: native layer lost after rotation back to portrait
+FAIL: orientation/lifecycle: native layer not back after background and return
+orientation/lifecycle checks: FAILED
+FAIL: stalled home: the stalled message is not shown after 25 s
+FAIL: stalled home: no Réessayer button in the stalled home
+stalled home test: FAILED
+layout default full: screen px at dpi chevron=none cover=none times=none previous=none play=none next=none
+layout default full toggles: shuffle=none repeat=none heart=none
+FAIL: full player (default) is missing a control, its cover or its text
+layout default mini: cover=none heart=none play=none next=none nav tab=none
+FAIL: mini player (default) is missing a control
+layout small full: screen px at dpi chevron=none cover=none times=none previous=none play=none next=none
+layout small full toggles: shuffle=none repeat=none heart=none
+FAIL: full player (small) is missing a control, its cover or its text
+layout small mini: cover=none heart=none play=none next=none nav tab=none
+FAIL: mini player (small) is missing a control
+branding app info: label 'Melodix Preview' shown=0 SpotiDuck text=0
+FAIL: the system shows a wrong app name (expected Melodix Preview, no SpotiDuck)
+OK: normal app process started
+OK: no crash or ANR of com.melodix.music.preview
+FAIL: Preview process ended without a requested stop: no com.melodix.music.preview process started in the log

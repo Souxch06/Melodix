@@ -1,0 +1,4 @@
+perf tab-search: cold(first opening after a restart)=nonems; warm n=1 p50=ms p95=ms max=ms
+perf tab-library: cold(first opening after a restart)=nonems; warm n=1 p50=ms p95=ms max=ms
+perf tab-home: cold(first opening after a restart)=nonems; warm n=1 p50=ms p95=ms max=ms
+perf settings: cold(first opening after a restart)=nonems; warm n=1 p50=ms p95=ms max=ms

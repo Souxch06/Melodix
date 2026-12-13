@@ -1,0 +1,44 @@
+PASS patch: cible definie pour actPlayPause
+PASS patch: cible definie pour actShuffle
+PASS patch: cible definie pour actRepeat
+PASS patch: cible definie pour actAddToFav
+PASS patch: cible definie pour actSeek
+PASS syntaxe: gabarits patches valides (vm.Script)
+PASS (a) present actPlayPause: "ok" et effet
+PASS (a) present actShuffle: "ok" et effet
+PASS (a) present actRepeat: "ok" et effet
+PASS (a) present actAddToFav: "ok" et effet
+PASS (a) present actSeek: "ok" et effet
+PASS (b) actRepeat gap 100ms, patch actuel: "noop" sans effet
+PASS (b) actRepeat gap 100ms, nouvel essai: "ok" en 2 essai(s), effet=true
+PASS (b) actRepeat gap 300ms, patch actuel: "noop" sans effet
+INFO (b) actRepeat gap 300ms, nouvel essai (limite): "ok" en 3 essai(s), effet=true
+PASS (b) actRepeat gap 600ms, patch actuel: "noop" sans effet
+PASS (b) actRepeat gap 600ms, nouvel essai: "noop" en 3 essai(s), effet=false
+FAIL (b) actShuffle gap 100ms, patch actuel: "ok" sans effet
+FAIL (b) actShuffle gap 100ms, nouvel essai: "ok" en 1 essai(s), effet=false
+FAIL (b) actShuffle gap 300ms, patch actuel: "ok" sans effet
+INFO (b) actShuffle gap 300ms, nouvel essai (limite): "ok" en 1 essai(s), effet=false
+FAIL (b) actShuffle gap 600ms, patch actuel: "ok" sans effet
+FAIL (b) actShuffle gap 600ms, nouvel essai: "ok" en 1 essai(s), effet=false
+PASS (b) actPlayPause gap 100ms, patch actuel: "noop" sans effet
+PASS (b) actPlayPause gap 100ms, nouvel essai: "ok" en 2 essai(s), effet=true
+PASS (b) actPlayPause gap 300ms, patch actuel: "noop" sans effet
+INFO (b) actPlayPause gap 300ms, nouvel essai (limite): "ok" en 3 essai(s), effet=true
+PASS (b) actPlayPause gap 600ms, patch actuel: "noop" sans effet
+PASS (b) actPlayPause gap 600ms, nouvel essai: "noop" en 3 essai(s), effet=false
+PASS (b) actAddToFav gap 100ms, patch actuel: "noop" sans effet
+PASS (b) actAddToFav gap 100ms, nouvel essai: "ok" en 2 essai(s), effet=true
+PASS (b) actAddToFav gap 300ms, patch actuel: "noop" sans effet
+INFO (b) actAddToFav gap 300ms, nouvel essai (limite): "ok" en 3 essai(s), effet=true
+PASS (b) actAddToFav gap 600ms, patch actuel: "noop" sans effet
+PASS (b) actAddToFav gap 600ms, nouvel essai: "noop" en 3 essai(s), effet=false
+PASS (c) actRepeat absent durablement: "noop" puis "noop" apres 3 essais, sans effet
+FAIL (c) actShuffle absent durablement: "ok" puis "ok" apres 1 essais, sans effet
+PASS (c) actPlayPause absent durablement: "noop" puis "noop" apres 3 essais, sans effet
+PASS (c) actAddToFav absent durablement: "noop" puis "noop" apres 3 essais, sans effet
+PASS (d) shuffle absent, variante sans repli positionnel: "noop" sans effet
+FAIL (d) shuffle absent, patch actuel (repli positionnel): "ok" attendu noop
+INFO cout: absence durable => noop retarde de 300 ms (3 essais a 0/150/300 ms), pas de boucle infinie
+
+RESULTAT : 7 echec(s) | PASS 30 | FAIL 7. MOCK uniquement, aucun Spotify reel.

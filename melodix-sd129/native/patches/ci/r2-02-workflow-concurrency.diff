@@ -1,0 +1,12 @@
+--- a/.github/workflows/melodix-sd129-m0.yml
++++ b/.github/workflows/melodix-sd129-m0.yml
+@@ -11,6 +11,9 @@
+ permissions:
+   contents: read
+   actions: read
++concurrency:
++  group: melodix-sd129-m0-${{ github.ref }}
++  cancel-in-progress: true
+ env:
+   SD_APK_NAME: SpotiDuck-v1.2.9-b7e8143.apk
+   SD_APK_SHA256: 802600dca806dbd7ee7a473bec284a4d0a2955ca83a1e67a845813dc12458c60

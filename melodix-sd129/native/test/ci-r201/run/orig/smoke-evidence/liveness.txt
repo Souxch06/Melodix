@@ -1,0 +1,5 @@
+cold-3s pid=1234
+cold-10s pid=1234
+cold-25s pid=1234
+cold-45s pid=1234
+relaunch-20s pid=1234
