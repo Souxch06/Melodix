@@ -421,8 +421,11 @@ public final class FilterTest {
             check(side >= 0 && side <= cw && side <= Math.max(0, sc[1] / 2 - 8), "player: cover " + side + " is square, within the 24 dp margins and the free height on " + sc[0] + "x" + sc[1]);
         }
         check(MelodixNativeUi.PlayerMetrics.coverSide(312, 900, 8) == 312 && MelodixNativeUi.PlayerMetrics.coverSide(312, 200, 8) == 192, "player: tall screens cap the cover at the width, short ones shrink it");
+        // entrance animations replay only for new content; mini player text block stays usable on narrow screens
+        check(MelodixNativeUi.Look.shouldAnimate(null, "a", true) && !MelodixNativeUi.Look.shouldAnimate("a", "a", true) && MelodixNativeUi.Look.shouldAnimate("a", "b", true) && !MelodixNativeUi.Look.shouldAnimate("a", "b", false) && !MelodixNativeUi.Look.shouldAnimate("a", null, true), "anim: only first/changed content, never when disabled");
+        check(MelodixNativeUi.miniTextWidth(320) >= 80 && MelodixNativeUi.miniTextWidth(360) >= 120 && MelodixNativeUi.miniTextWidth(411) >= 170, "mini: title block width at 320/360/411 dp");
         // list sizing helpers
-        check(MelodixNativeUi.rowCoverDp(false) == 56 && MelodixNativeUi.rowCoverDp(true) == 48, "rows: 56 dp cover in browse rows, 48 dp in numbered track rows");
+        check(MelodixNativeUi.rowCoverDp(false) == 56 && MelodixNativeUi.rowCoverDp(true) == 56, "rows: 56 dp cover in browse and numbered track rows");
         check(MelodixNativeUi.coverRadiusDp(true, 56) == 28 && MelodixNativeUi.coverRadiusDp(true, 150) == 75 && MelodixNativeUi.coverRadiusDp(false, 150) == 4, "covers: artists round, albums 4 dp");
         check("window.actPlayPause&&window.actPlayPause(true)".equals(MelodixNativeUi.playCall(true)) && MelodixNativeUi.playCall(false).endsWith("(false)"), "play: explicit target, never a blind toggle");
         check(MelodixNativeUi.isDoubleOpen(true, false, "/album/1", "/album/1", 1300, 1000), "nav: a second tap on the page just opened is ignored");

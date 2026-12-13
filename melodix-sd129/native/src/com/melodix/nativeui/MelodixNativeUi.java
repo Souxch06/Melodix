@@ -65,7 +65,7 @@ public final class MelodixNativeUi {
             CHIP = MINI, SKELETON = 0xff242424, ROW_PRESS = 0xff282828, AVATAR_NONE = 0xff303030, BANNER = 0xcc8a1c1c;
     // Shared list dimensions (dp / sp), Spotify Android proportions.
     static final int SIDE_PAD = 16, GUTTER = 12, CHIP_H = 32, CHIP_TAP = 48, CHIP_R = 16, CHIP_SP = 14, SECTION_SP = 22,
-            ROW_COVER = 56, ROW_NUM_COVER = 48, ROW_VPAD = 4, COVER_R = 4, SHEET_ROW = 56, SHEET_R = 16;
+            ROW_COVER = 56, ROW_NUM_COVER = 56, ROW_VPAD = 4, COVER_R = 4, SHEET_ROW = 56, SHEET_R = 16;
     /** Cover side in dp of a list row: a numbered track row is smaller than a browse row. */
     static int rowCoverDp(boolean numbered) { return numbered ? ROW_NUM_COVER : ROW_COVER; }
     /** Corner radius in dp of a cover of the given size: artists are round, the rest 4 dp. */
@@ -305,6 +305,8 @@ public final class MelodixNativeUi {
             }
             return out;
         }
+    /** Entrance animations play only when enabled and the content differs from what the view last showed (a refresh with the same content never flashes). */
+    static boolean shouldAnimate(String prevSig, String newSig, boolean animationsEnabled) { return animationsEnabled && newSig != null && !newSig.equals(prevSig); }
         /** The playlist name replaces the page title in the top bar once the title (cover + name) has scrolled out of sight. */
         static boolean stickyShown(int scrollPx, int coverDp, float density) { return scrollPx > (int) ((coverDp + 40) * density); }
         /** Header gradient top for a cover's average colour: brightness clamped 0.22..0.5, saturation capped; 0 (unknown) gives a neutral grey. */
@@ -329,6 +331,7 @@ public final class MelodixNativeUi {
         for (float a : alphas) through *= 1f - Math.max(0f, Math.min(1f, a));
         return 1f - through;
     }
+    private final java.util.HashMap<String, String> shelfSigs = new java.util.HashMap<String, String>(); // shelf title -> content last drawn
     private final java.util.HashMap<Integer, String> staggerLast = new java.util.HashMap<Integer, String>();
     private boolean suppressStagger; // set on a Back / swap: the page is shown again, not newly opened
     private boolean tabRestore;      // openDetail called by selectTab to put a tab's last page back: it is shown again, not newly opened
@@ -1174,7 +1177,7 @@ public final class MelodixNativeUi {
         miniProgress = new FillBar(activity);
         track.addView(miniProgress, new FrameLayout.LayoutParams(-1, -1));
         LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(-1, dp(2));
-        tp.leftMargin = dp(8); tp.rightMargin = dp(8); // flush with the card's bottom edge
+        clip(mini, 8); // full-width hairline: the card's rounded outline clips its ends instead of the line being inset
         mini.addView(track, tp);
         FrameLayout wrap = new FrameLayout(activity);
         wrap.setPadding(dp(8), 0, dp(8), 0);
@@ -3743,6 +3746,7 @@ public final class MelodixNativeUi {
             LinearLayout row = new LinearLayout(activity);
             row.setGravity(Gravity.CENTER_VERTICAL);
             row.setPadding(0, dp(ROW_VPAD), 0, dp(ROW_VPAD));
+            row.setMinimumHeight(dp(64));
             ImageView img = new ImageView(activity);
             img.setScaleType(ImageView.ScaleType.CENTER_CROP);
             boolean noCover = r.optString("i").isEmpty();
@@ -5986,6 +5990,25 @@ public final class MelodixNativeUi {
                         dt.setPadding(0, dp(6), 0, 0);
                         header.addView(dt);
                     }
+                    String ownerName = o.optString("ownerName", "").trim();
+                    if (!ownerName.isEmpty() && !provisional) { // playlist owner as the page names it; the round avatar only when the page showed one
+                        LinearLayout orow = new LinearLayout(activity);
+                        orow.setGravity(Gravity.CENTER_VERTICAL);
+                        orow.setPadding(0, dp(6), 0, 0);
+                        String oimg = o.optString("ownerImg", "");
+                        if (oimg.startsWith("https://")) {
+                            ImageView oa = new ImageView(activity);
+                            oa.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                            clip(oa, 12);
+                            load(oa, oimg, 24);
+                            LinearLayout.LayoutParams oap = new LinearLayout.LayoutParams(dp(24), dp(24)); oap.rightMargin = dp(8);
+                            orow.addView(oa, oap);
+                        }
+                        TextView on = text(ownerName, 14, TEXT, true);
+                        on.setSingleLine(true); on.setEllipsize(TextUtils.TruncateAt.END);
+                        orow.addView(on, new LinearLayout.LayoutParams(0, -2, 1f));
+                        header.addView(orow);
+                    }
                     LinearLayout bar = new LinearLayout(activity);
                     bar.setGravity(Gravity.CENTER_VERTICAL);
                     String hk = detailHref == null ? "" : detailHref;
@@ -6205,7 +6228,9 @@ public final class MelodixNativeUi {
             + "else if(e.tagName==='A'&&/^\\/artist\\//.test(e.getAttribute('href')||'')&&(!r0||(r0.compareDocumentPosition(e)&2))&&!e.closest('[data-encore-id=card]')){var ah=e.getAttribute('href').split('?')[0];if(!asn[ah]&&ar.length<8){asn[ah]=1;ar.push({h:ah,t:t});}}});"
             + "ex={rel:rel,cp:cp.slice(0,4),ar:ar,dc:dc};}"
             + "var cnt={mainTrack:document.querySelectorAll('main a[href^=\"/track/\"]').length,testidRow:document.querySelectorAll('[data-testid=tracklist-row]').length,roleRow:document.querySelectorAll('[role=row]').length,allTrack:document.querySelectorAll('a[href^=\"/track/\"]').length};"
-            + "return JSON.stringify({cnt:cnt,path:location.pathname,desc:md?(md.getAttribute('content')||''):'',ogimg:oi?(oi.getAttribute('content')||''):'',name:h1?h1.textContent.trim():'',image:hi?(hi.currentSrc||hi.src):'',items:out,albums:al,rel:ex.rel||'',cp:ex.cp||[],ar:ex.ar||[],dc:ex.dc||[]});})()";
+            // Playlist owner: the first /user/ link's text and, only when the page really shows one, its avatar image (same link href).
+            + "var on='',oa='',oh0='';if(/^\\/playlist\\//.test(location.pathname))document.querySelectorAll('main a[href^=\"/user/\"]').forEach(function(a){var h=(a.getAttribute('href')||'').split('?')[0],t=a.textContent.trim(),im=a.querySelector('img'),u=im?(im.currentSrc||im.src||''):'';if(!oh0)oh0=h;if(h!==oh0)return;if(!on&&t)on=t;if(!oa&&/^https:/.test(u))oa=u;});"
+            + "return JSON.stringify({cnt:cnt,path:location.pathname,desc:md?(md.getAttribute('content')||''):'',ogimg:oi?(oi.getAttribute('content')||''):'',name:h1?h1.textContent.trim():'',image:hi?(hi.currentSrc||hi.src):'',items:out,albums:al,rel:ex.rel||'',cp:ex.cp||[],ar:ex.ar||[],dc:ex.dc||[],ownerName:on,ownerImg:oa});})()";
 
     // An artist page, read from Spotify's own page: the popular tracks (once "Voir plus" is opened: Spotify shows 5, then 10), every
     // titled section of cards (discography, appears on, fans also like…) and the follow state when the page shows its button.
@@ -6958,6 +6983,7 @@ public final class MelodixNativeUi {
         LinearLayout row = new LinearLayout(activity);
         row.setPadding(dp(SIDE_PAD), 0, dp(4), 0);
         JSONArray items = s.optJSONArray("items");
+        final String shelfKey = s.optString("t"), shelfSig = String.valueOf(items);
         for (int i = 0; items != null && i < items.length(); i++) {
             final JSONObject it = items.optJSONObject(i);
             LinearLayout card = new LinearLayout(activity);
@@ -6996,7 +7022,9 @@ public final class MelodixNativeUi {
             cp.rightMargin = dp(GUTTER);
             row.addView(card, cp);
         }
-        if (animations) { row.setAlpha(0f); row.animate().alpha(1f).setDuration(220).start(); }
+        boolean fade = Look.shouldAnimate(shelfSigs.get(shelfKey), shelfSig, animations);
+        shelfSigs.put(shelfKey, shelfSig);
+        if (fade) { row.setAlpha(0f); row.animate().alpha(1f).setDuration(220).start(); }
         hs.addView(row);
         box.addView(hs);
         return box;

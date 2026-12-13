@@ -53,6 +53,17 @@ const PAGE = `<!doctype html><html><body><main>
   await page.setContent('<!doctype html><main><h1>Simple</h1><div data-testid="tracklist-row">A<br>B</div></main>');
   const e = JSON.parse(await page.evaluate(DETAIL_JS));
   check(e.rel === '' && e.cp.length === 0 && e.ar.length === 0 && e.dc.length === 0, 'non-album page: no release/copyright/artists/discs');
+  // playlist owner: avatar present, avatar absent, and not read on non-playlist pages
+  const own = (img) => `<!doctype html><main><h1>Liste</h1><a href="/user/u1?si=1">${img ? '<img src="https://i.scdn.co/image/avatar">' : ''}</a><a href="/user/u1">Alice</a></main>`;
+  await page.route('http://fixture.test/playlist/**', r => r.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: own(true) }));
+  await page.goto('http://fixture.test/playlist/p1');
+  let w = JSON.parse(await page.evaluate(DETAIL_JS));
+  check(w.ownerName === 'Alice' && w.ownerImg === 'https://i.scdn.co/image/avatar', `owner with avatar: ${w.ownerName} ${w.ownerImg}`);
+  await page.route('http://fixture.test/playlist/q/**', r => r.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: own(false) }));
+  await page.goto('http://fixture.test/playlist/q/1');
+  w = JSON.parse(await page.evaluate(DETAIL_JS));
+  check(w.ownerName === 'Alice' && w.ownerImg === '', 'owner without avatar: name only, no invented image');
+  check(e.ownerName === '' && e.ownerImg === '', 'non-playlist page: no owner');
   await browser.close();
   console.log(failed ? `FAILED ${failed}` : 'ALL PASS');
   process.exit(failed ? 1 : 0);
