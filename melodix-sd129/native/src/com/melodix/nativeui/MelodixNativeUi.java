@@ -578,9 +578,14 @@ public final class MelodixNativeUi {
         root.addView(libraryPane, new FrameLayout.LayoutParams(-1, -1));
 
         // Bottom gradient under the mini-player and the bar (Spotify MainLayout bottom_gradient).
-        View fade = bottomFade = new View(activity);
-        fade.setBackground(new GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP,
-                new int[]{0xff000000, 0xf5000000, 0x00000000}));
+        View fade = bottomFade = new View(activity) { // solid black behind the mini-player and the bar, then a fade up to the end of the list's clearance
+            private final Paint fp = new Paint();
+            @Override protected void onDraw(Canvas c) {
+                float h = getHeight(), solid = Math.min(1f, barsHeight / Math.max(1f, h));
+                fp.setShader(new android.graphics.LinearGradient(0, h, 0, 0, new int[] { 0xff000000, 0xff000000, 0x00000000 }, new float[] { 0f, solid, 1f }, android.graphics.Shader.TileMode.CLAMP));
+                c.drawRect(0, 0, getWidth(), h, fp);
+            }
+        };
         FrameLayout.LayoutParams fp = new FrameLayout.LayoutParams(-1, dp(230), Gravity.BOTTOM);
         root.addView(fade, fp);
 
