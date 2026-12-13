@@ -40,6 +40,19 @@ const check = (ok, l) => { if (!ok) failed++; console.log(`${ok ? 'PASS' : 'FAIL
   await pg.setContent('<main>' + ['A', 'B', 'A'].map((k, i) => `<div role="row" aria-rowindex="${i + 2}"><a href="/track/${k}">T${k}</a><span>Art</span></div>`).join('') + '<div role="row" aria-rowindex="5"><span>Local file</span><span>Me</span></div></main>');
   const dj = JSON.parse(await pg.evaluate(DET));
   check(dj.items.length === 4 && dj.items[3].h === '' && dj.items[3].u === 1 && !dj.items[0].u, `detail: 4 rows (dup link + linkless local file flagged u): ${JSON.stringify(dj.items.map(x => x.t + (x.u ? '*' : '')))}`);
+  // 6. the left sidebar (Your Library) is a role=grid of role=row too: its entries ('Titres likés', 'Flex and chill') must never be read as tracks
+  const side = '<nav><div role="grid"><div role="row" aria-rowindex="2"><div>Titres likés</div><div>Playlist \u2022 58 titres</div></div><div role="row" aria-rowindex="3"><div>Flex and chill</div><div>Playlist \u2022 Souxch</div></div></div></nav>';
+  h = side + '<main><div role="grid"><div role="row"><div role="columnheader">Titre</div></div>';
+  for (let i = 0; i < 6; i++) h += `<div role="row">${cells('Song' + i, 'Art' + i, '3:0' + i)}</div>`;
+  r = await read(h + '</div></main>');
+  check(r.n === 6 && !r.items.some(x => /Titres lik|Flex and chill/.test(x.t)), `sidebar library rows are not tracks (role=row grid in main): read ${r.n} of 6 [${r.items.map(x => x.t).join('|')}]`);
+  h = side + '<main>' + [0, 1, 2, 3, 4, 5].map(i => `<div data-testid="tracklist-row" aria-rowindex="${i + 2}">${cells('Song' + i, 'Art' + i, '3:0' + i)}</div>`).join('') + '</main>';
+  r = await read(h);
+  check(r.n === 6 && !r.items.some(x => /Titres lik|Flex and chill/.test(x.t)), `sidebar rows with aria-rowindex are not tracks (testid rows in main): read ${r.n} of 6`);
+  const DET2 = javaConst('DETAIL_JS');
+  await pg.setContent(side.replace(/<div>Playlist/g, '<a href="/playlist/x">p</a><div>Playlist') + '<main>' + [0, 1, 2].map(i => `<div role="row" aria-rowindex="${i + 2}"><a href="/track/S${i}">Song${i}</a><span>Art</span></div>`).join('') + '</main>');
+  const dj2 = JSON.parse(await pg.evaluate(DET2));
+  check(dj2.items.length === 3 && dj2.items.every(x => /^Song/.test(x.t)), `detail read ignores the sidebar library rows: ${JSON.stringify(dj2.items.map(x => x.t))}`);
   await b.close();
   console.log(failed ? `${failed} FAILED (MOCK fixture)` : 'ALL PASS (MOCK fixture; not a Spotify validation)');
   process.exit(failed ? 1 : 0);
