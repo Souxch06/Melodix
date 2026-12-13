@@ -407,6 +407,13 @@ if tap_playlist_result; then
   echo "playlist page actions (share, copy link, in-page search): $pl_acts" >> "$out/result.txt"
   [ "$pl_acts" -ge 2 ] || { playlist_failed=1; echo "FAIL: playlist header lacks its Partager / Copier le lien actions" >> "$out/result.txt"; }
   [ "$(grep -c 'content-desc="Lire"' "$out/ui-native-playlist.xml")" -ge 1 ] || { playlist_failed=1; echo "FAIL: a playlist opened from the search results shows no play button" >> "$out/result.txt"; }
+  pl_hdr_lines() { adb logcat -d -s MelodixNativeUi:I 2>/dev/null | grep -E 'detail (header|read)' | grep '/playlist/'; }
+  # Stay on the page until its read has ended: leaving mid-read abandons the read (by design), and the header could then never be judged.
+  # No announced total: the end needs ~24 s of quiet at the bottom; allow 75 s.
+  for _i in $(seq 1 25); do
+    pl_hdr_lines | grep 'detail header' | tail -1 | grep -qE 'cmp=1|tot=[1-9]' && break
+    sleep 3
+  done
   if adb shell dumpsys input_method 2>/dev/null | grep -q 'mInputShown=true'; then adb shell input keyevent 4; sleep 1; fi
   adb shell input keyevent 4; sleep 2
   # FIRST visit (never opened before in this run): the header at once, then the full read from Spotify. Both are measured and recorded;

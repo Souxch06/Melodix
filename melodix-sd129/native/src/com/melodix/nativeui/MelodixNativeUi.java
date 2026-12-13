@@ -1430,7 +1430,7 @@ public final class MelodixNativeUi {
         saveScroll(); // before detailOpen is reset: the page being left keeps its scroll
         tab = t;
         android.util.Log.i("MelodixNativeUi", "selectTab resets detailOpen t=" + t);
-        detailOpen = false; // the root is shown first; a tab switched to reopens its own last page below
+        detailOpen = false; detailReading = false; // the root is shown first; a tab switched to reopens its own last page below
         lease.release("detail");
         playAfterRenderHref = null;
         if (retap) backStack.clear(t); // re-tapping the current tab returns to its root, as on Spotify
@@ -4871,7 +4871,7 @@ public final class MelodixNativeUi {
     private void loadLibrary(boolean force) {
         android.util.Log.i("MelodixNativeUi", "loadLibrary resets detailOpen");
         homeScanTok++; lease.tryAcquire("lib", PageLease.USER, now(), 300000);
-        detailOpen = false;
+        detailOpen = false; detailReading = false;
         playAfterRenderHref = null; // a pending play does not follow the user to the library
         final int tok = ++libToken;
         clearBox(libraryRows);
@@ -4972,7 +4972,7 @@ public final class MelodixNativeUi {
             saveScroll(); // the page being left keeps its scroll for a later Back to it
             String prev = backStack.pop(tab);
             if (prev != null) { scrollRestoreKey = prev; openDetail(prev); return true; } // one level up, swapped in place (no fade), from detailCache when read
-            detailOpen = false;
+            detailOpen = false; detailReading = false; // leaving a page mid-read abandons that read: its state must not stay "reading"
             lease.release("detail");
             playAfterRenderHref = null; // a play asked before the page was read does not follow the user to another screen
             // The root is put back opaque UNDER the page and the page peels away over it: never both semi-transparent at once.
