@@ -1280,10 +1280,8 @@ public final class MelodixNativeUi {
 
     private void refreshAccount() {
         if (accountSub == null) return;
-        JSONObject d = parse(lastHome);
-        boolean out = d != null && !d.optBoolean("user") && d.optBoolean("login");
-        boolean in = d != null && d.optBoolean("user");
-        accountSub.setText(in ? "Connect\u00e9" : out ? "Non connect\u00e9" : "\u00c9tat inconnu (accueil pas encore lu)");
+        boolean out = sess == 2, in = sess == 1;
+        accountSub.setText(in ? "Connect\u00e9" : out ? "Non connect\u00e9" : pageBroken ? "\u00c9tat inconnu (page Spotify non charg\u00e9e)" : "\u00c9tat inconnu (accueil pas encore lu)");
         accountBtn.setVisibility(out ? View.VISIBLE : View.GONE);
     }
 
@@ -1606,6 +1604,7 @@ public final class MelodixNativeUi {
     }
 
     private void diagRetry(String screen) {
+        if (pageBroken && (screen.equals("Accueil") || screen.equals("Bibliothèque"))) { reloadTries = 0; nextReloadAt = android.os.SystemClock.uptimeMillis() + reloadBackoffMs(0); reloadPage(); toast("Page Spotify rechargée"); return; }
         if (screen.equals("Accueil")) { navigate("/"); toast("Accueil relancé"); return; }
         if (screen.equals("Transitions")) { showSettings(false); transitionSelfTest(); return; }
         showSettings(false);
@@ -2218,7 +2217,8 @@ public final class MelodixNativeUi {
             + "var np=location.host==='open.spotify.com'?document.querySelector('[data-testid=\"now-playing-widget\"]'):null;"
             + "function lk(k){var o=[];if(np)[].forEach.call(np.querySelectorAll('a[href*=\"/'+k+'/\"]'),function(a){var m=a.pathname.match(new RegExp('/'+k+'/[A-Za-z0-9]+'));if(m&&o.indexOf(m[0])<0)o.push(m[0]);});return o;}"
             + "var al=lk('album'),tk=lk('track');if(!tk.length&&np)[].forEach.call(np.querySelectorAll('a[href*=\"highlight=spotify:track:\"]'),function(a){var m=a.search.match(/spotify:track:([A-Za-z0-9]+)/);if(m&&!tk.length)tk.push('/track/'+m[1]);});"
-            + "return JSON.stringify({host:location.host,path:location.pathname,track:typeof window.track==='string'?window.track:'',"
+            + "var bk=location.host==='open.spotify.com'&&!document.querySelector('[data-testid=\"now-playing-widget\"],[data-testid=\"user-widget-link\"],[data-testid=\"login-button\"]')&&/something went wrong|try reloading the page/i.test((document.body?document.body.innerText:'').slice(0,2000));"
+            + "return JSON.stringify({broken:bk,host:location.host,path:location.pathname,track:typeof window.track==='string'?window.track:'',"
             + "artist:typeof window.artist==='string'?window.artist:'',cover:typeof window.cover==='string'?window.cover:'',"
             + "playing:window.playing===true,pos:r?+r.getAttribute('value')||0:0,dur:r?+r.getAttribute('max')||0:0,"
             + "shuffle:!!sh&&sh.getAttribute('aria-checked')==='true',repeat:rc==='mixed'?2:rc==='true'?1:0,fav:fc==='true',"
@@ -3735,10 +3735,33 @@ public final class MelodixNativeUi {
     }
 
     /** True when Spotify's home shows its login button and no signed-in widget (the account is not connected). */
-    private boolean signedOut() {
-        JSONObject d = parse(lastHome);
-        return d != null && !d.optBoolean("user") && d.optBoolean("login");
+    private boolean signedOut() { return sess == 2; }
+
+    private int sess;            // sessionState of the last real read of Spotify's page
+    private boolean pageBroken;  // Spotify's own "Something went wrong" page is showing in the hidden WebView
+    private int reloadTries;
+    private long nextReloadAt;
+
+    private static final String BROKEN_MSG = "Spotify n\u2019a pas charg\u00e9 sa page (\u00ab Something went wrong \u00bb). Appuyez sur R\u00e9essayer pour recharger.";
+
+    /** Called each tick with the page's own verdict: shows the honest message once, reloads with a back-off (3 tries), then waits for Réessayer. */
+    private void pageHealth(boolean broken) {
+        if (!broken) { if (pageBroken) { pageBroken = false; if (sess != 0) reloadTries = 0; } return; }
+        long now = android.os.SystemClock.uptimeMillis();
+        if (!pageBroken) {
+            pageBroken = true; sess = 0; nextReloadAt = now + reloadBackoffMs(reloadTries);
+            diag("Accueil", "erreur", 0, "page Spotify", "", BROKEN_MSG, "");
+            diag("Biblioth\u00e8que", "erreur", 0, "page Spotify", "", BROKEN_MSG, "");
+            refreshAccount();
+            if (homeContent != null && TAB_HOME.equals(tab)) { homeContent.removeAllViews(); homeNoticeShown = false; stallNotice(); }
+            else if (libraryRows != null && libItems == null && TAB_LIBRARY.equals(tab)) { clearBox(libraryRows); libraryRows.addView(errorBlock("Biblioth\u00e8que", BROKEN_MSG)); }
+            return;
+        }
+        long wait = reloadBackoffMs(reloadTries);
+        if (wait >= 0 && now >= nextReloadAt) { reloadTries++; nextReloadAt = now + reloadBackoffMs(reloadTries); reloadPage(); }
     }
+
+    private void reloadPage() { WebView w = web(); if (w != null) w.reload(); }
 
     private void probeCreate() {
         if (newPlaylistChip == null || android.os.SystemClock.uptimeMillis() - capsProbedAt < 30000) return;
@@ -5171,6 +5194,7 @@ public final class MelodixNativeUi {
                     // Off open.spotify.com (login, accounts, challenges) the official page alone: the WebView shows,
                     // the native layer hides. On open.spotify.com, showWeb decides; tick never toggles it back.
                     String host = s.optString("host");
+                    pageHealth(s.optBoolean("broken"));
                     if (!"open.spotify.com".equals(host)) {
                         if (loginRequested) {
                             showWeb(true);
@@ -5205,6 +5229,13 @@ public final class MelodixNativeUi {
                 @Override public void onReceiveValue(String v) {
                     JSONObject d = parse(v);
                     if (d == null || !"/".equals(d.optString("path", "/"))) return; // another Spotify page: not the home
+                    int ns = pageBroken ? 0 : sessionState(d.optBoolean("user"), d.optBoolean("login"));
+                    if (ns != 0 && ns != sess) {
+                        if (accountChanged(sess, ns)) { // other account state: nothing read for the previous one is kept
+                            lastHome = ""; homeSeen.clear(); libItems = null; libFetchedAt = 0; saveCache("home", null); saveCache("library", null);
+                        }
+                        sess = ns; refreshAccount();
+                    }
                     boolean live = d.optJSONArray("shelves") != null && d.optJSONArray("shelves").length() > 0;
                     // A live read is merged into the sections already read (it only sees the part of the page on screen).
                     String m = live ? mergeHome(d) : v;
@@ -5340,6 +5371,15 @@ public final class MelodixNativeUi {
 
     /** What an empty or failed read shows, on every screen: the real reason from the diagnostic record when there is one, else the fallback,
      *  and a Réessayer button on diagRetry (the diagnostic's own retry path). */
+    /** 0 unknown, 1 connected, 2 not connected: from the page's own widgets only (never from a cache). */
+    static int sessionState(boolean user, boolean login) { return user ? 1 : login ? 2 : 0; }
+    /** Spotify's own error page text (the Web Player without its Platform interface). */
+    static boolean pageBroken(String text) { String t = text == null ? "" : text.toLowerCase(java.util.Locale.ROOT); return t.contains("something went wrong") || t.contains("try reloading the page"); }
+    /** Wait before the next automatic reload of a broken page: 5 s, 10 s, 20 s, then -1 (stop; only Réessayer goes on). */
+    static long reloadBackoffMs(int tries) { return tries < 0 || tries >= 3 ? -1 : 5000L << tries; }
+    /** The account changed (connected <-> not connected, both read from the page): what was read for the other account must go. */
+    static boolean accountChanged(int before, int now) { return before != 0 && now != 0 && before != now; }
+
     static String failText(String reason, String fallback) { return reason == null || reason.trim().isEmpty() ? fallback : reason.trim(); }
 
     private View errorBlock(final String screen, String fallback) {

@@ -312,6 +312,10 @@ public final class FilterTest {
         check(MelodixNativeUi.isDoubleOpen(true, false, "/album/1", "/album/1", 1300, 1000), "nav: a second tap on the page just opened is ignored");
         check(!MelodixNativeUi.isDoubleOpen(true, false, "/album/1", "/album/1", 1800, 1000) && !MelodixNativeUi.isDoubleOpen(true, false, "/album/2", "/album/1", 1100, 1000)
                 && !MelodixNativeUi.isDoubleOpen(true, true, "/album/1", "/album/1", 1100, 1000) && !MelodixNativeUi.isDoubleOpen(false, false, "/album/1", "/album/1", 1100, 1000), "nav: later, other, restored or closed-detail opens go through");
+        check(MelodixNativeUi.sessionState(true, true) == 1 && MelodixNativeUi.sessionState(false, true) == 2 && MelodixNativeUi.sessionState(false, false) == 0, "session: connected / not connected / unknown come from page widgets only");
+        check(MelodixNativeUi.pageBroken("Something went wrong. Try reloading the page.") && MelodixNativeUi.pageBroken("TRY RELOADING THE PAGE") && !MelodixNativeUi.pageBroken("Bonjour") && !MelodixNativeUi.pageBroken(null), "page error: Spotify's error text is detected");
+        check(MelodixNativeUi.reloadBackoffMs(0) == 5000 && MelodixNativeUi.reloadBackoffMs(2) == 20000 && MelodixNativeUi.reloadBackoffMs(3) == -1 && MelodixNativeUi.reloadBackoffMs(-1) == -1, "reload: back-off 5/10/20 s then stop");
+        check(MelodixNativeUi.accountChanged(1, 2) && MelodixNativeUi.accountChanged(2, 1) && !MelodixNativeUi.accountChanged(0, 1) && !MelodixNativeUi.accountChanged(1, 0) && !MelodixNativeUi.accountChanged(1, 1), "session: caches dropped only on a read-to-read account change");
         System.exit(failures == 0 ? 0 : 1);
     }
 }
