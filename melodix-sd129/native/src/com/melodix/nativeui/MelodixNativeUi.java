@@ -573,9 +573,12 @@ public final class MelodixNativeUi {
         root.addView(homePull, new FrameLayout.LayoutParams(-1, -1));
         searchPane = buildSearchPane();
         searchPane.setVisibility(View.GONE);
+        paneSide = dp(SIDE_PAD);
+        capPane(searchPane);
         root.addView(searchPane, new FrameLayout.LayoutParams(-1, -1));
         libraryPane = buildLibraryPane();
         libraryPane.setVisibility(View.GONE);
+        capPane(libraryPane);
         root.addView(libraryPane, new FrameLayout.LayoutParams(-1, -1));
 
         // Bottom gradient under the mini-player and the bar (Spotify MainLayout bottom_gradient).
@@ -682,13 +685,36 @@ public final class MelodixNativeUi {
         if (libraryRows != null) libraryRows.setPadding(0, 0, 0, c);
     }
 
+    /** Side padding of a pane `width` px wide whose content is capped at `cap` px and centred; never below the normal margin `base`. */
+    static int sidePad(int width, int cap, int base) { return Math.max(base, (width - cap) / 2); }
+    private int paneSide; // current side padding of the search and library panes (landscape / tablet cap), set at layout time
+
+    private void capPane(final LinearLayout pane) {
+        pane.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+            @Override public void onLayoutChange(View v, int l, int t, int r, int b, int ol, int ot, int or, int ob) {
+                int side = sidePad(r - l, dp(640), dp(SIDE_PAD));
+                if (r > l && side != paneSide) {
+                    paneSide = side;
+                    if (searchPane != null) searchPane.setPadding(side, searchPane.getPaddingTop(), side, 0);
+                    if (libraryPane != null) libraryPane.setPadding(side, libraryPane.getPaddingTop(), side, 0);
+                    if (searchChipBar != null) { // the chip row still reaches the screen edge: it spans the wider padding and gives it back
+                        LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) searchChipBar.getLayoutParams();
+                        lp.leftMargin = -side; lp.rightMargin = -side;
+                        searchChipBar.setLayoutParams(lp);
+                        searchChipBar.setPadding(side, 0, side, 0);
+                    }
+                }
+            }
+        });
+    }
+
     private void pageAreaTop(int top) {
         topInset = top;
         if (netBanner != null) netBanner.setPadding(0, top, 0, 0);
         if (netBanner != null) netBanner.setLayoutParams(new FrameLayout.LayoutParams(-1, top + dp(24), Gravity.TOP));
         if (homeContent != null) homeContent.setPadding(0, top + dp(8), 0, listClearance());
-        if (searchPane != null) searchPane.setPadding(dp(16), top + dp(8), dp(16), 0);
-        if (libraryPane != null) libraryPane.setPadding(dp(16), top + dp(8), dp(16), 0);
+        if (searchPane != null) searchPane.setPadding(paneSide, top + dp(8), paneSide, 0);
+        if (libraryPane != null) libraryPane.setPadding(paneSide, top + dp(8), paneSide, 0);
         if (settingsPane != null) settingsPane.setPadding(dp(16), top + dp(8), dp(16), dp(24));
         if (fullPane != null) fullPane.setPadding(dp(24), top + dp(8), dp(24), dp(32));
     }
