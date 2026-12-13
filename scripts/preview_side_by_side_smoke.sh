@@ -418,8 +418,10 @@ if tap_playlist_result; then
   # the same playlist again: its tracks come from the saved copy at once, no waiting on Spotify's page
   adb logcat -c
   if tap_playlist_result; then sleep 3
-    again=$(adb logcat -d -s MelodixNativeUi:I 2>/dev/null | grep -oE 'shown detail ms=[0-9]+' | tail -1 | grep -oE '[0-9]+$')
-    echo "playlist page reopened from the saved copy: shown after ${again:-none} ms" >> "$out/result.txt"
+    # The first paint after the tap is what must be immediate (the saved copy); a later paint is the complete list replacing a partial copy, recorded not gated.
+    again=$(adb logcat -d -s MelodixNativeUi:I 2>/dev/null | grep -oE 'shown detail ms=[0-9]+' | head -1 | grep -oE '[0-9]+$')
+    again_last=$(adb logcat -d -s MelodixNativeUi:I 2>/dev/null | grep -oE 'shown detail ms=[0-9]+' | tail -1 | grep -oE '[0-9]+$')
+    echo "playlist page reopened from the saved copy: first paint after ${again:-none} ms, last paint (complete list) after ${again_last:-none} ms" >> "$out/result.txt"
     { [ -n "$again" ] && [ "$again" -le 400 ]; } || { playlist_failed=1; echo "FAIL: a playlist already seen was not shown at once from its saved copy (${again:-none} ms)" >> "$out/result.txt"; }
     adb shell input keyevent 4; sleep 2
   fi
