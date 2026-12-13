@@ -299,7 +299,7 @@ public final class FilterTest {
         check(Math.abs(MelodixNativeUi.PlayerMetrics.SHUFFLE_SCALE * 24 * 2 * MelodixNativeUi.IconGeom.halfW("shuffle") - 24) < 0.01f && Math.abs(MelodixNativeUi.PlayerMetrics.REPEAT_SCALE * 24 * 2 * MelodixNativeUi.IconGeom.halfW("repeat") - 24) < 0.01f, "player: shuffle and repeat both draw 24 dp wide (stroke included)");
         {
             java.util.List<String> all = new java.util.ArrayList<String>();
-            all.addAll(MelodixNativeUi.IconGeom.SHEET); all.addAll(MelodixNativeUi.IconGeom.SETTINGS); all.addAll(MelodixNativeUi.IconGeom.PLAIN);
+            all.addAll(MelodixNativeUi.IconGeom.SHEET); all.addAll(MelodixNativeUi.IconGeom.SETTINGS); all.addAll(MelodixNativeUi.IconGeom.PLAIN); all.addAll(MelodixNativeUi.IconGeom.HEADER);
             all.add("shuffle"); all.add("repeat"); all.add("repeat_one");
             boolean fits = true, sym = true;
             for (String k : all) {
@@ -315,6 +315,24 @@ public final class FilterTest {
             check(Math.abs(sb[0] + sb[2]) * 12f * MelodixNativeUi.PlayerMetrics.SHUFFLE_SCALE * 2f <= 1f, "icons: shuffle is horizontally centred at 24 dp");
             float wd = 0f; for (String k : new String[] { "g_open", "g_link", "g_share", "g_queue", "g_play" }) wd = Math.max(wd, (MelodixNativeUi.IconGeom.halfW(k) * 2f) * 12f);
             check(MelodixNativeUi.IconGeom.halfW("g_link") * 24f >= 20f && MelodixNativeUi.IconGeom.halfW("g_share") * 24f <= 24f && wd <= 24f, "icons: sheet glyphs span 20-24 units like each other");
+            float skipW = MelodixNativeUi.IconGeom.SKIP_W * MelodixNativeUi.IconGeom.SKIP_BOX_DP, skipH = MelodixNativeUi.IconGeom.SKIP_H * MelodixNativeUi.IconGeom.SKIP_BOX_DP;
+            check(Math.abs(skipW - 24f) <= 0.5f && Math.abs(skipH - 24f) <= 0.5f && MelodixNativeUi.IconGeom.SKIP_BOX_DP / 2f - skipW / 2f >= 2f, "icons: skip glyph is 24 x 24 dp of ink inside its 32 dp box (" + skipW + " x " + skipH + ")");
+            float barDp = MelodixNativeUi.IconGeom.SKIP_BAR * 32f, gapDp = MelodixNativeUi.IconGeom.SKIP_GAP * 32f, rDp = MelodixNativeUi.IconGeom.SKIP_CORNER * 32f;
+            check(barDp >= 2.5f && barDp <= 3f && Math.abs(gapDp - 2f) <= 0.1f && rDp > 1f && rDp < 2f, "icons: skip bar 2.5-3 dp, gap 2 dp, corner ~1.5 dp (" + barDp + " " + gapDp + " " + rDp + ")");
+            float pps = 32f; // 64 dp disc: s = 32 dp
+            float ppw = MelodixNativeUi.IconGeom.PLAY_W * pps, pph = MelodixNativeUi.IconGeom.PLAY_H * pps, psh = MelodixNativeUi.IconGeom.PLAY_SHIFT * pps;
+            float farCorner = (float) Math.hypot(psh + ppw / 2f, 0), baseCorner = (float) Math.hypot(psh - ppw / 2f, pph / 2f);
+            check(Math.abs(psh - 2f) <= 0.1f && Math.max(farCorner, baseCorner) <= 32f - 2f, "icons: play triangle is shifted 2 dp right and stays 2 dp inside the 64 dp disc");
+            float pbw = MelodixNativeUi.IconGeom.PAUSE_BAR * pps, pbh = MelodixNativeUi.IconGeom.PAUSE_H * pps, pbg = MelodixNativeUi.IconGeom.PAUSE_GAP * pps;
+            check(Math.abs(pbw - 5f) < 0.01f && Math.abs(pbh - 22f) < 0.01f && Math.abs(pbg - 6f) < 0.01f && pbh / 2f <= 30f, "icons: pause is two 5 x 22 dp bars, 6 dp apart, centred");
+            float flo = 1e9f, fhi = 0f;
+            for (String k : new String[] { "s_grid", "s_list", "s_refresh", "s_gear", "s_back" }) {
+                float[] bbx = MelodixNativeUi.IconGeom.box(k); float fwd = (bbx[2] - bbx[0]) * 48f / 2f * MelodixNativeUi.IconGeom.HEADER_SCALE;
+                flo = Math.min(flo, fwd); fhi = Math.max(fhi, fwd);
+            }
+            check(fhi - flo <= 1f && fhi >= 23f && fhi <= 25.5f, "icons: header/toolbar family is ~24 dp wide within 1 dp (" + flo + ".." + fhi + ")");
+            float[] rgm = MelodixNativeUi.IconGeom.refreshGeom();
+            check(rgm[2] > 7f && rgm[3] > 7f && Math.abs(rgm[2] - rgm[3]) < 2.5f, "icons: refresh ring is roughly round (" + rgm[2] + " x " + rgm[3] + ")");
             float aspect = MelodixNativeUi.IconGeom.halfW("repeat") / MelodixNativeUi.IconGeom.halfH("repeat");
             check(aspect > 1.2f && aspect < 1.5f, "icons: repeat aspect is balanced (" + aspect + ")");
         }

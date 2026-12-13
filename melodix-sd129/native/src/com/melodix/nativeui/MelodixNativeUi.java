@@ -889,6 +889,7 @@ public final class MelodixNativeUi {
         miniHeart.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { toggleFav(v); } });
         row.addView(miniHeart, new LinearLayout.LayoutParams(dp(48), dp(48))); // 48 dp touch target, as the other mini controls
         miniPlay = new PlayIcon(activity);
+        miniPlay.setGlyphFactor(4f / 3f); // the full player's 64 dp-disc glyph size in the 48 dp view
         miniPlay.setContentDescription("Lecture");
         miniPlay.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { togglePlay(v); }
@@ -897,6 +898,7 @@ public final class MelodixNativeUi {
         row.addView(miniPlay, new LinearLayout.LayoutParams(dp(48), dp(48)));
         // Next track: the real SpotiDuck command (window.actSkipForward), 24dp glyph (mini_secondary_button_size [res]).
         NextIcon next = new NextIcon(activity);
+        next.setGlyph(IconGeom.SKIP_BOX_DP / (float) PlayerMetrics.CELL_DP); // 24 dp of ink, like the full player
         next.setContentDescription("Suivant");
         next.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { act("window.actSkipForward&&window.actSkipForward()"); }
@@ -1389,7 +1391,7 @@ public final class MelodixNativeUi {
         clearBox(p);
         LinearLayout bar = new LinearLayout(activity);
         bar.setGravity(Gravity.CENTER_VERTICAL);
-        ToolIcon back = new ToolIcon(activity, "back");
+        ToolIcon back = new ToolIcon(activity, "s_back");
         back.setContentDescription("Retour");
         back.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { settingsBack(); } });
         bar.addView(back, new LinearLayout.LayoutParams(dp(48), dp(48)));
@@ -2046,7 +2048,7 @@ public final class MelodixNativeUi {
         fullTitle.setClickable(false); fullArtist.setClickable(false);
         titleRow.addView(titleCol, new LinearLayout.LayoutParams(0, -2, 1f));
         fullHeart = new ToolIcon(activity, "heart");
-        fullHeart.setScale(0.5f); // 24 dp glyph in its 48 dp target
+        fullHeart.setScale(0.6f); // 24 dp glyph in its 48 dp target
         fullHeart.setContentDescription("J\u2019aime");
         fullHeart.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { toggleFav(v); } });
         titleRow.addView(fullHeart, new LinearLayout.LayoutParams(dp(48), dp(48)));
@@ -2693,7 +2695,7 @@ public final class MelodixNativeUi {
             TextView t = text(q, 16, TEXT, false);
             t.setPadding(dp(8), 0, 0, 0);
             row.addView(t, new LinearLayout.LayoutParams(0, -2, 1f));
-            ToolIcon x = new ToolIcon(activity, "close");
+            ToolIcon x = new ToolIcon(activity, "s_close");
             x.setContentDescription("Retirer " + q);
             x.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
                 JSONArray keep = new JSONArray();
@@ -3055,16 +3057,16 @@ public final class MelodixNativeUi {
         TextView title = text("Biblioth\u00e8que", 22, TEXT, true);
         title.setPadding(0, dp(8), 0, dp(12));
         head.addView(title, new LinearLayout.LayoutParams(0, -2, 1f));
-        final ToolIcon layoutToggle = new ToolIcon(activity, "grid");
+        final ToolIcon layoutToggle = new ToolIcon(activity, "s_grid");
         layoutToggle.setContentDescription("Affichage en grille");
         layoutToggle.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
             libGrid = !libGrid;
-            layoutToggle.setKind(libGrid ? "list" : "grid");
+            layoutToggle.setKind(libGrid ? "s_list" : "s_grid");
             layoutToggle.setContentDescription(libGrid ? "Affichage en liste" : "Affichage en grille");
             renderLibrary();
         } });
         head.addView(layoutToggle, new LinearLayout.LayoutParams(dp(48), dp(48)));
-        ToolIcon refresh = new ToolIcon(activity, "refresh");
+        ToolIcon refresh = new ToolIcon(activity, "s_refresh");
         refresh.setContentDescription("Actualiser");
         refresh.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
             if (detailOpen && !detailHref.isEmpty()) openDetail(detailHref); else loadLibrary(true);
@@ -4388,7 +4390,7 @@ public final class MelodixNativeUi {
     private void renderBrowse(JSONObject o) {
         clearBox(libraryRows);
         libraryPane.setBackgroundColor(BG); // no gradient left by the previous detail's cover
-        ToolIcon back = new ToolIcon(activity, "back");
+        ToolIcon back = new ToolIcon(activity, "s_back");
         back.setContentDescription("Retour");
         back.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View x) { handleBack(); } });
         libraryRows.addView(back, new LinearLayout.LayoutParams(dp(48), dp(48)));
@@ -4425,7 +4427,7 @@ public final class MelodixNativeUi {
     private void renderShow(final JSONObject o) {
         clearBox(libraryRows);
         libraryPane.setBackgroundColor(BG);
-        ToolIcon back = new ToolIcon(activity, "back");
+        ToolIcon back = new ToolIcon(activity, "s_back");
         back.setContentDescription("Retour");
         back.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View x) { handleBack(); } });
         libraryRows.addView(back, new LinearLayout.LayoutParams(dp(48), dp(48)));
@@ -4625,7 +4627,7 @@ public final class MelodixNativeUi {
         clearBox(libraryRows);
         libraryStatus.setText("");
         libraryPane.setBackgroundColor(BG);
-        ToolIcon back = new ToolIcon(activity, "back");
+        ToolIcon back = new ToolIcon(activity, "s_back");
         back.setContentDescription("Retour");
         back.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View x) { handleBack(); } });
         libraryRows.addView(back, new LinearLayout.LayoutParams(dp(48), dp(48)));
@@ -4881,7 +4883,7 @@ public final class MelodixNativeUi {
                     // Spotify-style header: back, large centred cover, title, track count and the round green play button.
                     LinearLayout header = new LinearLayout(activity);
                     header.setOrientation(LinearLayout.VERTICAL);
-                    ToolIcon back = new ToolIcon(activity, "back");
+                    ToolIcon back = new ToolIcon(activity, "s_back");
                     back.setContentDescription("Retour");
                     back.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View x) { handleBack(); } });
                     header.addView(back, new LinearLayout.LayoutParams(dp(48), dp(48)));
@@ -5612,7 +5614,7 @@ public final class MelodixNativeUi {
         TextView greet = text(h >= 5 && h < 12 ? "Bonjour" : h >= 12 && h < 18 ? "Bon après-midi" : "Bonsoir", 24, TEXT, true);
         head.addView(greet, new LinearLayout.LayoutParams(0, -2, 1f));
         // SpotiDuck's native settings (the WebView gear is under this layer): same activity, opened directly.
-        GearIcon gear = new GearIcon(activity);
+        ToolIcon gear = new ToolIcon(activity, "s_gear");
         gear.setContentDescription("Paramètres");
         gear.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
@@ -6059,6 +6061,35 @@ public final class MelodixNativeUi {
         static final float SHUF_A = 0.75f, SHUF_SHIFT = 0.075f, SHUF_RIGHT = 0.85f, SHUF_HEAD = 0.82f;
         static final float REP_W = 0.80f, REP_H = 0.40f, REP_R = 0.20f, REP_HEAD = 0.20f, REP_GAP = 0.32f;
         static final float DOT_Y = 0.86f, DOT_R = 0.075f;
+        // Skip next/previous: ink is SKIP_W x SKIP_H of the glyph box (0.75 x 0.75 of 32 dp = 24 dp), triangle + 2 dp gap + 2.8 dp round bar.
+        static final int SKIP_BOX_DP = 32;
+        static final float SKIP_H = 0.75f, SKIP_TRI_W = 0.60f, SKIP_GAP = 0.0625f, SKIP_BAR = 0.0875f, SKIP_W = SKIP_TRI_W + SKIP_GAP + SKIP_BAR, SKIP_CORNER = 0.05f;
+        // Play / pause in units of s (half the side; the 64 dp disc has s = 32 dp): triangle 25 x 22 dp shifted right 2 dp, pause bars 5 x 22 dp, gap 6 dp.
+        static final float PLAY_H = 0.78f, PLAY_W = 0.69f, PLAY_SHIFT = 0.0625f, PLAY_CORNER = 0.06f, PAUSE_BAR = 5f / 32f, PAUSE_H = 22f / 32f, PAUSE_GAP = 6f / 32f;
+        static final float REFRESH_R = 9f, REFRESH_HEAD = 3.6f, REFRESH_START = 25f, REFRESH_SWEEP = 310f; // arc gap on the right, head at its clockwise end
+        /** Arrowhead of the refresh glyph, grid units from the circle centre: {tipX, tipY, arm1X, arm1Y, arm2X, arm2Y}. */
+        static float[] refreshHead() {
+            double th = Math.toRadians(REFRESH_START + REFRESH_SWEEP), px = REFRESH_R * Math.cos(th), py = REFRESH_R * Math.sin(th), tx = -Math.sin(th), ty = Math.cos(th), a = Math.toRadians(40);
+            double[] r = new double[4]; // the tangent turned back by +-40 degrees
+            r[0] = -(tx * Math.cos(a) - ty * Math.sin(a)); r[1] = -(tx * Math.sin(a) + ty * Math.cos(a));
+            r[2] = -(tx * Math.cos(-a) - ty * Math.sin(-a)); r[3] = -(tx * Math.sin(-a) + ty * Math.cos(-a));
+            return new float[] { (float) px, (float) py, (float) (px + REFRESH_HEAD * r[0]), (float) (py + REFRESH_HEAD * r[1]), (float) (px + REFRESH_HEAD * r[2]), (float) (py + REFRESH_HEAD * r[3]) };
+        }
+        /** {offsetX, offsetY, halfW, halfH} of the refresh ink in grid units, stroke excluded: the glyph is drawn shifted by the offset to be centred. */
+        static float[] refreshGeom() {
+            float[] h = refreshHead();
+            double lo = REFRESH_START, hi = REFRESH_START + REFRESH_SWEEP, minX = 1e9, maxX = -1e9, minY = 1e9, maxY = -1e9;
+            double[] angles = { lo, hi, 90, 180, 270, 360, 450 };
+            for (double ang : angles) {
+                if (ang < lo || ang > hi) continue;
+                double x = REFRESH_R * Math.cos(Math.toRadians(ang)), y = REFRESH_R * Math.sin(Math.toRadians(ang));
+                minX = Math.min(minX, x); maxX = Math.max(maxX, x); minY = Math.min(minY, y); maxY = Math.max(maxY, y);
+            }
+            for (int i = 0; i < 6; i += 2) { minX = Math.min(minX, h[i]); maxX = Math.max(maxX, h[i]); minY = Math.min(minY, h[i + 1]); maxY = Math.max(maxY, h[i + 1]); }
+            return new float[] { (float) (-(minX + maxX) / 2), (float) (-(minY + maxY) / 2), (float) ((maxX - minX) / 2), (float) ((maxY - minY) / 2) };
+        }
+        static final float HEADER_SCALE = 0.6f; // header/toolbar glyphs: 24-unit grid = 24 dp in the 48 dp cell
+        static final java.util.List<String> HEADER = java.util.Arrays.asList("s_grid", "s_list", "s_refresh", "s_gear", "s_close", "s_back");
         static final float SHEET_SCALE = 0.6f, SETTINGS_SCALE = 0.875f; // sheet: 40 dp view; settings: 32 dp view
         static final java.util.List<String> GRID24 = java.util.Arrays.asList("g_open", "g_play", "g_link", "g_share", "g_queue");
         static boolean isGrid24(String kind) { return GRID24.contains(kind); }
@@ -6089,6 +6120,12 @@ public final class MelodixNativeUi {
             if ("back".equals(k)) return ink(-0.55f, -0.45f, 0.55f, 0.45f, z);
             if ("history".equals(k)) return ink(-0.6f, -0.6f, 0.6f, 0.6f, z);
             if ("refresh".equals(k)) return ink(-0.525f, -0.525f, 0.525f, 0.525f, z);
+            if ("s_grid".equals(k)) return u24(-9, -9, 9, 9);
+            if ("s_list".equals(k)) return u24(-9, -6, 9, 6);
+            if ("s_refresh".equals(k)) return u24(-refreshGeom()[2], -refreshGeom()[3], refreshGeom()[2], refreshGeom()[3]);
+            if ("s_gear".equals(k)) return u24(-9, -9, 9, 9);
+            if ("s_close".equals(k)) return u24(-7, -7, 7, 7);
+            if ("s_back".equals(k)) return u24(-9, -6.5f, 9, 6.5f);
             if ("s_tune".equals(k)) return u24(-8.5f, -7.9f, 8.5f, 7.9f);
             if ("s_home".equals(k)) return u24(-8.5f, -8f, 8.5f, 8f);
             if ("s_library".equals(k)) return u24(-9f, -7.5f, 9f, 7.5f);
@@ -6100,6 +6137,7 @@ public final class MelodixNativeUi {
         }
         /** The view the glyph is drawn in, as {cell dp, scale}: settings tile glyphs, sheet rows, selected player toggles, and 48 dp tools at 1. */
         static float[] context(String kind) {
+            if (HEADER.contains(kind)) return new float[] { 48f, HEADER_SCALE };
             if (SETTINGS.contains(kind)) return new float[] { 32f, SETTINGS_SCALE };
             if (SHEET.contains(kind)) return new float[] { 40f, SHEET_SCALE };
             if ("shuffle".equals(kind)) return new float[] { 48f, PlayerMetrics.SHUFFLE_SCALE };
@@ -6122,6 +6160,7 @@ public final class MelodixNativeUi {
                 void setTint(int color) { p.setColor(color); invalidate(); }
         ToolIcon(Context c, String kind) {
             super(c); this.kind = kind;
+            if (IconGeom.HEADER.contains(kind)) scale = IconGeom.HEADER_SCALE; // 24 dp of ink in the 48 dp cell
             p.setColor(TEXT); p.setStyle(Paint.Style.STROKE); p.setStrokeCap(Paint.Cap.ROUND); p.setStrokeJoin(Paint.Join.ROUND);
             setClickable(true);
         }
@@ -6196,7 +6235,31 @@ public final class MelodixNativeUi {
                 }
             } else if (kind != null && kind.startsWith("s_")) { // settings set: 24-grid, content within 3..21, same stroke, round caps and joins
                 float u = s / 12f;
-                if ("s_tune".equals(kind)) { // three sliders: the track stops at each knob, so no fill colour is needed
+                if ("s_grid".equals(kind)) {
+                    for (int i = 0; i < 2; i++) for (int j = 0; j < 2; j++) {
+                        float x0 = cx + (i == 0 ? -9f : 1.5f) * u, y0 = cy + (j == 0 ? -9f : 1.5f) * u;
+                        c.drawRoundRect(new RectF(x0, y0, x0 + 7.5f * u, y0 + 7.5f * u), 1.8f * u, 1.8f * u, p);
+                    }
+                } else if ("s_list".equals(kind)) {
+                    for (int i = -1; i <= 1; i++) c.drawLine(cx - 9f * u, cy + i * 6f * u, cx + 9f * u, cy + i * 6f * u, p);
+                } else if ("s_refresh".equals(kind)) {
+                    float[] g = IconGeom.refreshGeom(), hd = IconGeom.refreshHead(); float ox = cx + g[0] * u, oy = cy + g[1] * u, R = IconGeom.REFRESH_R * u;
+                    c.drawArc(new RectF(ox - R, oy - R, ox + R, oy + R), IconGeom.REFRESH_START, IconGeom.REFRESH_SWEEP, false, p);
+                    c.drawLine(ox + hd[0] * u, oy + hd[1] * u, ox + hd[2] * u, oy + hd[3] * u, p);
+                    c.drawLine(ox + hd[0] * u, oy + hd[1] * u, ox + hd[4] * u, oy + hd[5] * u, p);
+                } else if ("s_gear".equals(kind)) { // stroked cog: ring, eight teeth, hub
+                    c.drawCircle(cx, cy, 5.6f * u, p);
+                    for (int i = 0; i < 8; i++) {
+                        double a = Math.PI * i / 4;
+                        c.drawLine(cx + (float) Math.cos(a) * 5.6f * u, cy + (float) Math.sin(a) * 5.6f * u, cx + (float) Math.cos(a) * 9f * u, cy + (float) Math.sin(a) * 9f * u, p);
+                    }
+                    c.drawCircle(cx, cy, 2.2f * u, p);
+                } else if ("s_close".equals(kind)) {
+                    c.drawLine(cx - 7f * u, cy - 7f * u, cx + 7f * u, cy + 7f * u, p); c.drawLine(cx - 7f * u, cy + 7f * u, cx + 7f * u, cy - 7f * u, p);
+                } else if ("s_back".equals(kind)) {
+                    c.drawLine(cx - 9f * u, cy, cx + 9f * u, cy, p);
+                    c.drawLine(cx - 9f * u, cy, cx - 2.5f * u, cy - 6.5f * u, p); c.drawLine(cx - 9f * u, cy, cx - 2.5f * u, cy + 6.5f * u, p);
+                } else if ("s_tune".equals(kind)) { // three sliders: the track stops at each knob, so no fill colour is needed
                     float[] ys = { 6.5f, 12f, 17.5f }, ks = { 15f, 8f, 13f };
                     for (int i = 0; i < 3; i++) {
                         float y = cy + (ys[i] - 12f) * u, k = cx + (ks[i] - 12f) * u;
@@ -6338,63 +6401,42 @@ public final class MelodixNativeUi {
         }
     }
 
-    static final class GearIcon extends View {
-        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-        GearIcon(Context c) { super(c); p.setColor(TEXT); p.setStyle(Paint.Style.STROKE); }
-        @Override protected void onDraw(Canvas c) {
-            float cx = getWidth() / 2f, cy = getHeight() / 2f, r = Math.min(getWidth(), getHeight()) * 0.2f;
-            p.setStyle(Paint.Style.FILL);
-            p.setColor(TEXT);
-            c.drawCircle(cx, cy, r, p);
-            p.setStyle(Paint.Style.STROKE);
-            p.setStrokeCap(Paint.Cap.BUTT);
-            p.setStrokeWidth(Math.min(getWidth(), getHeight()) * ICON_STROKE);
-            for (int i = 0; i < 8; i++) {
-                double a = Math.PI * i / 4;
-                c.drawLine(cx + (float) Math.cos(a) * r * 0.8f, cy + (float) Math.sin(a) * r * 0.8f,
-                        cx + (float) Math.cos(a) * r * 1.4f, cy + (float) Math.sin(a) * r * 1.4f, p);
-            }
-            p.setStyle(Paint.Style.FILL);
-            p.setColor(BG);
-            c.drawCircle(cx, cy, r * 0.42f, p);
-        }
-    }
-
     static final class NextIcon extends View {
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private float glyph = 0.42f; // share of the view the glyph spans; the full player sets its own
+        private float glyph = IconGeom.SKIP_BOX_DP / (float) PlayerMetrics.CELL_DP; // share of the view the glyph box spans
         void setGlyph(float g) { glyph = g; invalidate(); }
-        NextIcon(Context c) {
-            super(c); p.setColor(TEXT); p.setStyle(Paint.Style.FILL_AND_STROKE); p.setStrokeJoin(Paint.Join.ROUND);
-        }
+        NextIcon(Context c) { super(c); p.setColor(TEXT); p.setStyle(Paint.Style.FILL); }
         @Override protected void onDraw(Canvas c) {
-            float w = getWidth(), h = getHeight(), s = Math.min(w, h) * glyph, x = (w - s) / 2, y = (h - s) / 2;
-            p.setStrokeWidth(s * 0.08f);
-            p.setPathEffect(new android.graphics.CornerPathEffect(s * 0.12f));
+            float S = Math.min(getWidth(), getHeight()) * glyph, x = (getWidth() - S * IconGeom.SKIP_W) / 2f, y = (getHeight() - S * IconGeom.SKIP_H) / 2f;
+            p.setPathEffect(new android.graphics.CornerPathEffect(S * IconGeom.SKIP_CORNER)); // rounded triangle corners
             Path t = new Path();
-            t.moveTo(x, y); t.lineTo(x + s * 0.78f, y + s / 2); t.lineTo(x, y + s); t.close();
+            t.moveTo(x, y); t.lineTo(x + S * IconGeom.SKIP_TRI_W, y + S * IconGeom.SKIP_H / 2f); t.lineTo(x, y + S * IconGeom.SKIP_H); t.close();
             c.drawPath(t, p);
             p.setPathEffect(null);
-            c.drawRoundRect(new RectF(x + s * 0.84f, y, x + s, y + s), s * 0.08f, s * 0.08f, p);
+            float bx = x + S * (IconGeom.SKIP_TRI_W + IconGeom.SKIP_GAP), bw = S * IconGeom.SKIP_BAR;
+            c.drawRoundRect(new RectF(bx, y, bx + bw, y + S * IconGeom.SKIP_H), bw / 2f, bw / 2f, p); // round-ended bar
         }
     }
 
     static final class PlayIcon extends View {
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         private boolean playing;
+        private float k = 1f; // glyph size factor: the bare mini button draws a 64 dp-disc glyph in its 48 dp view
         PlayIcon(Context c) { super(c); p.setColor(TEXT); }
         void setIconColor(int color) { p.setColor(color); invalidate(); }
+        void setGlyphFactor(float f) { k = f; invalidate(); }
         void setPlaying(boolean b) { if (b != playing) { playing = b; invalidate(); } }
         @Override protected void onDraw(Canvas c) {
-            float w = getWidth(), h = getHeight(), s = Math.min(w, h) * 0.5f, x = (w - s) / 2, y = (h - s) / 2;
+            float s = Math.min(getWidth(), getHeight()) * 0.5f * k, cx = getWidth() / 2f, cy = getHeight() / 2f;
             if (playing) {
-                c.drawRoundRect(new RectF(x + s * 0.1f, y, x + s * 0.38f, y + s), s * 0.06f, s * 0.06f, p);
-                c.drawRoundRect(new RectF(x + s * 0.62f, y, x + s * 0.9f, y + s), s * 0.06f, s * 0.06f, p);
-            } else {
-                // soft-cornered triangle, nudged right so it looks centred in its circle
-                p.setPathEffect(new android.graphics.CornerPathEffect(s * 0.14f));
+                float bw = s * IconGeom.PAUSE_BAR, bh = s * IconGeom.PAUSE_H, g = s * IconGeom.PAUSE_GAP;
+                c.drawRoundRect(new RectF(cx - g / 2f - bw, cy - bh / 2f, cx - g / 2f, cy + bh / 2f), bw / 2f, bw / 2f, p);
+                c.drawRoundRect(new RectF(cx + g / 2f, cy - bh / 2f, cx + g / 2f + bw, cy + bh / 2f), bw / 2f, bw / 2f, p);
+            } else { // rounded triangle, its box shifted right so it looks centred in the disc
+                float x0 = cx - s * IconGeom.PLAY_W / 2f + s * IconGeom.PLAY_SHIFT, hh = s * IconGeom.PLAY_H / 2f;
+                p.setPathEffect(new android.graphics.CornerPathEffect(s * IconGeom.PLAY_CORNER));
                 Path t = new Path();
-                t.moveTo(x + s * 0.16f, y); t.lineTo(x + s * 1.02f, y + s * 0.5f); t.lineTo(x + s * 0.16f, y + s); t.close();
+                t.moveTo(x0, cy - hh); t.lineTo(x0 + s * IconGeom.PLAY_W, cy); t.lineTo(x0, cy + hh); t.close();
                 c.drawPath(t, p);
                 p.setPathEffect(null);
             }
