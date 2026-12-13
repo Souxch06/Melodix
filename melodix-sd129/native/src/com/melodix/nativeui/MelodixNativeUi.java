@@ -5284,8 +5284,10 @@ public final class MelodixNativeUi {
                     diag(diagScreenOf(href), "ok", a.length(), "page Spotify " + href.split("\\?")[0] + " (WebView)", "", "", String.valueOf(v));
                     JSONObject saved = detailCache.get(href);
                     JSONArray savedItems = saved == null ? null : saved.optJSONArray("items");
-                    if (savedItems != null && savedItems.length() > a.length() && libraryRows.getChildCount() > 0) {
-                        // the saved copy holds more rows than this first read of the page (it is already on screen): the read neither replaces nor redraws it; the scroll read corrects it if the playlist really changed
+                    if (savedItems != null && savedItems.length() > a.length()) {
+                        // the saved copy holds more rows than this first read of the page: the read never replaces it (nothing drawn yet: the saved rows are drawn, not the shorter read);
+                        // the scroll read corrects it if the playlist really changed
+                        if (libraryRows.getChildCount() == 0) renderDetail(saved, savedItems);
                     } else {
                     JSONObject before = detailCache.put(href, o);
                     if (before == null || !before.toString().equals(o.toString())) saveDetails();
