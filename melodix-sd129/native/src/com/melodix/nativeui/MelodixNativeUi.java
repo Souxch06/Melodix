@@ -3488,10 +3488,11 @@ public final class MelodixNativeUi {
         clearBox(box);
         final int cols = gridColumns((int) (activity.getResources().getDisplayMetrics().widthPixels / activity.getResources().getDisplayMetrics().density));
         LinearLayout line = null;
+        int k = 0; // tiles actually drawn: a skipped entry must not leave a row-less column index
         for (int i = 0; i < a.length(); i++) {
             final JSONObject r = a.optJSONObject(i);
-            if (r == null) continue;
-            if (i % cols == 0) {
+            if (r == null || r.optString("h").isEmpty()) continue; // a tile with no link cannot open anything
+            if (k % cols == 0) {
                 line = new LinearLayout(activity);
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(100));
                 lp.bottomMargin = dp(12);
@@ -3523,10 +3524,11 @@ public final class MelodixNativeUi {
             } });
             pressFx(tile);
             LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(0, -1, 1f);
-            if (i % cols != cols - 1) tp.rightMargin = dp(12);
+            if (k % cols != cols - 1) tp.rightMargin = dp(12);
             line.addView(tile, tp);
+            k++;
         }
-        for (int pad = a.length() % cols; pad != 0 && pad < cols && line != null; pad++) line.addView(new View(activity), new LinearLayout.LayoutParams(0, 1, 1f));
+        for (int pad = k % cols; pad != 0 && pad < cols && line != null; pad++) line.addView(new View(activity), new LinearLayout.LayoutParams(0, 1, 1f));
     }
 
     private void persistSearch() {
