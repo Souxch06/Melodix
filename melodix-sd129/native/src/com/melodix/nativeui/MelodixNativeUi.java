@@ -3899,7 +3899,13 @@ public final class MelodixNativeUi {
         return false;
     }
 
+    /** A second tap on the page already shown (or opening) within 700 ms is a double tap: it must not reload, restack or re-animate. */
+    static boolean isDoubleOpen(boolean detailOpen, boolean restore, String href, String shown, long now, long openedAt) {
+        return detailOpen && !restore && href != null && href.equals(shown) && now - openedAt < 700;
+    }
+
     private void openDetail(final String href) {
+        if (isDoubleOpen(detailOpen, tabRestore, href, detailHref, android.os.SystemClock.uptimeMillis(), openedAt)) return;
         root.requestFocus(); // the Android back key reaches the native layer only while it holds the focus
         // A search leaves the soft keyboard open: close it, so the first Back goes to the detail instead of the keyboard.
         InputMethodManager imm = (InputMethodManager) activity.getSystemService(Context.INPUT_METHOD_SERVICE);

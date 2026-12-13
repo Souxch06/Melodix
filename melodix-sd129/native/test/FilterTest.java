@@ -309,6 +309,9 @@ public final class FilterTest {
         check(MelodixNativeUi.rowCoverDp(false) == 56 && MelodixNativeUi.rowCoverDp(true) == 48, "rows: 56 dp cover in browse rows, 48 dp in numbered track rows");
         check(MelodixNativeUi.coverRadiusDp(true, 56) == 28 && MelodixNativeUi.coverRadiusDp(true, 150) == 75 && MelodixNativeUi.coverRadiusDp(false, 150) == 4, "covers: artists round, albums 4 dp");
         check("window.actPlayPause&&window.actPlayPause(true)".equals(MelodixNativeUi.playCall(true)) && MelodixNativeUi.playCall(false).endsWith("(false)"), "play: explicit target, never a blind toggle");
+        check(MelodixNativeUi.isDoubleOpen(true, false, "/album/1", "/album/1", 1300, 1000), "nav: a second tap on the page just opened is ignored");
+        check(!MelodixNativeUi.isDoubleOpen(true, false, "/album/1", "/album/1", 1800, 1000) && !MelodixNativeUi.isDoubleOpen(true, false, "/album/2", "/album/1", 1100, 1000)
+                && !MelodixNativeUi.isDoubleOpen(true, true, "/album/1", "/album/1", 1100, 1000) && !MelodixNativeUi.isDoubleOpen(false, false, "/album/1", "/album/1", 1100, 1000), "nav: later, other, restored or closed-detail opens go through");
         System.exit(failures == 0 ? 0 : 1);
     }
 }
