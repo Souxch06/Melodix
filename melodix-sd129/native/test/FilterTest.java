@@ -465,6 +465,14 @@ public final class FilterTest {
         check(MelodixNativeUi.decodeNav(navEnc, 99999, 5000) == null && MelodixNativeUi.decodeNav("{bad", 2000, 5000) == null && MelodixNativeUi.decodeNav("", 2000, 5000) == null
                 && MelodixNativeUi.decodeNav(MelodixNativeUi.encodeNav("evil", "/a", 0, 1000), 2000, 5000) == null && MelodixNativeUi.decodeNav(navEnc, 500, 5000) == null
                 && MelodixNativeUi.decodeNav(MelodixNativeUi.encodeNav("home", "http://x", 0, 1000), 2000, 5000)[1].isEmpty(), "nav-state: stale, future, damaged, unknown-tab states are refused; a non-path href is dropped");
+        check(MelodixNativeUi.deadPage(1000, 12000, true, true) && !MelodixNativeUi.deadPage(1000, 9999, true, true) && !MelodixNativeUi.deadPage(0, 99999, true, true)
+                && !MelodixNativeUi.deadPage(1000, 12000, false, true) && !MelodixNativeUi.deadPage(1000, 12000, true, false), "network: a page silent for 10 s is dead only while online and visible, never from a zero stamp");
+        check(MelodixNativeUi.reReadAllowed(0, 5) && !MelodixNativeUi.reReadAllowed(1000, 5000) && MelodixNativeUi.reReadAllowed(1000, 11000), "network: a regain re-reads at most once per 10 s");
+        check(MelodixNativeUi.backPath("/playlist/x").equals("/playlist/x") && MelodixNativeUi.backPath("/preferences").equals("/") && MelodixNativeUi.backPath(null).equals("/") && MelodixNativeUi.backPath("//evil.example/x").equals("/") && MelodixNativeUi.backPath("").equals("/"), "prefs bridge: the page to restore is a site path other than /preferences, else the home");
+        check(MelodixNativeUi.acceptLibraryRead(10, 8, false) && !MelodixNativeUi.acceptLibraryRead(3, 8, false) && MelodixNativeUi.acceptLibraryRead(3, 8, true) && !MelodixNativeUi.acceptLibraryRead(0, 0, true), "library: a short read never shrinks the list unless the list truly ended; an empty read is never accepted");
+        check(!MelodixNativeUi.redact("Authorization: Bearer abc.def-123").contains("abc.def") && !MelodixNativeUi.redact("mail souxch@example.com ok").contains("souxch@")
+                && MelodixNativeUi.redact("see https://open.spotify.com/playlist/x?si=SECRET123 now").equals("see https://open.spotify.com/playlist/x now")
+                && !MelodixNativeUi.redact("tok " + "A1b2C3d4E5A1b2C3d4E5A1b2C3d4E5A1b2C3d4E5A1b2C3d4E5").contains("A1b2C3d4E5A1b2C3d4E5") && MelodixNativeUi.redact(null).isEmpty() && MelodixNativeUi.redact("Titre normal 123").equals("Titre normal 123"), "privacy: redact hides bearer values, e-mails, query strings and long token runs and leaves normal text alone");
         System.exit(failures == 0 ? 0 : 1);
     }
 }

@@ -1870,7 +1870,11 @@ public final class MelodixNativeUi {
 
     private long webPrefsStartedAt;
     /** The one entry through which the bridge takes the hidden page (agent 3's page lease wraps this). Runs body now. */
-    private void withHiddenPage(String why, Runnable body) { body.run(); }
+    private void withHiddenPage(String why, Runnable body) {
+        // lowest priority: a playlist, library or search read in progress keeps the page; the bridge then waits for the next tap instead of navigating under it
+        if (!lease.tryAcquire("prefs", PageLease.BACKGROUND, now(), 25000)) { webPrefsBusy = false; toast("Une lecture est en cours : réessayez dans un instant"); return; }
+        body.run();
+    }
 
     private void webPrefsPoll(final String op, final String key, final String val, final String back, final int n, final Runnable done) {
         main.postDelayed(new Runnable() { @Override public void run() {
@@ -1892,7 +1896,7 @@ public final class MelodixNativeUi {
     }
 
     private void webPrefsFinish(JSONObject r, String back, Runnable done) {
-        webPrefs = r; webPrefsAt = android.os.SystemClock.uptimeMillis(); webPrefsBusy = false;
+        webPrefs = r; webPrefsAt = android.os.SystemClock.uptimeMillis(); webPrefsBusy = false; lease.release("prefs");
         // back to the page it was on, but only if the hidden page is still on /preferences (the user may have gone elsewhere meanwhile)
         final String to = back;
         js("location.pathname", new ValueCallback<String>() { @Override public void onReceiveValue(String v) {
@@ -6465,6 +6469,7 @@ public final class MelodixNativeUi {
     /** Hides what must never reach a log, the diagnostic or the clipboard: e-mails, query strings, bearer tokens, cookies, long token-like runs. */
     static String redact(String t) {
         if (t == null) return "";
+        t = t.replaceAll("(?i)\\b(bearer)\\s+[^\\s\"',;&}]+", "$1 [masqué]"); // "Authorization: Bearer <token>": the token is the word after Bearer
         t = t.replaceAll("(?i)(bearer|authorization|cookie|sp_dc|sp_key|access_?token|refresh_?token|password)([\"'=: ]+)[^\\s\"',;&}]+", "$1$2[masqué]");
         t = t.replaceAll("[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}", "[e-mail masqué]");
         t = t.replaceAll("(https?://[^\\s\"'?#]+)[?#][^\\s\"']*", "$1");
