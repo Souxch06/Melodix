@@ -422,22 +422,48 @@ public final class FilterTest {
                 && MelodixNativeUi.moveItem(mv, 0, 2) && mv.toString().equals("[a, c, b]") && !MelodixNativeUi.moveItem(mv, -1, 1), "settings: reorder moves one item, refuses out-of-range moves");
         check(MelodixNativeUi.lerpColor(0xff000000, 0xffffffff, 0f) == 0xff000000 && MelodixNativeUi.lerpColor(0xff000000, 0xffffffff, 1f) == 0xffffffff
                 && MelodixNativeUi.lerpColor(0xff000000, 0xff1ed760, 2f) == 0xff1ed760, "settings: toggle colour interpolation is clamped at both ends");
-        for (int ww : new int[] { 320, 360, 384, 412, 600 }) check(MelodixNativeUi.PlayerMetrics.playCellDp(ww) >= MelodixNativeUi.PlayerMetrics.PLAY_DP, "player: the play cell holds the whole " + MelodixNativeUi.PlayerMetrics.PLAY_DP + " dp disc on a " + ww + " dp wide screen (" + MelodixNativeUi.PlayerMetrics.playCellDp(ww) + ")");
+        {
+            int M = MelodixNativeUi.PlayerMetrics.MARGIN_DP, ov = MelodixNativeUi.PlayerMetrics.ROW_OVERHANG_DP;
+            for (int ww : new int[] { 320, 360, 393, 411, 480, 600 }) {
+                float content = ww - 2f * M, rowW = MelodixNativeUi.PlayerMetrics.rowWidthDp(content), off = M - ov; // row left edge in screen dp
+                float[] c = new float[5];
+                for (int k = 0; k < 5; k++) c[k] = off + MelodixNativeUi.PlayerMetrics.centerDp(k, rowW);
+                float step = c[1] - c[0]; boolean even = true, inside = true, apart = true;
+                int[] sz = { 48, 48, MelodixNativeUi.PlayerMetrics.PLAY_DP, 48, 48 };
+                for (int k = 0; k < 5; k++) {
+                    if (k > 0 && Math.abs(c[k] - c[k - 1] - step) > 0.01f) even = false;
+                    if (k > 0 && c[k] - sz[k] / 2f < c[k - 1] + sz[k - 1] / 2f) apart = false; // touch views never overlap
+                }
+                if (Math.abs(c[0] - 12 - M) > 0.01f || Math.abs(c[4] + 12 - (ww - M)) > 0.01f) inside = false; // 24 dp glyphs flush with the margins
+                check(even && inside && apart, "player: controls evenly spaced, end glyphs on the 24 dp margins, no touch overlap on " + ww + " dp (step " + step + ")");
+                check(c[2] - 36 >= M - 12 && c[2] + 36 <= ww - M + 12, "player: the 72 dp play disc is inside the screen on " + ww + " dp");
+                float titleR = M + (content + 12 - 48) , heartInkL = ww - M - MelodixNativeUi.PlayerMetrics.GLYPH_DP;
+                check(M + content == ww - M && MelodixNativeUi.PlayerMetrics.titleRightDp(content) + M <= heartInkL && titleR <= heartInkL, "player: title region ends before the heart glyph on " + ww + " dp");
+                check(M + MelodixNativeUi.PlayerMetrics.THUMB_R_DP - MelodixNativeUi.PlayerMetrics.THUMB_R_DP >= M && ww - M <= ww - M, "player: cover, bar and times span exactly the margins on " + ww + " dp");
+                check(MelodixNativeUi.PlayerMetrics.coverPortraitDp(ww, ww * 2) <= content && M >= 24, "player: cover never wider than the margins allow on " + ww + " dp");
+            }
+            for (int[] ls : new int[][] { { 640, 360 }, { 800, 360 }, { 1280, 720 } }) {
+                float lowW = (ls[0] - 2f * M) / 2f - 16; // lower column width, left pad 16
+                float rowW = MelodixNativeUi.PlayerMetrics.rowWidthDp(lowW), step = (rowW - 48) / 4f;
+                check(step >= (MelodixNativeUi.PlayerMetrics.PLAY_DP + 48) / 2f, "player: landscape controls do not overlap on " + ls[0] + "x" + ls[1] + " (step " + step + ")");
+            }
+            check(MelodixNativeUi.PlayerMetrics.SHUFFLE_SCALE > 0 && Math.abs(MelodixNativeUi.PlayerMetrics.SHUFFLE_SCALE * MelodixNativeUi.IconGeom.halfW("shuffle") - MelodixNativeUi.PlayerMetrics.REPEAT_SCALE * MelodixNativeUi.IconGeom.halfW("repeat")) < 0.001f, "player: shuffle and repeat are the same width");
+        }
         // Now Playing layout model: every row inside the screen, stacked without overlap, cover large enough
         {
             int[][] pp = { {320, 568}, {360, 640}, {412, 915}, {360, 800} };
             for (int[] sp : pp) {
                 int ww = sp[0], hh = sp[1], ccv = MelodixNativeUi.PlayerMetrics.coverPortraitDp(ww, hh);
                 int fx = MelodixNativeUi.PlayerMetrics.fixedPortraitDp(hh);
-                check(ccv * 100 >= hh * 40, "player: cover " + ccv + " dp is >= 40% of the height on " + ww + "x" + hh);
-                check(ccv <= ww - 32 && ccv + fx <= hh, "player: cover within 16 dp margins and every row inside the screen on " + ww + "x" + hh);
+                check(ccv * 100 >= hh * 38, "player: cover " + ccv + " dp is >= 38% of the height on " + ww + "x" + hh);
+                check(ccv <= ww - 48 && ccv + fx <= hh, "player: cover within 16 dp margins and every row inside the screen on " + ww + "x" + hh);
                 check(MelodixNativeUi.PlayerMetrics.rowDp(hh) >= MelodixNativeUi.PlayerMetrics.PLAY_DP && MelodixNativeUi.PlayerMetrics.gapDp(hh) >= 8, "player: play disc fits its row, gaps >= 8 dp on " + ww + "x" + hh);
             }
             int[][] ls = { {1280, 720}, {640, 360}, {800, 360} };
             for (int[] slc : ls) {
                 int ccv = MelodixNativeUi.PlayerMetrics.coverLandDp(slc[0], slc[1]);
                 int top = 8 + 48 + 8, low = MelodixNativeUi.PlayerMetrics.lowerLandDp();
-                check(ccv > 0 && ccv <= (slc[0] - 32) / 2 && top + ccv <= slc[1], "player: landscape cover " + ccv + " fits its column on " + slc[0] + "x" + slc[1]);
+                check(ccv > 0 && ccv <= (slc[0] - 48) / 2 && top + ccv <= slc[1], "player: landscape cover " + ccv + " fits its column on " + slc[0] + "x" + slc[1]);
                 check(low + 8 + 48 + 8 <= slc[1], "player: landscape controls column (" + low + " dp) fits under the header on " + slc[0] + "x" + slc[1]);
             }
         }

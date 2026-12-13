@@ -1031,6 +1031,7 @@ public final class MelodixNativeUi {
         v.setOnTouchListener(new View.OnTouchListener() {
             @Override public boolean onTouch(View t, MotionEvent e) {
                 int a = e.getActionMasked();
+                if (!animations) return false; // Réglages: animations off
                 if (a == MotionEvent.ACTION_DOWN) t.animate().scaleX(0.96f).scaleY(0.96f).setDuration(80).start();
                 else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) t.animate().scaleX(1f).scaleY(1f).setDuration(120).start();
                 return false; // the click still happens
@@ -2606,6 +2607,7 @@ public final class MelodixNativeUi {
         p.setOrientation(LinearLayout.VERTICAL);
         p.setBackground(playerBg(0xff252c2f, 0xff17191b, 0xff101113));
         p.setPadding(dp(PlayerMetrics.SIDE_DP), dp(PlayerMetrics.TOP_PAD_DP), dp(PlayerMetrics.SIDE_DP), dp(PlayerMetrics.TOP_PAD_DP));
+        p.setClipToPadding(false); p.setClipChildren(false); // the 48 dp touch cells of the heart, controls and bottom icons reach past the 24 dp margin, their ink does not
         p.setClickable(true); // touches stay on the player, they do not reach the screen under it
         p.setOnTouchListener(new View.OnTouchListener() {
             private float x0, y0; private int axis; // 0 undecided, 1 vertical (close), 2 horizontal (skip, from the cover)
@@ -2680,7 +2682,7 @@ public final class MelodixNativeUi {
         final FrameLayout coverBox = new FrameLayout(activity);
         coverBox.setClipChildren(false);
         coverBox.setClipToPadding(false);
-        coverBox.setPadding(dp(6), 0, dp(6), 0); // cover, title, bar and times all start at 22 dp
+        // cover, title, bar and times all sit on the 24 dp margin (the parent padding)
         coverBox.addView(fullArt, new FrameLayout.LayoutParams(dp(200), dp(200), Gravity.CENTER));
         fullCoverBox = coverBox;
         // The square cover is the biggest square of its box (PlayerMetrics.coverSide); the box itself is weighted, so no dead band.
@@ -2715,13 +2717,13 @@ public final class MelodixNativeUi {
         fullTitle.setClickable(false); fullArtist.setClickable(false);
         titleRow.addView(titleCol, new LinearLayout.LayoutParams(0, -2, 1f));
         fullHeart = new ToolIcon(activity, "heart");
-        fullHeart.setScale(0.7f); // 28 dp glyph in its 48 dp target
+        fullHeart.setScale(PlayerMetrics.GLYPH_DP / (float) PlayerMetrics.HEART_CELL_DP); // 24 dp glyph in its 48 dp target
         fullHeart.setContentDescription("J\u2019aime");
         fullHeart.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { toggleFav(v); } });
-        titleRow.addView(fullHeart, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        titleRow.addView(fullHeart, new LinearLayout.LayoutParams(dp(PlayerMetrics.HEART_CELL_DP), dp(PlayerMetrics.HEART_CELL_DP)));
         final LinearLayout.LayoutParams trw = new LinearLayout.LayoutParams(-1, dp(PlayerMetrics.TITLE_DP));
         trw.topMargin = dp(24);
-        titleRow.setPadding(dp(6), 0, 0, 0); // title, cover, bar and times at 22 dp
+        trw.rightMargin = -dp((PlayerMetrics.HEART_CELL_DP - PlayerMetrics.GLYPH_DP) / 2); // the heart glyph, not its 48 dp cell, ends on the margin
         lower.addView(titleRow, trw);
         FrameLayout track = new FrameLayout(activity);
         track.setBackground(round(0xff414244, 2));
@@ -2730,7 +2732,7 @@ public final class MelodixNativeUi {
         track.addView(fullProgress, new FrameLayout.LayoutParams(-1, -1));
         FrameLayout hit = new FrameLayout(activity); // 48dp touch area (the touch target size) around the 4dp visible bar and its thumb
         FrameLayout.LayoutParams tkl = new FrameLayout.LayoutParams(-1, dp(4), Gravity.CENTER_VERTICAL);
-        tkl.leftMargin = dp(6); tkl.rightMargin = dp(6); // room for the thumb at both ends: it is never cut
+        tkl.leftMargin = dp(PlayerMetrics.THUMB_R_DP); tkl.rightMargin = dp(PlayerMetrics.THUMB_R_DP); // room for the thumb at both ends: it is never cut
         hit.addView(track, tkl);
         hit.setContentDescription("Progression");
         fullThumb = new Thumb(activity);
@@ -2742,7 +2744,7 @@ public final class MelodixNativeUi {
                     if (seeking && (e.getActionMasked() == MotionEvent.ACTION_UP || e.getActionMasked() == MotionEvent.ACTION_CANCEL)) { seeking = false; growThumb(false); fullElapsed.setTextColor(0xffd0d0d0); }
                     return true;
                 }
-                double f = Math.max(0, Math.min(1, (e.getX() - dp(6)) / Math.max(1, v.getWidth() - dp(12))));
+                double f = Math.max(0, Math.min(1, (e.getX() - dp(PlayerMetrics.THUMB_R_DP)) / Math.max(1, v.getWidth() - dp(2 * PlayerMetrics.THUMB_R_DP))));
                 int a = e.getActionMasked();
                 if (a == MotionEvent.ACTION_DOWN) { seeking = true; fullElapsed.setTextColor(TEXT); v.getParent().requestDisallowInterceptTouchEvent(true); growThumb(true); }
                 if (seeking) paintProgress(f * fullDur, fullDur);
@@ -2753,7 +2755,8 @@ public final class MelodixNativeUi {
             }
         });
         LinearLayout.LayoutParams trl = new LinearLayout.LayoutParams(-1, dp(48));
-        trl.topMargin = dp(PlayerMetrics.SEEK_TOP_DP); // the track sits 6 dp inside this view (room for the thumb), so the bar starts at 22 dp and the thumb is never clipped
+        trl.topMargin = dp(PlayerMetrics.SEEK_TOP_DP); // the view reaches 6 dp past each margin (room for the thumb): the track itself spans margin to margin
+        trl.leftMargin = -dp(PlayerMetrics.THUMB_R_DP); trl.rightMargin = -dp(PlayerMetrics.THUMB_R_DP);
         lower.addView(hit, trl);
         LinearLayout times = new LinearLayout(activity);
         fullElapsed = text("0:00", 12, 0xffd0d0d0, false);
@@ -2761,11 +2764,8 @@ public final class MelodixNativeUi {
         fullRemaining.setGravity(Gravity.END);
         times.addView(fullElapsed, new LinearLayout.LayoutParams(0, -2, 1f));
         times.addView(fullRemaining, new LinearLayout.LayoutParams(0, -2, 1f));
-        times.setPadding(dp(6), 0, dp(6), 0);
-        lower.addView(times, new LinearLayout.LayoutParams(-1, dp(PlayerMetrics.TIMES_DP)));
-        LinearLayout controls = new LinearLayout(activity);
-        controls.setGravity(Gravity.CENTER);
-        controls.setClipChildren(false);
+                lower.addView(times, new LinearLayout.LayoutParams(-1, dp(PlayerMetrics.TIMES_DP)));
+        final ControlsRow controls = new ControlsRow(activity);
         fullShuffle = new ToolIcon(activity, "shuffle");
         fullShuffle.setScale(PlayerMetrics.SHUFFLE_SCALE); // 24 dp wide in its 48 dp cell: shuffle is drawn wider than tall
         fullShuffle.setContentDescription("Al\u00e9atoire");
@@ -2794,13 +2794,10 @@ public final class MelodixNativeUi {
         for (View c : new View[] { fullShuffle, prev, fullPlay, next, fullRepeat, fullHeart, miniHeart, miniPlay }) pressFx(c);
         View[] row = { fullShuffle, prev, fullPlay, next, fullRepeat };
         int[] side = { PlayerMetrics.CELL_DP, PlayerMetrics.CELL_DP, PlayerMetrics.PLAY_DP, PlayerMetrics.CELL_DP, PlayerMetrics.CELL_DP }; // the play button is the largest control
-        for (int k = 0; k < row.length; k++) {
-            FrameLayout cell = new FrameLayout(activity);
-            cell.addView(row[k], new FrameLayout.LayoutParams(dp(side[k]), dp(side[k]), Gravity.CENTER));
-            cell.setClipChildren(false);
-            controls.addView(cell, new LinearLayout.LayoutParams(0, dp(PlayerMetrics.ROW_DP), k == 2 ? 1.4f : 1f)); // the play cell is wider: its 72 dp disc must never be cut by an equal-width cell
-        }
-        lower.addView(controls, new LinearLayout.LayoutParams(-1, -2));
+        for (int k = 0; k < row.length; k++) controls.addView(row[k], new ViewGroup.LayoutParams(dp(side[k]), dp(side[k]))); // ControlsRow centres each on PlayerMetrics.centerDp
+        LinearLayout.LayoutParams ctl = new LinearLayout.LayoutParams(-1, dp(PlayerMetrics.ROW_DP));
+        ctl.leftMargin = ctl.rightMargin = -dp(PlayerMetrics.ROW_OVERHANG_DP); // shuffle and repeat ink sit exactly on the margins
+        lower.addView(controls, ctl);
         LinearLayout bottom = new LinearLayout(activity);
         bottom.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
         ToolIcon share = new ToolIcon(activity, "g_share");
@@ -2823,7 +2820,9 @@ public final class MelodixNativeUi {
         pressFx(share); pressFx(queue);
         bottom.addView(share, new LinearLayout.LayoutParams(dp(48), dp(48)));
         bottom.addView(queue, new LinearLayout.LayoutParams(dp(48), dp(48)));
-        lower.addView(bottom, new LinearLayout.LayoutParams(-1, dp(PlayerMetrics.BOTTOM_DP)));
+        LinearLayout.LayoutParams btl = new LinearLayout.LayoutParams(-1, dp(PlayerMetrics.BOTTOM_DP));
+        btl.rightMargin = -dp(PlayerMetrics.ROW_OVERHANG_DP); // the queue glyph ends on the right margin, like the bar
+        lower.addView(bottom, btl);
         // Landscape: two columns (cover left, controls right). Portrait: gaps and row height follow the screen height (PlayerMetrics).
         final int[] laid = { -1 };
         p.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
@@ -2843,11 +2842,7 @@ public final class MelodixNativeUi {
                     lower.setPadding(wide ? dp(16) : 0, 0, 0, 0);
                     trw.topMargin = dp(wide ? 8 : PlayerMetrics.gapDp(hDp));
                     int row = wide ? PlayerMetrics.ROW_LAND_DP : PlayerMetrics.rowDp(hDp);
-                    for (int k = 0; k < controls.getChildCount(); k++) {
-                        View cell = controls.getChildAt(k);
-                        cell.getLayoutParams().height = dp(row);
-                        cell.setLayoutParams(cell.getLayoutParams());
-                    }
+                    ((LinearLayout.LayoutParams) controls.getLayoutParams()).height = dp(row);
                     p.requestLayout();
                 } });
             }
@@ -7180,6 +7175,22 @@ public final class MelodixNativeUi {
         }
     }
 
+    /** The five player controls, centred on PlayerMetrics.centerDp (even spacing, flush with the margins) at their own size, vertically centred. */
+    static final class ControlsRow extends ViewGroup {
+        ControlsRow(Context c) { super(c); setClipChildren(false); }
+        @Override protected void onMeasure(int wm, int hm) {
+            for (int i = 0; i < getChildCount(); i++) { ViewGroup.LayoutParams lp = getChildAt(i).getLayoutParams(); getChildAt(i).measure(MeasureSpec.makeMeasureSpec(lp.width, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(lp.height, MeasureSpec.EXACTLY)); }
+            setMeasuredDimension(resolveSize(0, wm), resolveSize(getLayoutParams().height, hm));
+        }
+        @Override protected void onLayout(boolean ch, int l, int t, int r, int b) {
+            float d = getResources().getDisplayMetrics().density, w = (r - l) / d;
+            for (int i = 0; i < getChildCount(); i++) {
+                View v = getChildAt(i); int cx = Math.round(PlayerMetrics.centerDp(i, w) * d), cy = (b - t) / 2;
+                v.layout(cx - v.getMeasuredWidth() / 2, cy - v.getMeasuredHeight() / 2, cx + v.getMeasuredWidth() - v.getMeasuredWidth() / 2, cy + v.getMeasuredHeight() - v.getMeasuredHeight() / 2);
+            }
+        }
+    }
+
     static final class FillBar extends View {
         private final Paint p = new Paint(); private float f = -1f;
         FillBar(Context c) { super(c); p.setColor(TEXT); }
@@ -7198,14 +7209,19 @@ public final class MelodixNativeUi {
 
     static final class PlayerMetrics {
         static final int CELL_DP = 48, PLAY_DP = 72, SKIP_GLYPH_DP = 32, SIDE_GLYPH_DP = 24, ROW_DP = 88, ROW_LAND_DP = 72;
-        static final int SIDE_DP = 16, TOP_PAD_DP = 8, HEADER_DP = 48, COVER_TOP_DP = 8, TITLE_DP = 56, SEEK_TOP_DP = 8, SEEK_DP = 48, TIMES_DP = 16, BOTTOM_DP = 48;
+        static final int MARGIN_DP = 24, THUMB_R_DP = 6, GLYPH_DP = 24, HEART_CELL_DP = 48, ROW_OVERHANG_DP = (CELL_DP - GLYPH_DP) / 2;
+        static final int SIDE_DP = MARGIN_DP, TOP_PAD_DP = 8, HEADER_DP = 48, COVER_TOP_DP = 8, TITLE_DP = 56, SEEK_TOP_DP = 8, SEEK_DP = 48, TIMES_DP = 16, BOTTOM_DP = 48;
         /** Gap above the title and height of the controls row, from the screen height in dp: small screens give height to the cover. */
         static int gapDp(int hDp) { return hDp >= 720 ? 24 : hDp >= 600 ? 16 : 8; }
         static int rowDp(int hDp) { return hDp >= 720 ? ROW_DP : hDp >= 600 ? 80 : PLAY_DP; }
         /** Everything in portrait but the cover: pads, header, cover top margin, gap, title, seek, times, controls, bottom row. */
         static int fixedPortraitDp(int hDp) { return 2 * TOP_PAD_DP + HEADER_DP + COVER_TOP_DP + gapDp(hDp) + TITLE_DP + SEEK_TOP_DP + SEEK_DP + TIMES_DP + rowDp(hDp) + BOTTOM_DP; }
-        /** Width of the play cell among the five control cells (weights 1,1,1.4,1,1) on a screen wDp wide: it must hold the whole disc (the disc was cut at the sides when the cells were equal). */
-        static int playCellDp(int wDp) { return Math.round((wDp - 2 * SIDE_DP) * 1.4f / 5.4f); }
+        /** Centre (dp from the left of a ControlsRow wDp wide) of control k = shuffle, previous, play, next, repeat: even spacing, the two end glyphs (24 dp ink in a 48 dp cell) flush with the row's margins. */
+        static float centerDp(int k, float rowDp) { return CELL_DP / 2f + k * (rowDp - CELL_DP) / 4f; }
+        /** The row's width in a screen wDp wide (ControlsRow overhangs each margin by ROW_OVERHANG_DP so that the end glyphs, not their cells, sit on the margins). */
+        static float rowWidthDp(float contentDp) { return contentDp + 2 * ROW_OVERHANG_DP; }
+        /** Right end of the title text: it stops before the heart's cell, so a long title is ellipsised/scrolled and never drawn under the heart. */
+        static float titleRightDp(float contentDp) { return contentDp + (HEART_CELL_DP - GLYPH_DP) / 2f - HEART_CELL_DP; }
         static int coverPortraitDp(int wDp, int hDp) { return Math.max(0, Math.min(wDp - 2 * SIDE_DP, hDp - fixedPortraitDp(hDp))); }
         /** Landscape: lower block height (centred in the right column) and the cover, left column of half the width. */
         static int lowerLandDp() { return 8 + TITLE_DP + SEEK_TOP_DP + SEEK_DP + TIMES_DP + ROW_LAND_DP + BOTTOM_DP; }
