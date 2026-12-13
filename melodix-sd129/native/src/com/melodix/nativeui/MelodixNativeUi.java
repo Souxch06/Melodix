@@ -1389,7 +1389,7 @@ public final class MelodixNativeUi {
         ToolIcon back = new ToolIcon(activity, "back");
         back.setContentDescription("Retour");
         back.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { settingsBack(); } });
-        bar.addView(back, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        bar.addView(back, new LinearLayout.LayoutParams(dp(48), dp(48)));
         TextView title = text(settingsTitle(settingsPage), 20, TEXT, true);
         title.setPadding(dp(8), 0, 0, 0);
         bar.addView(title);
@@ -2380,7 +2380,7 @@ public final class MelodixNativeUi {
         clear.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
             searchInput.setText(""); // the text watcher shows the search home (history or hint)
         } });
-        field.addView(clear, new LinearLayout.LayoutParams(dp(44), -1));
+        field.addView(clear, new LinearLayout.LayoutParams(dp(48), -1));
         searchInput.addTextChangedListener(new android.text.TextWatcher() {
             @Override public void beforeTextChanged(CharSequence c, int a, int b, int d) {}
             @Override public void onTextChanged(CharSequence c, int a, int b, int d) {}
@@ -2692,7 +2692,7 @@ public final class MelodixNativeUi {
                 persistSearch();
                 showSearchHome();
             } });
-            row.addView(x, new LinearLayout.LayoutParams(dp(40), dp(40)));
+            row.addView(x, new LinearLayout.LayoutParams(dp(48), dp(48)));
             row.setClickable(true);
             row.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
                 searchInput.setText(q);
@@ -2944,7 +2944,7 @@ public final class MelodixNativeUi {
             ToolIcon dots = numbered ? dotsButton(r.optString("t"), r.optString("s"), r.optString("i"), href) : null;
             // A heart per track row (hidden until the engine has answered), before the dots.
             String hu = numbered ? trackUri(href) : null;
-            if (hu != null) { ToolIcon hb = heartButton(hu); row.addView(hb, new LinearLayout.LayoutParams(dp(40), dp(48))); heartUris.add(hu); hearts.add(hb); }
+            if (hu != null) { ToolIcon hb = heartButton(hu); row.addView(hb, new LinearLayout.LayoutParams(dp(48), dp(48))); heartUris.add(hu); hearts.add(hb); }
             if (dots != null) row.addView(dots, new LinearLayout.LayoutParams(dp(48), dp(48)));
             pressFx(row);
             box.addView(row, new LinearLayout.LayoutParams(-1, -2));
@@ -3050,13 +3050,13 @@ public final class MelodixNativeUi {
             layoutToggle.setContentDescription(libGrid ? "Affichage en liste" : "Affichage en grille");
             renderLibrary();
         } });
-        head.addView(layoutToggle, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        head.addView(layoutToggle, new LinearLayout.LayoutParams(dp(48), dp(48)));
         ToolIcon refresh = new ToolIcon(activity, "refresh");
         refresh.setContentDescription("Actualiser");
         refresh.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
             if (detailOpen && !detailHref.isEmpty()) openDetail(detailHref); else loadLibrary(true);
         } });
-        head.addView(refresh, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        head.addView(refresh, new LinearLayout.LayoutParams(dp(48), dp(48)));
         p.addView(head);
         libraryChips = new LinearLayout(activity);
         libraryChips.setPadding(0, 0, 0, dp(12));
@@ -3095,7 +3095,7 @@ public final class MelodixNativeUi {
             @Override public void onTextChanged(CharSequence c, int a, int b, int d) { }
             @Override public void afterTextChanged(android.text.Editable e) { libQuery = e.toString(); renderLibrary(); }
         });
-        libraryTools.addView(find, new LinearLayout.LayoutParams(0, dp(40), 1f));
+        libraryTools.addView(find, new LinearLayout.LayoutParams(0, dp(48), 1f));
         sortChip = text("Tri : Récent", CHIP_SP, TEXT, false);
         sortChip.setGravity(Gravity.CENTER);
         sortChip.setPadding(dp(14), 0, dp(14), 0);
@@ -4341,7 +4341,7 @@ public final class MelodixNativeUi {
         ToolIcon back = new ToolIcon(activity, "back");
         back.setContentDescription("Retour");
         back.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View x) { handleBack(); } });
-        libraryRows.addView(back, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        libraryRows.addView(back, new LinearLayout.LayoutParams(dp(48), dp(48)));
         JSONObject hint = hints.get(detailHref);
         String name = o.optString("name").isEmpty() && hint != null ? hint.optString("name") : o.optString("name");
         TextView nt = text(name, 28, TEXT, true);
@@ -4378,7 +4378,7 @@ public final class MelodixNativeUi {
         ToolIcon back = new ToolIcon(activity, "back");
         back.setContentDescription("Retour");
         back.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View x) { handleBack(); } });
-        libraryRows.addView(back, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        libraryRows.addView(back, new LinearLayout.LayoutParams(dp(48), dp(48)));
         final boolean episode = detailHref != null && detailHref.startsWith("/episode/");
         JSONObject hint = hints.get(detailHref);
         String name = o.optString("name").isEmpty() && hint != null ? hint.optString("name") : o.optString("name");
@@ -4578,7 +4578,7 @@ public final class MelodixNativeUi {
         ToolIcon back = new ToolIcon(activity, "back");
         back.setContentDescription("Retour");
         back.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View x) { handleBack(); } });
-        libraryRows.addView(back, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        libraryRows.addView(back, new LinearLayout.LayoutParams(dp(48), dp(48)));
         TextView nt = text("File d’attente", 28, TEXT, true);
         nt.setPadding(0, dp(8), 0, dp(4));
         libraryRows.addView(nt);
@@ -4834,7 +4834,7 @@ public final class MelodixNativeUi {
                     ToolIcon back = new ToolIcon(activity, "back");
                     back.setContentDescription("Retour");
                     back.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View x) { handleBack(); } });
-                    header.addView(back, new LinearLayout.LayoutParams(dp(44), dp(44)));
+                    header.addView(back, new LinearLayout.LayoutParams(dp(48), dp(48)));
                     final boolean artistPage = detailHref != null && detailHref.startsWith("/artist/");
                     String head = artistPage ? artistImage(o, hints.get(detailHref)) : o.optString("image", ""); // never an album cover as an artist's picture
                     android.util.Log.i("MelodixNativeUi", "detail hero href=" + detailHref + " image=" + head);
@@ -4978,7 +4978,7 @@ public final class MelodixNativeUi {
                             TextView fb = text(fol ? "Abonn\u00e9" : "Suivre", 13, fol ? TEXT : 0xff000000, true);
                             fb.setGravity(Gravity.CENTER);
                             fb.setPadding(dp(16), 0, dp(16), 0);
-                            fb.setBackground(round(fol ? CHIP : GREEN, 16));
+                            fb.setBackground(pill(fol ? CHIP : GREEN, 16));
                             fb.setContentDescription(fol ? "Abonn\u00e9" : "Suivre");
                             fb.setClickable(true);
                             final String before = artistKey(o, true);
@@ -4987,7 +4987,7 @@ public final class MelodixNativeUi {
                                 artistAct(href0, "f", "", true, before, "Connexion Spotify requise");
                             } });
                             pressFx(fb);
-                            LinearLayout.LayoutParams fl = new LinearLayout.LayoutParams(-2, dp(32));
+                            LinearLayout.LayoutParams fl = new LinearLayout.LayoutParams(-2, dp(CHIP_TAP));
                             fl.rightMargin = dp(8);
                             ar.addView(fb, fl);
                         }
@@ -4998,7 +4998,7 @@ public final class MelodixNativeUi {
                             TextView cv = text(cl, 13, on ? 0xff000000 : TEXT, false);
                             cv.setGravity(Gravity.CENTER);
                             cv.setPadding(dp(14), 0, dp(14), 0);
-                            cv.setBackground(round(on ? GREEN : CHIP, 16));
+                            cv.setBackground(pill(on ? GREEN : CHIP, 16));
                             cv.setContentDescription(cl);
                             cv.setClickable(true);
                             final String before = artistKey(o, false);
@@ -5007,7 +5007,7 @@ public final class MelodixNativeUi {
                                 artistAct(href0, "c", cl, false, before, "Cette liste n\u2019a pas chang\u00e9");
                             } });
                             pressFx(cv);
-                            LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(-2, dp(32));
+                            LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(-2, dp(CHIP_TAP));
                             cp.rightMargin = dp(8);
                             ar.addView(cv, cp);
                         }
@@ -5032,7 +5032,7 @@ public final class MelodixNativeUi {
                         inner.setTextColor(TEXT);
                         inner.setTextSize(14);
                         inner.setPadding(dp(12), 0, dp(12), 0);
-                        inner.setBackground(round(CHIP, CHIP_R)); // same pill shape as the chips next to it
+                        inner.setBackground(pill(CHIP, CHIP_R)); // same pill shape as the chips next to it
                         inner.addTextChangedListener(new android.text.TextWatcher() {
                             @Override public void beforeTextChanged(CharSequence c, int x, int y, int z) { }
                             @Override public void onTextChanged(CharSequence c, int x, int y, int z) { }
@@ -5044,7 +5044,7 @@ public final class MelodixNativeUi {
                         final TextView sortChip = text(SORT_NAMES[detailSort], 13, TEXT, false);
                         sortChip.setGravity(Gravity.CENTER);
                         sortChip.setPadding(dp(12), 0, dp(12), 0);
-                        sortChip.setBackground(round(CHIP, 16));
+                        sortChip.setBackground(pill(CHIP, 16));
                         sortChip.setContentDescription("Trier : " + SORT_NAMES[detailSort]);
                         sortChip.setClickable(true);
                         sortChip.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
@@ -5055,8 +5055,8 @@ public final class MelodixNativeUi {
                             renderTrackView(trackBox, o, allTracks, curQ[0]);
                         } });
                         pressFx(sortChip);
-                        innerRow.addView(inner, new LinearLayout.LayoutParams(0, dp(40), 1f));
-                        LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(-2, dp(40));
+                        innerRow.addView(inner, new LinearLayout.LayoutParams(0, dp(CHIP_TAP), 1f));
+                        LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(-2, dp(CHIP_TAP));
                         sl.leftMargin = dp(8);
                         innerRow.addView(sortChip, sl);
                         LinearLayout.LayoutParams il = new LinearLayout.LayoutParams(-1, -2);
