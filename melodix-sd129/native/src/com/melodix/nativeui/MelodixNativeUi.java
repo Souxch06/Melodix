@@ -4454,10 +4454,10 @@ public final class MelodixNativeUi {
     private void collectTracks(final int tok, final String href, final int tries, final int lastN, final int still, final int idle) {
         if (dead()) return; // activity gone: no more work
         if (tries == 0) { detailGap = ""; detailGapHref = href; detailPass = 0; }
-        if (tok != libToken || !detailOpen) return;
+        if (tok != libToken || !detailOpen) { android.util.Log.i("MelodixNativeUi", "detail read dropped(before) tries=" + tries + " tokStale=" + (tok != libToken) + " detailOpen=" + detailOpen + " href=" + href); return; }
         lease.tryAcquire("detail", PageLease.USER, now(), 180000); // still reading: the lease stays
         js(TRACK_SCROLL_JS, new ValueCallback<String>() { @Override public void onReceiveValue(String v) {
-            if (tok != libToken || !detailOpen) return;
+            if (tok != libToken || !detailOpen) { android.util.Log.i("MelodixNativeUi", "detail read dropped(after) tries=" + tries + " tokStale=" + (tok != libToken) + " detailOpen=" + detailOpen + " href=" + href); return; }
             JSONObject c = parse(v);
             JSONObject base = detailCache.get(href);
             if (c == null || base == null) {
