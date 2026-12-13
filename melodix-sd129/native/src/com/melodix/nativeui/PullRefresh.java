@@ -11,7 +11,7 @@ import android.widget.ScrollView;
  *  the view only feeds them touch positions and draws a thin progress bar at the top. */
 final class PullRefresh extends FrameLayout {
     static final int IDLE = 0, PULLING = 1, ARMED = 2, REFRESHING = 3;
-    static final long MAX_REFRESH_MS = 15000; // the indicator never outlives this, whatever the screen reports
+    static final long MAX_REFRESH_MS = 6000; // the indicator never outlives this, whatever the screen reports
 
     /** Finger travel to bar travel: the content resists, half the finger distance, never past max. */
     static float resist(float raw, float max) { return Math.max(0f, Math.min(max, raw * 0.5f)); }
@@ -23,6 +23,10 @@ final class PullRefresh extends FrameLayout {
         return pull <= 0 ? IDLE : pull >= threshold ? ARMED : PULLING;
     }
 
+    /** A pull may only start from a list that is at its top AND has stopped moving: a touch landing while the list is still
+     *  flinging up to the top is the end of a scroll, not a refresh (it showed a green bar and re-ran the whole home read). */
+    static boolean canStartPull(boolean atTop, long now, long lastScrollAt, long settleMs) { return atTop && now - lastScrollAt >= settleMs; }
+
     /** A drag that starts a pull: downward, past the touch slop, more vertical than horizontal. */
     static boolean startsPull(float dx, float dy, float slop) { return dy > slop && dy > Math.abs(dx); }
 
@@ -33,12 +37,14 @@ final class PullRefresh extends FrameLayout {
     private int state = IDLE;
     private boolean fromTop; // the touch began with the list at its top: a drag that starts scrolled never pulls
     private float downX, downY, startY;
+    private long lastScrollAt;
     private final Runnable timeout = new Runnable() { @Override public void run() { done(); } };
 
     PullRefresh(Context c, ScrollView sv, int barColor, Runnable onRefresh) {
         super(c);
         this.sv = sv;
         this.onRefresh = onRefresh;
+        sv.setOnScrollChangeListener(new View.OnScrollChangeListener() { @Override public void onScrollChange(View v, int x, int y, int ox, int oy) { lastScrollAt = android.os.SystemClock.uptimeMillis(); } });
         float d = c.getResources().getDisplayMetrics().density;
         slop = ViewConfiguration.get(c).getScaledTouchSlop();
         threshold = 64 * d;
@@ -55,7 +61,7 @@ final class PullRefresh extends FrameLayout {
     @Override public boolean onInterceptTouchEvent(MotionEvent e) {
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
-                downX = e.getX(); downY = e.getY(); fromTop = !sv.canScrollVertically(-1);
+                downX = e.getX(); downY = e.getY(); fromTop = canStartPull(!sv.canScrollVertically(-1), android.os.SystemClock.uptimeMillis(), lastScrollAt, 250);
                 return false;
             case MotionEvent.ACTION_MOVE:
                 if (state == IDLE && fromTop && startsPull(e.getX() - downX, e.getY() - downY, slop)) {

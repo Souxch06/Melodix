@@ -5489,6 +5489,7 @@ public final class MelodixNativeUi {
                     if (tok != homeScanTok) return;
                     JSONObject d = parse(rv);
                     if (d != null && "/".equals(d.optString("path", "/")) && d.optJSONArray("shelves") != null && d.optJSONArray("shelves").length() > 0) {
+                        homePull.done(); // the new read has arrived: the pull indicator ends now, not when the whole scan does (53 s on a real phone)
                         String m = mergeHome(d);
                         if (m != null && !m.equals(lastHome)) { lastHome = m; saveCache("home", m); renderHome(parse(m)); }
                     }
