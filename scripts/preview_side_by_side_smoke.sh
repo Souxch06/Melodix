@@ -420,11 +420,11 @@ if tap_playlist_result; then
   pl_paint_line() { adb logcat -d -s MelodixNativeUi:I 2>/dev/null | grep 'detail covers' | grep '/playlist/'; }
   pl_field() { echo "$1" | grep -oE "$2=[^ ]+" | head -1 | cut -d= -f2; }
   fv_line=$(pl_paint_line | tail -1); fv_rows=$(pl_field "$fv_line" rows); fv_head=$(pl_field "$fv_line" head)
-  pl_hdr_lines() { adb logcat -d -s MelodixNativeUi:I 2>/dev/null | grep -E 'detail (covers|header)' | grep '/playlist/'; }
+  pl_hdr_lines() { adb logcat -d -s MelodixNativeUi:I 2>/dev/null | grep -E 'detail (header|read)' | grep '/playlist/'; }
   # A read with no announced total ends after ~24 s of quiet: wait (up to 75 s) until the header has left "chargement" (a final line: total announced or read complete), then judge it.
   for _i in $(seq 1 25); do
     fv_all=$(pl_hdr_lines)
-    echo "$fv_all" | tail -1 | grep -qE 'cmp=1|tot=[1-9]' && break
+    echo "$fv_all" | grep 'detail header' | tail -1 | grep -qE 'cmp=1|tot=[1-9]' && break
     sleep 3
   done
   echo "$fv_all" > "$out/playlist-header-first-visit.txt"
@@ -472,16 +472,17 @@ if tap_playlist_result; then
     hdr_check "reopen" "$reopen_all"
     # No data is never a pass: the header must have been logged, with a count token, rows read, and (when it says a total) a total consistent with the rows.
     for _w in "first visit:$fv_all" "reopen:$reopen_all"; do
-      _lab=${_w%%:*}; _ln=$(echo "${_w#*:}" | grep 'detail header\|detail covers' | tail -1)
+      _lab=${_w%%:*}; _ln=$(echo "${_w#*:}" | grep 'detail header' | tail -1)
       if [ -z "$_ln" ]; then playlist_failed=1; echo "FAIL: playlist header ($_lab): no header line was logged, nothing to check" >> "$out/result.txt"; continue; fi
       _tk=$(hdr_token "$_ln"); _hd=$(echo "$_ln" | grep -oE 'hdr=[^ ]+' | head -1)
       [ -n "$_tk" ] || { playlist_failed=1; echo "FAIL: playlist header ($_lab) shows no count (${_hd:-no hdr field}), still loading or unreadable" >> "$out/result.txt"; continue; }
       _rw=$(pl_field "$_ln" rows); _tt=$(pl_field "$_ln" tot)
+      { [ "$_lab" != "first visit" ] || echo "$_ln" | grep -qE 'cmp=1|tot=[1-9]'; } || { playlist_failed=1; echo "FAIL: playlist header (first visit) never left the read-so-far state after 75 s ($_hd): the read did not end" >> "$out/result.txt"; }
       { [ -n "$_tt" ] && [ -n "$_rw" ]; } || { playlist_failed=1; echo "FAIL: playlist header ($_lab) line lacks tot/rows (incomplete data)" >> "$out/result.txt"; continue; }
       [ "${_rw:-0}" -gt 0 ] || { playlist_failed=1; echo "FAIL: playlist header ($_lab) logged with 0 rows" >> "$out/result.txt"; continue; }
     done
-    fv_tok=$(hdr_token "$(echo "$fv_all" | tail -1)"); fr_tok=$(hdr_token "$(echo "$reopen_all" | head -1)")
-    echo "playlist counter: first visit last header '${fv_tok:-none}', reopen first header '${fr_tok:-none}', announced total tot=$(pl_field "$(echo "$reopen_all" | head -1)" tot), complete=$(pl_field "$(echo "$reopen_all" | head -1)" cmp)" >> "$out/result.txt"
+    fv_tok=$(hdr_token "$(echo "$fv_all" | grep 'detail header' | tail -1)"); fr_tok=$(hdr_token "$(echo "$reopen_all" | grep 'detail header' | head -1)")
+    echo "playlist counter: first visit last header '${fv_tok:-none}', reopen first header '${fr_tok:-none}', announced total tot=$(pl_field "$(echo "$reopen_all" | grep 'detail header' | head -1)" tot), complete=$(pl_field "$(echo "$reopen_all" | grep 'detail header' | head -1)" cmp)" >> "$out/result.txt"
     case "$fv_tok$fr_tok" in *_lu*|*_lus*|"") ;; *) [ "${fv_tok%%_*}" = "${fr_tok%%_*}" ] || { playlist_failed=1; echo "FAIL: the playlist total changed across a reopen (${fv_tok} -> ${fr_tok})" >> "$out/result.txt"; };; esac
     echo "playlist reopen content: first visit ended rows=${fv_rows:-?} head=${fv_head:-?}; first paint rows=${f_rows:-?} head=${f_head:-?}; last paint rows=${l_rows:-?} head=${l_head:-?}" >> "$out/result.txt"
     if [ -z "$f_rows" ]; then echo "NOT VERIFIED: no paint of the reopened playlist was logged" >> "$out/result.txt"

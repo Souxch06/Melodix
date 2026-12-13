@@ -4475,6 +4475,7 @@ public final class MelodixNativeUi {
             // What the user has seen is what the saved copy keeps: a reopened page starts from every row read so far (it used to start from the page's first partial read: 9 rows, then 25, 34, 44, 50)
             if (items != null && items.length() > savedLen) { try { base.put("items", items); } catch (Exception e) { android.util.Log.w("MelodixNativeUi", "saved copy not extended: " + e.getClass().getSimpleName()); } }
             int nextStill = c.optBoolean("moved") ? 0 : still + 1;
+            if (tries % 10 == 0) android.util.Log.i("MelodixNativeUi", "detail read step tries=" + tries + " n=" + n + " total=" + c.optInt("total", 0) + " still=" + nextStill + " bottom=" + c.optBoolean("bottom") + " moved=" + c.optBoolean("moved") + " href=" + href);
             int nextIdle = n == lastN ? idle + 1 : 0; // steps since the last new title
             int total = c.optInt("total", 0); // the count the playlist header announces, 0 when not shown
             // The announced total is the page's own number: kept with the saved copy (so a reopened page has it at once) and shown in the header; a changed total replaces the old one
@@ -4504,6 +4505,7 @@ public final class MelodixNativeUi {
                 renderDetail(base, items);
                 try { base.put("items", items); } catch (Exception e) { android.util.Log.w("MelodixNativeUi", "saved copy not corrected: " + e.getClass().getSimpleName()); }
             }
+            if (atEnd || stuck) android.util.Log.i("MelodixNativeUi", "detail read end atEnd=" + atEnd + " stuck=" + stuck + " n=" + n + " total=" + total + " idle=" + nextIdle + " still=" + nextStill + " href=" + href);
             if (atEnd || stuck) {
                 String gap = gapNote(n, total);
                 if (!gap.equals(detailGap)) { detailGap = gap; detailGapHref = href; if (items != null && n > 0) renderDetail(base, items); }
@@ -5720,7 +5722,7 @@ public final class MelodixNativeUi {
         int withCover = 0;
         for (int k = 0; k < a.length(); k++) { JSONObject r = a.optJSONObject(k); if (r != null && !r.optString("i").isEmpty()) withCover++; }
         android.util.Log.i("MelodixNativeUi", "detail covers rows=" + a.length() + " withCover=" + withCover + " href=" + detailHref + " sig=" + Integer.toHexString(listSig(a).hashCode()) + " head=" + titlesKey(a, false) + " tail=" + titlesKey(a, true)
-                + " tot=" + o.optInt("total", 0) + " cmp=" + (o.optBoolean("complete") ? 1 : 0) + " hdr=" + (detailMetaView == null ? "" : detailMetaView.getText().toString().replace(' ', '_')));
+                + " tot=" + o.optInt("total", 0) + " cmp=" + (o.optBoolean("complete") ? 1 : 0));
         {
             {
                 {
@@ -5881,6 +5883,7 @@ public final class MelodixNativeUi {
                     detailMetaView = metaT; detailMetaItems = a;
                     metaT.setPadding(0, dp(4), 0, 0);
                     header.addView(metaT);
+                    android.util.Log.i("MelodixNativeUi", "detail header tot=" + o.optInt("total", 0) + " cmp=" + (o.optBoolean("complete") ? 1 : 0) + " rows=" + a.length() + " hdr=" + countText.replace(' ', '_') + " href=" + detailHref); // the text just built, logged after it exists
                     final String pageLink = shareLink(hk);
                     final String pageName = name;
                     java.util.List<String> acts = Hero.actions(hk, provisional, !pageLink.isEmpty());
