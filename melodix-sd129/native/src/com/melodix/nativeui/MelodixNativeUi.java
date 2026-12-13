@@ -3225,7 +3225,14 @@ public final class MelodixNativeUi {
         bg.setCornerRadii(new float[] { r, r, r, r, 0, 0, 0, 0 });
         sheetPanel.setBackground(bg);
         sheetPanel.setClickable(true);
-        sheetLayer.addView(sheetPanel, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
+        final FrameLayout.LayoutParams sheetLp = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        sheetLayer.addView(sheetPanel, sheetLp);
+        sheetLayer.addOnLayoutChangeListener(new View.OnLayoutChangeListener() { // landscape / tablet: the sheet stays 640 dp wide, centred
+            @Override public void onLayoutChange(View v, int l, int t, int r, int b, int ol, int ot, int or, int ob) {
+                int want = r > l ? Math.min(r - l, dp(640)) : -1;
+                if (want > 0 && sheetLp.width != want) { sheetLp.width = want; sheetPanel.setLayoutParams(sheetLp); }
+            }
+        });
     }
 
     private boolean sheetShown() { return sheetLayer != null && sheetLayer.getVisibility() == View.VISIBLE; }
@@ -3896,6 +3903,14 @@ public final class MelodixNativeUi {
                 } }).setNegativeButton("Annuler", null).show();
     }
 
+    /** The explicit French message of a library list that ends empty (nothing when rows are shown): a search, a kind filter, or an empty library. */
+    static String libraryEmptyMsg(int shown, String query, String filter) {
+        if (shown > 0) return "";
+        if (query != null && !query.trim().isEmpty()) return "Aucun r\u00e9sultat pour \u00ab " + query.trim() + " \u00bb dans votre biblioth\u00e8que.";
+        if (filter != null && !filter.isEmpty()) return "Aucun \u00e9l\u00e9ment de ce type dans votre biblioth\u00e8que.";
+        return "Votre biblioth\u00e8que est vide.";
+    }
+
     private void renderLibrary() {
         diag("Titres likés", libItems != null && !signedOut() ? "ok" : "vide", libItems != null && !signedOut() ? 1 : 0, "entrée locale ajoutée à la bibliothèque lue", "",
                 signedOut() ? "compte non connecté : entrée absente (volontaire)" : libItems == null ? "bibliothèque non encore lue" : "", "");
@@ -3915,7 +3930,7 @@ public final class MelodixNativeUi {
         }
         if (libGrid) renderGrid(libraryRows, shown); else { renderRows(libraryRows, shown); describeRows(libraryRows); }
         shown("library");
-        libraryStatus.setText(shown.length() == 0 ? (libQuery.trim().isEmpty() ? "Aucun élément de ce type dans votre bibliothèque." : "Aucun résultat pour « " + libQuery.trim() + " » dans votre bibliothèque.") : "");
+        libraryStatus.setText(libraryEmptyMsg(shown.length(), libQuery, libFilter));
     }
 
     private long libFetchedAt;

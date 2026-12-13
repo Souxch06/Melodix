@@ -330,6 +330,8 @@ public final class FilterTest {
                 && MelodixNativeUi.backLayer(false, false, true, true, false, false, true) == MelodixNativeUi.BACK_EXIT
                 && MelodixNativeUi.backLayer(false, false, false, false, false, false, false) == MelodixNativeUi.BACK_HOME, "back: layers close top-down; a layer already sliding out is skipped by a quick second Back");
         check(MelodixNativeUi.sidePad(320, 640, 16) == 16 && MelodixNativeUi.sidePad(1280, 640, 16) == 320 && MelodixNativeUi.sidePad(650, 640, 16) == 16, "layout: pane side padding caps content at 640 and centres it, never below the margin");
+        check(MelodixNativeUi.libraryEmptyMsg(3, "x", "").isEmpty() && MelodixNativeUi.libraryEmptyMsg(0, " ab ", "").contains("\u00ab ab \u00bb")
+                && MelodixNativeUi.libraryEmptyMsg(0, "", "/album/").contains("de ce type") && MelodixNativeUi.libraryEmptyMsg(0, "", "").contains("est vide"), "empty: library empty message depends on query, filter, or nothing at all");
         System.exit(failures == 0 ? 0 : 1);
     }
 }
