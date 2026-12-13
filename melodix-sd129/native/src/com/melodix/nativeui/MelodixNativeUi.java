@@ -6615,7 +6615,11 @@ public final class MelodixNativeUi {
 
     // ---------------------------------------------------------------- Home
     /** Grey placeholder shelves, pulsing, while the real home is not read yet (no cache): no fake content, only the shapes. */
-    private void homeSkeleton() {
+    /** How many trailing views a stalled home removes: everything from the first placeholder on; 0 when none was drawn (from < 0) or it is already gone. */
+    static int skeletonRemoveCount(int from, int childCount) { return from >= 0 && from < childCount ? childCount - from : 0; }
+    private int homeSkelFrom = -1; // index of the first placeholder view: a stalled home replaces them with its notice (it used to land below them, off screen)
+    private void homeSkeleton(boolean withTiles) {
+        homeSkelFrom = homeContent.getChildCount();
         LinearLayout tiles = new LinearLayout(activity); // quick-tile placeholders: same 2 columns x 56 dp as the real grid
         tiles.setOrientation(LinearLayout.VERTICAL);
         tiles.setPadding(dp(16), 0, dp(16), dp(8));
@@ -6633,7 +6637,7 @@ public final class MelodixNativeUi {
             tiles.addView(line, lp);
         }
         if (animations) { android.view.animation.AlphaAnimation tp = new android.view.animation.AlphaAnimation(1f, 0.4f); tp.setDuration(700); tp.setRepeatMode(android.view.animation.Animation.REVERSE); tp.setRepeatCount(android.view.animation.Animation.INFINITE); tiles.startAnimation(tp); }
-        homeContent.addView(tiles);
+        if (withTiles) homeContent.addView(tiles); // real tiles already on screen: no second, placeholder grid under them
         for (int k = 0; k < 2; k++) {
             LinearLayout shelf = new LinearLayout(activity);
             shelf.setOrientation(LinearLayout.VERTICAL);
@@ -6678,6 +6682,9 @@ public final class MelodixNativeUi {
     private void stallNotice() {
         if (homeNoticeShown) return;
         homeNoticeShown = true;
+        int rm = skeletonRemoveCount(homeSkelFrom, homeContent.getChildCount());
+        if (rm > 0) homeContent.removeViews(homeSkelFrom, rm); // a stalled home no longer pretends to load
+        homeSkelFrom = -1;
         homeContent.addView(errorBlock("Accueil", "Le contenu Spotify de l\u2019accueil n\u2019est toujours pas charg\u00e9. V\u00e9rifiez la connexion."));
     }
 
@@ -6764,7 +6771,7 @@ public final class MelodixNativeUi {
         head.addView(gear, new LinearLayout.LayoutParams(dp(48), dp(48)));
         homeContent.addView(head);
         if (d == null) {
-            homeSkeleton();
+            homeSkeleton(true);
             // No answer yet and no cache: after 25 s, say so and offer a retry. renderHome(null) runs only once at start,
             // so this checks again later, when the home is still empty.
             stallLater();
@@ -6785,7 +6792,7 @@ public final class MelodixNativeUi {
         diag("Accueil", homeOk ? "ok" : "vide", shelves == null ? 0 : shelves.length(), "page Spotify / (WebView)", "",
                 homeOk ? "" : "aucune section lue : page encore en chargement ou compte non connecté", "");
         if (shelves == null || shelves.length() == 0) {
-            homeSkeleton();
+            homeSkeleton(quick == null || quick.length() == 0);
             stallLater();
             return;
         }

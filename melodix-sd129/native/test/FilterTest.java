@@ -662,6 +662,8 @@ public final class FilterTest {
             ok = ok && "detail".equals(ly.owner(10));
             check(ok, "page lease: held while a read runs, released when it ends, abandons or fails, never by another owner");
         }
+        check(MelodixNativeUi.skeletonRemoveCount(3, 9) == 6 && MelodixNativeUi.skeletonRemoveCount(-1, 9) == 0 && MelodixNativeUi.skeletonRemoveCount(9, 9) == 0 && MelodixNativeUi.skeletonRemoveCount(0, 4) == 4,
+                "stalled home: the notice replaces the placeholders (from the first placeholder to the end), nothing when none was drawn");
         System.exit(failures == 0 ? 0 : 1);
     }
 }
