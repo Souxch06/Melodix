@@ -312,7 +312,12 @@ public final class FilterTest {
         check(MelodixNativeUi.coverage(0.55f) < 1f && MelodixNativeUi.coverage(1.4f, -2f) == 1f, "coverage: alphas are clamped to 0..1");
         // detail hero sizing
         check(MelodixNativeUi.Hero.cover(360) == 214 && MelodixNativeUi.Hero.cover(390) == 232, "hero: cover is 60 % of the width (232 dp on 390)");
-        check(MelodixNativeUi.Look.card(300) == 140 && MelodixNativeUi.Look.card(390) == 156 && MelodixNativeUi.Look.card(900) == 160, "look: home card clamped 140..160 dp");
+        check(MelodixNativeUi.Look.card(300) == 140 && MelodixNativeUi.Look.card(390) == 150 && MelodixNativeUi.Look.card(900) == 150, "look: home cards are 150 dp (140 on very narrow screens)");
+        { try { org.json.JSONArray q = new org.json.JSONArray("[{\"t\":\"A\",\"h\":\"/playlist/1\"}]"), pl = new org.json.JSONArray("[{\"t\":\"A2\",\"h\":\"/playlist/1\"},{\"t\":\"B\",\"h\":\"/album/2\"},{\"t\":\"T\",\"h\":\"/track/3\"},{\"t\":\"\",\"h\":\"/album/9\"}]"), vw = new org.json.JSONArray("[{\"t\":\"C\",\"h\":\"/artist/4\"}]");
+          org.json.JSONArray r = MelodixNativeUi.Look.quickItems(q, pl, vw, 8);
+          check(r.length() == 3 && r.getJSONObject(0).getString("t").equals("A") && r.getJSONObject(2).getString("t").equals("C"), "look: quick tiles = Spotify's, then real recents, deduped, only album/playlist/artist");
+          check(MelodixNativeUi.Look.quickItems(q, pl, vw, 2).length() == 2 && MelodixNativeUi.Look.quickItems(null, null, null, 8).length() == 0, "look: quick tiles capped, empty without data"); } catch (Exception e) { check(false, "quick items threw " + e); } }
+        check(!MelodixNativeUi.Look.stickyShown(100, 232, 2f) && MelodixNativeUi.Look.stickyShown(600, 232, 2f), "look: sticky bar only after the title scrolled away");
         check(MelodixNativeUi.Look.headerTop(0) == 0xff2a2a2a, "look: neutral header gradient without a cover colour");
         { int[] cs = { 0xffffffff, 0xff000000, 0xffff0000, 0xff1ed760 }; boolean ok = true;
           for (int c : cs) { float[] f = MelodixNativeUi.hsv(MelodixNativeUi.Look.headerTop(c)); ok &= f[2] >= 0.21f && f[2] <= 0.51f && f[1] <= 0.76f; }
