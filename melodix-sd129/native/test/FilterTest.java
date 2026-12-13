@@ -399,6 +399,7 @@ public final class FilterTest {
                 check(ccv > 0 && ccv <= (slc[0] - 32) / 2 && top + ccv <= slc[1], "player: landscape cover " + ccv + " fits its column on " + slc[0] + "x" + slc[1]);
                 check(low + 8 + 48 + 8 <= slc[1], "player: landscape controls column (" + low + " dp) fits under the header on " + slc[0] + "x" + slc[1]);
             }
+        }
         {
             check(MelodixNativeUi.Hero.meta("Playlist", "Zoé", 12, 2700000).equals("Playlist \u2022 Zoé \u2022 12 titres \u2022 45 min"), "playlist meta: kind, owner, count, duration");
             check(MelodixNativeUi.Hero.meta("Album", "", 1, 0).equals("Album \u2022 1 titre") && MelodixNativeUi.Hero.meta("", "", 0, 0).isEmpty(), "playlist meta: unknown parts are left out, never invented");
