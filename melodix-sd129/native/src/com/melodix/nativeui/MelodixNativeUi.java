@@ -2787,14 +2787,42 @@ public final class MelodixNativeUi {
     private void renderRows(LinearLayout box, JSONArray a, boolean showKind) { renderRows(box, a, showKind, false); }
 
     /** numbered: the tracks of an album or playlist; a track without a cover shows its number, as in Spotify's album pages. */
-    private void renderRows(LinearLayout box, JSONArray a, boolean showKind, boolean numbered) {
+    private static final int ROWS_FIRST = 80, ROWS_CHUNK = 120; // 2000 rows built in one frame (~16000 views) froze the UI: the rest is added in later messages
+    private final java.util.IdentityHashMap<View, Integer> rowsGen = new java.util.IdentityHashMap<View, Integer>();
+
+    private void renderRows(final LinearLayout box, final JSONArray a, final boolean showKind, final boolean numbered) {
         clearBox(box);
         JSONObject first = a.length() > 0 ? a.optJSONObject(0) : null;
         final boolean doStagger = !suppressStagger && Stagger.animate(staggerLast, System.identityHashCode(box),
                 (box == libraryRows ? (detailOpen ? detailHref : "lib-root") : "") + "|" + (first == null ? "" : first.optString("t") + first.optString("h")));
         final List<String> heartUris = new ArrayList<String>();
         final List<ToolIcon> hearts = new ArrayList<ToolIcon>();
-        for (int i = 0; i < a.length(); i++) {
+        final java.util.Map<Integer, String> disc = discAt; // the caller clears discAt right after this returns
+        final Integer prev = rowsGen.get(box);
+        final int gen = prev == null ? 1 : prev + 1;
+        rowsGen.put(box, gen);
+        addRows(box, a, 0, Math.min(a.length(), ROWS_FIRST), showKind, numbered, doStagger, heartUris, hearts, disc);
+        if (a.length() > ROWS_FIRST) scheduleRows(box, a, ROWS_FIRST, gen, showKind, numbered, heartUris, hearts, disc);
+        else if (!hearts.isEmpty()) queryHearts(heartUris, hearts);
+    }
+
+    private void scheduleRows(final LinearLayout box, final JSONArray a, final int from, final int gen, final boolean showKind, final boolean numbered,
+                              final List<String> heartUris, final List<ToolIcon> hearts, final java.util.Map<Integer, String> disc) {
+        final int added = box.getChildCount();
+        main.post(new Runnable() { @Override public void run() {
+            Integer g = rowsGen.get(box);
+            if (dead() || g == null || g != gen || box.getChildCount() != added || box.getWindowToken() == null) return; // replaced, cleared or gone
+            int to = Math.min(a.length(), from + ROWS_CHUNK);
+            addRows(box, a, from, to, showKind, numbered, false, heartUris, hearts, disc);
+            describeRows(box);
+            if (to < a.length()) scheduleRows(box, a, to, gen, showKind, numbered, heartUris, hearts, disc);
+            else if (!hearts.isEmpty()) queryHearts(heartUris, hearts);
+        } });
+    }
+
+    private void addRows(LinearLayout box, JSONArray a, int from, int to, boolean showKind, boolean numbered, boolean doStagger,
+                         List<String> heartUris, List<ToolIcon> hearts, java.util.Map<Integer, String> discAt) {
+        for (int i = from; i < to; i++) {
             JSONObject r = a.optJSONObject(i);
             if (r == null) continue;
             final String href = r.optString("h");
@@ -2856,7 +2884,6 @@ public final class MelodixNativeUi {
             box.addView(row, new LinearLayout.LayoutParams(-1, -2));
             if (doStagger) stagger(row, i);
         }
-        if (!hearts.isEmpty()) queryHearts(heartUris, hearts);
     }
 
     // ---------------------------------------------------------------- Row hearts (liked state of the rows shown, only when the page exposes LibraryAPI)
@@ -3100,8 +3127,14 @@ public final class MelodixNativeUi {
 
     // A removed view that still runs an animation stays on screen until it ends: the pulsing skeleton rows never end,
     // so their animation is stopped before they are removed.
+    /** Removed rows' pictures: a null tag makes a queued load skip its download (see load). */
+    private static void untag(View v) {
+        if (v instanceof ImageView) v.setTag(null);
+        else if (v instanceof ViewGroup) { ViewGroup g = (ViewGroup) v; for (int i = 0; i < g.getChildCount(); i++) untag(g.getChildAt(i)); }
+    }
+
     private static void clearBox(ViewGroup box) {
-        for (int i = 0; i < box.getChildCount(); i++) box.getChildAt(i).clearAnimation();
+        for (int i = 0; i < box.getChildCount(); i++) { View c = box.getChildAt(i); c.clearAnimation(); untag(c); }
         box.removeAllViews();
     }
 
@@ -5179,6 +5212,9 @@ public final class MelodixNativeUi {
         netCb = null;
     }
 
+    /** A read outstanding for less than 5 s blocks the next one; older is presumed lost (page navigated away) and re-asked. */
+    static boolean busyFree(long since, long now) { return since == 0 || now - since > 5000; }
+    private long stateBusy, homeBusy; // a read still outstanding (slow page): no second one is queued behind it
     private void tick() {
         // The activity is gone (finished or destroyed): the polling loop ends here instead of running on a dead WebView.
         if (activity.isFinishing() || activity.isDestroyed()) { cleanup(); return; }
@@ -5187,8 +5223,9 @@ public final class MelodixNativeUi {
             libFetchedAt = android.os.SystemClock.uptimeMillis();
             pollLibrary(libToken);
         }
-        js(STATE_JS, new ValueCallback<String>() {
+        if (busyFree(stateBusy, android.os.SystemClock.uptimeMillis())) { stateBusy = android.os.SystemClock.uptimeMillis(); js(STATE_JS, new ValueCallback<String>() {
             @Override public void onReceiveValue(String v) {
+                stateBusy = 0;
                 JSONObject s = parse(v);
                 if (s != null) {
                     // Off open.spotify.com (login, accounts, challenges) the official page alone: the WebView shows,
@@ -5218,15 +5255,17 @@ public final class MelodixNativeUi {
                     }
                 }
             }
-        });
+        }); }
         // SpotiDuck's own top button (the waves logo, btnSettings) sits above the native home: hide it while the native layer shows.
         if (root != null && root.getVisibility() == View.VISIBLE) {
             View bs = activity.findViewById(activity.getResources().getIdentifier("btnSettings", "id", activity.getPackageName()));
             if (bs != null) bs.setVisibility(View.GONE);
         }
-        if (pageArea != null && pageArea.getVisibility() == View.VISIBLE) {
+        if (pageArea != null && pageArea.getVisibility() == View.VISIBLE && busyFree(homeBusy, android.os.SystemClock.uptimeMillis())) {
+            homeBusy = android.os.SystemClock.uptimeMillis();
             js(HOME_JS, new ValueCallback<String>() {
                 @Override public void onReceiveValue(String v) {
+                    homeBusy = 0;
                     JSONObject d = parse(v);
                     if (d == null || !"/".equals(d.optString("path", "/"))) return; // another Spotify page: not the home
                     int ns = pageBroken ? 0 : sessionState(d.optBoolean("user"), d.optBoolean("login"));
@@ -5752,6 +5791,7 @@ public final class MelodixNativeUi {
         if (io.isShutdown()) return; // after cleanup: no new download
         io.execute(new Runnable() {
             @Override public void run() {
+                if (!url.equals(view.getTag())) return; // row removed or reused while queued: no download
                 Bitmap b = fetch(src, px);
                 if (b == null && !src.equals(url)) b = fetch(url, px); // the larger copy does not exist: the page's own picture
                 final Bitmap fb = b;
