@@ -399,6 +399,20 @@ public final class FilterTest {
                 check(ccv > 0 && ccv <= (slc[0] - 32) / 2 && top + ccv <= slc[1], "player: landscape cover " + ccv + " fits its column on " + slc[0] + "x" + slc[1]);
                 check(low + 8 + 48 + 8 <= slc[1], "player: landscape controls column (" + low + " dp) fits under the header on " + slc[0] + "x" + slc[1]);
             }
+        {
+            check(MelodixNativeUi.Hero.meta("Playlist", "Zoé", 12, 2700000).equals("Playlist \u2022 Zoé \u2022 12 titres \u2022 45 min"), "playlist meta: kind, owner, count, duration");
+            check(MelodixNativeUi.Hero.meta("Album", "", 1, 0).equals("Album \u2022 1 titre") && MelodixNativeUi.Hero.meta("", "", 0, 0).isEmpty(), "playlist meta: unknown parts are left out, never invented");
+            check(MelodixNativeUi.Hero.duration(3900000).equals("1 h 05") && MelodixNativeUi.Hero.duration(0).isEmpty() && MelodixNativeUi.Hero.duration(10000).equals("1 min"), "playlist meta: duration formats");
+            check(MelodixNativeUi.Hero.actions("/playlist/x", false, true).toString().equals("[share, dots, shuffle]")
+                    && MelodixNativeUi.Hero.actions("/playlist/x", true, true).isEmpty() && MelodixNativeUi.Hero.actions("/album/x", false, false).toString().equals("[shuffle]"), "hero actions: share and menu need a link and a finished read");
+            check(MelodixNativeUi.Hero.searchSort(8, false) && !MelodixNativeUi.Hero.searchSort(7, false) && !MelodixNativeUi.Hero.searchSort(50, true), "hero: search and sort from 8 rows, never on an artist");
+            check(MelodixNativeUi.Hero.sortLabel(0).equals("Ordre") && MelodixNativeUi.Hero.sortLabel(2).equals("Artiste A-Z"), "hero: short sort labels");
+            check(MelodixNativeUi.Hero.nowPlaying("/track/a?si=1", "/track/a") && !MelodixNativeUi.Hero.nowPlaying("/track/a", "/track/b") && !MelodixNativeUi.Hero.nowPlaying("", "") && !MelodixNativeUi.Hero.nowPlaying("/album/a", "/album/a"), "rows: the playing track is matched by its link only");
+            org.json.JSONArray ms = new org.json.JSONArray();
+            try { ms.put(new JSONObject().put("ms", 1000)).put(new JSONObject().put("ms", 2000)); } catch (Exception e) { }
+            org.json.JSONArray part = new org.json.JSONArray();
+            try { part.put(new JSONObject().put("ms", 1000)).put(new JSONObject()); } catch (Exception e) { }
+            check(MelodixNativeUi.Hero.totalMs(ms) == 3000 && MelodixNativeUi.Hero.totalMs(part) == 0, "playlist meta: total duration only when every row reports one");
         }
         System.exit(failures == 0 ? 0 : 1);
     }

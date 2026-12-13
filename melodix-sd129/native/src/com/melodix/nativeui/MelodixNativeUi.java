@@ -183,6 +183,40 @@ public final class MelodixNativeUi {
         /** Album/playlist cover: 60 % of the width, clamped 200..280 (232 on a 360 dp phone is ~ 60 %). */
         static int cover(int widthDp) { return Math.max(200, Math.min(280, widthDp * 232 / 390)); }
         static final int AVATAR = 200, PLAY = 56, GLYPH = 32, TARGET = 48; // 200 dp: the round artist picture kept its size on the real render (120 looked small)
+        /** Meta line under the title: "Playlist \u2022 owner \u2022 12 titres \u2022 45 min"; every part only when really known. */
+        static String meta(String kind, String owner, int n, long ms) {
+            StringBuilder b = new StringBuilder();
+            String[] parts = { kind, owner, n > 0 ? n + (n > 1 ? " titres" : " titre") : "", duration(ms) };
+            for (String p : parts) if (p != null && !p.trim().isEmpty()) b.append(b.length() > 0 ? " \u2022 " : "").append(p.trim());
+            return b.toString();
+        }
+        /** 0 (unknown) -> "", under an hour "45 min", otherwise "1 h 05". */
+        static String duration(long ms) {
+            if (ms <= 0) return "";
+            long min = (ms + 30000) / 60000;
+            return min < 60 ? Math.max(1, min) + " min" : (min / 60) + " h " + (min % 60 < 10 ? "0" : "") + (min % 60);
+        }
+        /** Which icon buttons the action row shows: share and the page menu need a public link and a finished read; shuffle needs the finished read. */
+        static java.util.List<String> actions(String href, boolean provisional, boolean hasLink) {
+            java.util.List<String> l = new java.util.ArrayList<String>();
+            if (hasLink && !provisional) { l.add("share"); l.add("dots"); }
+            if (!provisional) l.add("shuffle");
+            return l;
+        }
+        /** In-page search and sort: playlists, albums and liked songs only (not an artist's short fixed list), from 8 rows. */
+        static boolean searchSort(int rows, boolean artist) { return !artist && rows >= 8; }
+        static String sortLabel(int mode) { return mode == 1 ? "Titre A-Z" : mode == 2 ? "Artiste A-Z" : "Ordre"; }
+        /** A row is the playing one when its track link equals the player's (query strings ignored). */
+        static boolean nowPlaying(String rowHref, String cur) {
+            if (rowHref == null || cur == null || !rowHref.startsWith("/track/") || !cur.startsWith("/track/")) return false;
+            return rowHref.split("[?#]")[0].equals(cur.split("[?#]")[0]);
+        }
+        /** Total duration only when every row reports one ("ms"): a partial sum would be a wrong number. */
+        static long totalMs(JSONArray a) {
+            long t = 0;
+            for (int i = 0; a != null && i < a.length(); i++) { JSONObject r = a.optJSONObject(i); long m = r == null ? 0 : r.optLong("ms"); if (m <= 0) return 0; t += m; }
+            return t;
+        }
     }
 
     static final class Stagger {
@@ -1090,6 +1124,7 @@ public final class MelodixNativeUi {
         setIfChanged(fullArtist, s.optString("artist", ""));
         JSONArray ah = s.optJSONArray("artistHrefs");
         curAlbumHref = s.optString("albumHref", ""); curArtistHref = ah != null ? ah.optString(0, "") : ""; curTrackHref = s.optString("trackHref", "");
+        refreshNowRows();
         fullTitle.setClickable(!curAlbumHref.isEmpty()); fullArtist.setClickable(!curArtistHref.isEmpty()); // no link read: the touch stays on the pane (swipe)
         if (!seeking) paintProgress(pos, dur);
         if (!cover.equals(lastFullCover)) { lastFullCover = cover; load(fullArt, cover, 360, null, true); }
@@ -3059,6 +3094,26 @@ public final class MelodixNativeUi {
         } });
     }
 
+    private static final int NOW_TAG = 0x7f0b0002;
+    /** Paints the playing row green with its equaliser; touches only the rows whose state changes (called when the player's track changes). */
+    private String nowShown = "";
+    private void refreshNowRows() {
+        LinearLayout box = detailTrackBox;
+        if (box == null || !detailOpen || curTrackHref.equals(nowShown)) return;
+        nowShown = curTrackHref;
+        for (int i = 0; i < box.getChildCount(); i++) {
+            Object t = box.getChildAt(i).getTag(NOW_TAG);
+            if (!(t instanceof Object[])) continue;
+            Object[] h = (Object[]) t;
+            boolean on = Hero.nowPlaying((String) h[0], curTrackHref);
+            TextView tt = (TextView) h[1];
+            int want = on ? GREEN : TEXT;
+            if (tt.getCurrentTextColor() != want) tt.setTextColor(want);
+            View eq = (View) h[2];
+            if (eq != null && (eq.getVisibility() == View.VISIBLE) != on) eq.setVisibility(on ? View.VISIBLE : View.GONE);
+        }
+    }
+
     private void addRows(LinearLayout box, JSONArray a, int from, int to, boolean showKind, boolean numbered, boolean doStagger,
                          List<String> heartUris, List<ToolIcon> hearts, java.util.Map<Integer, String> discAt) {
         for (int i = from; i < to; i++) {
@@ -3090,7 +3145,9 @@ public final class MelodixNativeUi {
             } else row.addView(img, new LinearLayout.LayoutParams(dp(side), dp(side)));
             LinearLayout col = new LinearLayout(activity);
             col.setOrientation(LinearLayout.VERTICAL);
-            col.addView(text(r.optString("t"), 16, TEXT, false));
+            final boolean nowRow = numbered && Hero.nowPlaying(href, curTrackHref);
+            final TextView titleTv = text(r.optString("t"), 16, nowRow ? GREEN : TEXT, false);
+            col.addView(titleTv);
             // The type comes from the real Spotify link (/artist/, /album/, /playlist/, /track/), not from the text.
             String kind = href.startsWith("/artist/") ? "Artiste" : href.startsWith("/album/") ? "Album"
                     : href.startsWith("/playlist/") ? "Playlist" : href.startsWith("/track/") ? "Titre" : "";
@@ -3098,7 +3155,29 @@ public final class MelodixNativeUi {
             // Spotify's own English type label ("Artist", "Song"…) would repeat the French kind.
             if (sub.matches("(?i)artist|song|album|playlist|single|ep|podcast")) sub = "";
             if (showKind) sub = subtitleWithKind(sub, kind);
-            if (!sub.isEmpty()) col.addView(text(sub, 14, SUBDUED, false)); // an empty subtitle would still reserve a line and push the title above the cover's centre
+            MiniGlyph eqView = null;
+            if (numbered) { // album/playlist track: [equaliser] [E] artist, 13 sp, one ellipsized line
+                boolean explicit = r.optBoolean("x"); // set by the reader when the page flags the row; absent = no tag
+                if (!sub.isEmpty() || explicit || nowRow) {
+                    LinearLayout subRow = new LinearLayout(activity);
+                    subRow.setGravity(Gravity.CENTER_VERTICAL);
+                    eqView = new MiniGlyph(activity, "eq", GREEN);
+                    eqView.setVisibility(nowRow ? View.VISIBLE : View.GONE);
+                    LinearLayout.LayoutParams ep = new LinearLayout.LayoutParams(dp(12), dp(12)); ep.rightMargin = dp(6);
+                    subRow.addView(eqView, ep);
+                    if (explicit) {
+                        TextView ex = text("E", 10, 0xff000000, true);
+                        ex.setGravity(Gravity.CENTER);
+                        ex.setBackground(round(SUBDUED, 2));
+                        ex.setContentDescription("Explicite");
+                        LinearLayout.LayoutParams xp = new LinearLayout.LayoutParams(dp(16), dp(16)); xp.rightMargin = dp(6);
+                        subRow.addView(ex, xp);
+                    }
+                    if (!sub.isEmpty()) subRow.addView(text(sub, 13, SUBDUED, false), new LinearLayout.LayoutParams(0, -2, 1f));
+                    col.addView(subRow);
+                }
+            } else if (!sub.isEmpty()) col.addView(text(sub, 14, SUBDUED, false)); // an empty subtitle would still reserve a line and push the title above the cover's centre
+            if (numbered) row.setTag(NOW_TAG, new Object[] { href, titleTv, eqView });
             LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(0, -2, 1f);
             cp.leftMargin = dp(GUTTER);
             row.addView(col, cp);
@@ -5010,7 +5089,27 @@ public final class MelodixNativeUi {
                     detailTrackBox = trackBox;
                     renderTrackView(trackBox, o, a, "");
                     if (provisional) skeleton(trackBox);
-                    else if (!detailGap.isEmpty() && detailHref != null && detailHref.equals(detailGapHref)) { TextView gp = text(detailGap, 12, SUBDUED, false); gp.setPadding(0, dp(8), 0, dp(8)); trackBox.addView(gp); }
+                    else if (!detailGap.isEmpty() && detailHref != null && detailHref.equals(detailGapHref)) { // subtle banner with a reload that re-runs the read
+                        LinearLayout gb = new LinearLayout(activity);
+                        gb.setGravity(Gravity.CENTER_VERTICAL);
+                        gb.setPadding(dp(12), 0, dp(4), 0);
+                        gb.setBackground(round(SURFACE, 8));
+                        TextView gp = text(detailGap, 12, SUBDUED, false);
+                        gp.setSingleLine(false); gp.setMaxLines(2);
+                        gb.addView(gp, new LinearLayout.LayoutParams(0, -2, 1f));
+                        final String gapHref = detailHref;
+                        TextView rl = text("Recharger", 13, GREEN, true);
+                        rl.setGravity(Gravity.CENTER);
+                        rl.setPadding(dp(12), 0, dp(12), 0);
+                        rl.setContentDescription("Recharger la liste");
+                        rl.setClickable(true);
+                        rl.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { buzz(v); refreshDetail(gapHref); } });
+                        pressFx(rl);
+                        gb.addView(rl, new LinearLayout.LayoutParams(-2, dp(CHIP_TAP)));
+                        LinearLayout.LayoutParams gl = new LinearLayout.LayoutParams(-1, -2);
+                        gl.topMargin = dp(8); gl.bottomMargin = dp(8);
+                        trackBox.addView(gb, gl);
+                    }
                     else if (a.length() == 0) trackBox.addView(empty("Aucun titre lisible sur cette page pour le moment."));
                     shown("detail");
                     final boolean albumPage = detailHref != null && detailHref.startsWith("/album/");
@@ -5063,8 +5162,10 @@ public final class MelodixNativeUi {
                         ImageView hero = new ImageView(activity);
                         final int heroDp = artistPage ? Hero.AVATAR : Hero.cover((int) (activity.getResources().getDisplayMetrics().widthPixels / activity.getResources().getDisplayMetrics().density));
                         hero.setScaleType(ImageView.ScaleType.CENTER_CROP);
-                        hero.setElevation(dp(12));
-                        if (artistPage) clip(hero, Hero.AVATAR); // a round picture, as Spotify draws artists
+                        hero.setElevation(dp(16)); // the outline below gives the shadow its shape
+                        header.setClipChildren(false);
+                        hero.setBackground(round(SURFACE, artistPage ? 100 : 4));
+                        if (artistPage) clip(hero, Hero.AVATAR); else clip(hero, 4); // a round picture for artists, a 4 dp corner for covers
                         load(hero, head, 320, new ValueCallback<Bitmap>() {
                             @Override public void onReceiveValue(final Bitmap b) {
                                 if (!detailOpen || io.isShutdown()) return;
@@ -5074,7 +5175,7 @@ public final class MelodixNativeUi {
                                     final int dark = Color.rgb(Color.red(c) * 6 / 10, Color.green(c) * 6 / 10, Color.blue(c) * 6 / 10);
                                     main.post(new Runnable() { @Override public void run() {
                                         if (dead() || !detailOpen || !page.equals(detailHref)) return;
-                                        libraryPane.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[] { dark, BG, BG }));
+                                        libraryPane.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[] { dark, tone(dark, 0.16f), BG }));
                                     } });
                                 } });
                             }
@@ -5123,19 +5224,51 @@ public final class MelodixNativeUi {
                     bar.setGravity(Gravity.CENTER_VERTICAL);
                     String hk = detailHref == null ? "" : detailHref;
                     String kindLabel = hk.startsWith("/album/") ? "Album" : hk.startsWith("/playlist/") ? "Playlist" : hk.startsWith("/artist/") ? "Artiste" : hk.startsWith("/queue") ? "File d\u2019attente" : hk.equals("/collection/tracks") ? "Titres lik\u00e9s" : "";
-                    String countText = provisional ? (kindLabel.isEmpty() ? "Chargement\u2026" : kindLabel + " \u00b7 chargement\u2026")
-                            : (kindLabel.isEmpty() ? "" : kindLabel + " \u00b7 ") + a.length() + (a.length() > 1 ? " titres" : " titre");
-                    if (artistPage && o.has("follow")) countText += o.optBoolean("follow") ? " \u00b7 Abonn\u00e9" : " \u00b7 Non suivi"; // only when the page shows its follow button
-                    TextView metaT = text(countText, 14, SUBDUED, false);
+                    String countText = provisional ? (kindLabel.isEmpty() ? "Chargement\u2026" : kindLabel + " \u2022 chargement\u2026")
+                            : Hero.meta(kindLabel, o.optString("owner", ""), a.length(), Hero.totalMs(a));
+                    if (artistPage && o.has("follow")) countText += o.optBoolean("follow") ? " \u2022 Abonn\u00e9" : " \u2022 Non suivi"; // only when the page shows its follow button
+                    TextView metaT = text(countText, 13, SUBDUED, false);
                     metaT.setPadding(0, dp(4), 0, 0);
                     header.addView(metaT);
-                    ToolIcon pageDots = provisional ? null : dotsButton(name, kindLabel, head, hk);
+                    final String pageLink = shareLink(hk);
+                    final String pageName = name;
+                    java.util.List<String> acts = Hero.actions(hk, provisional, !pageLink.isEmpty());
+                    boolean firstIcon = true;
+                    if (acts.contains("share")) { // the ⋯ sheet keeps "Partager" and "Copier le lien" as well
+                        ToolIcon sh = new ToolIcon(activity, "g_share");
+                        sh.setScale(0.55f); // 22 dp wide ink in the 48 dp cell
+                        sh.setContentDescription("Partager");
+                        sh.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
+                            buzz(v);
+                            activity.startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, pageLink).putExtra(Intent.EXTRA_SUBJECT, pageName), "Partager"));
+                        } });
+                        pressFx(sh);
+                        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(dp(Hero.TARGET), dp(Hero.TARGET));
+                        sp.leftMargin = dp(-12); // the glyph, not its touch target, sits on the page margin
+                        bar.addView(sh, sp); firstIcon = false;
+                    }
+                    ToolIcon pageDots = acts.contains("dots") ? dotsButton(name, kindLabel, head, hk) : null;
                     if (pageDots != null) {
                         LinearLayout.LayoutParams dl = new LinearLayout.LayoutParams(dp(Hero.TARGET), dp(Hero.TARGET));
-                        dl.leftMargin = dp(-12); // the glyph, not its touch target, sits on the page margin
+                        if (firstIcon) dl.leftMargin = dp(-12);
                         bar.addView(pageDots, dl);
                     }
                     bar.addView(new View(activity), new LinearLayout.LayoutParams(0, 1, 1f));
+                    if (acts.contains("shuffle")) { // the player's own shuffle toggle (same engine call as the full player)
+                        final ToolIcon shuf = new ToolIcon(activity, "shuffle");
+                        shuf.setScale(PlayerMetrics.SHUFFLE_SCALE);
+                        shuf.setTint(curShuffle ? GREEN : SUBDUED);
+                        setOn(shuf, curShuffle);
+                        shuf.setContentDescription("Al\u00e9atoire");
+                        shuf.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
+                            toggleShuffle(v);
+                            shuf.setTint(curShuffle ? GREEN : SUBDUED); setOn(shuf, curShuffle);
+                        } });
+                        pressFx(shuf);
+                        LinearLayout.LayoutParams shp = new LinearLayout.LayoutParams(dp(Hero.TARGET), dp(Hero.TARGET));
+                        shp.rightMargin = dp(8);
+                        bar.addView(shuf, shp);
+                    }
                     // Play the open playlist or album with Spotify's own play button in the hidden page (real playback, same engine).
                     PlayIcon play = new PlayIcon(activity);
                     play.setIconColor(0xff000000);
@@ -5150,38 +5283,8 @@ public final class MelodixNativeUi {
                     pressFx(play);
                     bar.addView(play, new LinearLayout.LayoutParams(dp(Hero.PLAY), dp(Hero.PLAY)));
                     LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(-1, -2);
-                    bl.topMargin = dp(8); bl.bottomMargin = dp(12);
+                    bl.topMargin = dp(8); bl.bottomMargin = dp(8);
                     header.addView(bar, bl);
-                    // Real actions on the open page: its public Spotify link, copied or shared.
-                    final String pageLink = shareLink(hk);
-                    if (!pageLink.isEmpty()) {
-                        LinearLayout acts = new LinearLayout(activity);
-                        String[] names = { "Partager", "Copier le lien" };
-                        for (int ai = 0; ai < 2; ai++) {
-                            final boolean share = ai == 0;
-                            TextView ch = text(names[ai], 13, TEXT, false);
-                            ch.setGravity(Gravity.CENTER);
-                            ch.setPadding(dp(14), 0, dp(14), 0);
-                            ch.setBackground(pill(CHIP, 16));
-                            ch.setContentDescription(names[ai]);
-                            ch.setClickable(true);
-                            final String pageName = name;
-                            ch.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
-                                buzz(v);
-                                if (share) activity.startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, pageLink).putExtra(Intent.EXTRA_SUBJECT, pageName), "Partager"));
-                                else {
-                                    android.content.ClipboardManager cm = (android.content.ClipboardManager) activity.getSystemService(Context.CLIPBOARD_SERVICE);
-                                    if (cm != null) cm.setPrimaryClip(android.content.ClipData.newPlainText(pageName, pageLink));
-                                    toast("Lien copié");
-                                }
-                            } });
-                            pressFx(ch);
-                            LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(-2, dp(CHIP_TAP));
-                            cl.rightMargin = dp(8);
-                            acts.addView(ch, cl);
-                        }
-                        header.addView(acts, new LinearLayout.LayoutParams(-2, -2));
-                    }
                     if (artistPage && !provisional) {
                         final String href0 = detailHref;
                         LinearLayout ar = new LinearLayout(activity);
@@ -5233,19 +5336,22 @@ public final class MelodixNativeUi {
                     }
                     // Search and sort inside this page's tracks (already loaded: nothing is fetched). Playlists, albums and Liked Songs only:
                     // an artist's popular tracks are a short fixed list, and Spotify shows no search there.
-                    if (a.length() >= 8 && !artistPage) {
+                    if (Hero.searchSort(a.length(), artistPage)) {
                         final String[] curQ = { "" };
-                        LinearLayout innerRow = new LinearLayout(activity);
+                        final LinearLayout innerRow = new LinearLayout(activity);
                         innerRow.setGravity(Gravity.CENTER_VERTICAL);
-                        EditText inner = new EditText(activity);
+                        final MiniGlyph mag = new MiniGlyph(activity, "search", SUBDUED);
+                        final EditText inner = new EditText(activity);
+                        final View gap = new View(activity);
                         inner.setSingleLine(true);
+                        inner.setVisibility(View.GONE);
                         inner.setHint("Rechercher dans cette page");
                         inner.setContentDescription("Rechercher dans cette page");
                         inner.setHintTextColor(0xffa0a0a0);
                         inner.setTextColor(TEXT);
                         inner.setTextSize(14);
                         inner.setPadding(dp(12), 0, dp(12), 0);
-                        inner.setBackground(pill(CHIP, CHIP_R)); // same pill shape as the chips next to it
+                        inner.setBackground(pill(CHIP, CHIP_R));
                         inner.addTextChangedListener(new android.text.TextWatcher() {
                             @Override public void beforeTextChanged(CharSequence c, int x, int y, int z) { }
                             @Override public void onTextChanged(CharSequence c, int x, int y, int z) { }
@@ -5254,27 +5360,42 @@ public final class MelodixNativeUi {
                                 renderTrackView(trackBox, o, allTracks, curQ[0]);
                             }
                         });
-                        final TextView sortChip = text(SORT_NAMES[detailSort], 13, TEXT, false);
-                        sortChip.setGravity(Gravity.CENTER);
-                        sortChip.setPadding(dp(12), 0, dp(12), 0);
-                        sortChip.setBackground(pill(CHIP, 16));
-                        sortChip.setContentDescription("Trier : " + SORT_NAMES[detailSort]);
-                        sortChip.setClickable(true);
-                        sortChip.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
+                        mag.setClickable(true);
+                        mag.setContentDescription("Rechercher dans cette page");
+                        mag.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
+                            boolean open = inner.getVisibility() != View.VISIBLE;
+                            inner.setVisibility(open ? View.VISIBLE : View.GONE);
+                            gap.setVisibility(open ? View.GONE : View.VISIBLE);
+                            mag.setTint(open ? GREEN : SUBDUED);
+                            if (open) { inner.requestFocus(); android.view.inputmethod.InputMethodManager im = (android.view.inputmethod.InputMethodManager) activity.getSystemService(Context.INPUT_METHOD_SERVICE); if (im != null) im.showSoftInput(inner, 0); }
+                            else if (!curQ[0].isEmpty()) inner.setText(""); // closing the field clears the filter (afterTextChanged redraws)
+                        } });
+                        pressFx(mag);
+                        LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(dp(Hero.TARGET), dp(Hero.TARGET));
+                        mp.leftMargin = dp(-12);
+                        innerRow.addView(mag, mp);
+                        innerRow.addView(inner, new LinearLayout.LayoutParams(0, dp(40), 1f));
+                        innerRow.addView(gap, new LinearLayout.LayoutParams(0, 1, 1f));
+                        // "Ordre" as a small text button with a chevron; it cycles the sort as before.
+                        LinearLayout sortBtn = new LinearLayout(activity);
+                        sortBtn.setGravity(Gravity.CENTER_VERTICAL);
+                        sortBtn.setPadding(dp(8), 0, dp(4), 0);
+                        final TextView sortChip = text(Hero.sortLabel(detailSort), 13, TEXT, false);
+                        sortBtn.addView(sortChip, new LinearLayout.LayoutParams(-2, -2));
+                        sortBtn.addView(new MiniGlyph(activity, "down", TEXT), new LinearLayout.LayoutParams(dp(16), dp(16)));
+                        sortBtn.setContentDescription("Trier : " + SORT_NAMES[detailSort]);
+                        sortBtn.setClickable(true);
+                        final LinearLayout sortRef = sortBtn;
+                        sortBtn.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
                             buzz(v);
                             detailSort = (detailSort + 1) % SORT_NAMES.length;
-                            sortChip.setText(SORT_NAMES[detailSort]);
-                            sortChip.setContentDescription("Trier : " + SORT_NAMES[detailSort]);
+                            sortChip.setText(Hero.sortLabel(detailSort));
+                            sortRef.setContentDescription("Trier : " + SORT_NAMES[detailSort]);
                             renderTrackView(trackBox, o, allTracks, curQ[0]);
                         } });
-                        pressFx(sortChip);
-                        innerRow.addView(inner, new LinearLayout.LayoutParams(0, dp(CHIP_TAP), 1f));
-                        LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(-2, dp(CHIP_TAP));
-                        sl.leftMargin = dp(8);
-                        innerRow.addView(sortChip, sl);
-                        LinearLayout.LayoutParams il = new LinearLayout.LayoutParams(-1, -2);
-                        il.topMargin = dp(12);
-                        header.addView(innerRow, il);
+                        pressFx(sortBtn);
+                        innerRow.addView(sortBtn, new LinearLayout.LayoutParams(-2, dp(CHIP_TAP)));
+                        header.addView(innerRow, new LinearLayout.LayoutParams(-1, -2));
                     }
                     libraryRows.addView(header, 0);
                     root.requestFocus(); // rows added after the tap take no focus: the Android back key needs the root to hold it
@@ -6411,6 +6532,36 @@ public final class MelodixNativeUi {
         static float dotBottom() { return DOT_Y + DOT_R; }
         /** Scale at which a glyph of this kind is DP wide in the cell. */
         static float scaleForWidth(String kind, float dp, float cellDp) { return dp / (cellDp * halfW(kind)); }
+    }
+
+    /** Small stroke glyphs for the playlist page, drawn once in onDraw (no per-frame work): search, down chevron, equaliser. */
+    static final class MiniGlyph extends View {
+        private final String kind;
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        MiniGlyph(Context c, String kind, int color) {
+            super(c); this.kind = kind;
+            p.setColor(color); p.setStrokeCap(Paint.Cap.ROUND); p.setStrokeJoin(Paint.Join.ROUND);
+        }
+        void setTint(int color) { p.setColor(color); invalidate(); }
+        @Override protected void onDraw(Canvas c) {
+            float w = getWidth(), h = getHeight(), m = Math.min(w, h), u = m / 24f, cx = w / 2f, cy = h / 2f;
+            if ("eq".equals(kind)) { // three bars of different heights, bottom aligned
+                p.setStyle(Paint.Style.FILL);
+                float[] hs = { 0.55f, 1f, 0.75f };
+                for (int i = 0; i < 3; i++) c.drawRoundRect(new RectF(cx - 0.5f * m + i * 0.37f * m, cy + 0.5f * m - hs[i] * m, cx - 0.5f * m + i * 0.37f * m + 0.26f * m, cy + 0.5f * m), 0.08f * m, 0.08f * m, p);
+                return;
+            }
+            p.setStyle(Paint.Style.STROKE);
+            if ("search".equals(kind)) { // 24 dp of ink in a 48 dp cell
+                p.setStrokeWidth(1.2f * u);
+                c.drawCircle(cx - 1.8f * u, cy - 1.8f * u, 4.2f * u, p);
+                c.drawLine(cx + 1.3f * u, cy + 1.3f * u, cx + 5.5f * u, cy + 5.5f * u, p);
+            } else { // down chevron
+                p.setStrokeWidth(2f * u);
+                Path l = new Path(); l.moveTo(cx - 6f * u, cy - 3f * u); l.lineTo(cx, cy + 3f * u); l.lineTo(cx + 6f * u, cy - 3f * u);
+                c.drawPath(l, p);
+            }
+        }
     }
 
     static final class ToolIcon extends View {
