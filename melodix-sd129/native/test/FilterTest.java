@@ -415,6 +415,27 @@ public final class FilterTest {
             try { part.put(new JSONObject().put("ms", 1000)).put(new JSONObject()); } catch (Exception e) { }
             check(MelodixNativeUi.Hero.totalMs(ms) == 3000 && MelodixNativeUi.Hero.totalMs(part) == 0, "playlist meta: total duration only when every row reports one");
         }
+        check("Non lu".equals(MelodixNativeUi.webValueText("unread", false)) && "Lecture\u2026".equals(MelodixNativeUi.webValueText("unread", true)) && MelodixNativeUi.webValueText("on", false).isEmpty(),
+                "web prefs: an unreadable setting says Non lu, never a guessed value");
+        org.json.JSONObject wp = new org.json.JSONObject("{\"ready\":true,\"v\":{\"explicit\":{\"t\":\"switch\",\"on\":true},\"autoplay\":{\"t\":\"switch\",\"on\":false},"
+                + "\"quality\":{\"t\":\"select\",\"cur\":\"high\",\"o\":[{\"v\":\"normal\",\"t\":\"Normale\"},{\"v\":\"high\",\"t\":\"\u00c9lev\u00e9e\"}]}}}");
+        check("on".equals(MelodixNativeUi.webPrefState(wp, "explicit")) && "off".equals(MelodixNativeUi.webPrefState(wp, "autoplay")) && "select".equals(MelodixNativeUi.webPrefState(wp, "quality"))
+                && "absent".equals(MelodixNativeUi.webPrefState(wp, "mono")) && "unread".equals(MelodixNativeUi.webPrefState(null, "explicit"))
+                && "unread".equals(MelodixNativeUi.webPrefState(new org.json.JSONObject("{\"ready\":false}"), "explicit")), "web prefs: on / off / select / absent / unread");
+        check(MelodixNativeUi.selectIndex(wp, "quality") == 1 && "\u00c9lev\u00e9e".equals(MelodixNativeUi.selectLabel(wp, "quality")) && MelodixNativeUi.selectOptions(wp, "quality", true)[0].equals("normal")
+                && MelodixNativeUi.selectIndex(wp, "language") == -1 && MelodixNativeUi.selectOptions(null, "quality", false).length == 0 && MelodixNativeUi.selectLabel(null, "quality").isEmpty(), "web prefs: select options and current choice come from the page");
+        String wc = MelodixNativeUi.webPrefsCall("set", "explicit", "o\"n");
+        check(wc.startsWith("(function(op,key,val){") && wc.endsWith(")(\"set\",\"explicit\",\"o\\\"n\")"), "web prefs: the page call quotes its arguments");
+        check("root".equals(MelodixNativeUi.settingsBackTarget("playback", "root")) && MelodixNativeUi.settingsBackTarget("root", "root") == null
+                && "library".equals(MelodixNativeUi.settingsBackTarget("radio", "library")) && "root".equals(MelodixNativeUi.settingsBackTarget("radio", "radio")) && "root".equals(MelodixNativeUi.settingsBackTarget("radio", "")), "settings: Back goes root, radio goes to its page, root closes");
+        check("Param\u00e8tres et confidentialit\u00e9".equals(MelodixNativeUi.settingsTitle("root")) && "Lecture".equals(MelodixNativeUi.settingsTitle("playback")) && "Qualit\u00e9 audio".equals(MelodixNativeUi.settingsTitle("quality")), "settings: page titles");
+        check(MelodixNativeUi.radioIndex(new String[] { "a", "b" }, "b") == 1 && MelodixNativeUi.radioIndex(new String[] { "a", "b" }, "z") == 0 && "Bleu".equals(MelodixNativeUi.accentName("#3D91F4")) && "Vert".equals(MelodixNativeUi.accentName("#000")), "settings: radio index and accent name fall back to the first");
+        check("Fran\u00e7ais".equals(MelodixNativeUi.languageName(java.util.Locale.FRANCE)) && "Compte Spotify".equals(MelodixNativeUi.profileDisplayName("  ")) && "Ana B".equals(MelodixNativeUi.profileDisplayName(" Ana   B ")) && "Compte Spotify".equals(MelodixNativeUi.profileDisplayName(null)), "settings: language and profile names");
+        boolean urlsOk = true;
+        for (String k : new String[] { "premium", "data", "privacy", "terms", "overview" }) urlsOk &= MelodixNativeUi.spotifyUrl(k).startsWith("https://www.spotify.com/");
+        check(urlsOk && MelodixNativeUi.systemAction("notifications").equals("android.settings.APP_NOTIFICATION_SETTINGS") && MelodixNativeUi.systemAction("applocale").endsWith("APP_LOCALE_SETTINGS")
+                && MelodixNativeUi.systemAction("battery").contains("BATTERY"), "settings: real https Spotify pages and Android settings actions");
+        check(MelodixNativeUi.SUB_PAGES.containsAll(MelodixNativeUi.WEB_PAGES) && MelodixNativeUi.SUB_PAGES.contains("radio"), "settings: web pages are sub-pages");
         System.exit(failures == 0 ? 0 : 1);
     }
 }

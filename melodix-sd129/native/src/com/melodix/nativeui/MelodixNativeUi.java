@@ -1367,7 +1367,7 @@ public final class MelodixNativeUi {
     private void refreshAccount() {
         if (accountSub == null) return;
         boolean out = sess == 2, in = sess == 1;
-        accountSub.setText(in ? "Connect\u00e9" : out ? "Non connect\u00e9" : pageBroken ? "\u00c9tat inconnu (page Spotify non charg\u00e9e)" : "\u00c9tat inconnu (accueil pas encore lu)");
+        accountSub.setText(in ? "Afficher le profil" : out ? "Non connect\u00e9" : pageBroken ? "\u00c9tat inconnu (page Spotify non charg\u00e9e)" : "\u00c9tat inconnu (accueil pas encore lu)");
         accountBtn.setVisibility(out ? View.VISIBLE : View.GONE);
     }
 
@@ -1400,6 +1400,12 @@ public final class MelodixNativeUi {
         return p;
     }
 
+    private String settingsParent = "root"; // where the radio page returns to
+    private String radioTitle = ""; private String[] radioLabels = new String[0]; private int radioSel = -1; private IntAction radioAction;
+    private String profileName = "", profileHref = "";
+    private TextView accountName;
+    private JSONObject webPrefs; private long webPrefsAt; private boolean webPrefsBusy; // Spotify's preferences page, as last read (null = never read)
+
     private void openSettingsPage(String page) { openSettingsPage(page, true); }
     private void openSettingsPage(String page, boolean forward) {
         settingsPage = page;
@@ -1407,16 +1413,32 @@ public final class MelodixNativeUi {
         settingsScroll.scrollTo(0, 0);
         // Forward: the new page slides in (opacity untouched: its content replaced the old one in place). Back: no replay at all.
         if (settingsScroll.getVisibility() == View.VISIBLE) { if (forward) slideIn(settingsScroll, dp(40)); else rest(settingsScroll); }
+        if (forward && WEB_PAGES.contains(page)) ensureWebPrefs(false);
     }
 
-    /** Back inside Réglages: a sub-page returns to the categories, the categories close the pane. */
+    /** A radio page: the choices are drawn as radio rows; a tap runs the action, then goes back to the page that opened it. */
+    private void openRadio(String title, String[] labels, int selected, IntAction action) {
+        settingsParent = settingsPage; radioTitle = title; radioLabels = labels; radioSel = selected; radioAction = action;
+        openSettingsPage("radio");
+    }
+
+    /** Back inside Réglages: a sub-page returns to the root, a radio page to the page that opened it, the root closes the pane. */
     private void settingsBack() {
-        if ("root".equals(settingsPage)) showSettings(false); else openSettingsPage("root", false);
+        String t = settingsBackTarget(settingsPage, settingsParent);
+        if (t == null) showSettings(false); else openSettingsPage(t, false);
     }
 
-    private static String settingsTitle(String page) {
-        return "engine".equals(page) ? "Moteur SpotiDuck" : "home".equals(page) ? "Accueil" : "library".equals(page) ? "Bibliothèque"
-                : "appearance".equals(page) ? "Apparence" : "player".equals(page) ? "Lecteur" : "data".equals(page) ? "Données et stockage" : "about".equals(page) ? "À propos" : "diagnostic".equals(page) ? "Diagnostic" : "Réglages";
+    /** Where Back goes from a settings page: null = close Réglages. */
+    static String settingsBackTarget(String page, String parent) {
+        if ("root".equals(page)) return null;
+        if ("radio".equals(page) && parent != null && !parent.isEmpty() && !"radio".equals(parent)) return parent;
+        return "root";
+    }
+
+    static String settingsTitle(String page) {
+        return "home".equals(page) ? "Accueil" : "library".equals(page) ? "Bibliothèque" : "appearance".equals(page) ? "Thème et accent"
+                : "content".equals(page) ? "Contenu et affichage" : "playback".equals(page) ? "Lecture" : "quality".equals(page) ? "Qualité audio"
+                : "data".equals(page) ? "Données et stockage" : "about".equals(page) ? "À propos" : "diagnostic".equals(page) ? "Diagnostic" : "Paramètres et confidentialité";
     }
 
     private void renderSettings() {
@@ -1428,55 +1450,86 @@ public final class MelodixNativeUi {
         back.setContentDescription("Retour");
         back.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { settingsBack(); } });
         bar.addView(back, new LinearLayout.LayoutParams(dp(48), dp(48)));
-        TextView title = text(settingsTitle(settingsPage), 20, TEXT, true);
+        TextView title = text("radio".equals(settingsPage) ? radioTitle : settingsTitle(settingsPage), 20, TEXT, true);
         title.setPadding(dp(8), 0, 0, 0);
-        bar.addView(title);
+        bar.addView(title, new LinearLayout.LayoutParams(0, -2, 1f));
         LinearLayout.LayoutParams barl = new LinearLayout.LayoutParams(-1, dp(56));
         barl.leftMargin = -dp(10); // the arrow's own padding lines it up with the rows
         p.addView(bar, barl);
         if (!SUB_PAGES.contains(settingsPage)) { settingsRoot(p); return; }
-        // A sub-page is flat on the page background: bold section headers, full-width rows, spacing instead of dividers.
-        if ("engine".equals(settingsPage)) settingsEngine(p);
-        else if ("home".equals(settingsPage)) settingsHome(p);
+        // A page is flat on the page background: bold small group headers, full-width 64 dp rows, no cards.
+        if ("home".equals(settingsPage)) settingsHome(p);
         else if ("library".equals(settingsPage)) settingsLibrary(p);
-        else if ("player".equals(settingsPage)) settingsPlayer(p);
+        else if ("content".equals(settingsPage)) settingsContent(p);
+        else if ("playback".equals(settingsPage)) settingsPlayback(p);
+        else if ("quality".equals(settingsPage)) settingsQuality(p);
         else if ("data".equals(settingsPage)) settingsData(p);
         else if ("appearance".equals(settingsPage)) settingsAppearance(p);
         else if ("about".equals(settingsPage)) settingsAbout(p);
+        else if ("radio".equals(settingsPage)) settingsRadio(p);
         else settingsDiagnostic(p);
     }
 
-    static final java.util.List<String> SUB_PAGES = java.util.Arrays.asList("engine", "home", "library", "player", "data", "appearance", "about", "diagnostic");
+    static final java.util.List<String> SUB_PAGES = java.util.Arrays.asList("home", "library", "content", "playback", "quality", "data", "appearance", "about", "diagnostic", "radio");
+    static final java.util.List<String> WEB_PAGES = java.util.Arrays.asList("content", "playback", "quality"); // the pages whose rows come from Spotify's preferences page
 
+    // Root = Spotify Android's "Paramètres et confidentialité": profile row, then bold group headers over 64 dp rows.
     private void settingsRoot(LinearLayout p) {
-        addAccountCard(p);
-        p.addView(settingsSection("Catégories"));
-        p.addView(categoryRow("Moteur SpotiDuck", "Canvas et préférences avancées du moteur", "engine", new ToolIcon(activity, "s_tune")));
-        p.addView(categoryRow("Accueil", "Sections affichées sur l’accueil", "home", new ToolIcon(activity, "s_home")));
-        p.addView(categoryRow("Bibliothèque", "Tri et affichage par défaut", "library", new ToolIcon(activity, "s_library")));
-        p.addView(categoryRow("Apparence", "Couleur d’accent et animations", "appearance", new ToolIcon(activity, "s_palette")));
-        p.addView(categoryRow("Lecteur", "Pochette et retour haptique", "player", new ToolIcon(activity, "s_player")));
-        p.addView(categoryRow("Données et stockage", "Cache d’images : " + formatBytes(dirSize(imageDir())) + ", historiques", "data", new ToolIcon(activity, "s_storage")));
-        p.addView(categoryRow("À propos", "Version " + versionName(), "about", new ToolIcon(activity, "s_info")));
-        if (pref("diagnostic", true)) p.addView(categoryRow("Diagnostic", "Chargements, données et erreurs (temporaire)", "diagnostic", new ToolIcon(activity, "s_pulse")));
+        addProfileHeader(p);
+        p.addView(settingsSection("Compte"));
+        p.addView(settingsRow("Plan Premium", "Votre abonnement, sur le site de Spotify", linkClick("premium")));
+        p.addView(settingsRow("Données personnelles", "Vos informations et leur utilisation, sur le site de Spotify", linkClick("data")));
+        p.addView(settingsRow("Confidentialité", "La politique de confidentialité de Spotify", linkClick("privacy")));
+        p.addView(settingsSection("Contenu et affichage"));
+        p.addView(valueRow("Langue de l’appli", "", languageName(java.util.Locale.getDefault()), systemClick("applocale")));
+        p.addView(settingsRow("Contenu et affichage", "Contenu explicite, Canvas, langue de Spotify", pageClick("content")));
+        p.addView(valueRow("Thème et accent", "", accentName(prefStr("accent", "#1ed760")), pageClick("appearance")));
+        p.addView(settingsRow("Accueil", "Sections affichées et leur ordre", pageClick("home")));
+        p.addView(settingsRow("Bibliothèque", "Tri et affichage par défaut", pageClick("library")));
+        p.addView(settingsSection("Lecture"));
+        p.addView(settingsRow("Lecture", "Lecture automatique, fondu enchaîné, volume, pochette, retour haptique", pageClick("playback")));
+        p.addView(settingsSection("Qualité audio"));
+        String q = webPrefState(webPrefs, "quality");
+        p.addView(valueRow("Qualité du flux", "", "select".equals(q) ? selectLabel(webPrefs, "quality") : "", pageClick("quality")));
+        p.addView(settingsSection("Appareils"));
+        p.addView(settingsRow("Appareils audio et Bluetooth", "Les réglages Bluetooth d’Android", systemClick("bluetooth")));
+        p.addView(settingsSection("Notifications"));
+        p.addView(settingsRow("Notifications", "Les réglages de notification de Melodix dans Android", systemClick("notifications")));
+        p.addView(settingsSection("Données et stockage"));
+        p.addView(settingsRow("Données et stockage", "Cache d’images : " + formatBytes(dirSize(imageDir())) + ", historiques, économiseur", pageClick("data")));
+        p.addView(settingsSection("À propos"));
+        p.addView(valueRow("À propos", "", versionName(), pageClick("about")));
+        if (pref("diagnostic", true)) {
+            p.addView(settingsSection("Diagnostic"));
+            p.addView(settingsRow("Diagnostic", "Chargements, données et erreurs (temporaire)", pageClick("diagnostic")));
+        }
+        if (sess == 1) {
+            p.addView(outlinedButton("Se déconnecter", "Se déconnecter de Spotify", new Runnable() { @Override public void run() {
+                confirm("Se déconnecter ?", "Spotify sera déconnecté sur cet appareil. Vos réglages Melodix sont conservés.", "Se déconnecter", new Runnable() { @Override public void run() { logout(); } });
+            } }, false));
+        }
     }
 
-    private void addAccountCard(LinearLayout p) {
-        // Account: the real state read from Spotify's page (signed in or not) and the real login action.
+    private View.OnClickListener pageClick(final String page) { return new View.OnClickListener() { @Override public void onClick(View v) { buzz(v); openSettingsPage(page); } }; }
+    private View.OnClickListener linkClick(final String key) { return new View.OnClickListener() { @Override public void onClick(View v) { buzz(v); openSystemUrl(spotifyUrl(key)); } }; }
+    private View.OnClickListener systemClick(final String key) { return new View.OnClickListener() { @Override public void onClick(View v) { buzz(v); openSystem(key); } }; }
+
+    private void addProfileHeader(LinearLayout p) {
+        // Profile row: avatar, name and "Afficher le profil", read from Spotify's page (signed in or not); the real login action when signed out.
         LinearLayout card = new LinearLayout(activity);
         card.setGravity(Gravity.CENTER_VERTICAL);
-        card.setBackground(round(SURFACE, 8));
-        card.setPadding(dp(12), dp(12), dp(12), dp(12));
+        card.setMinimumHeight(dp(80));
         FrameLayout avatar = new FrameLayout(activity);
-        avatar.setBackground(round(CHIP, 24));
+        avatar.setBackground(round(CHIP, 28));
         ToolIcon who = new ToolIcon(activity, "user");
         who.setClickable(false);
-        avatar.addView(who, new FrameLayout.LayoutParams(dp(48), dp(48)));
-        card.addView(avatar, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        avatar.addView(who, new FrameLayout.LayoutParams(dp(56), dp(56)));
+        card.addView(avatar, new LinearLayout.LayoutParams(dp(56), dp(56)));
         LinearLayout acol = new LinearLayout(activity);
         acol.setOrientation(LinearLayout.VERTICAL);
-        acol.setPadding(dp(12), 0, dp(8), 0);
-        acol.addView(text("Compte Spotify", 16, TEXT, true));
+        acol.setPadding(dp(16), 0, dp(8), 0);
+        accountName = text(profileDisplayName(profileName), 20, TEXT, true);
+        acol.addView(accountName);
         accountSub = text("", 13, SUBDUED, false);
         acol.addView(accountSub);
         card.addView(acol, new LinearLayout.LayoutParams(0, -2, 1f));
@@ -1484,30 +1537,338 @@ public final class MelodixNativeUi {
         accountBtn.setGravity(Gravity.CENTER);
         accountBtn.setBackground(round(TEXT, 20));
         accountBtn.setPadding(dp(16), dp(8), dp(16), dp(8));
-        accountBtn.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
-            showSettings(false);
-            loginRequested = true;
-            showWeb(true); // the official Spotify login page, in the WebView
-            js("(function(){var b=document.querySelector('[data-testid=\"login-button\"]');if(b)b.click();})()", null);
-        } });
+        accountBtn.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { login(); } });
         card.addView(accountBtn);
-        LinearLayout.LayoutParams cardl = new LinearLayout.LayoutParams(-1, -2);
-        cardl.topMargin = dp(8); cardl.bottomMargin = dp(8);
-        p.addView(card, cardl);
+        final SettingsGlyph chev = new SettingsGlyph(activity, "chevron", SUBDUED);
+        card.addView(chev, new LinearLayout.LayoutParams(dp(24), dp(24)));
+        card.setClickable(true);
+        card.setContentDescription("Afficher le profil");
+        card.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
+            buzz(v);
+            if (sess == 2) login();
+            else if (sess == 1 && profileHref.startsWith("/")) { showSettings(false); showWeb(true); navigate(profileHref); } // Spotify's own profile page, in the WebView
+            else toast(sess == 1 ? "Profil introuvable sur la page Spotify" : "État du compte inconnu");
+        } });
+        pressFx(card);
+        p.addView(card, new LinearLayout.LayoutParams(-1, -2));
         refreshAccount();
+        // BEST EFFORT, selectors unverified: the name and profile link of Spotify's user widget.
+        js(PROFILE_JS, new ValueCallback<String>() { @Override public void onReceiveValue(String v) {
+            JSONObject o = parse(v);
+            if (o == null) return;
+            profileName = o.optString("n"); profileHref = o.optString("h");
+            if (accountName != null && !profileDisplayName(profileName).equals(accountName.getText().toString())) accountName.setText(profileDisplayName(profileName));
+        } });
     }
 
-    private String versionName() {
-        try { return activity.getPackageManager().getPackageInfo(activity.getPackageName(), 0).versionName; }
-        catch (android.content.pm.PackageManager.NameNotFoundException e) { return "inconnue"; }
+    private void login() {
+        showSettings(false);
+        loginRequested = true;
+        showWeb(true); // the official Spotify login page, in the WebView
+        js("(function(){var b=document.querySelector('[data-testid=\"login-button\"]');if(b)b.click();})()", null);
     }
 
-    private void settingsEngine(LinearLayout p) {
+    /** Real logout, through Spotify's own page like a user would: open the user menu, click its logout entry. BEST EFFORT (selectors unverified);
+     *  when the page has no such entry the failure is shown, nothing is faked. */
+    private void logout() {
+        js(LOGOUT_OPEN_JS, new ValueCallback<String>() { @Override public void onReceiveValue(String v) {
+            if (v == null || !v.contains("opened")) { toast("Compte introuvable sur la page Spotify : déconnexion impossible"); return; }
+            main.postDelayed(new Runnable() { @Override public void run() {
+                js(LOGOUT_CLICK_JS, new ValueCallback<String>() { @Override public void onReceiveValue(String r) {
+                    if (r != null && r.contains("ok")) { toast("Déconnexion demandée à Spotify"); showSettings(false); }
+                    else toast("Entrée « Se déconnecter » introuvable sur la page Spotify");
+                } });
+            } }, 700);
+        } });
+    }
+
+    // BEST EFFORT, selectors UNVERIFIED (no Spotify page could be loaded here): the user widget's name and profile link.
+    static final String PROFILE_JS = "(function(){var u=document.querySelector('[data-testid=\"user-widget-link\"]');if(!u)return '';"
+            + "var n=document.querySelector('[data-testid=\"user-widget-name\"]');"
+            + "return JSON.stringify({n:((n&&n.textContent)||u.getAttribute('aria-label')||u.getAttribute('title')||'').trim(),h:(u.getAttribute('href')||'').split('?')[0]});})()";
+    // BEST EFFORT, selectors UNVERIFIED: open Spotify's user menu, then click its logout entry (test id, else visible text).
+    static final String LOGOUT_OPEN_JS = "(function(){var u=document.querySelector('[data-testid=\"user-widget-link\"],[data-testid=\"user-widget-avatar\"]');if(!u)return 'nouser';u.click();return 'opened';})()";
+    static final String LOGOUT_CLICK_JS = "(function(){var e=document.querySelector('[data-testid=\"user-widget-dropdown-logout\"]');"
+            + "if(!e)e=[].slice.call(document.querySelectorAll('[role=menuitem],button,a')).filter(function(x){return /^(se d[ée]connecter|log out|logout)$/i.test((x.textContent||'').trim());})[0];"
+            + "if(!e)return 'nomenu';e.click();return 'ok';})()";
+
+    static String profileDisplayName(String raw) {
+        String s = raw == null ? "" : raw.replaceAll("\\s+", " ").trim();
+        return s.isEmpty() ? "Compte Spotify" : s;
+    }
+
+    /** The real Spotify pages (account pages live on www.spotify.com, another origin than the engine's open.spotify.com: they open in the system browser). */
+    static String spotifyUrl(String key) {
+        String b = "https://www.spotify.com/";
+        return "premium".equals(key) ? b + "account/subscription/" : "data".equals(key) ? b + "account/privacy/" : "privacy".equals(key) ? b + "legal/privacy-policy/"
+                : "terms".equals(key) ? b + "legal/end-user-agreement/" : "overview".equals(key) ? b + "account/overview/" : b;
+    }
+
+    /** The Android settings screen of a row. */
+    static String systemAction(String key) {
+        return "applocale".equals(key) ? "android.settings.APP_LOCALE_SETTINGS" : "notifications".equals(key) ? "android.settings.APP_NOTIFICATION_SETTINGS"
+                : "bluetooth".equals(key) ? "android.settings.BLUETOOTH_SETTINGS" : "battery".equals(key) ? "android.settings.IGNORE_BATTERY_OPTIMIZATION_SETTINGS"
+                : "datasaver".equals(key) ? "android.settings.IGNORE_BACKGROUND_DATA_RESTRICTIONS_SETTINGS" : "storage".equals(key) ? "android.settings.APPLICATION_DETAILS_SETTINGS" : "android.settings.SETTINGS";
+    }
+
+    private void openSystem(String key) {
+        String pkg = activity.getPackageName();
+        Intent i = new Intent(systemAction(key));
+        if ("notifications".equals(key)) i.putExtra("android.provider.extra.APP_PACKAGE", pkg);
+        else if ("applocale".equals(key) || "storage".equals(key) || "datasaver".equals(key)) i.setData(android.net.Uri.parse("package:" + pkg));
+        try { activity.startActivity(i); }
+        catch (Exception e) {
+            if ("applocale".equals(key)) { try { activity.startActivity(new Intent("android.settings.LOCALE_SETTINGS")); return; } catch (Exception ignored) { } }
+            toast("Réglage indisponible sur cet appareil");
+        }
+    }
+
+    private void openSystemUrl(String url) {
+        try { activity.startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE)); }
+        catch (Exception e) { toast("Aucun navigateur pour ouvrir ce lien"); }
+    }
+
+    static String languageName(java.util.Locale l) {
+        String n = l.getDisplayLanguage(l);
+        return n.isEmpty() ? "" : n.substring(0, 1).toUpperCase(l) + n.substring(1);
+    }
+
+    // ---------------------------------------------------------------- Spotify's web preferences page (open.spotify.com/preferences), read and driven like the player.
+    // BEST EFFORT, selectors UNVERIFIED: controls are found by their visible/aria label text (FR and EN), switches by input[type=checkbox] / role=switch,
+    // choices by <select>. A control the page does not have is "absent" (its row is omitted); a page that cannot be read is "unread" (row shows "Non lu").
+    static final String WEBPREFS_JS = "function(op,key,val){"
+            + "var K={explicit:/contenu explicite|explicit content/i,autoplay:/lecture automatique|autoplay/i,crossfade:/fondu|crossfade/i,"
+            + "gapless:/sans blanc|gapless|sans interruption/i,normalize:/normalis|normalize/i,mono:/\\bmono\\b/i,"
+            + "quality:/qualit[eé] (du flux|audio|de streaming)|streaming quality|audio quality/i,language:/^(langue|language)/i};"
+            + "var SW='input[type=checkbox],[role=switch],[role=checkbox]';"
+            + "function tx(e){return String((e&&(e.innerText||e.textContent))||'').replace(/\\s+/g,' ').trim();}"
+            + "function lab(c){var s=c.getAttribute('aria-label');if(s)return s;"
+            + "if(c.id){var l=document.querySelector('label[for=\"'+c.id+'\"]');if(l)return tx(l);}"
+            + "var lb=c.getAttribute('aria-labelledby');if(lb){var e=document.getElementById(lb.split(' ')[0]);if(e)return tx(e);}"
+            + "var a=c;for(var i=0;i<5&&a.parentElement;i++){a=a.parentElement;var t=tx(a);if(t&&t.length<160)return t;}return '';}"
+            + "function find(re,sel){var l=[].slice.call(document.querySelectorAll(sel));for(var i=0;i<l.length;i++){if(re.test(lab(l[i])))return l[i];}return null;}"
+            + "function on(c){if(c.tagName==='INPUT')return !!c.checked;return c.getAttribute('aria-checked')==='true';}"
+            + "if(op==='set'){var re=K[key];if(!re)return JSON.stringify({ok:0,e:'key'});"
+            + "if(key==='quality'||key==='language'){var s=find(re,'select');if(!s)return JSON.stringify({ok:0,e:'absent'});"
+            + "var d=Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value');if(d&&d.set)d.set.call(s,val);else s.value=val;"
+            + "s.dispatchEvent(new Event('input',{bubbles:true}));s.dispatchEvent(new Event('change',{bubbles:true}));return JSON.stringify({ok:1});}"
+            + "var c=find(re,SW);if(!c)return JSON.stringify({ok:0,e:'absent'});if(on(c)!==(val==='on'))c.click();return JSON.stringify({ok:1});}"
+            + "var ready=/preferences/.test(location.pathname)&&document.querySelectorAll(SW+',select').length>0;var out={ready:ready,v:{}};"
+            + "if(!ready)return JSON.stringify(out);"
+            + "for(var k in K){if(k==='quality'||k==='language'){var s2=find(K[k],'select');if(s2)out.v[k]={t:'select',cur:s2.value,o:[].map.call(s2.options,function(x){return {v:x.value,t:tx(x)};})};}"
+            + "else{var c2=find(K[k],SW);if(c2)out.v[k]={t:'switch',on:on(c2)};}}"
+            + "return JSON.stringify(out);}";
+
+    /** The page-side call: WEBPREFS_JS applied to (op, key, val). op = "read" or "set". */
+    static String webPrefsCall(String op, String key, String val) {
+        return "(" + WEBPREFS_JS + ")(" + JSONObject.quote(op) + "," + JSONObject.quote(key) + "," + JSONObject.quote(val) + ")";
+    }
+
+    /** "on" / "off" / "select" (control found) / "absent" (page read, no such control) / "unread" (page not readable): the honest state of a web setting. */
+    static String webPrefState(JSONObject prefs, String key) {
+        if (prefs == null || !prefs.optBoolean("ready")) return "unread";
+        JSONObject v = prefs.optJSONObject("v"), c = v == null ? null : v.optJSONObject(key);
+        if (c == null) return "absent";
+        return "select".equals(c.optString("t")) ? "select" : c.optBoolean("on") ? "on" : "off";
+    }
+
+    /** The option labels (values = false) or values (values = true) of a web <select>, as the page lists them. */
+    static String[] selectOptions(JSONObject prefs, String key, boolean values) {
+        JSONObject v = prefs == null ? null : prefs.optJSONObject("v"), c = v == null ? null : v.optJSONObject(key);
+        JSONArray o = c == null ? null : c.optJSONArray("o");
+        String[] r = new String[o == null ? 0 : o.length()];
+        for (int i = 0; i < r.length; i++) { JSONObject x = o.optJSONObject(i); r[i] = x == null ? "" : x.optString(values ? "v" : "t"); }
+        return r;
+    }
+
+    static int selectIndex(JSONObject prefs, String key) {
+        JSONObject v = prefs == null ? null : prefs.optJSONObject("v"), c = v == null ? null : v.optJSONObject(key);
+        String cur = c == null ? null : c.optString("cur"), vs[] = selectOptions(prefs, key, true);
+        for (int i = 0; cur != null && i < vs.length; i++) if (vs[i].equals(cur)) return i;
+        return -1;
+    }
+
+    static String selectLabel(JSONObject prefs, String key) {
+        int i = selectIndex(prefs, key);
+        return i < 0 ? "" : selectOptions(prefs, key, false)[i];
+    }
+
+    static String webValueText(String state, boolean busy) { return "unread".equals(state) ? (busy ? "Lecture…" : "Non lu") : ""; }
+
+    private void ensureWebPrefs(boolean force) {
+        if (webPrefsBusy || dead()) return;
+        if (!force && webPrefs != null && webPrefs.optBoolean("ready") && android.os.SystemClock.uptimeMillis() - webPrefsAt < 120000) return;
+        if (sess == 2) return; // signed out: the preferences page is not available, rows stay "Non lu"
+        webPrefsRun("read", "", "", webRefresh);
+    }
+
+    private final Runnable webRefresh = new Runnable() { @Override public void run() {
+        if (settingsScroll != null && settingsScroll.getVisibility() == View.VISIBLE && WEB_PAGES.contains(settingsPage)) renderSettings();
+    } };
+
+    /** Opens the preferences page in the hidden WebView (same-origin, the player keeps playing), waits for its controls, reads or sets, then returns to the page it was on. */
+    private void webPrefsRun(final String op, final String key, final String val, final Runnable done) {
+        if (webPrefsBusy || dead()) return;
+        webPrefsBusy = true;
+        if ("read".equals(op) && done != null) main.post(done); // shows "Lecture…"
+        js("location.pathname", new ValueCallback<String>() { @Override public void onReceiveValue(String v) {
+            String b = v == null ? "" : v.replace("\"", "");
+            navigate("/preferences");
+            webPrefsPoll(op, key, val, b.startsWith("/") ? b : "/", 0, done);
+        } });
+    }
+
+    private void webPrefsPoll(final String op, final String key, final String val, final String back, final int n, final Runnable done) {
+        main.postDelayed(new Runnable() { @Override public void run() {
+            js(webPrefsCall("read", "", ""), new ValueCallback<String>() { @Override public void onReceiveValue(String v) {
+                JSONObject r = parse(v);
+                if (r != null && r.optBoolean("ready")) {
+                    if (!"set".equals(op)) { webPrefsFinish(r, back, done); return; }
+                    js(webPrefsCall("set", key, val), new ValueCallback<String>() { @Override public void onReceiveValue(String sv) {
+                        JSONObject so = parse(sv);
+                        if (so == null || so.optInt("ok") != 1) toast("Spotify n’a pas appliqué ce réglage");
+                        main.postDelayed(new Runnable() { @Override public void run() {
+                            js(webPrefsCall("read", "", ""), new ValueCallback<String>() { @Override public void onReceiveValue(String rv) { webPrefsFinish(parse(rv), back, done); } });
+                        } }, 700);
+                    } });
+                } else if (n >= 16 || dead()) webPrefsFinish(r, back, done);
+                else webPrefsPoll(op, key, val, back, n + 1, done);
+            } });
+        } }, n == 0 ? 600 : 400);
+    }
+
+    private void webPrefsFinish(JSONObject r, String back, Runnable done) {
+        webPrefs = r; webPrefsAt = android.os.SystemClock.uptimeMillis(); webPrefsBusy = false;
+        navigate(back);
+        if (done != null) done.run();
+    }
+
+    private static void addIf(LinearLayout p, View v) { if (v != null) p.addView(v); }
+
+    /** A Spotify switch read from the preferences page: the real switch when read, "Non lu" (tap = read again) when not, no row when the page lacks it. */
+    private View webSwitchRow(final String key, final String title, final String sub) {
+        final String st = webPrefState(webPrefs, key);
+        if ("absent".equals(st) || "select".equals(st)) return null;
+        if (!"on".equals(st) && !"off".equals(st)) {
+            return valueRow(title, sub, webValueText(st, webPrefsBusy), new View.OnClickListener() { @Override public void onClick(View v) {
+                buzz(v); if (webPrefsBusy) return; toast("Lecture des préférences de Spotify…"); ensureWebPrefs(true);
+            } });
+        }
+        LinearLayout line = new LinearLayout(activity);
+        line.setGravity(Gravity.CENTER_VERTICAL);
+        line.addView(settingsRow(title, sub, null), new LinearLayout.LayoutParams(0, -2, 1f));
+        final SettingsToggle sw = styledSwitch("on".equals(st));
+        sw.setContentDescription(title);
+        line.addView(sw);
+        line.setClickable(true);
+        line.setContentDescription(title);
+        line.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
+            buzz(v);
+            if (webPrefsBusy) return;
+            boolean now = !sw.isChecked();
+            sw.setChecked(now, animations);
+            webPrefsRun("set", key, now ? "on" : "off", webRefresh); // the page is read again afterwards: the row then shows what Spotify really holds
+        } });
+        pressFx(line);
+        return line;
+    }
+
+    /** A Spotify <select> as a value row opening a radio page of the page's own options. */
+    private View webSelectRow(final String key, final String title) {
+        final String st = webPrefState(webPrefs, key);
+        if ("absent".equals(st)) return null;
+        if (!"select".equals(st)) return valueRow(title, "", webValueText(st, webPrefsBusy), new View.OnClickListener() { @Override public void onClick(View v) {
+            buzz(v); if (webPrefsBusy) return; toast("Lecture des préférences de Spotify…"); ensureWebPrefs(true);
+        } });
+        final String[] labels = selectOptions(webPrefs, key, false), values = selectOptions(webPrefs, key, true);
+        return valueRow(title, "", selectLabel(webPrefs, key), new View.OnClickListener() { @Override public void onClick(View v) {
+            buzz(v);
+            openRadio(title, labels, selectIndex(webPrefs, key), new IntAction() { @Override public void run(int i) { webPrefsRun("set", key, values[i], webRefresh); } });
+        } });
+    }
+
+    private void webNote(LinearLayout p) {
+        if (webPrefs == null || !webPrefs.optBoolean("ready")) p.addView(note(sess == 2 ? "Non lu : connectez-vous à Spotify pour lire ces réglages."
+                : webPrefsBusy ? "Lecture de la page des préférences de Spotify…" : "Non lu : la page des préférences de Spotify n’a pas pu être lue. Touchez une ligne pour réessayer."));
+        else p.addView(note("Ces réglages sont ceux de la page des préférences de Spotify (open.spotify.com/preferences), lus et modifiés sur cette page. Un réglage que la page n’a pas n’est pas affiché."));
+    }
+
+    private void settingsContent(LinearLayout p) {
+        p.addView(settingsSection("Contenu"));
+        addIf(p, webSwitchRow("explicit", "Contenu explicite", "Autoriser la lecture de contenu signalé comme explicite"));
+        addIf(p, webSelectRow("language", "Langue de Spotify"));
+        p.addView(settingsSection("Affichage"));
+        addCanvasRow(p);
+        webNote(p);
+    }
+
+    private void settingsPlayback(LinearLayout p) {
+        p.addView(settingsSection("Lecture"));
+        addIf(p, webSwitchRow("autoplay", "Lecture automatique", "Continuer avec des titres similaires à la fin de la musique"));
+        addIf(p, webSwitchRow("crossfade", "Fondu enchaîné", "Enchaîner les titres en fondu"));
+        addIf(p, webSwitchRow("gapless", "Lecture sans blanc", "Aucune pause entre les titres d’un album"));
+        addIf(p, webSwitchRow("normalize", "Normalisation du volume", "Même niveau sonore pour tous les titres"));
+        addIf(p, webSwitchRow("mono", "Audio mono", "Même son à gauche et à droite"));
+        p.addView(settingsSection("Lecteur Melodix"));
+        p.addView(switchRow("Pochette réduite en pause", "La pochette du lecteur rétrécit quand la lecture est en pause", "player_shrink", true, null));
+        p.addView(switchRow("Retour haptique", "Une vibration légère sur les boutons et les gestes", "haptics", true, null));
+        p.addView(settingsSection("Moteur SpotiDuck"));
+        p.addView(settingsRow("Préférences du moteur", "Proxy, bloqueur de publicités, lecture automatique, veille, langue", new View.OnClickListener() {
+            @Override public void onClick(View v) { buzz(v); activity.startActivity(new Intent().setClassName(activity, "com.melodix.music.SettingsActivity")); }
+        }));
+        webNote(p);
+    }
+
+    private void settingsQuality(final LinearLayout p) {
+        p.addView(settingsSection("Qualité du flux"));
+        String st = webPrefState(webPrefs, "quality");
+        if ("select".equals(st)) {
+            final String[] labels = selectOptions(webPrefs, "quality", false), values = selectOptions(webPrefs, "quality", true);
+            int cur = selectIndex(webPrefs, "quality");
+            for (int i = 0; i < labels.length; i++) {
+                final int k = i;
+                p.addView(radioRow(labels[i], "", i == cur, new View.OnClickListener() { @Override public void onClick(View v) {
+                    buzz(v); if (!webPrefsBusy) webPrefsRun("set", "quality", values[k], webRefresh);
+                } }));
+            }
+            p.addView(note("Qualité proposée par la page des préférences de Spotify, appliquée sur cette page."));
+        } else if ("absent".equals(st)) p.addView(note("La page des préférences de Spotify ne propose pas de réglage de qualité : rien à afficher."));
+        else {
+            webNote(p);
+            p.addView(outlinedButton("Réessayer", "Lire à nouveau les préférences de Spotify", new Runnable() { @Override public void run() { ensureWebPrefs(true); } }, false));
+        }
+    }
+
+    private void settingsRadio(LinearLayout p) {
+        for (int i = 0; i < radioLabels.length; i++) {
+            final int k = i;
+            p.addView(radioRow(radioLabels[i], "", i == radioSel, new View.OnClickListener() { @Override public void onClick(View v) {
+                buzz(v);
+                IntAction a = radioAction;
+                settingsBack();
+                if (a != null) a.run(k);
+            } }));
+        }
+    }
+
+    private View radioRow(String title, String sub, boolean selected, View.OnClickListener c) {
+        LinearLayout line = new LinearLayout(activity);
+        line.setGravity(Gravity.CENTER_VERTICAL);
+        line.addView(settingsRow(title, sub, null), new LinearLayout.LayoutParams(0, -2, 1f));
+        line.addView(new SettingsRadio(activity, GREEN, selected));
+        line.setClickable(true);
+        line.setContentDescription(title);
+        setOn(line, selected);
+        line.setOnClickListener(c);
+        pressFx(line);
+        return line;
+    }
+
+    private void addCanvasRow(LinearLayout p) {
         // Canvas (SpotiDuck 1.2.9, DisableCanvas): the real switch is AndBridge.setCanvasDisabled, which sets the engine
         // flag (AppSingleton.S) and persists the preference; its state is read from that same flag.
-        final TextView canvas = text(canvasLabel(), 13, SUBDUED, false);
-        final LinearLayout canvasRow = (LinearLayout) settingsRow("Canvas", "", null);
-        canvasRow.addView(canvas);
+        final LinearLayout canvasRow = settingsRow("Canvas", canvasLabel(), null);
+        final TextView canvas = (TextView) canvasRow.getChildAt(1);
         final SettingsToggle sw = styledSwitch(!canvasDisabled());
         sw.setContentDescription("Canvas");
         LinearLayout canvasLine = new LinearLayout(activity);
@@ -1521,24 +1882,11 @@ public final class MelodixNativeUi {
             main.postDelayed(new Runnable() { @Override public void run() { canvas.setText(canvasLabel()); sw.setChecked(!canvasDisabled(), true); } }, 600);
         } });
         p.addView(canvasLine);
-        p.addView(settingsRow("Préférences du moteur", "Proxy, bloqueur de publicités, lecture automatique, veille, langue", new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                activity.startActivity(new Intent().setClassName(activity, "com.melodix.music.SettingsActivity"));
-            }
-        }));
-        p.addView(settingsSection("Gestion de la musique"));
-        final TextView caps = (TextView) note("Détection des fonctions du moteur…");
-        p.addView(caps);
-        js(CAPS_JS, new ValueCallback<String>() { @Override public void onReceiveValue(String v) {
-            JSONObject c = parse(v);
-            if (c == null || !c.optBoolean("platform")) { caps.setText("L’interface interne de Spotify n’est pas encore chargée (ouvrez l’accueil connecté), aucune action de gestion n’est proposée."); return; }
-            caps.setText("Détectées dans la page Spotify : bibliothèque (ajouter, retirer, état) " + (c.optBoolean("libAdd") && c.optBoolean("libRemove") && c.optBoolean("libContains") ? "disponible" : "indisponible")
-                    + " · ajout à une playlist " + (c.optBoolean("plAdd") ? "disponible" : "indisponible")
-                    + " · création de playlist " + (c.optBoolean("plCreate") ? "disponible" : "indisponible")
-                    + " · file d’attente " + (c.optBoolean("queueAdd") ? "disponible" : "indisponible")
-                    + ". Une action n’apparaît dans les menus que si sa fonction existe ; la réponse de Spotify est toujours affichée telle quelle.");
-        } });
-        p.addView(note("Ces réglages sont ceux du moteur SpotiDuck, conservé tel quel : Melodix les ouvre sans les modifier."));
+    }
+
+    private String versionName() {
+        try { return activity.getPackageManager().getPackageInfo(activity.getPackageName(), 0).versionName; }
+        catch (android.content.pm.PackageManager.NameNotFoundException e) { return "inconnue"; }
     }
 
     private void settingsHome(LinearLayout p) {
@@ -1578,10 +1926,17 @@ public final class MelodixNativeUi {
         }));
     }
 
+    static final String[] ACCENT_NAMES = { "Vert", "Bleu", "Rose", "Orange", "Violet" };
+    static final String[] ACCENT_VALS = { "#1ed760", "#3d91f4", "#f573a0", "#ff9f43", "#a78bfa" };
+    /** The name of an accent colour ("Vert" for an unknown one: the default). */
+    static String accentName(String hex) {
+        for (int i = 0; i < ACCENT_VALS.length; i++) if (ACCENT_VALS[i].equalsIgnoreCase(hex)) return ACCENT_NAMES[i];
+        return ACCENT_NAMES[0];
+    }
+
     private void settingsAppearance(LinearLayout p) {
         p.addView(settingsSection("Couleur d’accent"));
-        final String[] names = { "Vert", "Bleu", "Rose", "Orange", "Violet" };
-        final String[] vals = { "#1ed760", "#3d91f4", "#f573a0", "#ff9f43", "#a78bfa" };
+        final String[] names = ACCENT_NAMES, vals = ACCENT_VALS;
         final String cur = prefStr("accent", "#1ed760");
         LinearLayout sw = new LinearLayout(activity);
         sw.setGravity(Gravity.CENTER_VERTICAL);
@@ -1605,14 +1960,13 @@ public final class MelodixNativeUi {
         } }));
     }
 
-    private void settingsPlayer(LinearLayout p) {
-        p.addView(switchRow("Pochette réduite en pause", "La pochette du lecteur rétrécit quand la lecture est en pause", "player_shrink", true, null));
-        p.addView(switchRow("Retour haptique", "Une vibration légère sur les boutons et les gestes", "haptics", true, null));
-    }
-
     private void settingsData(final LinearLayout p) {
         p.addView(settingsSection("Diagnostic"));
         p.addView(switchRow("Diagnostic temporaire", "Affiche l’écran Diagnostic dans Réglages ; à retirer après résolution", "diagnostic", true, null));
+        p.addView(settingsSection("Android"));
+        p.addView(settingsRow("Économiseur de données", "Restrictions de données en arrière-plan de Melodix, dans Android", systemClick("datasaver")));
+        p.addView(settingsRow("Batterie", "Optimisation de la batterie pour Melodix, dans Android", systemClick("battery")));
+        p.addView(settingsRow("Stockage de l’appli", "Espace utilisé par Melodix, dans Android", systemClick("storage")));
         p.addView(settingsSection("Utilisation"));
         p.addView(settingsRow("Cache d’images", formatBytes(dirSize(imageDir())) + " sur cet appareil", null));
         p.addView(settingsRow("Historiques", recents.length() + " recherches, " + playedHistory().length() + " écoutes, " + viewedHistory().length() + " pages consultées", null));
@@ -1638,6 +1992,16 @@ public final class MelodixNativeUi {
     /** Read-only report of this session's real loads. Nothing is simulated: a screen never tried shows "jamais tenté". */
     private void settingsDiagnostic(LinearLayout p) {
         p.addView(note("Lecture seule : chaque ligne vient d’un chargement réel de cette session. Rien n’est simulé. Écran temporaire, désactivable dans Données et stockage."));
+        final TextView caps = (TextView) note("Détection des fonctions du moteur…");
+        p.addView(caps);
+        js(CAPS_JS, new ValueCallback<String>() { @Override public void onReceiveValue(String v) {
+            JSONObject c = parse(v);
+            if (c == null || !c.optBoolean("platform")) { caps.setText("Fonctions du moteur : l’interface interne de Spotify n’est pas encore chargée (ouvrez l’accueil connecté)."); return; }
+            caps.setText("Fonctions détectées dans la page Spotify : bibliothèque (ajouter, retirer, état) " + (c.optBoolean("libAdd") && c.optBoolean("libRemove") && c.optBoolean("libContains") ? "disponible" : "indisponible")
+                    + " · ajout à une playlist " + (c.optBoolean("plAdd") ? "disponible" : "indisponible")
+                    + " · création de playlist " + (c.optBoolean("plCreate") ? "disponible" : "indisponible")
+                    + " · file d’attente " + (c.optBoolean("queueAdd") ? "disponible" : "indisponible") + ".");
+        } });
         p.addView(note("Historique (stockage local) : " + recents.length() + " recherches, " + playedHistory().length() + " écoutes, " + viewedHistory().length() + " pages consultées."));
         // What the hidden SpotiDuck WebView really shows right now (read-only probe): tells a page that never loaded
         // from a page that loaded but yields no sections.
@@ -1759,18 +2123,13 @@ public final class MelodixNativeUi {
     }
 
     private void settingsAbout(LinearLayout p) {
-        TextView name = text("Melodix", 28, TEXT, true);
-        name.setGravity(Gravity.CENTER);
-        name.setPadding(0, dp(24), 0, dp(4));
-        p.addView(name, new LinearLayout.LayoutParams(-1, -2));
-        TextView ver = text("Version " + versionName(), 14, SUBDUED, false);
-        ver.setGravity(Gravity.CENTER);
-        ver.setPadding(0, 0, 0, dp(8));
-        p.addView(ver, new LinearLayout.LayoutParams(-1, -2));
-        p.addView(settingsSection("Détails"));
+        p.addView(settingsSection("Application"));
         p.addView(settingsRow("Version", versionName(), null));
         p.addView(settingsRow("Application", activity.getPackageName(), null));
         p.addView(settingsRow("Moteur", "SpotiDuck 1.2.9, conservé tel quel (lecture, session, MediaSession)", null));
+        p.addView(settingsSection("Juridique"));
+        p.addView(settingsRow("Conditions d’utilisation", "Le contrat d’utilisation de Spotify, sur son site", linkClick("terms")));
+        p.addView(settingsRow("Politique de confidentialité", "La politique de confidentialité de Spotify, sur son site", linkClick("privacy")));
     }
 
     /** A pill button: primary = filled accent with black text, otherwise an outlined pill. 48 dp tall; the text is `label`. */
@@ -1810,43 +2169,12 @@ public final class MelodixNativeUi {
         return sw;
     }
 
-    /** A settings category: an icon in a tinted tile, title and subtitle, and a real chevron. The whole row opens its page. */
-    private View categoryRow(String title, String sub, final String page, View glyph) {
-        LinearLayout line = new LinearLayout(activity);
-        line.setGravity(Gravity.CENTER_VERTICAL);
-        line.setMinimumHeight(dp(68));
-        line.setPadding(0, dp(10), 0, dp(10));
-        FrameLayout tile = new FrameLayout(activity);
-        tile.setBackground(round(SURFACE, 10));
-        if (glyph instanceof ToolIcon) ((ToolIcon) glyph).setScale(IconGeom.SETTINGS_SCALE); // ~24 dp of ink
-        tile.addView(glyph, new FrameLayout.LayoutParams(dp(32), dp(32), Gravity.CENTER));
-        line.addView(tile, new LinearLayout.LayoutParams(dp(40), dp(40)));
-        LinearLayout col = new LinearLayout(activity);
-        col.setOrientation(LinearLayout.VERTICAL);
-        col.setPadding(dp(14), 0, dp(8), 0);
-        col.addView(text(title, 16, TEXT, false));
-        TextView subText = text(sub, 13, SUBDUED, false);
-        subText.setSingleLine(false);
-        subText.setMaxLines(2);
-        col.addView(subText);
-        line.addView(col, new LinearLayout.LayoutParams(0, -2, 1f));
-        ToolIcon chevron = new ToolIcon(activity, "chevron"); // drawn pointing down: turned to point to the page
-        chevron.setRotation(-90f);
-        chevron.setTint(SUBDUED);
-        chevron.setClickable(false);
-        line.addView(chevron, new LinearLayout.LayoutParams(dp(20), dp(20)));
-        line.setClickable(true);
-        line.setContentDescription(title);
-        line.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { openSettingsPage(page); } });
-        pressFx(line);
-        return line;
-    }
-
     private View switchRow(String title, String sub, final String key, boolean def, final Runnable after) {
         final boolean[] on = { pref(key, def) };
         LinearLayout line = new LinearLayout(activity);
         line.setGravity(Gravity.CENTER_VERTICAL);
         line.addView(settingsRow(title, sub, null), new LinearLayout.LayoutParams(0, -2, 1f));
+        line.setMinimumHeight(dp(64));
         final SettingsToggle sw = styledSwitch(on[0]);
         sw.setContentDescription(title);
         line.addView(sw);
@@ -1864,12 +2192,10 @@ public final class MelodixNativeUi {
     }
 
     private View choiceRow(final String title, final String[] labels, final String[] values, final String key, final String def, final Runnable after) {
-        String cur = prefStr(key, def);
-        int idx = 0;
-        for (int i = 0; i < values.length; i++) if (values[i].equals(cur)) idx = i;
-        final int selected = idx;
-        return settingsRow(title, labels[idx], new View.OnClickListener() { @Override public void onClick(View v) {
-            showChoiceSheet(title, labels, selected, new IntAction() { @Override public void run(int i) {
+        final int selected = radioIndex(values, prefStr(key, def));
+        return valueRow(title, "", labels[Math.max(0, selected)], new View.OnClickListener() { @Override public void onClick(View v) {
+            buzz(v);
+            openRadio(title, labels, selected, new IntAction() { @Override public void run(int i) {
                 settingsPrefs().edit().putString(key, values[i]).apply();
                 if (after != null) after.run();
                 renderSettings();
@@ -1877,17 +2203,23 @@ public final class MelodixNativeUi {
         } });
     }
 
+    /** Index of `cur` in `values`; 0 (the first, default choice) when it is not there. */
+    static int radioIndex(String[] values, String cur) {
+        for (int i = 0; i < values.length; i++) if (values[i].equals(cur)) return i;
+        return 0;
+    }
+
     private View actionRow(String title, String sub, boolean destructive, final Runnable action) {
         LinearLayout row = new LinearLayout(activity);
         row.setOrientation(LinearLayout.VERTICAL);
-        row.setPadding(0, dp(12), 0, dp(12));
-        row.setMinimumHeight(dp(56));
+        row.setPadding(0, dp(8), 0, dp(8));
+        row.setMinimumHeight(dp(64));
         row.setGravity(Gravity.CENTER_VERTICAL);
         TextView tt = text(title, 16, destructive ? 0xffe8736b : TEXT, false);
         tt.setSingleLine(false); tt.setEllipsize(null); tt.setMaxLines(3); // a long label wraps instead of being cut with an ellipsis
         row.addView(tt);
         TextView v = text(sub, 13, SUBDUED, false);
-        v.setSingleLine(false); v.setMaxLines(3); v.setEllipsize(TextUtils.TruncateAt.END);
+        v.setSingleLine(false); v.setMaxLines(2); v.setEllipsize(TextUtils.TruncateAt.END);
         row.addView(v);
         row.setClickable(true);
         row.setContentDescription(title);
@@ -1963,7 +2295,7 @@ public final class MelodixNativeUi {
     }
 
     private TextView settingsSection(String title) {
-        TextView t = text(title, 18, TEXT, true);
+        TextView t = text(title, 14, TEXT, true);
         t.setPadding(0, dp(24), 0, dp(8));
         return t;
     }
@@ -1981,27 +2313,39 @@ public final class MelodixNativeUi {
         return canvasDisabled() ? "D\u00e9sactiv\u00e9 (moteur SpotiDuck)" : "Activ\u00e9 (moteur SpotiDuck)";
     }
 
-    private LinearLayout settingsRow(String label, String value, View.OnClickListener onClick) {
+    private LinearLayout settingsRow(String label, String value, View.OnClickListener onClick) { return rowCore(label, value, "", onClick); }
+    /** A row whose right side is the current value in grey, then a chevron. */
+    private LinearLayout valueRow(String label, String sub, String right, View.OnClickListener onClick) { return rowCore(label, sub, right, onClick); }
+
+    /** 64 dp row: title 16 sp (2 lines max), subtitle 13 sp grey (2 lines max); with a click it gets the value (if any) and Spotify's chevron on the right. */
+    private LinearLayout rowCore(String label, String sub, String right, View.OnClickListener onClick) {
         LinearLayout row = new LinearLayout(activity);
         row.setOrientation(LinearLayout.VERTICAL);
-        row.setPadding(0, dp(12), 0, dp(12));
-        row.setMinimumHeight(dp(56));
+        row.setPadding(0, dp(8), 0, dp(8));
+        row.setMinimumHeight(dp(64));
         row.setGravity(Gravity.CENTER_VERTICAL);
         TextView lt = text(label, 16, TEXT, false);
         lt.setSingleLine(false); lt.setMaxLines(2); lt.setEllipsize(TextUtils.TruncateAt.END);
         row.addView(lt);
-        TextView v = text(value, 13, SUBDUED, false);
-        v.setSingleLine(false); v.setMaxLines(3); v.setEllipsize(TextUtils.TruncateAt.END);
-        if (!value.isEmpty()) row.addView(v); // an empty line left a gap under "Canvas"
+        TextView v = text(sub, 13, SUBDUED, false);
+        v.setSingleLine(false); v.setMaxLines(2); v.setEllipsize(TextUtils.TruncateAt.END);
+        if (!sub.isEmpty()) row.addView(v); // an empty line left a gap under the title
         if (onClick == null) return row;
-        // A row that opens something gets Spotify's chevron on the right.
         LinearLayout line = new LinearLayout(activity);
         line.setGravity(Gravity.CENTER_VERTICAL);
         line.addView(row, new LinearLayout.LayoutParams(0, -2, 1f));
+        if (!right.isEmpty()) {
+            TextView rv = text(right, 14, SUBDUED, false);
+            rv.setMaxWidth(dp(160));
+            rv.setPadding(dp(8), 0, dp(4), 0);
+            line.addView(rv);
+        }
         line.addView(new SettingsGlyph(activity, "chevron", SUBDUED), new LinearLayout.LayoutParams(dp(24), dp(24)));
-        line.setMinimumHeight(dp(56));
+        line.setMinimumHeight(dp(64));
         line.setClickable(true);
+        line.setContentDescription(right.isEmpty() ? label : label + ", " + right);
         line.setOnClickListener(onClick);
+        pressFx(line);
         return line;
     }
 
@@ -6356,6 +6700,22 @@ public final class MelodixNativeUi {
             cv.drawCircle(cx, t + th / 2f, r, p);
         }
         @Override protected void onDetachedFromWindow() { super.onDetachedFromWindow(); if (anim != null) anim.cancel(); }
+    }
+
+    /** Radio button drawn in a 48 dp cell: a 20 dp ring; selected = accent ring + accent dot, otherwise a grey ring. */
+    static final class SettingsRadio extends View {
+        private final android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final int on; private final boolean sel; private final float d;
+        SettingsRadio(Context c, int on, boolean sel) { super(c); this.on = on; this.sel = sel; d = c.getResources().getDisplayMetrics().density; setSelected(sel); }
+        @Override protected void onMeasure(int w, int h) { setMeasuredDimension((int) (48 * d), (int) (48 * d)); }
+        @Override protected void onDraw(android.graphics.Canvas cv) {
+            float cx = getWidth() / 2f, cy = getHeight() / 2f;
+            p.setStyle(android.graphics.Paint.Style.STROKE); p.setStrokeWidth(2f * d); p.setColor(sel ? on : 0xffb3b3b3);
+            cv.drawCircle(cx, cy, 10 * d - d, p);
+            if (!sel) return;
+            p.setStyle(android.graphics.Paint.Style.FILL);
+            cv.drawCircle(cx, cy, 5 * d, p);
+        }
     }
 
     /** Stroked glyphs of the settings pages: up, down, right (chevron), check, close. Tinted, never a text character. */
