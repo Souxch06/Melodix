@@ -478,6 +478,14 @@ public final class FilterTest {
             check(allMasked, "privacy: redact masks Basic/Bearer credentials, JWT, OAuth code/state, client secrets, csrf, api keys, cookies, e-mails, query strings and long ids");
             check(MelodixNativeUi.redact("HTTP code=404 titres 1999 2000 3:45").equals("HTTP code=404 titres 1999 2000 3:45") && MelodixNativeUi.redact("Titre (feat. X) - Artiste").equals("Titre (feat. X) - Artiste"), "privacy: redact keeps short codes, numbers and normal titles");
         }
+        {
+            MelodixNativeUi.PageLease plx = new MelodixNativeUi.PageLease();
+            boolean ok = plx.tryAcquire("prefs", MelodixNativeUi.PageLease.TASK, 0, 25000)
+                && !plx.tryAcquire("home", MelodixNativeUi.PageLease.BACKGROUND, 10, 6000)      // the home scan cannot take the page from the preferences bridge
+                && plx.tryAcquire("detail", MelodixNativeUi.PageLease.USER, 20, 180000)          // a read the user asked for takes it
+                && !plx.tryAcquire("prefs", MelodixNativeUi.PageLease.TASK, 30, 25000);          // and the bridge is then refused (never navigates under a playlist read)
+            check(ok, "lease: home scan < preferences bridge < user read");
+        }
         check(MelodixNativeUi.deadPage(1000, 12000, true, true) && !MelodixNativeUi.deadPage(1000, 9999, true, true) && !MelodixNativeUi.deadPage(0, 99999, true, true)
                 && !MelodixNativeUi.deadPage(1000, 12000, false, true) && !MelodixNativeUi.deadPage(1000, 12000, true, false), "network: a page silent for 10 s is dead only while online and visible, never from a zero stamp");
         check(MelodixNativeUi.reReadAllowed(0, 5) && !MelodixNativeUi.reReadAllowed(1000, 5000) && MelodixNativeUi.reReadAllowed(1000, 11000), "network: a regain re-reads at most once per 10 s");

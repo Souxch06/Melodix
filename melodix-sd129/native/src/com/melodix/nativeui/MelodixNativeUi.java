@@ -142,7 +142,7 @@ public final class MelodixNativeUi {
      *  a lower one (the background home scan) is refused while another owner holds it. A lease expires after its ttl, so a reader that died
      *  never blocks the page. Pure: the clock is passed in. */
     static final class PageLease {
-        static final int BACKGROUND = 1, USER = 2;
+        static final int BACKGROUND = 1, TASK = 2, USER = 3; // home scan < short maintenance task (preferences bridge) < a read the user asked for
         private String owner; private int prio; private long until;
         boolean tryAcquire(String who, int p, long now, long ttl) {
             if (owner != null && now < until && !owner.equals(who) && p < prio) return false;
@@ -1872,7 +1872,7 @@ public final class MelodixNativeUi {
     /** The one entry through which the bridge takes the hidden page (agent 3's page lease wraps this). Runs body now. */
     private void withHiddenPage(String why, Runnable body) {
         // lowest priority: a playlist, library or search read in progress keeps the page; the bridge then waits for the next tap instead of navigating under it
-        if (!lease.tryAcquire("prefs", PageLease.BACKGROUND, now(), 25000)) { webPrefsBusy = false; toast("Une lecture est en cours : réessayez dans un instant"); return; }
+        if (!lease.tryAcquire("prefs", PageLease.TASK, now(), 25000)) { webPrefsBusy = false; toast("Une lecture est en cours : réessayez dans un instant"); return; }
         body.run();
     }
 
