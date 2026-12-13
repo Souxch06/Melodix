@@ -332,7 +332,7 @@ public final class FilterTest {
         // full player sizing
         check(MelodixNativeUi.PlayerMetrics.CELL_DP >= 48 && MelodixNativeUi.PlayerMetrics.PLAY_DP == 72 && MelodixNativeUi.PlayerMetrics.ROW_LAND_DP >= MelodixNativeUi.PlayerMetrics.PLAY_DP, "player: touch cells >= 48 dp, play circle 64 dp fits the row in both orientations");
         check(MelodixNativeUi.PlayerMetrics.ROW_DP == 88 && MelodixNativeUi.PlayerMetrics.SKIP_GLYPH_DP == 32, "player: row 88 dp, skip glyph 32 dp");
-        check(Math.abs(MelodixNativeUi.PlayerMetrics.SHUFFLE_SCALE * 24 * 2 * MelodixNativeUi.IconGeom.halfW("shuffle") - 24) < 0.01f && Math.abs(MelodixNativeUi.PlayerMetrics.REPEAT_SCALE * 24 * 2 * MelodixNativeUi.IconGeom.halfW("repeat") - 24) < 0.01f, "player: shuffle and repeat both draw 24 dp wide (stroke included)");
+        check(Math.abs(MelodixNativeUi.PlayerMetrics.SHUFFLE_SCALE * 24 * 2 * (MelodixNativeUi.IconGeom.halfW("shuffle") - 0.085f) + 2 - 24) < 0.01f && Math.abs(MelodixNativeUi.PlayerMetrics.REPEAT_SCALE * 24 * 2 * (MelodixNativeUi.IconGeom.halfW("repeat") - 0.085f) + 2 - 24) < 0.01f, "player: shuffle and repeat both draw 24 dp wide (centre line + the shared 2 dp stroke)");
         {
             java.util.List<String> all = new java.util.ArrayList<String>();
             all.addAll(MelodixNativeUi.IconGeom.SHEET); all.addAll(MelodixNativeUi.IconGeom.SETTINGS); all.addAll(MelodixNativeUi.IconGeom.PLAIN); all.addAll(MelodixNativeUi.IconGeom.HEADER);
@@ -341,7 +341,7 @@ public final class FilterTest {
             for (String k : all) {
                 float[] ctx = MelodixNativeUi.IconGeom.context(k), b = MelodixNativeUi.IconGeom.box(k);
                 float s = ctx[0] / 2f * ctx[1], half = ctx[0] / 2f - 2f; // s in dp; the cell keeps >= 2 dp
-                float dot = (k.equals("shuffle") || k.startsWith("repeat")) ? MelodixNativeUi.IconGeom.dotBottom() : 0f; // the selected "on" dot
+                float dot = (k.equals("shuffle") || k.startsWith("repeat")) ? MelodixNativeUi.IconGeom.dotBottom(ctx[1]) : 0f; // the selected "on" dot
                 if (-b[0] * s > half + 1e-3f || b[2] * s > half + 1e-3f || -b[1] * s > half + 1e-3f || Math.max(b[3], dot) * s > half + 1e-3f) { fits = false; System.out.println("FAIL extent " + k); }
                 if (Math.abs(b[0] + b[2]) * s > 1f || Math.abs(b[1] + b[3]) * s > 1f) { sym = false; System.out.println("FAIL centre " + k + " " + (b[0] + b[2]) * s + " " + (b[1] + b[3]) * s); }
             }
@@ -371,6 +371,25 @@ public final class FilterTest {
             check(rgm[2] > 7f && rgm[3] > 7f && Math.abs(rgm[2] - rgm[3]) < 2.5f, "icons: refresh ring is roughly round (" + rgm[2] + " x " + rgm[3] + ")");
             float aspect = MelodixNativeUi.IconGeom.halfW("repeat") / MelodixNativeUi.IconGeom.halfH("repeat");
             check(aspect > 1.2f && aspect < 1.5f, "icons: repeat aspect is balanced (" + aspect + ")");
+            // toggles: one dot (same size, same height) and one stroke; the "1" badge sits inside the loop, centred, >= 6 dp tall
+            float tw = 2f / 48f; float rs = MelodixNativeUi.PlayerMetrics.REPEAT_SCALE, ss = MelodixNativeUi.PlayerMetrics.SHUFFLE_SCALE;
+            float repS = rs * 24f, shufS = ss * 24f; // s in dp
+            float dotCy = MelodixNativeUi.IconGeom.DOT_CY_CELL * 48f, dotR = MelodixNativeUi.IconGeom.DOT_R_CELL * 48f;
+            float shufBottom = MelodixNativeUi.IconGeom.halfH("shuffle") * shufS - 0.085f * shufS + 1f, repBottom = MelodixNativeUi.IconGeom.halfH("repeat") * repS - 0.085f * repS + 1f; // centre line + 1 dp half stroke
+            System.out.println("toggle: shuffle ink " + (2 * (MelodixNativeUi.IconGeom.halfW("shuffle") - 0.085f) * shufS + 2) + " x " + (2 * shufBottom) + " dp, repeat ink " + (2 * (MelodixNativeUi.IconGeom.halfW("repeat") - 0.085f) * repS + 2) + " x " + (2 * repBottom) + " dp, dot centre " + dotCy + " r " + dotR + " gap below glyph " + (dotCy - dotR - Math.max(shufBottom, repBottom)));
+            check(dotCy - dotR - Math.max(shufBottom, repBottom) >= 1f && dotCy + dotR <= 24f - 2f, "icons: the on-dot clears both glyphs by >= 1 dp and stays inside the cell");
+            float oneTop = MelodixNativeUi.IconGeom.REP_ONE_H * repS * 2f, loopInner = 2f * 0.40f * repS - 2f;
+            check(oneTop >= 6f && oneTop <= loopInner - 1.5f && Math.abs(MelodixNativeUi.IconGeom.REP_ONE_X - 0.065f) <= 0.01f, "icons: repeat-one badge is " + oneTop + " dp tall inside a " + loopInner + " dp loop, x-centred (stem " + MelodixNativeUi.IconGeom.REP_ONE_X + " s, flag 0.13 s left)");
+            // heart: sample the two cubics of the drawn path (s units, before HEART_K) and measure the ink at 24 dp in the 48 dp cell (s = 12 dp)
+            double[][] hb = { { 0, .72, -1.25, -.1, -.7, -.95, 0, -.32 }, { 0, -.32, .7, -.95, 1.25, -.1, 0, .72 } };
+            double hx0 = 9, hx1 = -9, hy0 = 9, hy1 = -9;
+            for (double[] q : hb) for (int i = 0; i <= 200; i++) { double t = i / 200.0, u = 1 - t;
+                double x = u*u*u*q[0] + 3*u*u*t*q[2] + 3*u*t*t*q[4] + t*t*t*q[6], y = u*u*u*q[1] + 3*u*u*t*q[3] + 3*u*t*t*q[5] + t*t*t*q[7];
+                hx0 = Math.min(hx0, x); hx1 = Math.max(hx1, x); hy0 = Math.min(hy0, y); hy1 = Math.max(hy1, y); }
+            double k = MelodixNativeUi.IconGeom.HEART_K * 12.0, hw = (hx1 - hx0) * k + 2.04, hh = (hy1 - hy0) * k + 2.04, hcy = ((hy0 + hy1) / 2 - 0.09) * k; // draw shift: cy -= 0.09 s
+            float shW = MelodixNativeUi.IconGeom.halfW("g_share") * 24f, quW = (MelodixNativeUi.IconGeom.box("g_queue")[2] - MelodixNativeUi.IconGeom.box("g_queue")[0]) * 12f;
+            System.out.println("heart ink " + hw + " x " + hh + " dp, centre offset y " + hcy + "; share " + shW + " wide, queue " + quW + " wide");
+            check(Math.abs(hw - 24) <= 2.5 && Math.abs(hcy) <= 0.6 && Math.abs(hw - shW) <= 2.5, "icons: full heart is ~24 dp wide like share/queue and vertically centred (" + hw + " x " + hh + ", dy " + hcy + ")");
         }
         {
             float[] go = MelodixNativeUi.IconGeom.gearOutline(); float gx = 0, gy = 0, gmax = 0, gmin = 99; boolean gok = go.length == 64;
@@ -452,7 +471,7 @@ public final class FilterTest {
                 float rowW = MelodixNativeUi.PlayerMetrics.rowWidthDp(lowW), step = (rowW - 48) / 4f;
                 check(step >= (MelodixNativeUi.PlayerMetrics.PLAY_DP + 48) / 2f, "player: landscape controls do not overlap on " + ls[0] + "x" + ls[1] + " (step " + step + ")");
             }
-            check(MelodixNativeUi.PlayerMetrics.SHUFFLE_SCALE > 0 && Math.abs(MelodixNativeUi.PlayerMetrics.SHUFFLE_SCALE * MelodixNativeUi.IconGeom.halfW("shuffle") - MelodixNativeUi.PlayerMetrics.REPEAT_SCALE * MelodixNativeUi.IconGeom.halfW("repeat")) < 0.001f, "player: shuffle and repeat are the same width");
+            check(MelodixNativeUi.PlayerMetrics.SHUFFLE_SCALE > 0 && Math.abs(MelodixNativeUi.PlayerMetrics.SHUFFLE_SCALE * (MelodixNativeUi.IconGeom.halfW("shuffle") - 0.085f) - MelodixNativeUi.PlayerMetrics.REPEAT_SCALE * (MelodixNativeUi.IconGeom.halfW("repeat") - 0.085f)) < 0.001f, "player: shuffle and repeat are the same width");
         }
         // Now Playing layout model: every row inside the screen, stacked without overlap, cover large enough
         {

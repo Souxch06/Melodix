@@ -2733,6 +2733,7 @@ public final class MelodixNativeUi {
         titleRow.addView(titleCol, new LinearLayout.LayoutParams(0, -2, 1f));
         fullHeart = new ToolIcon(activity, "heart");
         fullHeart.setScale(PlayerMetrics.GLYPH_DP / (float) PlayerMetrics.HEART_CELL_DP); // 24 dp glyph in its 48 dp target
+        fullHeart.setHeartK(IconGeom.HEART_K);
         fullHeart.setContentDescription("J\u2019aime");
         fullHeart.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { toggleFav(v); } });
         titleRow.addView(fullHeart, new LinearLayout.LayoutParams(dp(PlayerMetrics.HEART_CELL_DP), dp(PlayerMetrics.HEART_CELL_DP)));
@@ -2741,7 +2742,7 @@ public final class MelodixNativeUi {
         trw.rightMargin = -dp((PlayerMetrics.HEART_CELL_DP - PlayerMetrics.GLYPH_DP) / 2); // the heart glyph, not its 48 dp cell, ends on the margin
         lower.addView(titleRow, trw);
         FrameLayout track = new FrameLayout(activity);
-        track.setBackground(round(0xff414244, 2));
+        track.setBackground(round(0x4dffffff, 2)); // remaining part: 30% white
         clip(track, 2);
         fullProgress = new FillBar(activity);
         track.addView(fullProgress, new FrameLayout.LayoutParams(-1, -1));
@@ -7287,7 +7288,7 @@ public final class MelodixNativeUi {
         static int lowerLandDp() { return 8 + TITLE_DP + SEEK_TOP_DP + SEEK_DP + TIMES_DP + ROW_LAND_DP + BOTTOM_DP; }
         static int coverLandDp(int wDp, int hDp) { return Math.max(0, Math.min((wDp - 2 * SIDE_DP) / 2, hDp - 2 * TOP_PAD_DP - HEADER_DP - COVER_TOP_DP)); }
         // Real glyph widths (stroke included, IconGeom) in units of ToolIcon's s (= half the side * scale): both draw SIDE_GLYPH_DP wide.
-        static final float SHUFFLE_SCALE = SIDE_GLYPH_DP / (CELL_DP * IconGeom.halfW("shuffle")), REPEAT_SCALE = SIDE_GLYPH_DP / (CELL_DP * IconGeom.halfW("repeat"));
+        static final float SHUFFLE_SCALE = IconGeom.scaleForInk("shuffle", SIDE_GLYPH_DP, CELL_DP), REPEAT_SCALE = IconGeom.scaleForInk("repeat", SIDE_GLYPH_DP, CELL_DP);
         /** Square cover side in px: the width between the margins, or the free height minus a gap, whichever is smaller; never negative. */
         static int coverSide(int widthPx, int freeHeightPx, int gapPx) { return Math.max(0, Math.min(widthPx, freeHeightPx - gapPx)); }
     }
@@ -7299,7 +7300,7 @@ public final class MelodixNativeUi {
 
     /** Pure glyph geometry in units of ToolIcon's s (half the side * scale), centred on the cell; extents include the stroke. */
     static final class IconGeom {
-        static final float SHUF_A = 0.75f, SHUF_SHIFT = 0.075f, SHUF_RIGHT = 0.85f, SHUF_HEAD = 0.82f;
+        static final float SHUF_A = 0.75f, SHUF_SHIFT = 0.075f, SHUF_RIGHT = 0.85f, SHUF_HEAD = 0.82f, REP_ONE_H = 0.24f, REP_ONE_X = 0.06f;
         static final float REP_W = 0.80f, REP_H = 0.40f, REP_R = 0.20f, REP_HEAD = 0.20f, REP_GAP = 0.32f;
         static final float DOT_Y = 0.86f, DOT_R = 0.075f;
         // Skip next/previous: ink is SKIP_W x SKIP_H of the glyph box (0.75 x 0.75 of 32 dp = 24 dp), triangle + 2 dp gap + 2.8 dp round bar.
@@ -7420,7 +7421,13 @@ public final class MelodixNativeUi {
         }
         static float halfW(String kind) { float[] b = box(kind); return Math.max(-b[0], b[2]); }
         static float halfH(String kind) { float[] b = box(kind); return Math.max(-b[1], b[3]); }
-        static float dotBottom() { return DOT_Y + DOT_R; }
+        /** Shuffle/repeat share one stroke (2 dp in the 48 dp cell) and one "on" dot (3 dp wide, centre 13.5 dp below the cell centre), whatever their scale. */
+        static final float TOGGLE_STROKE_CELL = 2f / 48f, DOT_CY_CELL = 13.5f / 48f, DOT_R_CELL = 1.5f / 48f, HEART_K = 1.15f;
+        static boolean isToggle(String kind) { return kind != null && (kind.startsWith("shuffle") || kind.startsWith("repeat")); }
+        /** The dot's bottom edge in s units for a glyph drawn at this scale in its 48 dp cell. */
+        static float dotBottom(float scale) { return 2f * (DOT_CY_CELL + DOT_R_CELL) / scale; }
+        /** Scale at which the centre line plus the fixed 2 dp stroke is DP wide in the cell. */
+        static float scaleForInk(String kind, float dp, float cellDp) { return (dp - TOGGLE_STROKE_CELL * cellDp) / (cellDp * (halfW(kind) - ICON_STROKE)); }
         /** Scale at which a glyph of this kind is DP wide in the cell. */
         static float scaleForWidth(String kind, float dp, float cellDp) { return dp / (cellDp * halfW(kind)); }
     }
@@ -7461,6 +7468,8 @@ public final class MelodixNativeUi {
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         private float scale = 1f;
         void setScale(float f) { scale = f; invalidate(); }
+        private float heartK = 1f;
+        void setHeartK(float k) { heartK = k; invalidate(); }
                 void setTint(int color) { p.setColor(color); invalidate(); }
         ToolIcon(Context c, String kind) {
             super(c); this.kind = kind;
@@ -7471,16 +7480,16 @@ public final class MelodixNativeUi {
         @Override protected void onDraw(Canvas c) {
             paintGlyph(c);
             if (isSelected() && kind != null && (kind.startsWith("shuffle") || kind.startsWith("repeat"))) { // Spotify's "on" dot under the glyph
-                float w = getWidth(), h = getHeight(), s = Math.min(w, h) * 0.5f * scale;
+                float w = getWidth(), h = getHeight(), m = Math.min(w, h);
                 Paint.Style st = p.getStyle(); p.setStyle(Paint.Style.FILL);
-                c.drawCircle(w / 2f, h / 2f + s * IconGeom.DOT_Y, s * IconGeom.DOT_R, p); // inside the view: IconGeom.dotBottom()
+                c.drawCircle(w / 2f, h / 2f + m * IconGeom.DOT_CY_CELL, m * IconGeom.DOT_R_CELL, p); // same size and height for shuffle and repeat
                 p.setStyle(st);
             }
         }
         private void paintGlyph(Canvas c) {
             String kind = this.kind;
             float w = getWidth(), h = getHeight(), s = Math.min(w, h) * 0.5f * scale, cx = w / 2f, cy = h / 2f;
-            p.setStrokeWidth(s * ICON_STROKE * 2f); // s is half the side: the same 0.085 of the side as the tabs
+            p.setStrokeWidth(IconGeom.isToggle(kind) ? Math.min(w, h) * IconGeom.TOGGLE_STROKE_CELL : s * ICON_STROKE * 2f); // s is half the side: the same 0.085 of the side as the tabs; shuffle/repeat keep 2 dp
             if (kind != null && kind.startsWith("g_") && !IconGeom.isGrid24(kind)) { kind = kind.substring(2); s /= IconGeom.SHEET_SCALE; } // old drawing at its old size, new stroke
             if ("shuffle".equals(kind)) {
                 float a = s * 0.75f;
@@ -7508,8 +7517,9 @@ public final class MelodixNativeUi {
                 bot.moveTo(cx - W + hd, cy + H - hd); bot.lineTo(cx - W, cy + H); bot.lineTo(cx - W + hd, cy + H + hd);
                 c.drawPath(top, p); c.drawPath(bot, p);
                 if ("repeat_one".equals(kind)) { // the "1": stem with a flag, ~0.5 s tall (about 7 dp at 24 dp wide), inside the loop
-                    c.drawLine(cx + s * 0.03f, cy - s * 0.2f, cx + s * 0.03f, cy + s * 0.2f, p);
-                    c.drawLine(cx + s * 0.03f, cy - s * 0.2f, cx - s * 0.1f, cy - s * 0.1f, p);
+                    float ox = cx + s * IconGeom.REP_ONE_X, hh = s * IconGeom.REP_ONE_H; // stem + flag, ink centred on the loop
+                    c.drawLine(ox, cy - hh, ox, cy + hh, p);
+                    c.drawLine(ox, cy - hh, ox - s * 0.13f, cy - hh + s * 0.1f, p);
                 }
             } else if (kind != null && kind.startsWith("g_")) { // 24-unit grid sheet glyphs, symmetric about the centre, <= 22 units wide
                 float u = s / 12f;
@@ -7609,6 +7619,7 @@ public final class MelodixNativeUi {
                 }
             } else if ("heart".equals(kind) || "heart_on".equals(kind)) {
                 Path hp = new Path();
+                s *= heartK; // the full player's heart: same 2 dp stroke, 15% more ink to match share/queue
                 cy -= s * 0.09f; // the drawn heart sits low: centre its ink
                 hp.moveTo(cx, cy + s * 0.72f);
                 hp.cubicTo(cx - s * 1.25f, cy - s * 0.1f, cx - s * 0.7f, cy - s * 0.95f, cx, cy - s * 0.32f);
