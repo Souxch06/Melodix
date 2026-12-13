@@ -2414,6 +2414,16 @@ public final class MelodixNativeUi {
     private JSONArray searchRows = new JSONArray();
     private int searchKindToken;
 
+    /** Cheap signature of a list of rows: count, first and last link, hash of every title. Equal signatures = nothing to redraw. */
+    static String listSig(JSONArray a) {
+        if (a == null) return "0";
+        int n = a.length(), h = 17;
+        for (int i = 0; i < n; i++) { JSONObject r = a.optJSONObject(i); if (r != null) h = h * 31 + (r.optString("t") + "|" + r.optString("s") + "|" + r.optString("h")).hashCode(); }
+        JSONObject f = a.optJSONObject(0), l = a.optJSONObject(n - 1);
+        return n + ":" + (f == null ? "" : f.optString("h")) + ":" + (l == null ? "" : l.optString("h")) + ":" + h;
+    }
+    private String detailRenderedSig = ""; // listSig of the rows renderDetail last drew
+
     /** The first links of a page, as one string: two reads with the same key are the same page content. */
     private static String fingerprint(JSONObject o) {
         JSONArray a = o == null ? null : o.optJSONArray("items");
@@ -3545,7 +3555,7 @@ public final class MelodixNativeUi {
             }
             JSONArray items = c.optJSONArray("items");
             int n = c.optInt("n", 0);
-            if (items != null && n > 0 && n != lastN) renderDetail(base, items);
+            if (items != null && n > 0 && n != lastN && !(detailHref + "#" + listSig(items)).equals(detailRenderedSig)) renderDetail(base, items); // the rows already drawn are not drawn again
             int nextStill = c.optBoolean("moved") ? 0 : still + 1;
             int nextIdle = n == lastN ? idle + 1 : 0; // steps since the last new title
             int total = c.optInt("total", 0); // the count the playlist header announces, 0 when not shown
@@ -4685,6 +4695,7 @@ public final class MelodixNativeUi {
         if (isShow(detailHref)) { renderShow(o); return; }
         if (isBrowse(detailHref)) { renderBrowse(o); return; }
         if (isQueue(detailHref)) { renderQueue(o); return; }
+        detailRenderedSig = detailHref + "#" + listSig(a);
         if (detailHref != null && !detailHref.equals(detailSortFor)) { detailSortFor = detailHref; detailSort = 0; }
         int withCover = 0;
         for (int k = 0; k < a.length(); k++) { JSONObject r = a.optJSONObject(k); if (r != null && !r.optString("i").isEmpty()) withCover++; }

@@ -317,6 +317,10 @@ public final class FilterTest {
         check(MelodixNativeUi.pageBroken("Something went wrong. Try reloading the page.") && MelodixNativeUi.pageBroken("TRY RELOADING THE PAGE") && !MelodixNativeUi.pageBroken("Bonjour") && !MelodixNativeUi.pageBroken(null), "page error: Spotify's error text is detected");
         check(MelodixNativeUi.reloadBackoffMs(0) == 5000 && MelodixNativeUi.reloadBackoffMs(2) == 20000 && MelodixNativeUi.reloadBackoffMs(3) == -1 && MelodixNativeUi.reloadBackoffMs(-1) == -1, "reload: back-off 5/10/20 s then stop");
         check(MelodixNativeUi.accountChanged(1, 2) && MelodixNativeUi.accountChanged(2, 1) && !MelodixNativeUi.accountChanged(0, 1) && !MelodixNativeUi.accountChanged(1, 0) && !MelodixNativeUi.accountChanged(1, 1), "session: caches dropped only on a read-to-read account change");
+        org.json.JSONArray sa = new org.json.JSONArray().put(new org.json.JSONObject().put("t", "A").put("h", "/track/1")).put(new org.json.JSONObject().put("t", "B").put("h", "/track/2"));
+        org.json.JSONArray sb = new org.json.JSONArray().put(new org.json.JSONObject().put("t", "A").put("h", "/track/1")).put(new org.json.JSONObject().put("t", "B").put("h", "/track/2"));
+        org.json.JSONArray sc = new org.json.JSONArray().put(new org.json.JSONObject().put("t", "A").put("h", "/track/1")).put(new org.json.JSONObject().put("t", "B2").put("h", "/track/2"));
+        check(MelodixNativeUi.listSig(sa).equals(MelodixNativeUi.listSig(sb)) && !MelodixNativeUi.listSig(sa).equals(MelodixNativeUi.listSig(sc)) && "0".equals(MelodixNativeUi.listSig(null)), "render: list signature equal for same rows, differs on a changed title");
         System.exit(failures == 0 ? 0 : 1);
     }
 }
