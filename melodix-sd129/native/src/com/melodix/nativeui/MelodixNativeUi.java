@@ -1085,6 +1085,13 @@ public final class MelodixNativeUi {
     static int miniTextWidth(int screenDp) { return screenDp - 16 - (8 + MINI_ART_DP + 12 + 8 + 4) - 3 * 48; }
     /** Width of one bottom-bar tab: the screen shared by three. */
     static int navTabWidth(int screenDp) { return screenDp / 3; }
+    /** Longest tab label ("Bibliothèque") and bold glyph width as a fraction of the text size (generous). */
+    static final int NAV_LONGEST_CHARS = 12; static final float NAV_CHAR_EM = 0.6f;
+    /** Label size in dp: 11 sp scaled by the user's font scale, but never so large that the longest label overflows its tab (320 dp, 1.3x stay unclipped). */
+    static float navLabelDp(float screenDp, float fontScale) {
+        float fit = (navTabWidth((int) screenDp) - 4) / (NAV_LONGEST_CHARS * NAV_CHAR_EM);
+        return Math.min(NAV_LABEL_SP * Math.max(1f, fontScale), Math.max(NAV_LABEL_SP, fit));
+    }
     private View buildMini() {
         mini = new LinearLayout(activity);
         mini.setOrientation(LinearLayout.VERTICAL);
@@ -1414,6 +1421,7 @@ public final class MelodixNativeUi {
             NavIcon icon = new NavIcon(activity, t[0]);
             b.addView(icon, new LinearLayout.LayoutParams(dp(NAV_ICON_DP), dp(NAV_ICON_DP)));
             TextView l = text(t[1], NAV_LABEL_SP, NAV_INACTIVE, false);
+            l.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, navLabelDp(activity.getResources().getDisplayMetrics().widthPixels / activity.getResources().getDisplayMetrics().density, activity.getResources().getConfiguration().fontScale));
             l.setGravity(Gravity.CENTER);
             l.setSingleLine(true); l.setEllipsize(TextUtils.TruncateAt.END); // never wraps or clips on 360 dp
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
@@ -1631,11 +1639,12 @@ public final class MelodixNativeUi {
 
     private void openSettingsPage(String page) { openSettingsPage(page, true); }
     private void openSettingsPage(String page, boolean forward) {
+        boolean slide = settingsSlides(settingsPage, page, forward, animations), same = page.equals(settingsPage);
         settingsPage = page;
         renderSettings();
-        settingsScroll.scrollTo(0, 0);
-        // Forward: the new page slides in (opacity untouched: its content replaced the old one in place). Back: no replay at all.
-        if (settingsScroll.getVisibility() == View.VISIBLE) { if (forward) slideIn(settingsScroll, dp(40)); else rest(settingsScroll); }
+        if (!same) settingsScroll.scrollTo(0, 0); // the same page again keeps its place
+        // Forward to a different page: it slides in (opacity untouched). Back, or the same page again: no replay at all.
+        if (settingsScroll.getVisibility() == View.VISIBLE) { if (slide) slideIn(settingsScroll, dp(40)); else rest(settingsScroll); }
         if (forward && WEB_PAGES.contains(page)) ensureWebPrefs(false);
     }
 
@@ -1650,6 +1659,9 @@ public final class MelodixNativeUi {
         String t = settingsBackTarget(settingsPage, settingsParent);
         if (t == null) showSettings(false); else openSettingsPage(t, false);
     }
+
+    /** Whether a settings page change plays the slide: forward only, to another page, with animations on. */
+    static boolean settingsSlides(String from, String to, boolean forward, boolean anim) { return anim && forward && to != null && !to.equals(from); }
 
     /** Where Back goes from a settings page: null = close Réglages. */
     static String settingsBackTarget(String page, String parent) {
@@ -2543,9 +2555,11 @@ public final class MelodixNativeUi {
         return String.format(java.util.Locale.FRANCE, "%.1f Mo", b / (1024.0 * 1024.0)).replace(' ', ' ');
     }
 
+    static final int SETTINGS_HEAD_SP = 13, SETTINGS_HEAD_TOP_DP = 24, SETTINGS_HEAD_BOTTOM_DP = 8, SETTINGS_HEAD_COLOR = (int) 0xb3ffffffL;
+
     private TextView settingsSection(String title) {
-        TextView t = text(title, 14, TEXT, true);
-        t.setPadding(0, dp(24), 0, dp(8));
+        TextView t = text(title, SETTINGS_HEAD_SP, SETTINGS_HEAD_COLOR, true); // Spotify style: small bold header, white at 70%
+        t.setPadding(0, dp(SETTINGS_HEAD_TOP_DP), 0, dp(SETTINGS_HEAD_BOTTOM_DP));
         return t;
     }
 
