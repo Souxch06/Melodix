@@ -281,7 +281,24 @@ public final class FilterTest {
         // full player sizing
         check(MelodixNativeUi.PlayerMetrics.CELL_DP >= 48 && MelodixNativeUi.PlayerMetrics.PLAY_DP == 64 && MelodixNativeUi.PlayerMetrics.ROW_LAND_DP >= MelodixNativeUi.PlayerMetrics.PLAY_DP, "player: touch cells >= 48 dp, play circle 64 dp fits the row in both orientations");
         check(MelodixNativeUi.PlayerMetrics.ROW_DP == 80 && MelodixNativeUi.PlayerMetrics.SKIP_GLYPH_DP == 32, "player: row 80 dp, skip glyph 32 dp");
-        check(Math.abs(MelodixNativeUi.PlayerMetrics.SHUFFLE_SCALE * 24 * 1.39f - 24) < 0.01f && Math.abs(MelodixNativeUi.PlayerMetrics.REPEAT_SCALE * 24 * 1.76f - 24) < 0.01f, "player: shuffle and repeat both draw 24 dp wide");
+        check(Math.abs(MelodixNativeUi.PlayerMetrics.SHUFFLE_SCALE * 24 * 2 * MelodixNativeUi.IconGeom.halfW("shuffle") - 24) < 0.01f && Math.abs(MelodixNativeUi.PlayerMetrics.REPEAT_SCALE * 24 * 2 * MelodixNativeUi.IconGeom.halfW("repeat") - 24) < 0.01f, "player: shuffle and repeat both draw 24 dp wide (stroke included)");
+        {
+            String[] gkinds = { "shuffle", "repeat", "repeat_one", "heart", "heart_on", "user", "chevron", "close", "open", "play", "link", "share", "grid", "queue", "list", "dots", "back", "history", "refresh", "s_tune", "s_home", "s_library", "s_palette", "s_player", "s_storage", "s_info", "s_pulse" };
+            boolean fits = true;
+            for (String k : gkinds) {
+                float sc = k.equals("shuffle") ? MelodixNativeUi.PlayerMetrics.SHUFFLE_SCALE : k.startsWith("repeat") ? MelodixNativeUi.PlayerMetrics.REPEAT_SCALE : 1f, s = 24f * sc;
+                float hh = Math.max(MelodixNativeUi.IconGeom.halfH(k), (k.equals("shuffle") || k.startsWith("repeat")) ? MelodixNativeUi.IconGeom.dotBottom() : 0f);
+                if (MelodixNativeUi.IconGeom.halfW(k) * s > 22f || hh * s > 22f) { fits = false; System.out.println("FAIL extent " + k); }
+            }
+            check(fits, "icons: every glyph (selected dot included) stays >= 2 dp inside its 48 dp cell at its scale");
+            float s24 = 12f * MelodixNativeUi.PlayerMetrics.SHUFFLE_SCALE * 2f; // 24 dp cell
+            float left = 12f - MelodixNativeUi.IconGeom.SHUF_A * (1f - MelodixNativeUi.IconGeom.SHUF_SHIFT) * s24 / 2f * 2f / 2f * 0f; // placeholder removed below
+            float sh = 12f * MelodixNativeUi.PlayerMetrics.SHUFFLE_SCALE, ga = MelodixNativeUi.IconGeom.SHUF_A * sh, shift = ga * MelodixNativeUi.IconGeom.SHUF_SHIFT;
+            float l = 12f + shift - ga, r = 12f + shift + ga * MelodixNativeUi.IconGeom.SHUF_RIGHT; // ink from the path, stroke equal on both sides
+            check(Math.abs(l - (24f - r)) <= 1f, "icons: shuffle is horizontally centred at 24 dp (" + l + " / " + (24f - r) + ")");
+            float aspect = MelodixNativeUi.IconGeom.halfW("repeat") / MelodixNativeUi.IconGeom.halfH("repeat");
+            check(aspect > 1.2f && aspect < 1.5f, "icons: repeat aspect is balanced (" + aspect + ")");
+        }
         int[][] scr = { {360, 640}, {360, 800}, {411, 891}, {1080, 2400}, {200, 100}, {0, 0} };
         for (int[] sc : scr) {
             int cw = Math.max(0, sc[0] - 48), side = MelodixNativeUi.PlayerMetrics.coverSide(cw, sc[1] / 2, 8);
