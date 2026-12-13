@@ -363,6 +363,18 @@ tap_re_scroll() { # like tap_re, but also accepts a row whose content-desc is "O
     adb shell input swipe 540 1400 540 500 300; sleep 1
   done; adb exec-out screencap -p > "$out/native-plsearch-none.png" 2>/dev/null; return 1
 }
+tap_playlist_result() { # the rows no longer carry the word "Playlist": select the Playlists filter chip (stable content-desc), then open the first result row below the chips
+  local cb row a1 b1 a2 b2 cbot
+  adb exec-out uiautomator dump /dev/tty > "$out/ui-native.xml" 2>>"$out/uiautomator-stderr.txt" || true
+  cb=$(grep -oE 'content-desc="Filtre Playlists"[^>]*bounds="\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' "$out/ui-native.xml" | head -1 | grep -oE '\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' | tr '][,' '  ')
+  [ -n "$cb" ] || return 1
+  read -r a1 b1 a2 b2 <<< "$cb"; cbot=$b2; adb shell input tap $(( (a1 + a2) / 2 )) $(( (b1 + b2) / 2 )); sleep 3
+  adb exec-out uiautomator dump /dev/tty > "$out/ui-native.xml" 2>>"$out/uiautomator-stderr.txt" || true
+  cp "$out/ui-native.xml" "$out/ui-native-plsearch-filtered.xml" 2>/dev/null
+  row=$(grep -oE 'content-desc="[^"]+"[^>]*bounds="\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' "$out/ui-native.xml" | grep -vE '^content-desc="(Filtre |Effacer|Accueil|Rechercher|Bibliothèque|Retour)' | sed -E 's/.*bounds="//' | tr '][,"' '    ' | awk -v cb="$cbot" '$2 > cb { print $1, $2, $3, $4; exit }')
+  [ -n "$row" ] || return 1
+  read -r a1 b1 a2 b2 <<< "$row"; adb shell input tap $(( (a1 + a2) / 2 )) $(( (b1 + b2) / 2 ))
+}
 # Artist page: open the real Daft Punk artist from the saved search results (public page, no account): header, kind, back.
 artist_failed=0
 if tap_text "Daft Punk"; then
@@ -376,7 +388,7 @@ if tap_text "Daft Punk"; then
   adb shell input keyevent 4; sleep 2
 else artist_failed=1; echo "FAIL: no Daft Punk artist row to open" >> "$out/result.txt"; fi
 adb logcat -c
-if tap_re_scroll '([^"]* · )?Playlist'; then
+if tap_playlist_result; then
   for i in $(seq 1 20); do adb exec-out uiautomator dump /dev/tty > "$out/ui-native-playlist.xml" 2>>"$out/uiautomator-stderr.txt" || true; grep -q 'content-desc="Lire"' "$out/ui-native-playlist.xml" && break; sleep 2; done
   # the header comes from the card at once (no waiting on Spotify's page); then the tracks are read: wait for them
   prov=$(adb logcat -d -s MelodixNativeUi:I 2>/dev/null | grep -oE 'detail provisional ms=[0-9]+ href=/playlist/' | tail -1 | grep -oE 'ms=[0-9]+' | cut -d= -f2)
@@ -405,7 +417,7 @@ if tap_re_scroll '([^"]* · )?Playlist'; then
   [ -n "$fv_prov" ] || { playlist_failed=1; echo "FAIL: a first visit showed no header at once" >> "$out/result.txt"; }
   # the same playlist again: its tracks come from the saved copy at once, no waiting on Spotify's page
   adb logcat -c
-  if tap_re '([^"]* · )?Playlist'; then sleep 3
+  if tap_playlist_result; then sleep 3
     again=$(adb logcat -d -s MelodixNativeUi:I 2>/dev/null | grep -oE 'shown detail ms=[0-9]+' | tail -1 | grep -oE '[0-9]+$')
     echo "playlist page reopened from the saved copy: shown after ${again:-none} ms" >> "$out/result.txt"
     { [ -n "$again" ] && [ "$again" -le 400 ]; } || { playlist_failed=1; echo "FAIL: a playlist already seen was not shown at once from its saved copy (${again:-none} ms)" >> "$out/result.txt"; }
