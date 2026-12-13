@@ -1808,6 +1808,7 @@ public final class MelodixNativeUi {
     private void presentSheet() {
         sheetPanel.animate().cancel();
         sheetScrim.animate().cancel();
+        sheetClosing = false; // a sheet reopened while the last one slides out is not hidden by that exit
         sheetLayer.setVisibility(View.VISIBLE);
         sheetScrim.setAlpha(0f);
         sheetScrim.animate().alpha(1f).setDuration(150).start();
@@ -1879,14 +1880,16 @@ public final class MelodixNativeUi {
     private void showFull(boolean show) {
         float h = root.getHeight() > 0 ? root.getHeight() : dp(800);
         fullPane.animate().cancel();
+        fullClosing = false;
         if (show) {
             fullPane.setTranslationY(h);
             fullPane.setVisibility(View.VISIBLE);
             fullPane.post(new Runnable() { @Override public void run() { if (!seeking) paintProgress(lastPos, fullDur); } }); // bar and thumb right from the first frame
             fullPane.animate().translationY(0f).setDuration(250).start();
         } else if (fullPane.getVisibility() == View.VISIBLE) {
+            fullClosing = true;
             fullPane.animate().translationY(h).setDuration(200).withEndAction(new Runnable() {
-                @Override public void run() { fullPane.setVisibility(View.GONE); fullPane.setTranslationY(0f); }
+                @Override public void run() { fullPane.setVisibility(View.GONE); fullPane.setTranslationY(0f); fullClosing = false; }
             }).start();
         }
     }
@@ -3177,11 +3180,12 @@ public final class MelodixNativeUi {
     private boolean sheetShown() { return sheetLayer != null && sheetLayer.getVisibility() == View.VISIBLE; }
 
     private void hideSheet() {
-        if (!sheetShown()) return;
+        if (!sheetShown() || sheetClosing) return;
+        sheetClosing = true;
         sheetPanel.animate().cancel();
         sheetScrim.animate().alpha(0f).setDuration(150).start();
         sheetPanel.animate().translationY(sheetPanel.getHeight()).setDuration(180).withEndAction(new Runnable() {
-            @Override public void run() { sheetLayer.setVisibility(View.GONE); }
+            @Override public void run() { if (sheetClosing) sheetLayer.setVisibility(View.GONE); sheetClosing = false; }
         }).start();
     }
 
@@ -3505,6 +3509,7 @@ public final class MelodixNativeUi {
         addManageRows(title, href, kind);
         sheetPanel.animate().cancel();
         sheetScrim.animate().cancel();
+        sheetClosing = false; // a sheet reopened while the last one slides out is not hidden by that exit
         sheetLayer.setVisibility(View.VISIBLE);
         sheetScrim.setAlpha(0f);
         sheetScrim.animate().alpha(1f).setDuration(150).start();
@@ -3940,11 +3945,23 @@ public final class MelodixNativeUi {
     }
 
     // Playlist / album detail, native: Spotify's own page is loaded in the hidden WebView and its real tracks are read.
+    static final int BACK_SHEET = 0, BACK_FULL = 1, BACK_SETTINGS = 2, BACK_DETAIL = 3, BACK_HOME = 4, BACK_EXIT = 5;
+    /** Which layer a Back press closes. A layer already sliding out (closing) is gone: a second quick Back goes to the layer under it. */
+    static int backLayer(boolean sheet, boolean sheetClosing, boolean full, boolean fullClosing, boolean settings, boolean detail, boolean home) {
+        if (sheet && !sheetClosing) return BACK_SHEET;
+        if (full && !fullClosing) return BACK_FULL;
+        if (settings) return BACK_SETTINGS;
+        if (detail) return BACK_DETAIL;
+        return home ? BACK_EXIT : BACK_HOME;
+    }
+    private boolean sheetClosing, fullClosing; // exit animation running: still VISIBLE, already closed for Back
+
     private boolean handleBack() {
         android.util.Log.i("MelodixNativeUi", "handleBack detailOpen=" + detailOpen);
-        if (sheetShown()) { hideSheet(); return true; }
-        if (fullPane.getVisibility() == View.VISIBLE) { showFull(false); return true; }
-        if (settingsScroll.getVisibility() == View.VISIBLE) { settingsBack(); return true; }
+        int layer = backLayer(sheetShown(), sheetClosing, fullPane.getVisibility() == View.VISIBLE, fullClosing, settingsScroll.getVisibility() == View.VISIBLE, detailOpen, TAB_HOME.equals(tab));
+        if (layer == BACK_SHEET) { hideSheet(); return true; }
+        if (layer == BACK_FULL) { showFull(false); return true; }
+        if (layer == BACK_SETTINGS) { settingsBack(); return true; }
         if (detailOpen) {
             saveScroll(); // the page being left keeps its scroll for a later Back to it
             String prev = backStack.pop(tab);
@@ -5182,6 +5199,7 @@ public final class MelodixNativeUi {
         sheetPanel.addView(sheetRow("history", "Fin du titre", new Runnable() { @Override public void run() { startSleep(0); } }));
         if (sleep.active()) sheetPanel.addView(sheetRow("close", "Annuler le minuteur", new Runnable() { @Override public void run() { cancelSleep(); hideSheet(); } }));
         sheetPanel.animate().cancel(); sheetScrim.animate().cancel();
+        sheetClosing = false; // a sheet reopened while the last one slides out is not hidden by that exit
         sheetLayer.setVisibility(View.VISIBLE);
         sheetScrim.setAlpha(0f); sheetScrim.animate().alpha(1f).setDuration(150).start();
         sheetPanel.setTranslationY(dp(400));

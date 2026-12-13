@@ -321,6 +321,12 @@ public final class FilterTest {
         org.json.JSONArray sb = new org.json.JSONArray().put(new org.json.JSONObject().put("t", "A").put("h", "/track/1")).put(new org.json.JSONObject().put("t", "B").put("h", "/track/2"));
         org.json.JSONArray sc = new org.json.JSONArray().put(new org.json.JSONObject().put("t", "A").put("h", "/track/1")).put(new org.json.JSONObject().put("t", "B2").put("h", "/track/2"));
         check(MelodixNativeUi.listSig(sa).equals(MelodixNativeUi.listSig(sb)) && !MelodixNativeUi.listSig(sa).equals(MelodixNativeUi.listSig(sc)) && "0".equals(MelodixNativeUi.listSig(null)), "render: list signature equal for same rows, differs on a changed title");
+        check(MelodixNativeUi.backLayer(true, false, true, false, true, true, false) == MelodixNativeUi.BACK_SHEET
+                && MelodixNativeUi.backLayer(true, true, true, false, false, false, true) == MelodixNativeUi.BACK_FULL
+                && MelodixNativeUi.backLayer(false, false, true, true, true, true, false) == MelodixNativeUi.BACK_SETTINGS
+                && MelodixNativeUi.backLayer(false, false, false, false, false, true, false) == MelodixNativeUi.BACK_DETAIL
+                && MelodixNativeUi.backLayer(false, false, true, true, false, false, true) == MelodixNativeUi.BACK_EXIT
+                && MelodixNativeUi.backLayer(false, false, false, false, false, false, false) == MelodixNativeUi.BACK_HOME, "back: layers close top-down; a layer already sliding out is skipped by a quick second Back");
         System.exit(failures == 0 ? 0 : 1);
     }
 }
