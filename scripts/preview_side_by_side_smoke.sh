@@ -443,6 +443,7 @@ if tap_playlist_result; then
     else
       [ "$f_rows" -ge 1 ] || { playlist_failed=1; echo "FAIL: the first paint of a reopened playlist has no rows (data missing)" >> "$out/result.txt"; }
       { [ -z "$fv_rows" ] || [ "$fv_rows" -lt 1 ] || [ "$f_head" = "$fv_head" ]; } || { playlist_failed=1; echo "FAIL: the reopened playlist's first paint starts with other titles than the first visit ended with (stale or reordered saved copy)" >> "$out/result.txt"; }
+      { [ -z "$fv_rows" ] || [ "$fv_rows" -lt 1 ] || [ "$f_rows" -ge "$fv_rows" ]; } || { playlist_failed=1; echo "FAIL: the reopened playlist's first paint has fewer rows ($f_rows) than the first visit ended with ($fv_rows): the saved copy lost what the user had seen" >> "$out/result.txt"; }
       [ "$l_rows" -ge "$f_rows" ] || { playlist_failed=1; echo "FAIL: the reopened playlist lost rows after its first paint ($f_rows -> $l_rows)" >> "$out/result.txt"; }
       [ "$l_head" = "$f_head" ] || { playlist_failed=1; echo "FAIL: the saved copy shown first was stale: the list was later replaced by one starting with other titles" >> "$out/result.txt"; }
       { [ "$l_rows" != "$f_rows" ] || [ "$l_tail" = "$f_tail" ]; } || { playlist_failed=1; echo "FAIL: the reopened playlist kept its row count but changed its last titles (stale saved copy)" >> "$out/result.txt"; }
@@ -563,7 +564,7 @@ scan_rows() { # $1.. = texts that must all be seen while reading the page from i
   for k in 1 2 3 4 5 6 7 8; do
     adb exec-out uiautomator dump /dev/tty > "$out/ui-settings-scan.xml" 2>>"$out/uiautomator-stderr.txt" || true
     glyph_check "$out/ui-settings-scan.xml"
-    for t in "$@"; do case "$found" in *"[$t]"*) ;; *) grep -q "text=\"$t\"" "$out/ui-settings-scan.xml" && found="$found[$t]";; esac; done
+    for t in "$@"; do case "$found" in *"[$t]"*) ;; *) { grep -q "text=\"$t\"" "$out/ui-settings-scan.xml" || grep -q "content-desc=\"$t\"" "$out/ui-settings-scan.xml"; } && found="$found[$t]";; esac; done
     scan_miss=""; for t in "$@"; do case "$found" in *"[$t]"*) ;; *) scan_miss="$scan_miss [$t]";; esac; done
     [ -z "$scan_miss" ] && break
     if [ "$k" = 1 ]; then for _ in 1 2 3 4; do adb shell input swipe 540 900 540 1900 300; sleep 1; done; fi # back to the top first
@@ -1296,7 +1297,8 @@ dp_hits=$(grep -c 'text="Daft Punk"' "$out/ui-native-search-results.xml" 2>/dev/
 if [ "$dp_hits" -lt 1 ]; then search_failed=1; echo "FAIL: search for Daft Punk shows no Daft Punk row (stale or empty results)" >> "$out/result.txt"; else echo "search results: Daft Punk rows=$dp_hits" >> "$out/result.txt"; fi
 q_hits=$(grep -c 'text="Queen"' "$out/ui-native-search-queen.xml" 2>/dev/null); q_hits=${q_hits:-0}
 if [ "$q_hits" -lt 1 ]; then search_failed=1; echo "FAIL: search for Queen shows no result" >> "$out/result.txt"; else echo "search results: Queen rows=$q_hits" >> "$out/result.txt"; fi
-s_pref=$(grep -c 'Préférences du moteur' "$out/ui-native-settings.xml" 2>/dev/null); s_pref=${s_pref:-0}
+# the link to the engine preferences is a row of the Lecture page now: asserted there (sub_check "Lecture" ... "Préférences du moteur"), whose verdict is read back here
+s_pref=$(grep -c 'settings page Lecture: missing rows: none' "$out/result.txt" 2>/dev/null); s_pref=${s_pref:-0}
 if [ "$s_pref" -lt 1 ]; then settings_failed=1; echo "FAIL: Paramètres engine page misses the SpotiDuck preferences link (link=$s_pref)" >> "$out/result.txt"; else echo "settings engine page: preferences link=$s_pref" >> "$out/result.txt"; fi
 d_lire=$(grep -c 'Lire' "$out/ui-native-detail.xml" 2>/dev/null); d_lire=${d_lire:-0}
 if [ "$d_lire" -lt 1 ]; then detail_failed=1; echo "FAIL: detail page shows no Lire button" >> "$out/result.txt"; else echo "detail page: Lire button present" >> "$out/result.txt"; fi

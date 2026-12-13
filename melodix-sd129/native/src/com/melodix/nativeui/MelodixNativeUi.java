@@ -4447,6 +4447,9 @@ public final class MelodixNativeUi {
             JSONArray items = c.optJSONArray("items");
             int n = c.optInt("n", 0);
             if (items != null && n > 0 && n != lastN && !(detailHref + "#" + listSig(items)).equals(detailRenderedSig)) renderDetail(base, items); // the rows already drawn are not drawn again
+            // What the user has seen is what the saved copy keeps: a reopened page starts from every row read so far (it used to start from the page's first partial read: 9 rows, then 25, 34, 44, 50)
+            JSONArray savedNow = base.optJSONArray("items");
+            if (items != null && items.length() > (savedNow == null ? 0 : savedNow.length())) { try { base.put("items", items); } catch (Exception e) { android.util.Log.w("MelodixNativeUi", "saved copy not extended: " + e.getClass().getSimpleName()); } }
             int nextStill = c.optBoolean("moved") ? 0 : still + 1;
             int nextIdle = n == lastN ? idle + 1 : 0; // steps since the last new title
             int total = c.optInt("total", 0); // the count the playlist header announces, 0 when not shown
@@ -5099,8 +5102,8 @@ public final class MelodixNativeUi {
                     diag(diagScreenOf(href), "ok", a.length(), "page Spotify " + href.split("\\?")[0] + " (WebView)", "", "", String.valueOf(v));
                     JSONObject saved = detailCache.get(href);
                     JSONArray savedItems = saved == null ? null : saved.optJSONArray("items");
-                    if (detailFull.contains(href) && savedItems != null && savedItems.length() > a.length() && libraryRows.getChildCount() > 0) {
-                        // the saved copy is the complete scroll read already on screen: this partial read neither replaces nor redraws it
+                    if (savedItems != null && savedItems.length() > a.length() && libraryRows.getChildCount() > 0) {
+                        // the saved copy holds more rows than this first read of the page (it is already on screen): the read neither replaces nor redraws it; the scroll read corrects it if the playlist really changed
                     } else {
                     JSONObject before = detailCache.put(href, o);
                     if (before == null || !before.toString().equals(o.toString())) saveDetails();
