@@ -422,6 +422,7 @@ if tap_playlist_result; then
   fv_line=$(pl_paint_line | tail -1); fv_rows=$(pl_field "$fv_line" rows); fv_head=$(pl_field "$fv_line" head)
   adb logcat -c
   if tap_playlist_result; then sleep 3
+    adb exec-out screencap -p > "$out/native-playlist-reopen.png" # what the user sees 3 s after reopening a playlist already seen
     # The first paint after the tap is what must be immediate (the saved copy); a later paint is the complete list replacing a partial copy, recorded not gated.
     again=$(adb logcat -d -s MelodixNativeUi:I 2>/dev/null | grep -oE 'shown detail ms=[0-9]+' | head -1 | grep -oE '[0-9]+$')
     again_last=$(adb logcat -d -s MelodixNativeUi:I 2>/dev/null | grep -oE 'shown detail ms=[0-9]+' | tail -1 | grep -oE '[0-9]+$')
@@ -438,6 +439,9 @@ if tap_playlist_result; then
     first_line=$(pl_paint_line | head -1); last_line=$(pl_paint_line | tail -1)
     f_rows=$(pl_field "$first_line" rows); f_head=$(pl_field "$first_line" head); f_tail=$(pl_field "$first_line" tail)
     l_rows=$(pl_field "$last_line" rows); l_head=$(pl_field "$last_line" head); l_tail=$(pl_field "$last_line" tail)
+    f_cov=$(pl_field "$first_line" withCover); l_cov=$(pl_field "$last_line" withCover); fv_cov=$(pl_field "$fv_line" withCover)
+    echo "playlist reopen covers (rows with a cover): first visit ended ${fv_cov:-?}/${fv_rows:-?}; first paint ${f_cov:-?}/${f_rows:-?}; last paint ${l_cov:-?}/${l_rows:-?}" >> "$out/result.txt"
+    { [ -z "$f_cov" ] || [ -z "$f_rows" ] || [ -z "$fv_cov" ] || [ "$fv_cov" -lt "$fv_rows" ] || [ "$f_cov" -ge "$f_rows" ]; } || { playlist_failed=1; echo "FAIL: covers were lost after reopening: first paint has $f_cov covers for $f_rows rows although the first visit had every cover" >> "$out/result.txt"; }
     echo "playlist reopen content: first visit ended rows=${fv_rows:-?} head=${fv_head:-?}; first paint rows=${f_rows:-?} head=${f_head:-?}; last paint rows=${l_rows:-?} head=${l_head:-?}" >> "$out/result.txt"
     if [ -z "$f_rows" ]; then echo "NOT VERIFIED: no paint of the reopened playlist was logged" >> "$out/result.txt"
     else
