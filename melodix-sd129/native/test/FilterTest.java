@@ -367,6 +367,11 @@ public final class FilterTest {
         check(MelodixNativeUi.sidePad(320, 640, 16) == 16 && MelodixNativeUi.sidePad(1280, 640, 16) == 320 && MelodixNativeUi.sidePad(650, 640, 16) == 16, "layout: pane side padding caps content at 640 and centres it, never below the margin");
         check(MelodixNativeUi.libraryEmptyMsg(3, "x", "").isEmpty() && MelodixNativeUi.libraryEmptyMsg(0, " ab ", "").contains("\u00ab ab \u00bb")
                 && MelodixNativeUi.libraryEmptyMsg(0, "", "/album/").contains("de ce type") && MelodixNativeUi.libraryEmptyMsg(0, "", "").contains("est vide"), "empty: library empty message depends on query, filter, or nothing at all");
+        java.util.List<String> mv = new java.util.ArrayList<String>(java.util.Arrays.asList("a", "b", "c"));
+        check(MelodixNativeUi.moveItem(mv, 1, -1) && mv.toString().equals("[b, a, c]") && !MelodixNativeUi.moveItem(mv, 0, -1) && !MelodixNativeUi.moveItem(mv, 2, 1)
+                && MelodixNativeUi.moveItem(mv, 0, 2) && mv.toString().equals("[a, c, b]") && !MelodixNativeUi.moveItem(mv, -1, 1), "settings: reorder moves one item, refuses out-of-range moves");
+        check(MelodixNativeUi.lerpColor(0xff000000, 0xffffffff, 0f) == 0xff000000 && MelodixNativeUi.lerpColor(0xff000000, 0xffffffff, 1f) == 0xffffffff
+                && MelodixNativeUi.lerpColor(0xff000000, 0xff1ed760, 2f) == 0xff1ed760, "settings: toggle colour interpolation is clamped at both ends");
         System.exit(failures == 0 ? 0 : 1);
     }
 }

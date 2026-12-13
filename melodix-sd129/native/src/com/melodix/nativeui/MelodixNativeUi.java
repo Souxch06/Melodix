@@ -1300,9 +1300,7 @@ public final class MelodixNativeUi {
     }
     private void moveHome(String key, int by) {
         java.util.List<String> ord = orderKeys(homeKeys(), prefArray("home_order"));
-        int i = ord.indexOf(key), j = i + by;
-        if (i < 0 || j < 0 || j >= ord.size()) return;
-        ord.remove(i); ord.add(j, key);
+        if (!moveItem(ord, ord.indexOf(key), by)) return;
         settingsPrefs().edit().putString("home_order", new JSONArray(ord).toString()).apply();
         rerenderHome(); renderSettings();
     }
@@ -1402,29 +1400,15 @@ public final class MelodixNativeUi {
         barl.leftMargin = -dp(10); // the arrow's own padding lines it up with the rows
         p.addView(bar, barl);
         if (!SUB_PAGES.contains(settingsPage)) { settingsRoot(p); return; }
-        // A sub-page is one group card: rounded surface, native dividers between its rows, section headers inside it.
-        LinearLayout card = new LinearLayout(activity);
-        card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(round(SURFACE, 16));
-        card.setPadding(dp(16), dp(6), dp(16), dp(6));
-        LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(-1, -2);
-        cl.topMargin = dp(8); cl.bottomMargin = dp(16);
-        p.addView(card, cl);
-        if ("engine".equals(settingsPage)) settingsEngine(card);
-        else if ("home".equals(settingsPage)) settingsHome(card);
-        else if ("library".equals(settingsPage)) settingsLibrary(card);
-        else if ("player".equals(settingsPage)) settingsPlayer(card);
-        else if ("data".equals(settingsPage)) settingsData(card);
-        else if ("appearance".equals(settingsPage)) settingsAppearance(card);
-        else if ("about".equals(settingsPage)) settingsAbout(card);
-        else settingsDiagnostic(card);
-        // A 1 dp line between rows and headers only: a note is a paragraph, so no line touches it.
-        for (int i = card.getChildCount() - 1; i > 0; i--) {
-            if ("note".equals(card.getChildAt(i).getTag()) || "note".equals(card.getChildAt(i - 1).getTag())) continue;
-            View line = new View(activity);
-            line.setBackgroundColor(0x1affffff);
-            card.addView(line, i, new LinearLayout.LayoutParams(-1, dp(1)));
-        }
+        // A sub-page is flat on the page background: bold section headers, full-width rows, spacing instead of dividers.
+        if ("engine".equals(settingsPage)) settingsEngine(p);
+        else if ("home".equals(settingsPage)) settingsHome(p);
+        else if ("library".equals(settingsPage)) settingsLibrary(p);
+        else if ("player".equals(settingsPage)) settingsPlayer(p);
+        else if ("data".equals(settingsPage)) settingsData(p);
+        else if ("appearance".equals(settingsPage)) settingsAppearance(p);
+        else if ("about".equals(settingsPage)) settingsAbout(p);
+        else settingsDiagnostic(p);
     }
 
     static final java.util.List<String> SUB_PAGES = java.util.Arrays.asList("engine", "home", "library", "player", "data", "appearance", "about", "diagnostic");
@@ -1489,7 +1473,8 @@ public final class MelodixNativeUi {
         final TextView canvas = text(canvasLabel(), 13, SUBDUED, false);
         final LinearLayout canvasRow = (LinearLayout) settingsRow("Canvas", "", null);
         canvasRow.addView(canvas);
-        final android.widget.Switch sw = styledSwitch(!canvasDisabled());
+        final SettingsToggle sw = styledSwitch(!canvasDisabled());
+        sw.setContentDescription("Canvas");
         LinearLayout canvasLine = new LinearLayout(activity);
         canvasLine.setGravity(Gravity.CENTER_VERTICAL);
         canvasLine.addView(canvasRow, new LinearLayout.LayoutParams(0, -2, 1f));
@@ -1498,7 +1483,7 @@ public final class MelodixNativeUi {
         canvasLine.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
             boolean on = canvasDisabled();
             js("window.AndBridge&&window.AndBridge.setCanvasDisabled(" + (!on) + ")", null);
-            main.postDelayed(new Runnable() { @Override public void run() { canvas.setText(canvasLabel()); sw.setChecked(!canvasDisabled()); } }, 600);
+            main.postDelayed(new Runnable() { @Override public void run() { canvas.setText(canvasLabel()); sw.setChecked(!canvasDisabled(), true); } }, 600);
         } });
         p.addView(canvasLine);
         p.addView(settingsRow("Préférences du moteur", "Proxy, bloqueur de publicités, lecture automatique, veille, langue", new View.OnClickListener() {
@@ -1530,14 +1515,15 @@ public final class MelodixNativeUi {
             line.addView(settingsRow(homeLabel(k), k.startsWith("s:") ? "Sélection Spotify" : "Basée sur votre activité", null), new LinearLayout.LayoutParams(0, -2, 1f));
             for (int d = -1; d <= 1; d += 2) {
                 final int by = d;
-                TextView arrow = text(d < 0 ? "▲" : "▼", 16, TEXT, false);
-                arrow.setGravity(Gravity.CENTER);
-                arrow.setContentDescription((d < 0 ? "Monter " : "Descendre ") + homeLabel(k));
-                arrow.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { buzz(v); moveHome(k, by); } });
-                line.addView(arrow, new LinearLayout.LayoutParams(dp(40), dp(48)));
+                FrameLayout cell = new FrameLayout(activity);
+                cell.addView(new SettingsGlyph(activity, d < 0 ? "up" : "down", SUBDUED), new FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER));
+                cell.setContentDescription((d < 0 ? "Monter " : "Descendre ") + homeLabel(k));
+                cell.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { buzz(v); moveHome(k, by); } });
+                line.addView(cell, new LinearLayout.LayoutParams(dp(48), dp(48)));
             }
-            android.widget.Switch sw = styledSwitch(!homeHidden(k));
+            SettingsToggle sw = styledSwitch(!homeHidden(k));
             sw.setContentDescription("Afficher " + homeLabel(k));
+            sw.setClickable(true);
             sw.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { buzz(v); toggleHome(k); } });
             line.addView(sw);
             p.addView(line);
@@ -1558,11 +1544,27 @@ public final class MelodixNativeUi {
     }
 
     private void settingsAppearance(LinearLayout p) {
-        p.addView(choiceRow("Couleur d’accent", new String[] { "Vert", "Bleu", "Rose", "Orange", "Violet" },
-                new String[] { "#1ed760", "#3d91f4", "#f573a0", "#ff9f43", "#a78bfa" }, "accent", "#1ed760", new Runnable() { @Override public void run() {
-            try { GREEN = Color.parseColor(prefStr("accent", "#1ed760")); } catch (Exception e) { GREEN = 0xff1ed760; }
-            rerenderHome(); toast("Couleur appliquée aux nouveaux écrans, partout au prochain lancement");
-        } }));
+        p.addView(settingsSection("Couleur d’accent"));
+        final String[] names = { "Vert", "Bleu", "Rose", "Orange", "Violet" };
+        final String[] vals = { "#1ed760", "#3d91f4", "#f573a0", "#ff9f43", "#a78bfa" };
+        final String cur = prefStr("accent", "#1ed760");
+        LinearLayout sw = new LinearLayout(activity);
+        sw.setGravity(Gravity.CENTER_VERTICAL);
+        for (int i = 0; i < vals.length; i++) {
+            final String v = vals[i];
+            Swatch c = new Swatch(activity, Color.parseColor(v), v.equals(cur));
+            c.setContentDescription(names[i] + (v.equals(cur) ? ", sélectionné" : ""));
+            c.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View x) {
+                buzz(x);
+                settingsPrefs().edit().putString("accent", v).apply();
+                try { GREEN = Color.parseColor(prefStr("accent", "#1ed760")); } catch (Exception e) { GREEN = 0xff1ed760; }
+                rerenderHome(); toast("Couleur appliquée aux nouveaux écrans, partout au prochain lancement"); renderSettings();
+            } });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(48), dp(48)); // 36 dp circle in a 48 dp touch cell
+            sw.addView(c, lp);
+        }
+        p.addView(sw);
+        p.addView(settingsSection("Mouvement"));
         p.addView(switchRow("Animations", "Transitions d’écrans et apparition des listes ; désactivées, tout s’affiche d’un coup", "animations", true, new Runnable() { @Override public void run() {
             animations = pref("animations", true);
         } }));
@@ -1574,9 +1576,12 @@ public final class MelodixNativeUi {
     }
 
     private void settingsData(final LinearLayout p) {
+        p.addView(settingsSection("Diagnostic"));
         p.addView(switchRow("Diagnostic temporaire", "Affiche l’écran Diagnostic dans Réglages ; à retirer après résolution", "diagnostic", true, null));
+        p.addView(settingsSection("Utilisation"));
         p.addView(settingsRow("Cache d’images", formatBytes(dirSize(imageDir())) + " sur cet appareil", null));
         p.addView(settingsRow("Historiques", recents.length() + " recherches, " + playedHistory().length() + " écoutes, " + viewedHistory().length() + " pages consultées", null));
+        p.addView(settingsSection("Stockage"));
         p.addView(actionRow("Vider le cache d’images", "Les pochettes seront téléchargées à nouveau", false, new Runnable() { @Override public void run() {
             deleteTree(imageDir()); images.evictAll(); toast("Cache d’images vidé"); renderSettings();
         } }));
@@ -1586,6 +1591,9 @@ public final class MelodixNativeUi {
         p.addView(actionRow("Effacer les historiques d’écoute et de consultation", "Vide les sections de l’accueil", false, new Runnable() { @Override public void run() {
             saveCache("played", "[]"); saveCache("viewed", "[]"); rerenderHome(); toast("Historiques effacés"); renderSettings();
         } }));
+        TextView danger = settingsSection("Zone sensible");
+        danger.setTextColor(0xffe8736b);
+        p.addView(danger);
         p.addView(actionRow("Réinitialiser les réglages Melodix", "Rend leurs valeurs d’origine aux réglages de ces pages (le moteur n’est pas touché)", true, new Runnable() { @Override public void run() {
             settingsPrefs().edit().clear().apply();
             libSort = "recent"; libGrid = false; libFilter = ""; animations = true; GREEN = 0xff1ed760; rerenderHome(); toast("Réglages réinitialisés"); renderSettings();
@@ -1626,9 +1634,10 @@ public final class MelodixNativeUi {
                         + (diagDetails ? "\nTexte reçu (début) : " + r.optString("raw") : "");
             }
             p.addView(note(body));
-            p.addView(actionRow("Relancer : " + screen, "nouvelle tentative de ce chargement", false, new Runnable() { @Override public void run() { diagRetry(screen); } }));
+            p.addView(outlinedButton("Relancer", "Relancer : " + screen, new Runnable() { @Override public void run() { diagRetry(screen); } }, false));
         }
-        p.addView(actionRow("Copier le diagnostic", "copie l’état de chaque écran dans le presse-papiers", false, new Runnable() { @Override public void run() { copyDiagnostic(); } }));
+        p.addView(settingsSection("Actions"));
+        p.addView(outlinedButton("Copier le diagnostic", "Copier le diagnostic", new Runnable() { @Override public void run() { copyDiagnostic(); } }, true));
         p.addView(actionRow("Détails techniques", diagDetails ? "masquer le texte reçu" : "afficher le début du texte reçu", false,
                 new Runnable() { @Override public void run() { diagDetails = !diagDetails; renderSettings(); } }));
     }
@@ -1715,9 +1724,38 @@ public final class MelodixNativeUi {
     }
 
     private void settingsAbout(LinearLayout p) {
+        TextView name = text("Melodix", 28, TEXT, true);
+        name.setGravity(Gravity.CENTER);
+        name.setPadding(0, dp(24), 0, dp(4));
+        p.addView(name, new LinearLayout.LayoutParams(-1, -2));
+        TextView ver = text("Version " + versionName(), 14, SUBDUED, false);
+        ver.setGravity(Gravity.CENTER);
+        ver.setPadding(0, 0, 0, dp(8));
+        p.addView(ver, new LinearLayout.LayoutParams(-1, -2));
+        p.addView(settingsSection("Détails"));
         p.addView(settingsRow("Version", versionName(), null));
         p.addView(settingsRow("Application", activity.getPackageName(), null));
         p.addView(settingsRow("Moteur", "SpotiDuck 1.2.9, conservé tel quel (lecture, session, MediaSession)", null));
+    }
+
+    /** A pill button: primary = filled accent with black text, otherwise an outlined pill. 48 dp tall; the text is `label`. */
+    private View outlinedButton(String label, String description, final Runnable action, boolean primary) {
+        TextView b = text(label, 14, primary ? 0xff000000 : TEXT, true);
+        b.setGravity(Gravity.CENTER);
+        b.setPadding(dp(24), 0, dp(24), 0);
+        GradientDrawable g = round(primary ? GREEN : 0x00000000, 24);
+        if (!primary) g.setStroke(dp(1), 0xff7c7c7c);
+        b.setBackground(g);
+        b.setContentDescription(description);
+        b.setClickable(true);
+        b.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View x) { buzz(x); action.run(); } });
+        pressFx(b);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, dp(48));
+        lp.topMargin = dp(8); lp.bottomMargin = dp(8);
+        FrameLayout w = new FrameLayout(activity);
+        w.addView(b, new FrameLayout.LayoutParams(-2, dp(48)));
+        w.setLayoutParams(lp);
+        return w;
     }
 
     private View note(String s) {
@@ -1730,14 +1768,10 @@ public final class MelodixNativeUi {
 
     private void toast(String s) { android.util.Log.i("MelodixNativeUi", "toast " + s); android.widget.Toast.makeText(activity, s, android.widget.Toast.LENGTH_SHORT).show(); }
 
-    private android.widget.Switch styledSwitch(boolean checked) {
-        android.widget.Switch sw = new android.widget.Switch(activity);
-        sw.setClickable(false);
-        sw.setFocusable(false);
-        sw.setChecked(checked);
-        int[][] st = { { android.R.attr.state_checked }, {} };
-        sw.setThumbTintList(new android.content.res.ColorStateList(st, new int[] { 0xffffffff, 0xffb3b3b3 }));
-        sw.setTrackTintList(new android.content.res.ColorStateList(st, new int[] { GREEN, 0xff535353 }));
+    private SettingsToggle styledSwitch(boolean checked) {
+        SettingsToggle sw = new SettingsToggle(activity, GREEN, checked);
+        sw.setClickable(false); // the whole row handles the tap
+        setOn(sw, checked);
         return sw;
     }
 
@@ -1778,7 +1812,8 @@ public final class MelodixNativeUi {
         LinearLayout line = new LinearLayout(activity);
         line.setGravity(Gravity.CENTER_VERTICAL);
         line.addView(settingsRow(title, sub, null), new LinearLayout.LayoutParams(0, -2, 1f));
-        final android.widget.Switch sw = styledSwitch(on[0]);
+        final SettingsToggle sw = styledSwitch(on[0]);
+        sw.setContentDescription(title);
         line.addView(sw);
         line.setClickable(true);
         line.setContentDescription(title);
@@ -1786,7 +1821,7 @@ public final class MelodixNativeUi {
         line.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
             boolean now = !pref(key, fallback);
             settingsPrefs().edit().putBoolean(key, now).apply();
-            sw.setChecked(now);
+            sw.setChecked(now, animations);
             buzz(v);
             if (after != null) after.run();
         } });
@@ -1810,8 +1845,9 @@ public final class MelodixNativeUi {
     private View actionRow(String title, String sub, boolean destructive, final Runnable action) {
         LinearLayout row = new LinearLayout(activity);
         row.setOrientation(LinearLayout.VERTICAL);
-        row.setPadding(0, dp(14), 0, dp(14));
-        row.setMinimumHeight(dp(60));
+        row.setPadding(0, dp(12), 0, dp(12));
+        row.setMinimumHeight(dp(56));
+        row.setGravity(Gravity.CENTER_VERTICAL);
         TextView tt = text(title, 16, destructive ? 0xffe8736b : TEXT, false);
         tt.setSingleLine(false); tt.setEllipsize(null); tt.setMaxLines(3); // a long label wraps instead of being cut with an ellipsis
         row.addView(tt);
@@ -1892,8 +1928,8 @@ public final class MelodixNativeUi {
     }
 
     private TextView settingsSection(String title) {
-        TextView t = text(title, 16, TEXT, true);
-        t.setPadding(0, dp(24), 0, dp(4));
+        TextView t = text(title, 18, TEXT, true);
+        t.setPadding(0, dp(24), 0, dp(8));
         return t;
     }
 
@@ -1913,8 +1949,12 @@ public final class MelodixNativeUi {
     private LinearLayout settingsRow(String label, String value, View.OnClickListener onClick) {
         LinearLayout row = new LinearLayout(activity);
         row.setOrientation(LinearLayout.VERTICAL);
-        row.setPadding(0, dp(14), 0, dp(14));
-        row.addView(text(label, 16, TEXT, false));
+        row.setPadding(0, dp(12), 0, dp(12));
+        row.setMinimumHeight(dp(56));
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        TextView lt = text(label, 16, TEXT, false);
+        lt.setSingleLine(false); lt.setMaxLines(2); lt.setEllipsize(TextUtils.TruncateAt.END);
+        row.addView(lt);
         TextView v = text(value, 13, SUBDUED, false);
         v.setSingleLine(false); v.setMaxLines(3); v.setEllipsize(TextUtils.TruncateAt.END);
         if (!value.isEmpty()) row.addView(v); // an empty line left a gap under "Canvas"
@@ -1923,8 +1963,8 @@ public final class MelodixNativeUi {
         LinearLayout line = new LinearLayout(activity);
         line.setGravity(Gravity.CENTER_VERTICAL);
         line.addView(row, new LinearLayout.LayoutParams(0, -2, 1f));
-        line.addView(text("\u203a", 24, SUBDUED, false));
-        line.setMinimumHeight(dp(60));
+        line.addView(new SettingsGlyph(activity, "chevron", SUBDUED), new LinearLayout.LayoutParams(dp(24), dp(24)));
+        line.setMinimumHeight(dp(56));
         line.setClickable(true);
         line.setOnClickListener(onClick);
         return line;
@@ -6028,6 +6068,96 @@ public final class MelodixNativeUi {
      *  circle, 32 dp skip glyphs in 48 dp cells, 24 dp shuffle/repeat, 80 dp control row. */
     /** A bar filled to a fraction of its width, drawn in onDraw. invalidate() raises no accessibility event, whereas View.setScaleX/setTranslationX/setLayoutParams
      *  each raise one: at 10 updates a second that kept uiautomator from ever seeing an idle window (measured: 48 content-changed events in 5 s from a plain View). */
+    // ---- Settings widgets (drawn views, no android Switch, no text glyphs). Separate from ToolIcon on purpose.
+    static int lerpColor(int a, int b, float f) {
+        f = Math.max(0f, Math.min(1f, f));
+        int r = 0;
+        for (int sh = 24; sh >= 0; sh -= 8) r |= ((int) (((a >>> sh) & 255) + (((b >>> sh) & 255) - ((a >>> sh) & 255)) * f) & 255) << sh;
+        return r;
+    }
+    /** Moves list[i] by `by` places (clamped out of range = no move); returns whether the list changed. */
+    static <T> boolean moveItem(java.util.List<T> l, int i, int by) {
+        int j = i + by;
+        if (i < 0 || i >= l.size() || j < 0 || j >= l.size() || by == 0) return false;
+        T x = l.remove(i); l.add(j, x);
+        return true;
+    }
+
+    /** 48 x 28 dp pill (inside a 48 dp touch cell): ON = accent track with black knob, OFF = dark grey track with light grey knob. */
+    static final class SettingsToggle extends View {
+        private final android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final int onColor; private final float d;
+        private boolean on; private float f; private android.animation.ValueAnimator anim;
+        SettingsToggle(Context c, int onColor, boolean checked) {
+            super(c); this.onColor = onColor; d = c.getResources().getDisplayMetrics().density; on = checked; f = checked ? 1f : 0f;
+            setClickable(true); setFocusable(true);
+            setSelected(checked);
+        }
+        boolean isChecked() { return on; }
+        void setChecked(boolean v, boolean animate) {
+            if (v == on) return;
+            on = v; setSelected(v); // selected state is what accessibility reads (setOn delegate)
+            if (anim != null) anim.cancel();
+            if (!animate) { f = v ? 1f : 0f; invalidate(); return; }
+            anim = android.animation.ValueAnimator.ofFloat(f, v ? 1f : 0f);
+            anim.setDuration(160);
+            anim.addUpdateListener(new android.animation.ValueAnimator.AnimatorUpdateListener() { @Override public void onAnimationUpdate(android.animation.ValueAnimator a) { f = (Float) a.getAnimatedValue(); invalidate(); } });
+            anim.start();
+        }
+        @Override protected void onMeasure(int w, int h) { setMeasuredDimension((int) (48 * d), (int) (48 * d)); }
+        @Override protected void onDraw(android.graphics.Canvas cv) {
+            float tw = 48 * d, th = 28 * d, l = (getWidth() - tw) / 2f, t = (getHeight() - th) / 2f;
+            p.setColor(lerpColor(0xff535353, onColor, f));
+            cv.drawRoundRect(l, t, l + tw, t + th, th / 2f, th / 2f, p);
+            float r = 10 * d, cx = l + th / 2f + (tw - th) * f;
+            p.setColor(lerpColor(0xffb3b3b3, 0xff000000, f));
+            cv.drawCircle(cx, t + th / 2f, r, p);
+        }
+        @Override protected void onDetachedFromWindow() { super.onDetachedFromWindow(); if (anim != null) anim.cancel(); }
+    }
+
+    /** Stroked glyphs of the settings pages: up, down, right (chevron), check, close. Tinted, never a text character. */
+    static final class SettingsGlyph extends View {
+        private final android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.Path path = new android.graphics.Path();
+        private final String kind; private final float d;
+        SettingsGlyph(Context c, String kind, int tint) {
+            super(c); this.kind = kind; d = c.getResources().getDisplayMetrics().density;
+            p.setStyle(android.graphics.Paint.Style.STROKE); p.setStrokeCap(android.graphics.Paint.Cap.ROUND); p.setStrokeJoin(android.graphics.Paint.Join.ROUND);
+            p.setStrokeWidth(2f * d); p.setColor(tint);
+        }
+        void setTint(int c) { p.setColor(c); invalidate(); }
+        @Override protected void onDraw(android.graphics.Canvas cv) {
+            float cx = getWidth() / 2f, cy = getHeight() / 2f, u = Math.min(getWidth(), getHeight()) / 24f;
+            path.reset();
+            if ("up".equals(kind)) { path.moveTo(cx - 6 * u, cy + 3 * u); path.lineTo(cx, cy - 3 * u); path.lineTo(cx + 6 * u, cy + 3 * u); }
+            else if ("down".equals(kind)) { path.moveTo(cx - 6 * u, cy - 3 * u); path.lineTo(cx, cy + 3 * u); path.lineTo(cx + 6 * u, cy - 3 * u); }
+            else if ("check".equals(kind)) { path.moveTo(cx - 6 * u, cy); path.lineTo(cx - 2 * u, cy + 4 * u); path.lineTo(cx + 6 * u, cy - 4 * u); }
+            else if ("close".equals(kind)) { path.moveTo(cx - 5 * u, cy - 5 * u); path.lineTo(cx + 5 * u, cy + 5 * u); path.moveTo(cx + 5 * u, cy - 5 * u); path.lineTo(cx - 5 * u, cy + 5 * u); }
+            else { path.moveTo(cx - 3 * u, cy - 6 * u); path.lineTo(cx + 3 * u, cy); path.lineTo(cx - 3 * u, cy + 6 * u); } // right chevron
+            cv.drawPath(path, p);
+        }
+    }
+
+    /** Round accent swatch (36 dp): the selected one has a white ring and a check drawn as a Path. */
+    static final class Swatch extends View {
+        private final android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.Path chk = new android.graphics.Path();
+        private final int color; private final boolean sel; private final float d;
+        Swatch(Context c, int color, boolean sel) { super(c); this.color = color; this.sel = sel; d = c.getResources().getDisplayMetrics().density; setClickable(true); setSelected(sel); }
+        @Override protected void onDraw(android.graphics.Canvas cv) {
+            float cx = getWidth() / 2f, cy = getHeight() / 2f, r = 18 * d;
+            p.setStyle(android.graphics.Paint.Style.FILL); p.setColor(color);
+            cv.drawCircle(cx, cy, sel ? r - 4 * d : r, p);
+            if (!sel) return;
+            p.setStyle(android.graphics.Paint.Style.STROKE); p.setStrokeWidth(2f * d); p.setColor(0xffffffff);
+            cv.drawCircle(cx, cy, r - d, p);
+            p.setColor(0xff000000); p.setStrokeCap(android.graphics.Paint.Cap.ROUND); p.setStrokeJoin(android.graphics.Paint.Join.ROUND);
+            chk.reset(); chk.moveTo(cx - 5 * d, cy); chk.lineTo(cx - 1.5f * d, cy + 3.5f * d); chk.lineTo(cx + 5 * d, cy - 3.5f * d);
+            cv.drawPath(chk, p);
+        }
+    }
+
     static final class FillBar extends View {
         private final Paint p = new Paint(); private float f = -1f;
         FillBar(Context c) { super(c); p.setColor(TEXT); }
