@@ -22,6 +22,18 @@ public final class FilterTest {
         check(MelodixNativeUi.filterLibraryItems(lib, "/artist/").length() == 1, "artist filter keeps the artist");
         check(MelodixNativeUi.filterLibraryItems(lib, "/show/").length() == 0, "a kind with no row gives an empty list");
         check(MelodixNativeUi.filterLibraryItems(null, "/album/").length() == 0, "no list gives an empty list");
+        check(!MelodixNativeUi.pollExpired(1000, 1000 + 179999) && MelodixNativeUi.pollExpired(1000, 1000 + 180000), "the detail wait is 180 s of wall-clock time");
+        org.json.JSONArray shelvesT = new org.json.JSONArray("[{\"t\":\"Made\"},{\"t\":\"Made\"},{\"t\":\"Made\"},{\"t\":\"Other\"}]");
+        check(MelodixNativeUi.shelfKeys(shelvesT).toString().equals("[s:Made, s:Made#2, s:Made#3, s:Other]"), "shelves sharing a title keep distinct keys");
+        org.json.JSONObject stalePg = new org.json.JSONObject("{\"path\":\"/playlist/x\",\"items\":[{\"h\":\"/track/a\"}]}");
+        check(!MelodixNativeUi.staleKey(stalePg, "/playlist/x?si=1").equals(MelodixNativeUi.staleKey(stalePg, "/playlist/y")) && MelodixNativeUi.staleKey(stalePg, "/playlist/y").equals("/track/a|"), "refreshing the page already shown has no stale key; another page keeps its fingerprint");
+        final StringBuilder order = new StringBuilder();
+        final MelodixNativeUi.OpQueue oq = new MelodixNativeUi.OpQueue();
+        oq.submit(new Runnable() { public void run() { order.append("A"); } });
+        oq.submit(new Runnable() { public void run() { order.append("B"); } });
+        check(order.toString().equals("A"), "a second engine op waits for the first");
+        oq.finished();
+        check(order.toString().equals("AB"), "the second engine op starts when the first is finished");
         check(MelodixNativeUi.gapNote(6, 40).contains("6 titres lus sur 40") && MelodixNativeUi.gapNote(40, 40).isEmpty() && MelodixNativeUi.gapNote(5, 0).isEmpty(), "a partial list is announced, a complete or count-less one is not");
 
         JSONObject shelf = new JSONObject().put("t", "Shelf").put("items", new JSONArray()

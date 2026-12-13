@@ -62,36 +62,38 @@ function check(id, name, ok, detail) {
   // ---- BUG 3: pollDetail budget. Model of pollDetail (lines 2941-2990), time in ms. ----
   // DETAIL_TRIES = 720; poll interval 250 ms; 100 ms while the stale reference read is pending (line 2949).
   // The js() round trip is latency L; a poll costs L + interval in real time.
+  // Mirrors pollDetail after the fix: the budget is wall-clock (pollExpired(t0, now): now - t0 >= DETAIL_TRIES * 250 ms), not a poll count.
   function giveUpAt(L, staleNeverReady) {
     let t = 0, n = 0, staleReady = !staleNeverReady;
+    const expired = () => t >= 720 * 250;
     for (;;) {
       t += L;                                  // js() answer arrives
       if (!staleReady) {
-        if (n < 720) { t += 100; n++; continue; }
+        if (!expired()) { t += 100; n++; continue; }
         staleReady = true;                     // budget used up in the stale phase: falls through
       }
-      // no rows (a == null) in every poll of this scenario
-      if (n < 720) { t += 250; n++; continue; }
-      return { t, n, message: 'aucun titre lu après 180 s (DETAIL_TRIES/4, line ~2975)' };
+      if (!expired()) { t += 250; n++; continue; }
+      return { t, n, message: 'aucun titre lu apr\u00e8s 180 s' };
     }
   }
   const a = giveUpAt(0, false), b = giveUpAt(500, false), c = giveUpAt(0, true);
   check('B3a', 'pollDetail gives up after its documented 180 s (no latency)',
     a.t === 180000, `give-up at ${a.t / 1000} s, n=${a.n}`);
   check('B3b', 'pollDetail gives up after 180 s when each js() call takes 500 ms',
-    b.t === 180000, `give-up at ${b.t / 1000} s (n=${b.n}) but the message says "après 180 s"; budget counts polls, not time`);
+    Math.abs(b.t - 180000) <= 500+250, `give-up at ${b.t / 1000} s (n=${b.n}) but the message says "après 180 s"; budget counts polls, not time`);
   check('B3c', 'pollDetail keeps its 180 s budget when the stale reference read never answers',
-    c.t === 180000, `give-up at ${c.t / 1000} s: the stale wait (line 2949) counts n at 100 ms, so the budget is spent in 72 s`);
+    Math.abs(c.t - 180000) <= 250+100, `give-up at ${c.t / 1000} s: the stale wait (line 2949) counts n at 100 ms, so the budget is spent in 72 s`);
 
   // ---- BUG 4: renderHome shelves keyed by title (line ~3539): duplicate titles overwrite each other ----
-  const parts = new Map();                       // same semantics as java.util.LinkedHashMap.put
+  // Mirrors MelodixNativeUi.shelfKeys (also checked on the real Java in FilterTest): a repeated title gets "#2", "#3"
+  const parts = new Map();
   const shelves = [{ t: 'Made For You', id: 'A' }, { t: 'Made For You', id: 'B' }, { t: 'Titres', id: 'C' }];
   let shown = 0;
-  for (const s of shelves) { parts.set('s:' + s.t, s.id); shown++; }
+  for (const s of shelves) { let key = 's:' + s.t; for (let n = 2; parts.has(key); n++) key = 's:' + s.t + '#' + n; parts.set(key, s.id); shown++; }
   check('B4', 'home with two shelves sharing a title: both sections displayed',
-    parts.size === 3 && shown === 3, `displayed sections=${parts.size} (${[...parts.values()].join(',')}), shown counter=${shown}; shelf A is replaced by B silently`);
+    parts.size === 3 && shown === 3, `displayed sections=${parts.size} (${[...parts.values()].join(',')}), shown counter=${shown}`);
 
   const fails = results.filter(r => !r.ok).length;
   console.log(`\n${results.length} checks, ${fails} failing (failing = bug reproduced)`);
-  process.exit(0);
+  process.exit(fails ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });

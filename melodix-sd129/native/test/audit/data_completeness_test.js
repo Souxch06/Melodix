@@ -35,6 +35,11 @@ const check = (ok, l) => { if (!ok) failed++; console.log(`${ok ? 'PASS' : 'FAIL
   await pg.evaluate(LIB.replace('__ID__', '1')); // first call resets
   const lib = JSON.parse(await pg.evaluate(LIB.replace('__ID__', '1')));
   check(lib.items.length === 3, `3 playlists sharing title and subtitle: read ${lib.items.length} (must be 3)`);
+  // 5. DETAIL_JS: local files / unavailable tracks (no /track/ link) stay in the list, flagged u; a track listed twice stays twice
+  const DET = javaConst('DETAIL_JS');
+  await pg.setContent('<main>' + ['A', 'B', 'A'].map((k, i) => `<div role="row" aria-rowindex="${i + 2}"><a href="/track/${k}">T${k}</a><span>Art</span></div>`).join('') + '<div role="row" aria-rowindex="5"><span>Local file</span><span>Me</span></div></main>');
+  const dj = JSON.parse(await pg.evaluate(DET));
+  check(dj.items.length === 4 && dj.items[3].h === '' && dj.items[3].u === 1 && !dj.items[0].u, `detail: 4 rows (dup link + linkless local file flagged u): ${JSON.stringify(dj.items.map(x => x.t + (x.u ? '*' : '')))}`);
   await b.close();
   console.log(failed ? `${failed} FAILED (MOCK fixture)` : 'ALL PASS (MOCK fixture; not a Spotify validation)');
   process.exit(failed ? 1 : 0);
