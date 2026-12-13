@@ -382,6 +382,7 @@ public final class FilterTest {
                 && MelodixNativeUi.moveItem(mv, 0, 2) && mv.toString().equals("[a, c, b]") && !MelodixNativeUi.moveItem(mv, -1, 1), "settings: reorder moves one item, refuses out-of-range moves");
         check(MelodixNativeUi.lerpColor(0xff000000, 0xffffffff, 0f) == 0xff000000 && MelodixNativeUi.lerpColor(0xff000000, 0xffffffff, 1f) == 0xffffffff
                 && MelodixNativeUi.lerpColor(0xff000000, 0xff1ed760, 2f) == 0xff1ed760, "settings: toggle colour interpolation is clamped at both ends");
+        for (int ww : new int[] { 320, 360, 384, 412, 600 }) check(MelodixNativeUi.PlayerMetrics.playCellDp(ww) >= MelodixNativeUi.PlayerMetrics.PLAY_DP, "player: the play cell holds the whole " + MelodixNativeUi.PlayerMetrics.PLAY_DP + " dp disc on a " + ww + " dp wide screen (" + MelodixNativeUi.PlayerMetrics.playCellDp(ww) + ")");
         // Now Playing layout model: every row inside the screen, stacked without overlap, cover large enough
         {
             int[][] pp = { {320, 568}, {360, 640}, {412, 915}, {360, 800} };

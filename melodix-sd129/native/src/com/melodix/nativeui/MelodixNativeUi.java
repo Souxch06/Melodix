@@ -1139,7 +1139,7 @@ public final class MelodixNativeUi {
         if (holdSettled(now, holdFav, ef == curFav)) { if (holdFav != 0) settled("fav", curFav, ef); holdFav = 0; curFav = ef; }
         paintFav(curFav);
         // The cover shrinks a little while paused and grows back when playing, as in Spotify.
-        float coverScale = playing || !pref("player_shrink", true) ? 1f : 0.88f;
+        float coverScale = playing || !pref("player_shrink", true) ? 1f : 0.95f;
         if (Math.abs(fullArt.getScaleX() - coverScale) > 0.001f && fullPane.getVisibility() == View.VISIBLE) fullArt.animate().scaleX(coverScale).scaleY(coverScale).setDuration(260).start();
         else if (fullPane.getVisibility() != View.VISIBLE) { fullArt.setScaleX(coverScale); fullArt.setScaleY(coverScale); }
     }
@@ -2447,6 +2447,7 @@ public final class MelodixNativeUi {
         final FrameLayout coverBox = new FrameLayout(activity);
         coverBox.setClipChildren(false);
         coverBox.setClipToPadding(false);
+        coverBox.setPadding(dp(6), 0, dp(6), 0); // cover, title, bar and times all start at 22 dp
         coverBox.addView(fullArt, new FrameLayout.LayoutParams(dp(200), dp(200), Gravity.CENTER));
         fullCoverBox = coverBox;
         // The square cover is the biggest square of its box (PlayerMetrics.coverSide); the box itself is weighted, so no dead band.
@@ -2487,7 +2488,7 @@ public final class MelodixNativeUi {
         titleRow.addView(fullHeart, new LinearLayout.LayoutParams(dp(48), dp(48)));
         final LinearLayout.LayoutParams trw = new LinearLayout.LayoutParams(-1, dp(PlayerMetrics.TITLE_DP));
         trw.topMargin = dp(24);
-        titleRow.setPadding(dp(8), 0, 0, 0); // title at 24 dp from the edge, the cover and the bar at 16
+        titleRow.setPadding(dp(6), 0, 0, 0); // title, cover, bar and times at 22 dp
         lower.addView(titleRow, trw);
         FrameLayout track = new FrameLayout(activity);
         track.setBackground(round(0xff414244, 2));
@@ -2519,7 +2520,7 @@ public final class MelodixNativeUi {
             }
         });
         LinearLayout.LayoutParams trl = new LinearLayout.LayoutParams(-1, dp(48));
-        trl.topMargin = dp(PlayerMetrics.SEEK_TOP_DP); trl.leftMargin = -dp(6); trl.rightMargin = -dp(6); // the 6 dp thumb inset lands the bar on the 16 dp margin
+        trl.topMargin = dp(PlayerMetrics.SEEK_TOP_DP); // the track sits 6 dp inside this view (room for the thumb), so the bar starts at 22 dp and the thumb is never clipped
         lower.addView(hit, trl);
         LinearLayout times = new LinearLayout(activity);
         fullElapsed = text("0:00", 12, 0xffd0d0d0, false);
@@ -2527,9 +2528,11 @@ public final class MelodixNativeUi {
         fullRemaining.setGravity(Gravity.END);
         times.addView(fullElapsed, new LinearLayout.LayoutParams(0, -2, 1f));
         times.addView(fullRemaining, new LinearLayout.LayoutParams(0, -2, 1f));
+        times.setPadding(dp(6), 0, dp(6), 0);
         lower.addView(times, new LinearLayout.LayoutParams(-1, dp(PlayerMetrics.TIMES_DP)));
         LinearLayout controls = new LinearLayout(activity);
         controls.setGravity(Gravity.CENTER);
+        controls.setClipChildren(false);
         fullShuffle = new ToolIcon(activity, "shuffle");
         fullShuffle.setScale(PlayerMetrics.SHUFFLE_SCALE); // 24 dp wide in its 48 dp cell: shuffle is drawn wider than tall
         fullShuffle.setContentDescription("Al\u00e9atoire");
@@ -2561,7 +2564,8 @@ public final class MelodixNativeUi {
         for (int k = 0; k < row.length; k++) {
             FrameLayout cell = new FrameLayout(activity);
             cell.addView(row[k], new FrameLayout.LayoutParams(dp(side[k]), dp(side[k]), Gravity.CENTER));
-            controls.addView(cell, new LinearLayout.LayoutParams(0, dp(PlayerMetrics.ROW_DP), 1f)); // equal cells: even spacing
+            cell.setClipChildren(false);
+            controls.addView(cell, new LinearLayout.LayoutParams(0, dp(PlayerMetrics.ROW_DP), k == 2 ? 1.4f : 1f)); // the play cell is wider: its 72 dp disc must never be cut by an equal-width cell
         }
         lower.addView(controls, new LinearLayout.LayoutParams(-1, -2));
         LinearLayout bottom = new LinearLayout(activity);
@@ -2628,7 +2632,7 @@ public final class MelodixNativeUi {
 
     /** The cover is the biggest square of its weighted box. */
     private void fitCover(View coverBox) {
-        int side = PlayerMetrics.coverSide(coverBox.getWidth(), coverBox.getHeight(), 0);
+        int side = PlayerMetrics.coverSide(coverBox.getWidth() - coverBox.getPaddingLeft() - coverBox.getPaddingRight(), coverBox.getHeight(), 0);
         FrameLayout.LayoutParams al = (FrameLayout.LayoutParams) fullArt.getLayoutParams();
         if (side > 0 && (al.width != side || al.height != side)) { al.width = side; al.height = side; fullArt.setLayoutParams(al); }
     }
@@ -6784,6 +6788,8 @@ public final class MelodixNativeUi {
         static int rowDp(int hDp) { return hDp >= 720 ? ROW_DP : hDp >= 600 ? 80 : PLAY_DP; }
         /** Everything in portrait but the cover: pads, header, cover top margin, gap, title, seek, times, controls, bottom row. */
         static int fixedPortraitDp(int hDp) { return 2 * TOP_PAD_DP + HEADER_DP + COVER_TOP_DP + gapDp(hDp) + TITLE_DP + SEEK_TOP_DP + SEEK_DP + TIMES_DP + rowDp(hDp) + BOTTOM_DP; }
+        /** Width of the play cell among the five control cells (weights 1,1,1.4,1,1) on a screen wDp wide: it must hold the whole disc (the disc was cut at the sides when the cells were equal). */
+        static int playCellDp(int wDp) { return Math.round((wDp - 2 * SIDE_DP) * 1.4f / 5.4f); }
         static int coverPortraitDp(int wDp, int hDp) { return Math.max(0, Math.min(wDp - 2 * SIDE_DP, hDp - fixedPortraitDp(hDp))); }
         /** Landscape: lower block height (centred in the right column) and the cover, left column of half the width. */
         static int lowerLandDp() { return 8 + TITLE_DP + SEEK_TOP_DP + SEEK_DP + TIMES_DP + ROW_LAND_DP + BOTTOM_DP; }
