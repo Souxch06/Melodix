@@ -782,8 +782,9 @@ if ptap 'text="Mock Track"'; then sleep 3; pdump; adb exec-out screencap -p > "$
   for need in 'LECTURE EN COURS' 'content-desc="Progression"' 'content-desc="Aléatoire"' 'content-desc="Répéter"' 'content-desc="File d’attente"'; do
     grep -q "$need" "$out/ui-player.xml" || pfail "full player lacks $need"
   done
-  # the engine reports milliseconds: 30 000 000 ms is 500:00 (an earlier build read them as seconds: "1463:01" for a 2:27 track on a real phone)
-  grep -q 'text="500:00"' "$out/ui-player.xml" || pfail "elapsed time is not shown in minutes from the engine's milliseconds (expected 500:00)"
+  # the engine reports milliseconds: the mock's 60 000 ms of 200 000 ms is 1:00 elapsed (1:00-1:09 as the bar advances), 2:2x left (read as seconds it would be 1000:00; an earlier build showed "1463:01" for a 2:27 track on a real phone)
+  grep -qE 'text="1:0[0-9]"' "$out/ui-player.xml" || pfail "elapsed time is not shown in minutes from the engine's milliseconds (expected 1:0x for the mock's 60000 ms)"
+  grep -qE 'text="-2:[12][0-9]"' "$out/ui-player.xml" || pfail "remaining time is not shown from the engine's milliseconds (expected -2:1x/-2:2x for the mock)"
   # shuffle: command called, toggle shows the engine's state (selected)
   ptap 'content-desc="Aléatoire"'; sleep 3; pdump
   pcalls | grep -q '"shuffle"' || pfail "shuffle did not call actShuffle"
@@ -853,7 +854,7 @@ if ptap 'text="Mock Track"'; then sleep 3; pdump; adb exec-out screencap -p > "$
     qstate=""
     for i in $(seq 1 20); do pdump
       if grep -qE 'text="[^"]+ · [^"]+"' "$out/ui-player.xml" || grep -qE 'content-desc="Ouvrir (titre|album|playlist|artiste) ' "$out/ui-player.xml"; then qstate="rows"; break; fi
-      if grep -qE 'Contenu non lu depuis Spotify|Aucun titre lisible|Aucun élément' "$out/ui-player.xml"; then qstate="state"; break; fi
+      if grep -qE 'Contenu non lu depuis Spotify|Aucun titre lisible|Aucun élément|La file d.attente est vide' "$out/ui-player.xml"; then qstate="state"; break; fi
       sleep 3
     done
     adb exec-out screencap -p > "$out/native-queue.png"
