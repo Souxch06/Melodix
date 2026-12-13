@@ -1842,6 +1842,7 @@ public final class MelodixNativeUi {
     static String webValueText(String state, boolean busy) { return "unread".equals(state) ? (busy ? "Lecture…" : "Non lu") : ""; }
 
     private void ensureWebPrefs(boolean force) {
+        if (webPrefsBusy && android.os.SystemClock.uptimeMillis() - webPrefsStartedAt > 30000) webPrefsBusy = false; // a read whose callbacks never came back does not lock the bridge
         if (webPrefsBusy || dead()) return;
         if (!force && webPrefs != null && webPrefs.optBoolean("ready") && android.os.SystemClock.uptimeMillis() - webPrefsAt < 120000) return;
         if (sess == 2) return; // signed out: the preferences page is not available, rows stay "Non lu"
@@ -1854,15 +1855,22 @@ public final class MelodixNativeUi {
 
     /** Opens the preferences page in the hidden WebView (same-origin, the player keeps playing), waits for its controls, reads or sets, then returns to the page it was on. */
     private void webPrefsRun(final String op, final String key, final String val, final Runnable done) {
+        if (webPrefsBusy && android.os.SystemClock.uptimeMillis() - webPrefsStartedAt > 30000) webPrefsBusy = false;
         if (webPrefsBusy || dead()) return;
         webPrefsBusy = true;
         if ("read".equals(op) && done != null) main.post(done); // shows "Lecture…"
-        js("location.pathname", new ValueCallback<String>() { @Override public void onReceiveValue(String v) {
-            String b = v == null ? "" : v.replace("\"", "");
-            navigate("/preferences");
-            webPrefsPoll(op, key, val, b.startsWith("/") ? b : "/", 0, done);
+        webPrefsStartedAt = android.os.SystemClock.uptimeMillis();
+        withHiddenPage("preferences", new Runnable() { @Override public void run() {
+            js("location.pathname", new ValueCallback<String>() { @Override public void onReceiveValue(String v) {
+                navigate("/preferences");
+                webPrefsPoll(op, key, val, backPath(v), 0, done);
+            } });
         } });
     }
+
+    private long webPrefsStartedAt;
+    /** The one entry through which the bridge takes the hidden page (agent 3's page lease wraps this). Runs body now. */
+    private void withHiddenPage(String why, Runnable body) { body.run(); }
 
     private void webPrefsPoll(final String op, final String key, final String val, final String back, final int n, final Runnable done) {
         main.postDelayed(new Runnable() { @Override public void run() {
@@ -1885,7 +1893,11 @@ public final class MelodixNativeUi {
 
     private void webPrefsFinish(JSONObject r, String back, Runnable done) {
         webPrefs = r; webPrefsAt = android.os.SystemClock.uptimeMillis(); webPrefsBusy = false;
-        navigate(back);
+        // back to the page it was on, but only if the hidden page is still on /preferences (the user may have gone elsewhere meanwhile)
+        final String to = back;
+        js("location.pathname", new ValueCallback<String>() { @Override public void onReceiveValue(String v) {
+            if (v == null || v.contains("/preferences")) navigate(to);
+        } });
         if (done != null) done.run();
     }
 
@@ -4553,7 +4565,7 @@ public final class MelodixNativeUi {
                 java.util.Iterator<String> it = all.keys();
                 while (it.hasNext()) { String k = it.next(); detailCache.put(k, all.getJSONObject(k)); }
             }
-        } catch (Exception e) { android.util.Log.w("MelodixNativeUi", "cache unreadable, ignored", e); }
+        } catch (Exception e) { android.util.Log.w("MelodixNativeUi", "cache unreadable, ignored: " + e.getClass().getSimpleName()); }
     }
 
     private boolean saveDetailsQueued;
@@ -4675,19 +4687,22 @@ public final class MelodixNativeUi {
     private int reloadTries;
     private long nextReloadAt;
 
+    private static final String DEAD_MSG = "La page Spotify ne r\u00e9pond plus. Appuyez sur R\u00e9essayer pour la recharger.";
     private static final String BROKEN_MSG = "Spotify n\u2019a pas charg\u00e9 sa page (\u00ab Something went wrong \u00bb). Appuyez sur R\u00e9essayer pour recharger.";
 
     /** Called each tick with the page's own verdict: shows the honest message once, reloads with a back-off (3 tries), then waits for Réessayer. */
+    private String brokenMsg = BROKEN_MSG;
+    private long nullSince, regainAt;
     private void pageHealth(boolean broken) {
         if (!broken) { if (pageBroken) { pageBroken = false; if (sess != 0) reloadTries = 0; } return; }
         long now = android.os.SystemClock.uptimeMillis();
         if (!pageBroken) {
             pageBroken = true; sess = 0; nextReloadAt = now + reloadBackoffMs(reloadTries);
-            diag("Accueil", "erreur", 0, "page Spotify", "", BROKEN_MSG, "");
-            diag("Biblioth\u00e8que", "erreur", 0, "page Spotify", "", BROKEN_MSG, "");
+            diag("Accueil", "erreur", 0, "page Spotify", "", brokenMsg, "");
+            diag("Biblioth\u00e8que", "erreur", 0, "page Spotify", "", brokenMsg, "");
             refreshAccount();
             if (homeContent != null && TAB_HOME.equals(tab)) { homeContent.removeAllViews(); homeNoticeShown = false; stallNotice(); }
-            else if (libraryRows != null && libItems == null && TAB_LIBRARY.equals(tab)) { clearBox(libraryRows); libraryRows.addView(errorBlock("Biblioth\u00e8que", BROKEN_MSG)); }
+            else if (libraryRows != null && libItems == null && TAB_LIBRARY.equals(tab)) { clearBox(libraryRows); libraryRows.addView(errorBlock("Biblioth\u00e8que", brokenMsg)); }
             return;
         }
         long wait = reloadBackoffMs(reloadTries);
@@ -4817,7 +4832,8 @@ public final class MelodixNativeUi {
                 boolean timeUp = spent > 300000; // safety net only: 5 min
                 boolean done = atEnd || timeUp;
                 // a refresh does not shrink the list on screen while it is read: partial reads show only when they add items
-                if (n != lastN && (libItems == null || n > libItems.length() || done) || done && libItems != null && !a.toString().equals(libItems.toString())) {
+                boolean keep = libItems != null && !acceptLibraryRead(n, libItems.length(), atEnd); // a time-limited short read never shrinks the list
+                if (!keep && (n != lastN && (libItems == null || n > libItems.length() || done) || done && libItems != null && !a.toString().equals(libItems.toString()))) {
                     libItems = a; renderLibrary();
                 }
                 if (!done) {
@@ -4828,7 +4844,7 @@ public final class MelodixNativeUi {
                 if (libReadingTok == tok) libReadingTok = -1;
                 libPull.done();
                 libFetchedAt = android.os.SystemClock.uptimeMillis();
-                saveCache("library", a.toString());
+                if (libItems != null) saveCache("library", libItems.toString());
                 if (total > 0 && n < total - 3) toast("Biblioth\u00e8que incompl\u00e8te : " + n + " \u00e9l\u00e9ments lus sur " + total + " annonc\u00e9s"); // a few rows are folders/headers, so a small gap is normal
                 diag("Bibliothèque", "ok", n, "page Spotify /collection (WebView)", "", atEnd
                         ? "bibliothèque lue jusqu’au bout : " + n + " éléments" + (total > 0 ? ", total de la liste : " + total : "")
@@ -5540,8 +5556,8 @@ public final class MelodixNativeUi {
         Long t0 = diagStarts.get(screen);
         try {
             diagRecords.put(screen, new JSONObject().put("state", state).put("count", count).put("source", source)
-                    .put("ms", t0 == null ? -1L : android.os.SystemClock.uptimeMillis() - t0).put("error", error).put("reason", reason)
-                    .put("raw", raw.length() > 4000 ? raw.substring(0, 4000) : raw).put("at", System.currentTimeMillis()));
+                    .put("ms", t0 == null ? -1L : android.os.SystemClock.uptimeMillis() - t0).put("error", redact(error)).put("reason", redact(reason))
+                    .put("raw", redact(raw.length() > 4000 ? raw.substring(0, 4000) : raw)).put("at", System.currentTimeMillis()));
         } catch (Exception ignored) { }
     }
 
@@ -6178,13 +6194,16 @@ public final class MelodixNativeUi {
                 @Override public void onLost(android.net.Network n) { main.post(new Runnable() { @Override public void run() { setOffline(true); } }); }
             };
             cm.registerDefaultNetworkCallback(netCb);
-        } catch (Exception e) { netCb = null; android.util.Log.w("MelodixNativeUi", "network watch: " + e); }
+        } catch (Exception e) { netCb = null; android.util.Log.w("MelodixNativeUi", "network watch: " + e.getClass().getSimpleName()); }
     }
     private void setOffline(boolean off) {
         if (activity.isFinishing() || activity.isDestroyed() || off == offline || netBanner == null) return;
         offline = off;
         netBanner.setVisibility(off ? View.VISIBLE : View.GONE);
         if (off) return;
+        long nowR = android.os.SystemClock.uptimeMillis();
+        if (!reReadAllowed(regainAt, nowR)) return; // a flapping connection re-reads a screen once per 10 s
+        regainAt = nowR;
         // back online: the screen shown reads once more (the same paths as "Relancer"; the list stays until the new read replaces it)
         if (detailOpen && !detailHref.isEmpty()) openDetail(detailHref);
         else if (libraryPane != null && libraryPane.getVisibility() == View.VISIBLE && TAB_LIBRARY.equals(tab)) loadLibrary(true);
@@ -6229,7 +6248,13 @@ public final class MelodixNativeUi {
             @Override public void onReceiveValue(String v) {
                 stateBusy = 0;
                 JSONObject s = parse(v);
+                long nowT = android.os.SystemClock.uptimeMillis();
+                if (s == null) { // no answer from the page: a dead page or render process shows after 10 s online, never while offline
+                    if (nullSince == 0) nullSince = nowT;
+                    if (deadPage(nullSince, nowT, !offline, root != null && root.isShown())) { brokenMsg = DEAD_MSG; pageHealth(true); }
+                } else nullSince = 0;
                 if (s != null) {
+                    if (pageBroken && DEAD_MSG.equals(brokenMsg)) brokenMsg = BROKEN_MSG;
                     // Off open.spotify.com (login, accounts, challenges) the official page alone: the WebView shows,
                     // the native layer hides. On open.spotify.com, showWeb decides; tick never toggles it back.
                     String host = s.optString("host");
@@ -6272,8 +6297,9 @@ public final class MelodixNativeUi {
                     if (d == null || !"/".equals(d.optString("path", "/"))) return; // another Spotify page: not the home
                     int ns = pageBroken ? 0 : sessionState(d.optBoolean("user"), d.optBoolean("login"));
                     if (ns != 0 && ns != sess) {
+                        if (ns == 2 && sess == 0) { libItems = null; libFetchedAt = 0; saveCache("library", null); likedMap.clear(); } // not connected: no library from a cache
                         if (accountChanged(sess, ns)) { // other account state: nothing read for the previous one is kept
-                            lastHome = ""; lastHomeRaw = null; homeSeen.clear(); libItems = null; libFetchedAt = 0; saveCache("home", null); saveCache("library", null);
+                            lastHome = ""; lastHomeRaw = null; homeSeen.clear(); libItems = null; libFetchedAt = 0; likedMap.clear(); saveCache("home", null); saveCache("library", null);
                         }
                         sess = ns; refreshAccount();
                     }
@@ -6424,6 +6450,26 @@ public final class MelodixNativeUi {
     static long reloadBackoffMs(int tries) { return tries < 0 || tries >= 3 ? -1 : 5000L << tries; }
     /** The account changed (connected <-> not connected, both read from the page): what was read for the other account must go. */
     static boolean accountChanged(int before, int now) { return before != 0 && now != 0 && before != now; }
+
+    /** Spotify page without any answer for 10 s while the phone is online and the app visible: dead page or render process. */
+    static boolean deadPage(long nullSince, long now, boolean online, boolean visible) { return nullSince > 0 && online && visible && now - nullSince >= 10000; }
+    /** At most one automatic re-read of a screen every 10 s (network regain, flapping connection). */
+    static boolean reReadAllowed(long last, long now) { return last == 0 || now - last >= 10000; }
+    /** The page to go back to after the preferences bridge: never /preferences itself, never anything but a site path. */
+    static String backPath(String raw) {
+        String b = raw == null ? "" : raw.replace("\"", "");
+        return !b.startsWith("/") || b.startsWith("//") || b.startsWith("/preferences") ? "/" : b;
+    }
+    /** A library read replaces the list held only when it is not shorter, or it reached the real end of the list (a time-limited partial read never shrinks it). */
+    static boolean acceptLibraryRead(int n, int held, boolean atEnd) { return n > 0 && (n >= held || atEnd); }
+    /** Hides what must never reach a log, the diagnostic or the clipboard: e-mails, query strings, bearer tokens, cookies, long token-like runs. */
+    static String redact(String t) {
+        if (t == null) return "";
+        t = t.replaceAll("(?i)(bearer|authorization|cookie|sp_dc|sp_key|access_?token|refresh_?token|password)([\"'=: ]+)[^\\s\"',;&}]+", "$1$2[masqué]");
+        t = t.replaceAll("[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}", "[e-mail masqué]");
+        t = t.replaceAll("(https?://[^\\s\"'?#]+)[?#][^\\s\"']*", "$1");
+        return t.replaceAll("[A-Za-z0-9_\\-]{40,}", "[masqué]");
+    }
 
     static String failText(String reason, String fallback) { return reason == null || reason.trim().isEmpty() ? fallback : reason.trim(); }
 
