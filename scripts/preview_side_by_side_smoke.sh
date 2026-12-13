@@ -1131,6 +1131,11 @@ landscape_pass() {
   echo "layout landscape full: controls $([ "$bad" = 0 ] && echo aligned || echo MISALIGNED)" >> "$out/result.txt"
 }
 layout_pass default
+# Chip padding (a regression once put the text on the pill's edges: the "Tout" chip was 73 px wide at 2.6 px/dp): the chip must be wider than its text plus margins.
+chip_w=$(grep -oE 'text="Tout"[^>]*bounds="\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' "$out/ui-native-layout-default-mini.xml" | head -1 | grep -oE '\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' | tr '][,' '  ' | awk '{ print $3 - $1 }')
+echo "home chip 'Tout' width: ${chip_w:-unreadable} px (default screen)" >> "$out/result.txt"
+if [ -z "$chip_w" ]; then echo "NOT VERIFIED: the home chip row could not be read" >> "$out/result.txt"
+elif [ "$chip_w" -lt 150 ]; then layout_mini_failed=1; echo "FAIL: the home chip 'Tout' is ${chip_w}px wide: its text has no horizontal padding" >> "$out/result.txt"; fi
 adb shell wm size 720x1280; adb shell wm density 240; sleep 4
 layout_pass small
 adb shell wm size 1280x720; adb shell wm density 240; sleep 4

@@ -828,7 +828,10 @@ public final class MelodixNativeUi {
     /** A chip's pill: drawn CHIP_H tall, centred in a CHIP_TAP (48 dp) view, so the touch target is 48 dp and the look is unchanged. */
     private android.graphics.drawable.Drawable pill(int color, float radiusDp) {
         int v = dp((CHIP_TAP - CHIP_H) / 2);
-        return new android.graphics.drawable.InsetDrawable(round(color, radiusDp), 0, v, 0, v);
+        // getPadding() false: View.setBackground would otherwise replace the chip's own horizontal padding by the inset's (0), leaving the text on the pill's edges
+        return new android.graphics.drawable.InsetDrawable(round(color, radiusDp), 0, v, 0, v) {
+            @Override public boolean getPadding(android.graphics.Rect padding) { padding.set(0, 0, 0, 0); return false; }
+        };
     }
 
     private GradientDrawable round(int color, float radiusDp) {
