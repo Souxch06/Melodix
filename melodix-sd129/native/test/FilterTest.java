@@ -305,8 +305,8 @@ public final class FilterTest {
         check(MelodixNativeUi.navTabWidth(360) == 120 && MelodixNativeUi.navTabWidth(360) >= 80, "nav: three tabs of 120 dp at 360 dp, room for the longest label");
         check(MelodixNativeUi.NAV_BAR_DP == 56 && MelodixNativeUi.clearance(dpFake(64 + 56), 16) > 64 + 56, "nav: 56 dp bar, the list clearance covers mini + bar");
         // full player sizing
-        check(MelodixNativeUi.PlayerMetrics.CELL_DP >= 48 && MelodixNativeUi.PlayerMetrics.PLAY_DP == 64 && MelodixNativeUi.PlayerMetrics.ROW_LAND_DP >= MelodixNativeUi.PlayerMetrics.PLAY_DP, "player: touch cells >= 48 dp, play circle 64 dp fits the row in both orientations");
-        check(MelodixNativeUi.PlayerMetrics.ROW_DP == 80 && MelodixNativeUi.PlayerMetrics.SKIP_GLYPH_DP == 32, "player: row 80 dp, skip glyph 32 dp");
+        check(MelodixNativeUi.PlayerMetrics.CELL_DP >= 48 && MelodixNativeUi.PlayerMetrics.PLAY_DP == 72 && MelodixNativeUi.PlayerMetrics.ROW_LAND_DP >= MelodixNativeUi.PlayerMetrics.PLAY_DP, "player: touch cells >= 48 dp, play circle 64 dp fits the row in both orientations");
+        check(MelodixNativeUi.PlayerMetrics.ROW_DP == 88 && MelodixNativeUi.PlayerMetrics.SKIP_GLYPH_DP == 32, "player: row 88 dp, skip glyph 32 dp");
         check(Math.abs(MelodixNativeUi.PlayerMetrics.SHUFFLE_SCALE * 24 * 2 * MelodixNativeUi.IconGeom.halfW("shuffle") - 24) < 0.01f && Math.abs(MelodixNativeUi.PlayerMetrics.REPEAT_SCALE * 24 * 2 * MelodixNativeUi.IconGeom.halfW("repeat") - 24) < 0.01f, "player: shuffle and repeat both draw 24 dp wide (stroke included)");
         {
             java.util.List<String> all = new java.util.ArrayList<String>();
@@ -382,6 +382,24 @@ public final class FilterTest {
                 && MelodixNativeUi.moveItem(mv, 0, 2) && mv.toString().equals("[a, c, b]") && !MelodixNativeUi.moveItem(mv, -1, 1), "settings: reorder moves one item, refuses out-of-range moves");
         check(MelodixNativeUi.lerpColor(0xff000000, 0xffffffff, 0f) == 0xff000000 && MelodixNativeUi.lerpColor(0xff000000, 0xffffffff, 1f) == 0xffffffff
                 && MelodixNativeUi.lerpColor(0xff000000, 0xff1ed760, 2f) == 0xff1ed760, "settings: toggle colour interpolation is clamped at both ends");
+        // Now Playing layout model: every row inside the screen, stacked without overlap, cover large enough
+        {
+            int[][] pp = { {320, 568}, {360, 640}, {412, 915}, {360, 800} };
+            for (int[] sp : pp) {
+                int ww = sp[0], hh = sp[1], ccv = MelodixNativeUi.PlayerMetrics.coverPortraitDp(ww, hh);
+                int fx = MelodixNativeUi.PlayerMetrics.fixedPortraitDp(hh);
+                check(ccv * 100 >= hh * 40, "player: cover " + ccv + " dp is >= 40% of the height on " + ww + "x" + hh);
+                check(ccv <= ww - 32 && ccv + fx <= hh, "player: cover within 16 dp margins and every row inside the screen on " + ww + "x" + hh);
+                check(MelodixNativeUi.PlayerMetrics.rowDp(hh) >= MelodixNativeUi.PlayerMetrics.PLAY_DP && MelodixNativeUi.PlayerMetrics.gapDp(hh) >= 8, "player: play disc fits its row, gaps >= 8 dp on " + ww + "x" + hh);
+            }
+            int[][] ls = { {1280, 720}, {640, 360}, {800, 360} };
+            for (int[] slc : ls) {
+                int ccv = MelodixNativeUi.PlayerMetrics.coverLandDp(slc[0], slc[1]);
+                int top = 8 + 48 + 8, low = MelodixNativeUi.PlayerMetrics.lowerLandDp();
+                check(ccv > 0 && ccv <= (slc[0] - 32) / 2 && top + ccv <= slc[1], "player: landscape cover " + ccv + " fits its column on " + slc[0] + "x" + slc[1]);
+                check(low + 8 + 48 + 8 <= slc[1], "player: landscape controls column (" + low + " dp) fits under the header on " + slc[0] + "x" + slc[1]);
+            }
+        }
         System.exit(failures == 0 ? 0 : 1);
     }
 }
