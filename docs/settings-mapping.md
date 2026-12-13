@@ -6,7 +6,7 @@ Compile/JVM seulement : aucun appareil ni page Spotify réelle n'a été vu. Typ
 
 | Groupe / ligne Spotify | Réalisation |
 |---|---|
-| En-tête profil (avatar, nom, « Afficher le profil ») | Nom et lien lus du widget utilisateur de la page (best effort) ; ouvre le profil dans le WebView ; connexion réelle si déconnecté |
+| En-tête profil (avatar, nom, « Afficher le profil ») ; état inconnu = aucune ligne d'état (jamais de texte technique) | Nom et lien lus du widget utilisateur de la page (best effort) ; ouvre le profil dans le WebView ; connexion réelle si déconnecté |
 | Compte > Plan Premium | lien `spotify.com/account/subscription/` (navigateur système) |
 | Compte > Données personnelles | lien `spotify.com/account/privacy/` |
 | Compte > Confidentialité | lien `spotify.com/legal/privacy-policy/` |
@@ -44,3 +44,9 @@ Compile/JVM seulement : aucun appareil ni page Spotify réelle n'a été vu. Typ
 
 ## À capturer sur appareil
 Le balisage réel de `/preferences` (libellés, switchs, select), le widget utilisateur (`user-widget-link`, nom) et son menu de déconnexion ; l'effet de la navigation transitoire sur les lectures d'accueil/bibliothèque ; l'ouverture réelle des intents selon la version d'Android.
+
+## Audit des réglages (réel / retiré)
+
+Réels (lus et écrits sur leur vraie source) : Canvas (AppSingleton.S / AndBridge), `animations`, `player_shrink` (pochette du lecteur), `haptics` (buzz), `diagnostic` (visibilité de l'écran), `accent` (lu au démarrage), `home_order`/`home_hidden`, `lib_sort`, `lib_layout`, switchs/selects web (pont inchangé, sélecteurs non vérifiés : ligne absente ou « Non lu » si introuvable), intents Android. Rien de décoratif n'a été trouvé : rien retiré.
+
+Icônes : racine = icônes de ligne 24 dp tracées (IconGeom.ROW_ICONS) ; engrenage = IconGeom.gearOutline (8 dents, trou central).

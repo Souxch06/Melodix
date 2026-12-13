@@ -1567,10 +1567,14 @@ public final class MelodixNativeUi {
     private JSONArray playedHistory() { return history("played"); }
     private JSONArray viewedHistory() { return history("viewed"); }
 
+    /** The profile row's second line: only what is true. Unknown (home not read yet, page broken) = nothing. */
+    static String accountStatus(boolean in, boolean out) { return in ? "Afficher le profil" : out ? "Non connect\u00e9" : ""; }
+
     private void refreshAccount() {
         if (accountSub == null) return;
         boolean out = sess == 2, in = sess == 1;
-        accountSub.setText(in ? "Afficher le profil" : out ? "Non connect\u00e9" : pageBroken ? "\u00c9tat inconnu (page Spotify non charg\u00e9e)" : "\u00c9tat inconnu (accueil pas encore lu)");
+        accountSub.setText(accountStatus(in, out)); // unknown state: no line at all
+        accountSub.setVisibility(accountStatus(in, out).isEmpty() ? View.GONE : View.VISIBLE);
         accountBtn.setVisibility(out ? View.VISIBLE : View.GONE);
     }
 
@@ -1680,37 +1684,45 @@ public final class MelodixNativeUi {
     private void settingsRoot(LinearLayout p) {
         addProfileHeader(p);
         p.addView(settingsSection("Compte"));
-        p.addView(settingsRow("Plan Premium", "Votre abonnement, sur le site de Spotify", linkClick("premium")));
-        p.addView(settingsRow("Données personnelles", "Vos informations et leur utilisation, sur le site de Spotify", linkClick("data")));
-        p.addView(settingsRow("Confidentialité", "La politique de confidentialité de Spotify", linkClick("privacy")));
+        p.addView(iconRow("premium", settingsRow("Plan Premium", "Votre abonnement, sur le site de Spotify", linkClick("premium"))));
+        p.addView(iconRow("shield", settingsRow("Données personnelles", "Vos informations et leur utilisation, sur le site de Spotify", linkClick("data"))));
+        p.addView(iconRow("lock", settingsRow("Confidentialité", "La politique de confidentialité de Spotify", linkClick("privacy"))));
         p.addView(settingsSection("Contenu et affichage"));
-        p.addView(valueRow("Langue de l’appli", "", languageName(java.util.Locale.getDefault()), systemClick("applocale")));
-        p.addView(settingsRow("Contenu et affichage", "Contenu explicite, Canvas, langue de Spotify", pageClick("content")));
-        p.addView(valueRow("Thème et accent", "", accentName(prefStr("accent", "#1ed760")), pageClick("appearance")));
-        p.addView(settingsRow("Accueil", "Sections affichées et leur ordre", pageClick("home")));
-        p.addView(settingsRow("Bibliothèque", "Tri et affichage par défaut", pageClick("library")));
+        p.addView(iconRow("language", valueRow("Langue de l’appli", "", languageName(java.util.Locale.getDefault()), systemClick("applocale"))));
+        p.addView(iconRow("content", settingsRow("Contenu et affichage", "Contenu explicite, Canvas, langue de Spotify", pageClick("content"))));
+        p.addView(iconRow("theme", valueRow("Thème et accent", "", accentName(prefStr("accent", "#1ed760")), pageClick("appearance"))));
+        p.addView(iconRow("home", settingsRow("Accueil", "Sections affichées et leur ordre", pageClick("home"))));
+        p.addView(iconRow("library", settingsRow("Bibliothèque", "Tri et affichage par défaut", pageClick("library"))));
         p.addView(settingsSection("Lecture"));
-        p.addView(settingsRow("Lecture", "Lecture automatique, fondu enchaîné, volume, pochette, retour haptique", pageClick("playback")));
+        p.addView(iconRow("play", settingsRow("Lecture", "Lecture automatique, fondu enchaîné, volume, pochette, retour haptique", pageClick("playback"))));
         p.addView(settingsSection("Qualité audio"));
         String q = webPrefState(webPrefs, "quality");
-        p.addView(valueRow("Qualité du flux", "", "select".equals(q) ? selectLabel(webPrefs, "quality") : "", pageClick("quality")));
+        p.addView(iconRow("quality", valueRow("Qualité du flux", "", "select".equals(q) ? selectLabel(webPrefs, "quality") : "", pageClick("quality"))));
         p.addView(settingsSection("Appareils"));
-        p.addView(settingsRow("Appareils audio et Bluetooth", "Les réglages Bluetooth d’Android", systemClick("bluetooth")));
+        p.addView(iconRow("speaker", settingsRow("Appareils audio et Bluetooth", "Les réglages Bluetooth d’Android", systemClick("bluetooth"))));
         p.addView(settingsSection("Notifications"));
-        p.addView(settingsRow("Notifications", "Les réglages de notification de Melodix dans Android", systemClick("notifications")));
+        p.addView(iconRow("bell", settingsRow("Notifications", "Les réglages de notification de Melodix dans Android", systemClick("notifications"))));
         p.addView(settingsSection("Données et stockage"));
-        p.addView(settingsRow("Données et stockage", "Cache d’images : " + formatBytes(dirSize(imageDir())) + ", historiques, économiseur", pageClick("data")));
+        p.addView(iconRow("storage", settingsRow("Données et stockage", "Cache d’images : " + formatBytes(dirSize(imageDir())) + ", historiques, économiseur", pageClick("data"))));
         p.addView(settingsSection("À propos"));
-        p.addView(valueRow("À propos", "", versionName(), pageClick("about")));
+        p.addView(iconRow("info", valueRow("À propos", "", versionName(), pageClick("about"))));
         if (pref("diagnostic", true)) {
             p.addView(settingsSection("Diagnostic"));
-            p.addView(settingsRow("Diagnostic", "Chargements, données et erreurs (temporaire)", pageClick("diagnostic")));
+            p.addView(iconRow("pulse", settingsRow("Diagnostic", "Chargements, données et erreurs (temporaire)", pageClick("diagnostic"))));
         }
         if (sess == 1) {
             p.addView(outlinedButton("Se déconnecter", "Se déconnecter de Spotify", new Runnable() { @Override public void run() {
                 confirm("Se déconnecter ?", "Spotify sera déconnecté sur cet appareil. Vos réglages Melodix sont conservés.", "Se déconnecter", new Runnable() { @Override public void run() { logout(); } });
             } }, false));
         }
+    }
+
+    /** A row with its 24 dp leading icon (Spotify's settings root). */
+    private LinearLayout iconRow(String icon, LinearLayout line) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(24), dp(24));
+        lp.rightMargin = dp(16);
+        line.addView(new SettingsGlyph(activity, icon, TEXT), 0, lp);
+        return line;
     }
 
     private View.OnClickListener pageClick(final String page) { return new View.OnClickListener() { @Override public void onClick(View v) { buzz(v); openSettingsPage(page); } }; }
@@ -7128,6 +7140,18 @@ public final class MelodixNativeUi {
         @Override protected void onDraw(android.graphics.Canvas cv) {
             float cx = getWidth() / 2f, cy = getHeight() / 2f, u = Math.min(getWidth(), getHeight()) / 24f;
             path.reset();
+            float[][] shapes = IconGeom.ROW_ICONS.get(kind);
+            if (shapes != null) {
+                float ox = cx - 12 * u, oy = cy - 12 * u;
+                for (float[] sh : shapes) {
+                    if (sh[0] == 2) { cv.drawCircle(ox + sh[1] * u, oy + sh[2] * u, sh[3] * u, p); continue; }
+                    path.reset();
+                    for (int i = 1; i + 1 < sh.length; i += 2) { if (i == 1) path.moveTo(ox + sh[i] * u, oy + sh[i + 1] * u); else path.lineTo(ox + sh[i] * u, oy + sh[i + 1] * u); }
+                    if (sh[0] == 1) path.close();
+                    cv.drawPath(path, p);
+                }
+                return;
+            }
             if ("up".equals(kind)) { path.moveTo(cx - 6 * u, cy + 3 * u); path.lineTo(cx, cy - 3 * u); path.lineTo(cx + 6 * u, cy + 3 * u); }
             else if ("down".equals(kind)) { path.moveTo(cx - 6 * u, cy - 3 * u); path.lineTo(cx, cy + 3 * u); path.lineTo(cx + 6 * u, cy - 3 * u); }
             else if ("check".equals(kind)) { path.moveTo(cx - 6 * u, cy); path.lineTo(cx - 2 * u, cy + 4 * u); path.lineTo(cx + 6 * u, cy - 4 * u); }
@@ -7239,6 +7263,39 @@ public final class MelodixNativeUi {
         static final java.util.List<String> SETTINGS = java.util.Arrays.asList("s_tune", "s_home", "s_library", "s_palette", "s_player", "s_storage", "s_info", "s_pulse");
         static final java.util.List<String> PLAIN = java.util.Arrays.asList("heart", "heart_on", "user", "chevron", "close", "grid", "list", "dots", "back", "history", "refresh");
         private static float[] ink(float l, float t, float r, float b, float k) { return new float[] { l * k - ICON_STROKE, t * k - ICON_STROKE, r * k + ICON_STROKE, b * k + ICON_STROKE }; }
+        /** Settings cog, in 24-grid units around the centre: 8 teeth (the first straight up), tooth tip 9, root 6.7, centre hole 2.7. */
+        static final int GEAR_TEETH = 8; static final float GEAR_OUT = 9f, GEAR_ROOT = 6.7f, GEAR_HOLE = 2.7f;
+        static float[] gearOutline() {
+            float[] r = new float[GEAR_TEETH * 8];
+            double[] da = { -13, -9, 9, 13 }; float[] rad = { GEAR_ROOT, GEAR_OUT, GEAR_OUT, GEAR_ROOT };
+            for (int i = 0; i < GEAR_TEETH; i++) for (int j = 0; j < 4; j++) {
+                double a = Math.toRadians(-90 + i * 360.0 / GEAR_TEETH + da[j]);
+                r[i * 8 + j * 2] = (float) Math.cos(a) * rad[j]; r[i * 8 + j * 2 + 1] = (float) Math.sin(a) * rad[j];
+            }
+            return r;
+        }
+
+        /** Row icons of the settings root on a 24 grid (3..21 of ink): each shape = {tag, coords...}; tag 0 open polyline, 1 closed polyline, 2 circle (cx, cy, r). */
+        static final java.util.Map<String, float[][]> ROW_ICONS = new java.util.LinkedHashMap<String, float[][]>();
+        static {
+            ROW_ICONS.put("user", new float[][] { { 2, 12, 8, 3.5f }, { 0, 5, 20, 5.5f, 17, 9, 15, 15, 15, 18.5f, 17, 19, 20 } });
+            ROW_ICONS.put("lock", new float[][] { { 1, 6, 11, 18, 11, 18, 20, 6, 20 }, { 0, 8.5f, 11, 8.5f, 8, 9.5f, 5.5f, 12, 4.5f, 14.5f, 5.5f, 15.5f, 8, 15.5f, 11 } });
+            ROW_ICONS.put("premium", new float[][] { { 1, 12, 4, 20, 12, 12, 20, 4, 12 } });
+            ROW_ICONS.put("shield", new float[][] { { 1, 12, 3.5f, 19, 6.5f, 19, 12, 16.5f, 17, 12, 20.5f, 7.5f, 17, 5, 12, 5, 6.5f } });
+            ROW_ICONS.put("content", new float[][] { { 0, 4, 7, 7, 7 }, { 0, 11, 7, 20, 7 }, { 2, 9, 7, 2 }, { 0, 4, 12, 13, 12 }, { 0, 17, 12, 20, 12 }, { 2, 15, 12, 2 }, { 0, 4, 17, 6, 17 }, { 0, 10, 17, 20, 17 }, { 2, 8, 17, 2 } });
+            ROW_ICONS.put("language", new float[][] { { 2, 12, 12, 8 }, { 0, 4, 12, 20, 12 }, { 1, 12, 4, 15, 8, 16, 12, 15, 16, 12, 20, 9, 16, 8, 12, 9, 8 } });
+            ROW_ICONS.put("theme", new float[][] { { 2, 12, 12, 8 }, { 2, 9, 10, 1 }, { 2, 14, 9, 1 }, { 2, 15, 14, 1 } });
+            ROW_ICONS.put("home", new float[][] { { 1, 4, 11, 12, 4, 20, 11, 20, 20, 14.5f, 20, 14.5f, 14, 9.5f, 14, 9.5f, 20, 4, 20 } });
+            ROW_ICONS.put("library", new float[][] { { 0, 5, 5, 5, 19 }, { 0, 10, 5, 10, 19 }, { 0, 14, 6, 19, 18 } });
+            ROW_ICONS.put("play", new float[][] { { 1, 8, 5, 19, 12, 8, 19 } });
+            ROW_ICONS.put("quality", new float[][] { { 0, 6, 14, 6, 19 }, { 0, 10, 9, 10, 19 }, { 0, 14, 5, 14, 19 }, { 0, 18, 11, 18, 19 } });
+            ROW_ICONS.put("speaker", new float[][] { { 1, 4, 9.5f, 8, 9.5f, 13, 5, 13, 19, 8, 14.5f, 4, 14.5f }, { 0, 16, 9, 17.5f, 12, 16, 15 }, { 0, 18.5f, 6.5f, 21, 12, 18.5f, 17.5f } });
+            ROW_ICONS.put("bell", new float[][] { { 0, 6, 17, 6, 11, 7.5f, 7, 12, 5, 16.5f, 7, 18, 11, 18, 17 }, { 0, 4.5f, 17, 19.5f, 17 }, { 0, 10, 20, 14, 20 } });
+            ROW_ICONS.put("storage", new float[][] { { 1, 4, 5, 20, 5, 20, 10, 4, 10 }, { 1, 4, 14, 20, 14, 20, 19, 4, 19 } });
+            ROW_ICONS.put("info", new float[][] { { 2, 12, 12, 8 }, { 0, 12, 11, 12, 16.5f }, { 0, 12, 8, 12, 8.1f } });
+            ROW_ICONS.put("pulse", new float[][] { { 0, 3.5f, 12, 8, 12, 10, 6, 14, 18, 16, 12, 20.5f, 12 } });
+        }
+
         private static float[] u24(float l, float t, float r, float b) { float k = 1f / 12f, h = ICON_STROKE; return new float[] { l * k - h, t * k - h, r * k + h, b * k + h }; }
         /** Bounding box {left, top, right, bottom} of the ink relative to the centre, in s units, stroke included. */
         static float[] box(String kind) {
@@ -7418,13 +7475,11 @@ public final class MelodixNativeUi {
                     c.drawArc(new RectF(ox - R, oy - R, ox + R, oy + R), IconGeom.REFRESH_START, IconGeom.REFRESH_SWEEP, false, p);
                     c.drawLine(ox + hd[0] * u, oy + hd[1] * u, ox + hd[2] * u, oy + hd[3] * u, p);
                     c.drawLine(ox + hd[0] * u, oy + hd[1] * u, ox + hd[4] * u, oy + hd[5] * u, p);
-                } else if ("s_gear".equals(kind)) { // stroked cog: ring, eight teeth, hub
-                    c.drawCircle(cx, cy, 5.6f * u, p);
-                    for (int i = 0; i < 8; i++) {
-                        double a = Math.PI * i / 4;
-                        c.drawLine(cx + (float) Math.cos(a) * 5.6f * u, cy + (float) Math.sin(a) * 5.6f * u, cx + (float) Math.cos(a) * 9f * u, cy + (float) Math.sin(a) * 9f * u, p);
-                    }
-                    c.drawCircle(cx, cy, 2.2f * u, p);
+                } else if ("s_gear".equals(kind)) { // 8-tooth cog outline (IconGeom.gearOutline) with a centre hole, one stroke
+                    float[] g = IconGeom.gearOutline(); Path gp = new Path();
+                    for (int i = 0; i < g.length; i += 2) { if (i == 0) gp.moveTo(cx + g[i] * u, cy + g[i + 1] * u); else gp.lineTo(cx + g[i] * u, cy + g[i + 1] * u); }
+                    gp.close(); c.drawPath(gp, p);
+                    c.drawCircle(cx, cy, IconGeom.GEAR_HOLE * u, p);
                 } else if ("s_close".equals(kind)) {
                     c.drawLine(cx - 7f * u, cy - 7f * u, cx + 7f * u, cy + 7f * u, p); c.drawLine(cx - 7f * u, cy + 7f * u, cx + 7f * u, cy - 7f * u, p);
                 } else if ("s_back".equals(kind)) {

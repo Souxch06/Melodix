@@ -367,6 +367,26 @@ public final class FilterTest {
             float aspect = MelodixNativeUi.IconGeom.halfW("repeat") / MelodixNativeUi.IconGeom.halfH("repeat");
             check(aspect > 1.2f && aspect < 1.5f, "icons: repeat aspect is balanced (" + aspect + ")");
         }
+        {
+            float[] go = MelodixNativeUi.IconGeom.gearOutline(); float gx = 0, gy = 0, gmax = 0, gmin = 99; boolean gok = go.length == 64;
+            for (int i = 0; i + 1 < go.length; i += 2) { gx += go[i]; gy += go[i + 1]; float rr = (float) Math.hypot(go[i], go[i + 1]); gmax = Math.max(gmax, rr); gmin = Math.min(gmin, rr); }
+            check(gok && Math.abs(gx) < 0.01f && Math.abs(gy) < 0.01f, "gear: 8 teeth x 4 points, centroid on the centre (" + gx + "," + gy + ")");
+            check(Math.abs(gmax - 9f) < 0.01f && Math.abs(gmin - 6.7f) < 0.01f && MelodixNativeUi.IconGeom.GEAR_HOLE < gmin - 2f, "gear: tips 9, root 6.7, hole well inside the root");
+            String[] need = { "user", "lock", "premium", "shield", "content", "language", "theme", "home", "library", "play", "quality", "speaker", "bell", "storage", "info", "pulse" };
+            boolean rok = true;
+            for (String k : need) {
+                float[][] sh = MelodixNativeUi.IconGeom.ROW_ICONS.get(k);
+                if (sh == null || sh.length == 0) { rok = false; continue; }
+                for (float[] one : sh) {
+                    boolean circ = one[0] == 2;
+                    if (!(one[0] == 0 || one[0] == 1 || circ) || (circ ? one.length != 4 : (one.length - 1) % 2 != 0 || one.length < 5)) rok = false;
+                    if (circ) { if (one[1] - one[3] < 3f || one[1] + one[3] > 21f || one[2] - one[3] < 3f || one[2] + one[3] > 21f) rok = false; }
+                    else for (int i = 1; i < one.length; i++) if (one[i] < 3.5f - 0.001f || one[i] > 21f + 0.001f) rok = false;
+                }
+            }
+            check(rok, "row icons: every settings root icon exists, is well formed and stays inside the 24 dp cell");
+            check(MelodixNativeUi.accountStatus(true, false).equals("Afficher le profil") && MelodixNativeUi.accountStatus(false, true).equals("Non connect\u00e9") && MelodixNativeUi.accountStatus(false, false).isEmpty(), "account: unknown state shows no status line (no engineering text)");
+        }
         int[][] scr = { {360, 640}, {360, 800}, {411, 891}, {1080, 2400}, {200, 100}, {0, 0} };
         for (int[] sc : scr) {
             int cw = Math.max(0, sc[0] - 48), side = MelodixNativeUi.PlayerMetrics.coverSide(cw, sc[1] / 2, 8);
