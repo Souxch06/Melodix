@@ -79,7 +79,12 @@ public final class MelodixNativeUi {
     private static final String TAB_HOME = "home", TAB_SEARCH = "search", TAB_LIBRARY = "library";
 
     private final Activity activity;
-    private final Handler main = new Handler(Looper.getMainLooper());
+    // Single choke point of every Runnable posted to the main looper: an exception is recorded (Diagnostic "Interne") instead of killing the app and its music.
+    private final Handler main = new Handler(Looper.getMainLooper()) {
+        @Override public void dispatchMessage(android.os.Message m) {
+            try { super.dispatchMessage(m); } catch (Throwable t) { internalError("main", t); }
+        }
+    };
     private final ExecutorService io = Executors.newFixedThreadPool(6);
     private final LruCache<String, Bitmap> images = new LruCache<String, Bitmap>(24 * 1024 * 1024) {
         @Override protected int sizeOf(String k, Bitmap b) { return b.getByteCount(); }
@@ -257,7 +262,7 @@ public final class MelodixNativeUi {
     private TextView fullCaption;
     /** While playing, the bars move 10 times a second from the last real position instead of jumping once a second. */
     private final Runnable progressTick = new Runnable() { @Override public void run() {
-        if (!basePlaying || activity.isFinishing() || activity.isDestroyed()) return; // also ends with the activity
+        if (!basePlaying || stopped || activity.isFinishing() || activity.isDestroyed()) return; // also ends with the activity; stopped: no painting, the return's state read restarts it
         // Without a known duration the position is shown as the engine reported it: it is not advanced on a guess.
         double pos = interpPos(basePos, baseDur, baseAt, android.os.SystemClock.uptimeMillis(), true); // milliseconds, as the engine reports them
         paintMini(pos, baseDur);
@@ -525,7 +530,8 @@ public final class MelodixNativeUi {
         if ("full".equals(lc) || "mini".equals(lc)) ui.layoutCheck = lc;
         // Test launches only (set by the smoke, never by a normal launch): the home is shown with no section, the stalled state.
         ui.homeStallTest = "stall".equals(a.getIntent() == null ? null : a.getIntent().getStringExtra("melodix_test_home"));
-        a.getWindow().getDecorView().post(new Runnable() { @Override public void run() { ui.build(); ui.tick(); } });
+        ui.watchLifecycle();
+        a.getWindow().getDecorView().post(new Runnable() { @Override public void run() { ui.build(); ui.tickRun.run(); } });
         ui.interceptBack();
         // The native layer replaces SpotiDuck's top button from the first frame (it flashed before the first tick).
         final View bs = a.findViewById(a.getResources().getIdentifier("btnSettings", "id", a.getPackageName()));
@@ -572,11 +578,68 @@ public final class MelodixNativeUi {
         } catch (Exception e) { return null; }
     }
 
+    // ---------------------------------------------------------------- stability: contained errors, background, memory
+    /** At most one toast per 60 s for contained internal errors. */
+    static boolean toastDue(long last, long now) { return last == 0 || now - last >= 60000; }
+    /** Delay before the next state read: 1 s in front; stopped (background, screen off) 3 s while playing or a sleep timer runs, else 10 s. */
+    static long tickDelay(boolean stopped, boolean playing, boolean sleepActive) { return !stopped ? 1000 : (playing || sleepActive) ? 3000 : 10000; }
+    /** Bytes of the picture cache to keep for a ComponentCallbacks2 trim level (UI hidden 20, moderate 5, low 10, critical 15, background 40+). */
+    static int trimTarget(int level, int max) {
+        if (level >= 40 || (level >= 15 && level < 20)) return 0;
+        if (level >= 10 && level < 15) return max / 4;
+        if (level >= 5 && level < 10) return max / 2;
+        if (level == 20) return max / 2;
+        return max;
+    }
+    private long lastErrToast;
+    private int internalErrors;
+    /** Records a contained error (class and message only): log, Diagnostic "Interne" (copyable), at most one toast a minute. Never silent. */
+    private void internalError(String where, Throwable t) {
+        try {
+            if (t instanceof ThreadDeath) throw (ThreadDeath) t;
+            if (t instanceof OutOfMemoryError) { images.evictAll(); detailCache.clear(); lastHomeRaw = null; } // real relief before going on
+            String msg = t.getClass().getSimpleName() + (t.getMessage() == null ? "" : ": " + t.getMessage());
+            if (msg.length() > 200) msg = msg.substring(0, 200);
+            android.util.Log.e("MelodixNativeUi", "contained error in " + where + ": " + msg);
+            internalErrors++;
+            diag("Interne", "erreur", internalErrors, where, msg, "", "");
+            long now = android.os.SystemClock.uptimeMillis();
+            if (toastDue(lastErrToast, now)) { lastErrToast = now; android.widget.Toast.makeText(activity, "Erreur interne enregistrée (Paramètres > Diagnostic)", android.widget.Toast.LENGTH_SHORT).show(); }
+        } catch (ThreadDeath td) { throw td; } catch (Throwable ignored) { /* the recorder itself must not crash the app */ }
+    }
+
+    private boolean stopped; // activity not started: background or screen off
+    private android.app.Application.ActivityLifecycleCallbacks lifeCb;
+    private android.content.ComponentCallbacks2 memCb;
+    private void watchLifecycle() {
+        lifeCb = new android.app.Application.ActivityLifecycleCallbacks() {
+            @Override public void onActivityStarted(Activity a) { if (a == activity && stopped) { stopped = false; main.removeCallbacks(tickRun); main.post(tickRun); } } // an immediate state read on return
+            @Override public void onActivityStopped(Activity a) { if (a == activity) stopped = true; }
+            @Override public void onActivityCreated(Activity a, android.os.Bundle b) { }
+            @Override public void onActivityResumed(Activity a) { }
+            @Override public void onActivityPaused(Activity a) { }
+            @Override public void onActivitySaveInstanceState(Activity a, android.os.Bundle b) { }
+            @Override public void onActivityDestroyed(Activity a) { }
+        };
+        memCb = new android.content.ComponentCallbacks2() {
+            @Override public void onTrimMemory(int level) {
+                images.trimToSize(trimTarget(level, 24 * 1024 * 1024));
+                if (level >= 15) { detailCache.clear(); lastHomeRaw = null; }
+            }
+            @Override public void onLowMemory() { images.evictAll(); detailCache.clear(); lastHomeRaw = null; }
+            @Override public void onConfigurationChanged(android.content.res.Configuration c) { }
+        };
+        try { activity.getApplication().registerActivityLifecycleCallbacks(lifeCb); activity.registerComponentCallbacks(memCb); }
+        catch (Exception e) { android.util.Log.w("MelodixNativeUi", "lifecycle watch: " + e); }
+    }
+
     private boolean dead() { return activity.isFinishing() || activity.isDestroyed(); }
 
     private void js(String code, final ValueCallback<String> cb) {
         WebView w = dead() ? null : web(); // a destroyed activity's WebView is never touched
-        if (w != null) w.evaluateJavascript(code, cb);
+        if (w != null) w.evaluateJavascript(code, cb == null ? null : new ValueCallback<String>() {
+            @Override public void onReceiveValue(String v) { try { cb.onReceiveValue(v); } catch (Throwable t) { internalError("js", t); } }
+        });
         else if (cb != null) main.post(new Runnable() { @Override public void run() { cb.onReceiveValue(null); } }); // no page now: the caller still gets its answer (null)
     }
 
@@ -3407,7 +3470,7 @@ public final class MelodixNativeUi {
     /** numbered: the tracks of an album or playlist; a track without a cover shows its number, as in Spotify's album pages. */
     private static final int ROWS_FIRST = 80, ROWS_CHUNK = 120; // 2000 rows built in one frame (~16000 views) froze the UI: the rest is added in later messages
     private boolean noChunk;
-    private final java.util.IdentityHashMap<View, Integer> rowsGen = new java.util.IdentityHashMap<View, Integer>();
+    private final java.util.WeakHashMap<View, Integer> rowsGen = new java.util.WeakHashMap<View, Integer>(); // removed boxes do not stay referenced
 
     private void renderRows(final LinearLayout box, final JSONArray a, final boolean showKind, final boolean numbered) {
         clearBox(box);
@@ -4404,7 +4467,14 @@ public final class MelodixNativeUi {
         } catch (Exception e) { android.util.Log.w("MelodixNativeUi", "cache unreadable, ignored", e); }
     }
 
+    private boolean saveDetailsQueued;
+    /** Coalesced: several page reads within 2 s serialise the cache once (it is up to 30 pages of JSON). */
     private void saveDetails() {
+        if (saveDetailsQueued) return;
+        saveDetailsQueued = true;
+        main.postDelayed(new Runnable() { @Override public void run() { saveDetailsQueued = false; saveDetailsNow(); } }, 2000);
+    }
+    private void saveDetailsNow() {
         // The cache is in access order: the last entries are the most recent pages. Keep those 30 (a copy of the entries, so reading
         // them does not change the order).
         java.util.List<java.util.Map.Entry<String, JSONObject>> entries = new java.util.ArrayList<java.util.Map.Entry<String, JSONObject>>(detailCache.entrySet());
@@ -5363,7 +5433,7 @@ public final class MelodixNativeUi {
         });
     }
     // ---------------------------------------------------------------- Diagnostic (temporary, read-only): what each screen really received, from where, how long, and why it may be empty.
-    static final String[] DIAG_SCREENS = { "Accueil", "Recherche", "Bibliothèque", "Titres likés", "Playlist", "Album", "Artiste", "File d’attente", "Transitions" };
+    static final String[] DIAG_SCREENS = { "Accueil", "Recherche", "Bibliothèque", "Titres likés", "Playlist", "Album", "Artiste", "File d’attente", "Transitions", "Interne" };
     private final java.util.HashMap<String, JSONObject> diagRecords = new java.util.HashMap<String, JSONObject>();
     private final java.util.HashMap<String, Long> diagStarts = new java.util.HashMap<String, Long>();
     private final java.util.HashMap<String, String> diagHrefs = new java.util.HashMap<String, String>();
@@ -5399,9 +5469,9 @@ public final class MelodixNativeUi {
         try { hints.put(href, new JSONObject().put("name", title).put("sub", sub == null ? "" : sub).put("image", cover == null ? "" : cover).put("provisional", true)); } catch (Exception ignored) { }
     }
 
-    /** Pages read so far, newest used last; at most 40 are kept (memory and the saved copy stay bounded). */
+    /** Pages read so far, newest used last; at most 30 are kept (memory and the saved copy stay bounded). */
     private final java.util.LinkedHashMap<String, JSONObject> detailCache = new java.util.LinkedHashMap<String, JSONObject>(16, 0.75f, true) {
-        @Override protected boolean removeEldestEntry(java.util.Map.Entry<String, JSONObject> eldest) { return size() > 40; }
+        @Override protected boolean removeEldestEntry(java.util.Map.Entry<String, JSONObject> eldest) { return size() > 30; }
     };
 
     /** Inner sort of a playlist/album: 0 page order, 1 title A-Z, 2 artist A-Z. Stable (equal keys keep page order); the input is not changed. */
@@ -6030,6 +6100,8 @@ public final class MelodixNativeUi {
         if (cleaned) return; // idempotent: tick() reaches it more than once
         cleaned = true;
         main.removeCallbacksAndMessages(null); sleep.cancel();
+        try { if (lifeCb != null) activity.getApplication().unregisterActivityLifecycleCallbacks(lifeCb); if (memCb != null) activity.unregisterComponentCallbacks(memCb); } catch (Exception e) { /* already gone */ }
+        lifeCb = null; memCb = null;
         try { if (btnGl != null && btnView != null) btnView.getViewTreeObserver().removeOnGlobalLayoutListener(btnGl); } catch (Exception e) { /* observer gone */ }
         try { if (imeGl != null && root != null) root.getViewTreeObserver().removeOnGlobalLayoutListener(imeGl); } catch (Exception e) { /* observer gone */ }
         try { if (origWindowCb != null) activity.getWindow().setCallback(origWindowCb); } catch (Exception e) { /* window already gone */ }
@@ -6044,10 +6116,15 @@ public final class MelodixNativeUi {
     /** A read outstanding for less than 5 s blocks the next one; older is presumed lost (page navigated away) and re-asked. */
     static boolean busyFree(long since, long now) { return since == 0 || now - since > 5000; }
     private long stateBusy, homeBusy; // a read still outstanding (slow page): no second one is queued behind it
+    private final Runnable tickRun = new Runnable() { @Override public void run() {
+        try { tick(); } catch (Throwable t) { internalError("tick", t); }
+        if (!cleaned) main.postDelayed(this, tickDelay(stopped, basePlaying, sleep.active()));
+    } };
     private void tick() {
         // The activity is gone (finished or destroyed): the polling loop ends here instead of running on a dead WebView.
         if (activity.isFinishing() || activity.isDestroyed()) { cleanup(); return; }
-        if (libraryPane != null && libraryPane.getVisibility() == View.VISIBLE && TAB_LIBRARY.equals(tab) && !detailOpen && libItems != null
+        final boolean bg = stopped; // background: only the state read stays (playing, sleep timer); no home or library reads
+        if (!bg && libraryPane != null && libraryPane.getVisibility() == View.VISIBLE && TAB_LIBRARY.equals(tab) && !detailOpen && libItems != null
                 && !signedOut() && libReadingTok != libToken && android.os.SystemClock.uptimeMillis() - libFetchedAt > 60000) {
             libFetchedAt = android.os.SystemClock.uptimeMillis();
             pollLibrary(libToken);
@@ -6086,11 +6163,11 @@ public final class MelodixNativeUi {
             }
         }); }
         // SpotiDuck's own top button (the waves logo, btnSettings) sits above the native home: hide it while the native layer shows.
-        if (root != null && root.getVisibility() == View.VISIBLE) {
+        if (!bg && root != null && root.getVisibility() == View.VISIBLE) {
             View bs = activity.findViewById(activity.getResources().getIdentifier("btnSettings", "id", activity.getPackageName()));
             if (bs != null) bs.setVisibility(View.GONE);
         }
-        if (pageArea != null && pageArea.getVisibility() == View.VISIBLE && busyFree(homeBusy, android.os.SystemClock.uptimeMillis())) {
+        if (!bg && pageArea != null && pageArea.getVisibility() == View.VISIBLE && busyFree(homeBusy, android.os.SystemClock.uptimeMillis())) {
             homeBusy = android.os.SystemClock.uptimeMillis();
             js(HOME_JS, new ValueCallback<String>() {
                 @Override public void onReceiveValue(String v) {
@@ -6120,7 +6197,6 @@ public final class MelodixNativeUi {
                 }
             });
         }
-        main.postDelayed(new Runnable() { @Override public void run() { tick(); } }, 1000);
     }
 
     private boolean homeScanStarted;
@@ -6141,7 +6217,7 @@ public final class MelodixNativeUi {
             JSONObject first = it == null ? null : it.optJSONObject(0);
             String key = o.optString("t") + "\n" + (first == null ? "" : first.optString("h"));
             JSONObject kept = homeSeen.get(key);
-            if (kept == null || (it != null && kept.optJSONArray("items") != null && it.length() > kept.optJSONArray("items").length())) homeSeen.put(key, o);
+            if (kept == null || (it != null && kept.optJSONArray("items") != null && it.length() > kept.optJSONArray("items").length())) { homeSeen.put(key, o); if (homeSeen.size() > 120) homeSeen.remove(homeSeen.keySet().iterator().next()); }
         }
         try {
             JSONArray all = new JSONArray();
