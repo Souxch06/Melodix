@@ -286,19 +286,23 @@ public final class FilterTest {
         check(MelodixNativeUi.PlayerMetrics.ROW_DP == 80 && MelodixNativeUi.PlayerMetrics.SKIP_GLYPH_DP == 32, "player: row 80 dp, skip glyph 32 dp");
         check(Math.abs(MelodixNativeUi.PlayerMetrics.SHUFFLE_SCALE * 24 * 2 * MelodixNativeUi.IconGeom.halfW("shuffle") - 24) < 0.01f && Math.abs(MelodixNativeUi.PlayerMetrics.REPEAT_SCALE * 24 * 2 * MelodixNativeUi.IconGeom.halfW("repeat") - 24) < 0.01f, "player: shuffle and repeat both draw 24 dp wide (stroke included)");
         {
-            String[] gkinds = { "shuffle", "repeat", "repeat_one", "heart", "heart_on", "user", "chevron", "close", "open", "play", "link", "share", "grid", "queue", "list", "dots", "back", "history", "refresh", "s_tune", "s_home", "s_library", "s_palette", "s_player", "s_storage", "s_info", "s_pulse" };
-            boolean fits = true;
-            for (String k : gkinds) {
-                float sc = k.equals("shuffle") ? MelodixNativeUi.PlayerMetrics.SHUFFLE_SCALE : k.startsWith("repeat") ? MelodixNativeUi.PlayerMetrics.REPEAT_SCALE : 1f, s = 24f * sc;
-                float hh = Math.max(MelodixNativeUi.IconGeom.halfH(k), (k.equals("shuffle") || k.startsWith("repeat")) ? MelodixNativeUi.IconGeom.dotBottom() : 0f);
-                if (MelodixNativeUi.IconGeom.halfW(k) * s > 22f || hh * s > 22f) { fits = false; System.out.println("FAIL extent " + k); }
+            java.util.List<String> all = new java.util.ArrayList<String>();
+            all.addAll(MelodixNativeUi.IconGeom.SHEET); all.addAll(MelodixNativeUi.IconGeom.SETTINGS); all.addAll(MelodixNativeUi.IconGeom.PLAIN);
+            all.add("shuffle"); all.add("repeat"); all.add("repeat_one");
+            boolean fits = true, sym = true;
+            for (String k : all) {
+                float[] ctx = MelodixNativeUi.IconGeom.context(k), b = MelodixNativeUi.IconGeom.box(k);
+                float s = ctx[0] / 2f * ctx[1], half = ctx[0] / 2f - 2f; // s in dp; the cell keeps >= 2 dp
+                float dot = (k.equals("shuffle") || k.startsWith("repeat")) ? MelodixNativeUi.IconGeom.dotBottom() : 0f; // the selected "on" dot
+                if (-b[0] * s > half + 1e-3f || b[2] * s > half + 1e-3f || -b[1] * s > half + 1e-3f || Math.max(b[3], dot) * s > half + 1e-3f) { fits = false; System.out.println("FAIL extent " + k); }
+                if (Math.abs(b[0] + b[2]) * s > 1f || Math.abs(b[1] + b[3]) * s > 1f) { sym = false; System.out.println("FAIL centre " + k + " " + (b[0] + b[2]) * s + " " + (b[1] + b[3]) * s); }
             }
-            check(fits, "icons: every glyph (selected dot included) stays >= 2 dp inside its 48 dp cell at its scale");
-            float s24 = 12f * MelodixNativeUi.PlayerMetrics.SHUFFLE_SCALE * 2f; // 24 dp cell
-            float left = 12f - MelodixNativeUi.IconGeom.SHUF_A * (1f - MelodixNativeUi.IconGeom.SHUF_SHIFT) * s24 / 2f * 2f / 2f * 0f; // placeholder removed below
-            float sh = 12f * MelodixNativeUi.PlayerMetrics.SHUFFLE_SCALE, ga = MelodixNativeUi.IconGeom.SHUF_A * sh, shift = ga * MelodixNativeUi.IconGeom.SHUF_SHIFT;
-            float l = 12f + shift - ga, r = 12f + shift + ga * MelodixNativeUi.IconGeom.SHUF_RIGHT; // ink from the path, stroke equal on both sides
-            check(Math.abs(l - (24f - r)) <= 1f, "icons: shuffle is horizontally centred at 24 dp (" + l + " / " + (24f - r) + ")");
+            check(fits, "icons: all " + all.size() + " glyph kinds (selected dot included) stay >= 2 dp inside their cell at their scale");
+            check(sym, "icons: every glyph is centred within 1 px in x and y");
+            float[] sb = MelodixNativeUi.IconGeom.box("shuffle");
+            check(Math.abs(sb[0] + sb[2]) * 12f * MelodixNativeUi.PlayerMetrics.SHUFFLE_SCALE * 2f <= 1f, "icons: shuffle is horizontally centred at 24 dp");
+            float wd = 0f; for (String k : new String[] { "g_open", "g_link", "g_share", "g_queue", "g_play" }) wd = Math.max(wd, (MelodixNativeUi.IconGeom.halfW(k) * 2f) * 12f);
+            check(MelodixNativeUi.IconGeom.halfW("g_link") * 24f >= 20f && MelodixNativeUi.IconGeom.halfW("g_share") * 24f <= 24f && wd <= 24f, "icons: sheet glyphs span 20-24 units like each other");
             float aspect = MelodixNativeUi.IconGeom.halfW("repeat") / MelodixNativeUi.IconGeom.halfH("repeat");
             check(aspect > 1.2f && aspect < 1.5f, "icons: repeat aspect is balanced (" + aspect + ")");
         }

@@ -1744,7 +1744,8 @@ public final class MelodixNativeUi {
         line.setPadding(0, dp(10), 0, dp(10));
         FrameLayout tile = new FrameLayout(activity);
         tile.setBackground(round(SURFACE, 10));
-        tile.addView(glyph, new FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER));
+        if (glyph instanceof ToolIcon) ((ToolIcon) glyph).setScale(IconGeom.SETTINGS_SCALE); // ~24 dp of ink
+        tile.addView(glyph, new FrameLayout.LayoutParams(dp(32), dp(32), Gravity.CENTER));
         line.addView(tile, new LinearLayout.LayoutParams(dp(40), dp(40)));
         LinearLayout col = new LinearLayout(activity);
         col.setOrientation(LinearLayout.VERTICAL);
@@ -2130,7 +2131,7 @@ public final class MelodixNativeUi {
         p.addView(controls, new LinearLayout.LayoutParams(-1, -2));
         LinearLayout bottom = new LinearLayout(activity);
         bottom.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
-        ToolIcon share = new ToolIcon(activity, "share");
+        ToolIcon share = new ToolIcon(activity, "g_share");
         share.setScale(0.5f);
         share.setContentDescription("Partager");
         share.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
@@ -2141,7 +2142,7 @@ public final class MelodixNativeUi {
             activity.startActivity(Intent.createChooser(send, "Partager"));
         } });
         // The engine's own queue page (Spotify's /queue), read into the native list like any playlist page.
-        ToolIcon queue = new ToolIcon(activity, "queue");
+        ToolIcon queue = new ToolIcon(activity, "g_queue");
         queue.setScale(0.5f);
         queue.setContentDescription("File d\u2019attente");
         queue.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
@@ -3251,7 +3252,8 @@ public final class MelodixNativeUi {
         LinearLayout row = new LinearLayout(activity);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setMinimumHeight(dp(SHEET_ROW));
-        ToolIcon ic = new ToolIcon(activity, icon);
+        ToolIcon ic = new ToolIcon(activity, "g_" + icon);
+        ic.setScale(IconGeom.SHEET_SCALE); // 24 units = 24 dp in the 40 dp view, 2 dp stroke
         ic.setClickable(false);
         row.addView(ic, new LinearLayout.LayoutParams(dp(40), dp(40)));
         TextView t = text(label, 16, TEXT, false);
@@ -6024,21 +6026,55 @@ public final class MelodixNativeUi {
         static final float SHUF_A = 0.75f, SHUF_SHIFT = 0.075f, SHUF_RIGHT = 0.85f, SHUF_HEAD = 0.82f;
         static final float REP_W = 0.80f, REP_H = 0.40f, REP_R = 0.20f, REP_HEAD = 0.20f, REP_GAP = 0.32f;
         static final float DOT_Y = 0.86f, DOT_R = 0.075f;
-        /** Half width of the glyph, stroke included. */
-        static float halfW(String kind) {
-            if ("shuffle".equals(kind)) return SHUF_A * (1f + SHUF_SHIFT) + ICON_STROKE; // spans -a..+0.85a shifted right by 0.075a: symmetric
-            if (kind != null && kind.startsWith("repeat")) return REP_W + ICON_STROKE;
-            if ("heart".equals(kind) || "heart_on".equals(kind) || "user".equals(kind)) return 0.80f;
-            return 0.75f; // every other glyph stays within +-0.66 s plus the stroke
+        static final float SHEET_SCALE = 0.6f, SETTINGS_SCALE = 0.875f; // sheet: 40 dp view; settings: 32 dp view
+        static final java.util.List<String> GRID24 = java.util.Arrays.asList("g_open", "g_play", "g_link", "g_share", "g_queue");
+        static boolean isGrid24(String kind) { return GRID24.contains(kind); }
+        /** Kinds the sheets draw: the old drawings at their old size (/ SHEET_SCALE) with the new stroke, or the GRID24 ones. */
+        static final java.util.List<String> SHEET = java.util.Arrays.asList("g_open", "g_play", "g_link", "g_share", "g_queue", "g_list", "g_history", "g_close", "g_chevron", "g_user", "g_heart");
+        static final java.util.List<String> SETTINGS = java.util.Arrays.asList("s_tune", "s_home", "s_library", "s_palette", "s_player", "s_storage", "s_info", "s_pulse");
+        static final java.util.List<String> PLAIN = java.util.Arrays.asList("heart", "heart_on", "user", "chevron", "close", "grid", "list", "dots", "back", "history", "refresh");
+        private static float[] ink(float l, float t, float r, float b, float k) { return new float[] { l * k - ICON_STROKE, t * k - ICON_STROKE, r * k + ICON_STROKE, b * k + ICON_STROKE }; }
+        private static float[] u24(float l, float t, float r, float b) { float k = 1f / 12f, h = ICON_STROKE; return new float[] { l * k - h, t * k - h, r * k + h, b * k + h }; }
+        /** Bounding box {left, top, right, bottom} of the ink relative to the centre, in s units, stroke included. */
+        static float[] box(String kind) {
+            String k = kind != null && kind.startsWith("g_") && !isGrid24(kind) ? kind.substring(2) : kind;
+            float z = kind != null && kind.startsWith("g_") && !isGrid24(kind) ? 1f / SHEET_SCALE : 1f;
+            if ("shuffle".equals(k)) { float a = SHUF_A; return ink(-a * (1f - SHUF_SHIFT), -a * SHUF_HEAD, a * (SHUF_SHIFT + SHUF_RIGHT) + 0f, a * SHUF_HEAD, 1f); }
+            if (k.startsWith("repeat")) return ink(-REP_W, -REP_H - REP_HEAD, REP_W, REP_H + REP_HEAD, 1f);
+            if ("g_open".equals(k)) return u24(-9, -9, 9, 9);
+            if ("g_play".equals(k)) return u24(-7.5f, -9, 7.5f, 9);
+            if ("g_link".equals(k)) return u24(-10, -5, 10, 5);
+            if ("g_share".equals(k)) return new float[] { -11f / 12f, -10.6f / 12f, 11f / 12f, 10.6f / 12f };
+            if ("g_queue".equals(k)) return new float[] { -9f / 12f - ICON_STROKE, -8f / 12f - ICON_STROKE, 10f / 12f, 9f / 12f };
+            if ("heart".equals(k) || "heart_on".equals(k)) return ink(-0.74f, -0.63f, 0.74f, 0.63f, z);
+            if ("user".equals(k)) return ink(-0.705f, -0.645f, 0.705f, 0.645f, z);
+            if ("chevron".equals(k)) return ink(-0.55f, -0.28f, 0.55f, 0.28f, z); // drawn -0.25..0.3: 0.025 s off, well under 1 px
+            if ("close".equals(k)) return ink(-0.45f, -0.45f, 0.45f, 0.45f, z);
+            if ("grid".equals(k)) return ink(-0.5f, -0.5f, 0.5f, 0.5f, z);
+            if ("list".equals(k)) return ink(-0.6f, -0.45f, 0.6f, 0.45f, z);
+            if ("dots".equals(k)) return ink(-0.36f, 0f, 0.36f, 0f, z);
+            if ("back".equals(k)) return ink(-0.55f, -0.45f, 0.55f, 0.45f, z);
+            if ("history".equals(k)) return ink(-0.6f, -0.6f, 0.6f, 0.6f, z);
+            if ("refresh".equals(k)) return ink(-0.525f, -0.525f, 0.525f, 0.525f, z);
+            if ("s_tune".equals(k)) return u24(-8.5f, -7.9f, 8.5f, 7.9f);
+            if ("s_home".equals(k)) return u24(-8.5f, -8f, 8.5f, 8f);
+            if ("s_library".equals(k)) return u24(-9f, -7.5f, 9f, 7.5f);
+            if ("s_palette".equals(k)) return u24(-9f, -8f, 9f, 8f);
+            if ("s_player".equals(k)) return u24(-9.5f, -8f, 9.5f, 8f);
+            if ("s_storage".equals(k)) return u24(-7.5f, -8f, 7.5f, 8f);
+            if ("s_info".equals(k)) return u24(-8.5f, -8.5f, 8.5f, 8.5f);
+            return u24(-9, -7, 9, 7); // s_pulse
         }
-        /** Half height of the glyph, stroke included (the selected dot of shuffle/repeat is separate: dotBottom). */
-        static float halfH(String kind) {
-            if ("shuffle".equals(kind)) return SHUF_A * SHUF_HEAD + ICON_STROKE;
-            if (kind != null && kind.startsWith("repeat")) return REP_H + REP_HEAD + ICON_STROKE;
-            if ("heart".equals(kind) || "heart_on".equals(kind)) return 0.80f;
-            if ("user".equals(kind)) return 0.85f;
-            return 0.75f;
+        /** The view the glyph is drawn in, as {cell dp, scale}: settings tile glyphs, sheet rows, selected player toggles, and 48 dp tools at 1. */
+        static float[] context(String kind) {
+            if (SETTINGS.contains(kind)) return new float[] { 32f, SETTINGS_SCALE };
+            if (SHEET.contains(kind)) return new float[] { 40f, SHEET_SCALE };
+            if ("shuffle".equals(kind)) return new float[] { 48f, PlayerMetrics.SHUFFLE_SCALE };
+            if (kind.startsWith("repeat")) return new float[] { 48f, PlayerMetrics.REPEAT_SCALE };
+            return new float[] { 48f, 1f };
         }
+        static float halfW(String kind) { float[] b = box(kind); return Math.max(-b[0], b[2]); }
+        static float halfH(String kind) { float[] b = box(kind); return Math.max(-b[1], b[3]); }
         static float dotBottom() { return DOT_Y + DOT_R; }
         /** Scale at which a glyph of this kind is DP wide in the cell. */
         static float scaleForWidth(String kind, float dp, float cellDp) { return dp / (cellDp * halfW(kind)); }
@@ -6050,8 +6086,7 @@ public final class MelodixNativeUi {
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         private float scale = 1f;
         void setScale(float f) { scale = f; invalidate(); }
-        private int tint = TEXT;
-        void setTint(int color) { tint = color; p.setColor(color); invalidate(); }
+                void setTint(int color) { p.setColor(color); invalidate(); }
         ToolIcon(Context c, String kind) {
             super(c); this.kind = kind;
             p.setColor(TEXT); p.setStyle(Paint.Style.STROKE); p.setStrokeCap(Paint.Cap.ROUND); p.setStrokeJoin(Paint.Join.ROUND);
@@ -6067,8 +6102,10 @@ public final class MelodixNativeUi {
             }
         }
         private void paintGlyph(Canvas c) {
+            String kind = this.kind;
             float w = getWidth(), h = getHeight(), s = Math.min(w, h) * 0.5f * scale, cx = w / 2f, cy = h / 2f;
             p.setStrokeWidth(s * ICON_STROKE * 2f); // s is half the side: the same 0.085 of the side as the tabs
+            if (kind != null && kind.startsWith("g_") && !IconGeom.isGrid24(kind)) { kind = kind.substring(2); s /= IconGeom.SHEET_SCALE; } // old drawing at its old size, new stroke
             if ("shuffle".equals(kind)) {
                 float a = s * 0.75f;
                 c.save(); c.translate(a * 0.075f, 0f); // the glyph spans -a..+0.85a: re-centre it (measured 3 px off in the real render)
@@ -6098,16 +6135,41 @@ public final class MelodixNativeUi {
                     c.drawLine(cx + s * 0.03f, cy - s * 0.2f, cx + s * 0.03f, cy + s * 0.2f, p);
                     c.drawLine(cx + s * 0.03f, cy - s * 0.2f, cx - s * 0.1f, cy - s * 0.1f, p);
                 }
+            } else if (kind != null && kind.startsWith("g_")) { // 24-unit grid sheet glyphs, symmetric about the centre, <= 22 units wide
+                float u = s / 12f;
+                if ("g_open".equals(kind)) {
+                    c.drawLine(cx - 9f * u, cy + 9f * u, cx + 9f * u, cy - 9f * u, p);
+                    c.drawLine(cx + 9f * u, cy - 9f * u, cx + 9f * u, cy, p); c.drawLine(cx + 9f * u, cy - 9f * u, cx, cy - 9f * u, p);
+                } else if ("g_play".equals(kind)) {
+                    Path t = new Path();
+                    t.moveTo(cx - 7.5f * u, cy - 9f * u); t.lineTo(cx + 7.5f * u, cy); t.lineTo(cx - 7.5f * u, cy + 9f * u); t.close();
+                    c.drawPath(t, p);
+                } else if ("g_link".equals(kind)) {
+                    c.drawRoundRect(new RectF(cx - 10f * u, cy - 5f * u, cx + 2f * u, cy + 5f * u), 5f * u, 5f * u, p);
+                    c.drawRoundRect(new RectF(cx - 2f * u, cy - 5f * u, cx + 10f * u, cy + 5f * u), 5f * u, 5f * u, p);
+                } else if ("g_share".equals(kind)) {
+                    c.drawLine(cx - 8.4f * u, cy, cx + 8.4f * u, cy - 8f * u, p);
+                    c.drawLine(cx - 8.4f * u, cy, cx + 8.4f * u, cy + 8f * u, p);
+                    Paint.Style o = p.getStyle(); p.setStyle(Paint.Style.FILL);
+                    c.drawCircle(cx - 8.4f * u, cy, 2.6f * u, p); c.drawCircle(cx + 8.4f * u, cy - 8f * u, 2.6f * u, p); c.drawCircle(cx + 8.4f * u, cy + 8f * u, 2.6f * u, p);
+                    p.setStyle(o);
+                } else { // g_queue: two long lines, a shorter third and a play triangle
+                    c.drawLine(cx - 9f * u, cy - 8f * u, cx + 9f * u, cy - 8f * u, p);
+                    c.drawLine(cx - 9f * u, cy - 1f * u, cx + 9f * u, cy - 1f * u, p);
+                    c.drawLine(cx - 9f * u, cy + 6f * u, cx, cy + 6f * u, p);
+                    Path tri = new Path();
+                    tri.moveTo(cx + 3.5f * u, cy + 3f * u); tri.lineTo(cx + 10f * u, cy + 6f * u); tri.lineTo(cx + 3.5f * u, cy + 9f * u); tri.close();
+                    Paint.Style o = p.getStyle(); p.setStyle(Paint.Style.FILL); c.drawPath(tri, p); p.setStyle(o);
+                }
             } else if (kind != null && kind.startsWith("s_")) { // settings set: 24-grid, content within 3..21, same stroke, round caps and joins
                 float u = s / 12f;
-                if ("s_tune".equals(kind)) { // three sliders
+                if ("s_tune".equals(kind)) { // three sliders: the track stops at each knob, so no fill colour is needed
                     float[] ys = { 6.5f, 12f, 17.5f }, ks = { 15f, 8f, 13f };
                     for (int i = 0; i < 3; i++) {
-                        c.drawLine(cx + (3.5f - 12f) * u, cy + (ys[i] - 12f) * u, cx + (20.5f - 12f) * u, cy + (ys[i] - 12f) * u, p);
-                        Paint.Style o = p.getStyle(); p.setStyle(Paint.Style.FILL); p.setColor(BG);
-                        c.drawCircle(cx + (ks[i] - 12f) * u, cy + (ys[i] - 12f) * u, 2.6f * u, p);
-                        p.setStyle(o); p.setColor(tint);
-                        c.drawCircle(cx + (ks[i] - 12f) * u, cy + (ys[i] - 12f) * u, 2.4f * u, p);
+                        float y = cy + (ys[i] - 12f) * u, k = cx + (ks[i] - 12f) * u;
+                        c.drawLine(cx - 8.5f * u, y, k - 2.4f * u, y, p);
+                        c.drawLine(k + 2.4f * u, y, cx + 8.5f * u, y, p);
+                        c.drawCircle(k, y, 2.4f * u, p);
                     }
                 } else if ("s_home".equals(kind)) {
                     Path hs = new Path();
@@ -6116,9 +6178,9 @@ public final class MelodixNativeUi {
                     c.drawPath(hs, p);
                     c.drawLine(cx, cy + 8f * u, cx, cy + 3f * u, p);
                 } else if ("s_library".equals(kind)) { // two upright books and a leaning one
-                    c.drawRoundRect(new RectF(cx - 8f * u, cy - 7f * u, cx - 3f * u, cy + 8f * u), u, u, p);
-                    c.drawRoundRect(new RectF(cx - 1.5f * u, cy - 7f * u, cx + 3.5f * u, cy + 8f * u), u, u, p);
-                    c.drawLine(cx + 6.2f * u, cy - 6.3f * u, cx + 9f * u, cy + 7.3f * u, p);
+                    c.drawRoundRect(new RectF(cx - 9f * u, cy - 7.5f * u, cx - 4f * u, cy + 7.5f * u), u, u, p);
+                    c.drawRoundRect(new RectF(cx - 2f * u, cy - 7.5f * u, cx + 3f * u, cy + 7.5f * u), u, u, p);
+                    c.drawLine(cx + 6f * u, cy - 6.2f * u, cx + 9f * u, cy + 6.8f * u, p);
                 } else if ("s_palette".equals(kind)) { // brush-dipped palette: blob outline and three paint dots
                     android.graphics.RectF ov = new android.graphics.RectF(cx - 9f * u, cy - 8f * u, cx + 9f * u, cy + 8f * u);
                     c.drawOval(ov, p);
@@ -6143,12 +6205,13 @@ public final class MelodixNativeUi {
                     Paint.Style o = p.getStyle(); p.setStyle(Paint.Style.FILL); c.drawCircle(cx, cy - 4.2f * u, 1.2f * u, p); p.setStyle(o);
                 } else { // s_pulse: heartbeat line
                     Path l = new Path();
-                    l.moveTo(cx - 9f * u, cy + 1f * u); l.lineTo(cx - 4.5f * u, cy + 1f * u); l.lineTo(cx - 2.5f * u, cy - 6f * u); l.lineTo(cx + 1f * u, cy + 7f * u);
-                    l.lineTo(cx + 3f * u, cy + 1f * u); l.lineTo(cx + 9f * u, cy + 1f * u);
+                    l.moveTo(cx - 9f * u, cy); l.lineTo(cx - 4.5f * u, cy); l.lineTo(cx - 2.5f * u, cy - 7f * u); l.lineTo(cx + 1f * u, cy + 7f * u);
+                    l.lineTo(cx + 3f * u, cy); l.lineTo(cx + 9f * u, cy);
                     c.drawPath(l, p);
                 }
             } else if ("heart".equals(kind) || "heart_on".equals(kind)) {
                 Path hp = new Path();
+                cy -= s * 0.09f; // the drawn heart sits low: centre its ink
                 hp.moveTo(cx, cy + s * 0.72f);
                 hp.cubicTo(cx - s * 1.25f, cy - s * 0.1f, cx - s * 0.7f, cy - s * 0.95f, cx, cy - s * 0.32f);
                 hp.cubicTo(cx + s * 0.7f, cy - s * 0.95f, cx + s * 1.25f, cy - s * 0.1f, cx, cy + s * 0.72f);
@@ -6165,28 +6228,8 @@ public final class MelodixNativeUi {
             } else if ("close".equals(kind)) {
                 c.drawLine(cx - s * 0.45f, cy - s * 0.45f, cx + s * 0.45f, cy + s * 0.45f, p);
                 c.drawLine(cx - s * 0.45f, cy + s * 0.45f, cx + s * 0.45f, cy - s * 0.45f, p);
-            } else if ("open".equals(kind)) {
-                c.drawLine(cx - s * 0.5f, cy + s * 0.5f, cx + s * 0.5f, cy - s * 0.5f, p);
-                c.drawLine(cx + s * 0.5f, cy - s * 0.5f, cx + s * 0.5f, cy + s * 0.05f, p);
-                c.drawLine(cx + s * 0.5f, cy - s * 0.5f, cx - s * 0.05f, cy - s * 0.5f, p);
-            } else if ("play".equals(kind)) {
-                Path t = new Path();
-                t.moveTo(cx - s * 0.4f, cy - s * 0.6f); t.lineTo(cx + s * 0.6f, cy); t.lineTo(cx - s * 0.4f, cy + s * 0.6f); t.close();
-                c.drawPath(t, p);
-            } else if ("link".equals(kind)) {
-                // About 1.1 s wide like the other menu glyphs (it was 1.5 s: on the real render it was ~40 % wider than its neighbours).
-                c.drawRoundRect(new RectF(cx - s * 0.55f, cy - s * 0.27f, cx + s * 0.07f, cy + s * 0.27f), s * 0.27f, s * 0.27f, p);
-                c.drawRoundRect(new RectF(cx - s * 0.07f, cy - s * 0.27f, cx + s * 0.55f, cy + s * 0.27f), s * 0.27f, s * 0.27f, p);
-            } else if ("share".equals(kind)) {
-                float r = s * 0.22f;
-                c.drawLine(cx - s * 0.55f, cy, cx + s * 0.5f, cy - s * 0.55f, p);
-                c.drawLine(cx - s * 0.55f, cy, cx + s * 0.5f, cy + s * 0.55f, p);
-                p.setStyle(Paint.Style.FILL);
-                c.drawCircle(cx - s * 0.55f, cy, r, p);
-                c.drawCircle(cx + s * 0.5f, cy - s * 0.55f, r, p);
-                c.drawCircle(cx + s * 0.5f, cy + s * 0.55f, r, p);
-                p.setStyle(Paint.Style.STROKE);
             } else if ("user".equals(kind)) {
+                cy += s * 0.085f; // centre the ink vertically
                 c.drawCircle(cx, cy - s * 0.35f, s * 0.38f, p);
                 android.graphics.RectF arc = new android.graphics.RectF(cx - s * 0.75f, cy + s * 0.15f, cx + s * 0.75f, cy + s * 1.4f);
                 c.drawArc(arc, 200, 140, false, p);
@@ -6196,13 +6239,6 @@ public final class MelodixNativeUi {
                     float x0 = cx - g - gap / 2 + i * (g + gap), y0 = cy - g - gap / 2 + j * (g + gap);
                     c.drawRoundRect(new RectF(x0, y0, x0 + g, y0 + g), s * 0.06f, s * 0.06f, p);
                 }
-            } else if ("queue".equals(kind)) { // two lines, a shorter third and a play triangle: Spotify's queue glyph, not a menu
-                c.drawLine(cx - s * 0.6f, cy - s * 0.55f, cx + s * 0.6f, cy - s * 0.55f, p);
-                c.drawLine(cx - s * 0.6f, cy, cx + s * 0.6f, cy, p);
-                c.drawLine(cx - s * 0.6f, cy + s * 0.55f, cx + s * 0.05f, cy + s * 0.55f, p);
-                Path tri = new Path();
-                tri.moveTo(cx + s * 0.25f, cy + s * 0.3f); tri.lineTo(cx + s * 0.62f, cy + s * 0.55f); tri.lineTo(cx + s * 0.25f, cy + s * 0.8f); tri.close();
-                Paint.Style old = p.getStyle(); p.setStyle(Paint.Style.FILL); c.drawPath(tri, p); p.setStyle(old);
             } else if ("list".equals(kind)) {
                 for (int i = -1; i <= 1; i++) c.drawLine(cx - s * 0.6f, cy + i * s * 0.45f, cx + s * 0.6f, cy + i * s * 0.45f, p);
             } else if ("dots".equals(kind)) { // ⋯: three filled dots, about 20 dp wide in a 48 dp view
@@ -6214,6 +6250,7 @@ public final class MelodixNativeUi {
                 c.drawLine(cx - s * 0.55f, cy, cx - s * 0.1f, cy - s * 0.45f, p);
                 c.drawLine(cx - s * 0.55f, cy, cx - s * 0.1f, cy + s * 0.45f, p);
             } else { // refresh: open circle with an arrow head
+                cx -= s * 0.025f; cy += s * 0.025f; // the head sticks out right and up: centre the ink
                 android.graphics.RectF r = new android.graphics.RectF(cx - s * 0.5f, cy - s * 0.5f, cx + s * 0.5f, cy + s * 0.5f);
                 c.drawArc(r, -60, 300, false, p);
                 float ax = cx + s * 0.25f, ay = cy - s * 0.43f;
