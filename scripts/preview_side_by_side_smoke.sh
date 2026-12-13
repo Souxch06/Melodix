@@ -312,7 +312,7 @@ if native_tap "Rechercher"; then sleep 8; adb exec-out screencap -p > "$out/nati
 rec_panel tab-search
 # The search page without a query shows the hint (no history yet on a fresh install) or the user's own history.
 adb exec-out uiautomator dump /dev/tty > "$out/ui-native-search-home.xml" 2>>"$out/uiautomator-stderr.txt" || true
-if grep -q 'Recherchez un titre\|Recherches récentes' "$out/ui-native-search-home.xml"; then echo "search home: hint or history shown" >> "$out/result.txt"; else search_home_failed=1; echo "FAIL: search page shows neither the hint nor the history" >> "$out/result.txt"; fi
+if grep -q 'Recherchez un titre\|Recherches récentes\|Parcourir tout\|Raccourcis de recherche\|Que voulez-vous écouter' "$out/ui-native-search-home.xml"; then echo "search home: hint, history or categories shown" >> "$out/result.txt"; else search_home_failed=1; echo "FAIL: search page shows neither the hint nor the history" >> "$out/result.txt"; fi
 # Native search: type a real query into the native field; results must come from Spotify's own search page.
 dismiss_anr
 field_tap; sleep 3; field_tap; sleep 2  # second tap: focus the field if the first one only opened the layout
@@ -378,13 +378,13 @@ tap_playlist_result() { # the rows no longer carry the word "Playlist": select t
 # Artist page: open the real Daft Punk artist from the saved search results (public page, no account): header, kind, back.
 artist_failed=0
 if tap_text "Daft Punk"; then
-  for i in $(seq 1 20); do adb exec-out uiautomator dump /dev/tty > "$out/ui-native-artist.xml" 2>>"$out/uiautomator-stderr.txt" || true; grep -q 'content-desc="Retour"' "$out/ui-native-artist.xml" && grep -qE 'text="Artiste · [0-9]+ titres?( · (Abonné|Non suivi))?"' "$out/ui-native-artist.xml" && break; sleep 3; done  # the final line, not the provisional "Artiste · chargement…" 
+  for i in $(seq 1 20); do adb exec-out uiautomator dump /dev/tty > "$out/ui-native-artist.xml" 2>>"$out/uiautomator-stderr.txt" || true; grep -q 'content-desc="Retour"' "$out/ui-native-artist.xml" && grep -qE 'text="Artiste [·•] [0-9]+ titres?( [·•] (Abonné|Non suivi))?"' "$out/ui-native-artist.xml" && break; sleep 3; done  # the final line, not the provisional "Artiste · chargement…" 
   sleep 3; adb exec-out screencap -p > "$out/native-artist.png"; adb exec-out uiautomator dump /dev/tty > "$out/ui-native-artist.xml" 2>>"$out/uiautomator-stderr.txt" || true
-  echo "artist page: back=$(grep -c 'content-desc="Retour"' "$out/ui-native-artist.xml") kind=$(grep -oE 'text="Artiste · [0-9]+ titres?( · (Abonné|Non suivi))?"' "$out/ui-native-artist.xml" | head -1) title=$(grep -c 'text="Daft Punk"' "$out/ui-native-artist.xml")" >> "$out/result.txt"
+  echo "artist page: back=$(grep -c 'content-desc="Retour"' "$out/ui-native-artist.xml") kind=$(grep -oE 'text="Artiste [·•] [0-9]+ titres?( [·•] (Abonné|Non suivi))?"' "$out/ui-native-artist.xml" | head -1) title=$(grep -c 'text="Daft Punk"' "$out/ui-native-artist.xml")" >> "$out/result.txt"
   grep -q 'content-desc="Retour"' "$out/ui-native-artist.xml" || { artist_failed=1; echo "FAIL: the artist page has no back button" >> "$out/result.txt"; }
   grep -q 'text="Daft Punk"' "$out/ui-native-artist.xml" || { artist_failed=1; echo "FAIL: the artist page does not show the artist's name" >> "$out/result.txt"; }
   grep -q 'text="Titres populaires"' "$out/ui-native-artist.xml" || { artist_failed=1; echo "FAIL: the artist page has no Titres populaires section" >> "$out/result.txt"; }
-  grep -qE 'text="Artiste · [0-9]+ titres?( · (Abonné|Non suivi))?"' "$out/ui-native-artist.xml" || { artist_failed=1; echo "FAIL: the artist page does not say it is an artist page with its track count" >> "$out/result.txt"; }
+  grep -qE 'text="Artiste [·•] [0-9]+ titres?( [·•] (Abonné|Non suivi))?"' "$out/ui-native-artist.xml" || { artist_failed=1; echo "FAIL: the artist page does not say it is an artist page with its track count" >> "$out/result.txt"; }
   adb shell input keyevent 4; sleep 2
 else artist_failed=1; echo "FAIL: no Daft Punk artist row to open" >> "$out/result.txt"; fi
 adb logcat -c

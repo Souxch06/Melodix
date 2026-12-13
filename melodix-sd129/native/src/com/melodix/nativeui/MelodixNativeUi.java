@@ -2910,6 +2910,7 @@ public final class MelodixNativeUi {
         JSONObject f = a.optJSONObject(0), l = a.optJSONObject(n - 1);
         return n + ":" + (f == null ? "" : f.optString("h")) + ":" + (l == null ? "" : l.optString("h")) + ":" + h;
     }
+    private final java.util.Set<String> detailFull = new java.util.HashSet<String>(); // hrefs whose saved copy is a complete scroll read
     private String detailRenderedSig = ""; // listSig of the rows renderDetail last drew
 
     /** The first links of a page, as one string: two reads with the same key are the same page content. */
@@ -4286,6 +4287,9 @@ public final class MelodixNativeUi {
                 main.postDelayed(new Runnable() { @Override public void run() { collectTracks(tok, href, tries + 1, n, 0, 0); } }, 400);
                 return;
             }
+            if ((atEnd || stuck) && items != null && n > 0 && n >= base.optJSONArray("items").length() && gapNote(n, total).isEmpty()) {
+                try { JSONObject full = new JSONObject(base.toString()); full.put("items", items); detailCache.put(href, full); detailFull.add(href); saveDetails(); } catch (Exception ignored) { }
+            } // a complete read is saved whole: the next visit shows every title at once, with no partial-then-full redraw
             if (atEnd || stuck) {
                 String gap = gapNote(n, total);
                 if (!gap.equals(detailGap)) { detailGap = gap; detailGapHref = href; if (items != null && n > 0) renderDetail(base, items); }
@@ -4903,10 +4907,16 @@ public final class MelodixNativeUi {
                 if (a != null && fingerprint(o).equals(detailStaleKey)) a = null; // the URL changed, the content did not yet
                 if (a != null && a.length() > 0) {
                     diag(diagScreenOf(href), "ok", a.length(), "page Spotify " + href.split("\\?")[0] + " (WebView)", "", "", String.valueOf(v));
+                    JSONObject saved = detailCache.get(href);
+                    JSONArray savedItems = saved == null ? null : saved.optJSONArray("items");
+                    if (detailFull.contains(href) && savedItems != null && savedItems.length() > a.length() && libraryRows.getChildCount() > 0) {
+                        // the saved copy is the complete scroll read already on screen: this partial read neither replaces nor redraws it
+                    } else {
                     JSONObject before = detailCache.put(href, o);
                     if (before == null || !before.toString().equals(o.toString())) saveDetails();
                     // Shown from the cache already and unchanged: no second render (no flicker).
                     if (before == null || !before.toString().equals(o.toString()) || libraryRows.getChildCount() == 0) renderDetail(o, a);
+                    }
                     if (fullTrackRead(href, a))
                         main.postDelayed(new Runnable() { @Override public void run() { collectTracks(tok, href, 0, -1, 0, 0); } }, 500);
                     if (href.startsWith("/show/")) { final int got0 = a.length(); final long t0 = android.os.SystemClock.uptimeMillis(); main.postDelayed(new Runnable() { @Override public void run() { collectShow(tok, href, got0, 0, 0, t0); } }, 400); }
