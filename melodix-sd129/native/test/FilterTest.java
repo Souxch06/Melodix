@@ -453,6 +453,18 @@ public final class FilterTest {
         check(fl.size() == 5 && fl.text().startsWith("c2: noop") && fl.text().contains("c6: noop"), "fail log keeps the last 5");
         MelodixNativeUi.SleepTimer sd = new MelodixNativeUi.SleepTimer(); sd.start(1000, 1);
         check(!sd.delayDue(60999) && sd.delayDue(61000) && sd.delayDue(900000), "sleep: due at the first check after the time, however late");
+        MelodixNativeUi.PageLease pl = new MelodixNativeUi.PageLease();
+        check(pl.tryAcquire("home", 1, 0, 6000) && !pl.tryAcquire("x", 0, 10, 100) && pl.tryAcquire("detail", 2, 100, 1000) && !pl.tryAcquire("home", 1, 200, 6000)
+                && pl.owns("detail", 200) && !pl.owns("home", 200), "lease: a user reader takes the page from the home scan, which is then refused");
+        check(pl.tryAcquire("search", 2, 300, 1000) && pl.tryAcquire("home", 1, 5000, 6000) && pl.owner(5100).equals("home"), "lease: equal priority takes over; an expired lease frees the page");
+        pl.release("home");
+        check(pl.owner(5100) == null && pl.tryAcquire("home", 1, 5100, 10), "lease: release frees the page for the background scan");
+        String navEnc = MelodixNativeUi.encodeNav("library", "/playlist/abc", 420, 1000);
+        String[] nd = MelodixNativeUi.decodeNav(navEnc, 2000, 5000);
+        check(nd != null && nd[0].equals("library") && nd[1].equals("/playlist/abc") && nd[2].equals("420"), "nav-state: round trip keeps tab, page and scroll");
+        check(MelodixNativeUi.decodeNav(navEnc, 99999, 5000) == null && MelodixNativeUi.decodeNav("{bad", 2000, 5000) == null && MelodixNativeUi.decodeNav("", 2000, 5000) == null
+                && MelodixNativeUi.decodeNav(MelodixNativeUi.encodeNav("evil", "/a", 0, 1000), 2000, 5000) == null && MelodixNativeUi.decodeNav(navEnc, 500, 5000) == null
+                && MelodixNativeUi.decodeNav(MelodixNativeUi.encodeNav("home", "http://x", 0, 1000), 2000, 5000)[1].isEmpty(), "nav-state: stale, future, damaged, unknown-tab states are refused; a non-path href is dropped");
         System.exit(failures == 0 ? 0 : 1);
     }
 }

@@ -138,6 +138,51 @@ public final class MelodixNativeUi {
     }
 
     /** Back stacks of opened page hrefs, one per tab; the top is the page shown. The tab itself is the root under its stack. */
+    /** Who may drive (navigate / scroll) the ONE hidden WebView page. A reader asks with a priority; an equal or higher one takes over,
+     *  a lower one (the background home scan) is refused while another owner holds it. A lease expires after its ttl, so a reader that died
+     *  never blocks the page. Pure: the clock is passed in. */
+    static final class PageLease {
+        static final int BACKGROUND = 1, USER = 2;
+        private String owner; private int prio; private long until;
+        boolean tryAcquire(String who, int p, long now, long ttl) {
+            if (owner != null && now < until && !owner.equals(who) && p < prio) return false;
+            owner = who; prio = p; until = now + ttl;
+            return true;
+        }
+        boolean owns(String who, long now) { return owner != null && owner.equals(who) && now < until; }
+        void release(String who) { if (owner != null && owner.equals(who)) { owner = null; prio = 0; } }
+        String owner(long now) { return owner != null && now < until ? owner : null; }
+    }
+    private final PageLease lease = new PageLease();
+    private long now() { return android.os.SystemClock.uptimeMillis(); }
+
+    /** The minimum of the navigation that survives a restart: tab, open page, its scroll, and when. null = nothing usable (absent, damaged, older than maxAge). */
+    static String encodeNav(String tab, String href, int scroll, long at) {
+        try { return new JSONObject().put("tab", tab).put("href", href == null ? "" : href).put("y", scroll).put("at", at).toString(); } catch (Exception e) { return ""; }
+    }
+    static String[] decodeNav(String json, long now, long maxAge) {
+        try {
+            if (json == null || json.isEmpty()) return null;
+            JSONObject o = new JSONObject(json);
+            String tab = o.optString("tab");
+            if (!(tab.equals("home") || tab.equals("search") || tab.equals("library"))) return null;
+            long at = o.optLong("at", 0);
+            if (now - at > maxAge || now < at) return null;
+            String href = o.optString("href");
+            if (!href.isEmpty() && !href.startsWith("/")) href = "";
+            return new String[] { tab, href, String.valueOf(o.optInt("y", 0)) };
+        } catch (Exception e) { return null; }
+    }
+    private void saveNav() {
+        try { settingsPrefs().edit().putString("nav_state", encodeNav(tab, detailOpen ? detailHref : "", libScroll == null ? 0 : libScroll.getScrollY(), System.currentTimeMillis())).apply(); } catch (Exception ignored) { }
+    }
+    private void restoreNav() {
+        String[] n = decodeNav(prefStr("nav_state", ""), System.currentTimeMillis(), 6L * 3600 * 1000);
+        if (n == null || (n[0].equals(TAB_HOME) && n[1].isEmpty())) return;
+        selectTab(n[0]);
+        if (!n[1].isEmpty() && backStack.top(n[0]) == null) { openDetail(n[1]); final int y = Integer.parseInt(n[2]); if (y > 0) libScroll.postDelayed(new Runnable() { @Override public void run() { libScroll.scrollTo(0, y); } }, 600); }
+    }
+
     static final class NavStack {
         static final int CAP = 50; // memory sanity only: hours of tapping through pages must not grow a list forever; the oldest goes
         private final java.util.HashMap<String, java.util.ArrayList<String>> stacks = new java.util.HashMap<String, java.util.ArrayList<String>>();
@@ -785,6 +830,7 @@ public final class MelodixNativeUi {
         String home = uiCache().getString("home", null);
         renderHome(home == null ? null : parse(home)); // last home at once; Spotify's live home replaces it on the next tick
         panel(home == null ? "home-skeleton" : "home-cache", attachAt);
+        main.postDelayed(new Runnable() { @Override public void run() { if (!dead()) restoreNav(); } }, 1500); // the tab and page left at the last exit, if recent
         // Diagnostic: real sizes after layout (logged for the CI evidence).
         root.post(new Runnable() { @Override public void run() {
             android.util.Log.i("MelodixNativeUi", "layout root=" + root.getWidth() + "x" + root.getHeight()
@@ -1327,6 +1373,7 @@ public final class MelodixNativeUi {
         tab = t;
         android.util.Log.i("MelodixNativeUi", "selectTab resets detailOpen t=" + t);
         detailOpen = false; // the root is shown first; a tab switched to reopens its own last page below
+        lease.release("detail");
         playAfterRenderHref = null;
         if (retap) backStack.clear(t); // re-tapping the current tab returns to its root, as on Spotify
         paintNav();
@@ -1348,6 +1395,7 @@ public final class MelodixNativeUi {
             tabRestore = true;
             try { openDetail(last); } finally { tabRestore = false; }
         } // switching tabs keeps each tab's stack: the user finds the page they left there
+        saveNav();
         panel("tab-" + t, t0);
     }
 
@@ -3028,6 +3076,7 @@ public final class MelodixNativeUi {
     }
 
     private void runSearch(final String q) {
+        homeScanTok++; lease.tryAcquire("search", PageLease.USER, now(), 60000);
         main.removeCallbacks(typedSearch);
         lastQuery = q;
         diagStart("Recherche");
@@ -4360,6 +4409,7 @@ public final class MelodixNativeUi {
         if (dead()) return; // activity gone: no more work
         if (tries == 0) { detailGap = ""; detailGapHref = href; detailPass = 0; }
         if (tok != libToken || !detailOpen) return;
+        lease.tryAcquire("detail", PageLease.USER, now(), 180000); // still reading: the lease stays
         js(TRACK_SCROLL_JS, new ValueCallback<String>() { @Override public void onReceiveValue(String v) {
             if (tok != libToken || !detailOpen) return;
             JSONObject c = parse(v);
@@ -4706,6 +4756,7 @@ public final class MelodixNativeUi {
     /** force=false: a list read less than 45 s ago is only shown again, no new navigation of Spotify's page. */
     private void loadLibrary(boolean force) {
         android.util.Log.i("MelodixNativeUi", "loadLibrary resets detailOpen");
+        homeScanTok++; lease.tryAcquire("lib", PageLease.USER, now(), 300000);
         detailOpen = false;
         playAfterRenderHref = null; // a pending play does not follow the user to the library
         final int tok = ++libToken;
@@ -4807,6 +4858,7 @@ public final class MelodixNativeUi {
             String prev = backStack.pop(tab);
             if (prev != null) { scrollRestoreKey = prev; openDetail(prev); return true; } // one level up, swapped in place (no fade), from detailCache when read
             detailOpen = false;
+            lease.release("detail");
             playAfterRenderHref = null; // a play asked before the page was read does not follow the user to another screen
             // The root is put back opaque UNDER the page and the page peels away over it: never both semi-transparent at once.
             if (TAB_SEARCH.equals(tab)) { // back to the results the user came from
@@ -4831,6 +4883,7 @@ public final class MelodixNativeUi {
 
     private void openDetail(final String href) {
         if (isDoubleOpen(detailOpen, tabRestore, href, detailHref, android.os.SystemClock.uptimeMillis(), openedAt)) return;
+        homeScanTok++; lease.tryAcquire("detail", PageLease.USER, now(), 180000); // a page read takes the hidden page: the home scan stops
         root.requestFocus(); // the Android back key reaches the native layer only while it holds the focus
         // A search leaves the soft keyboard open: close it, so the first Back goes to the detail instead of the keyboard.
         InputMethodManager imm = (InputMethodManager) activity.getSystemService(Context.INPUT_METHOD_SERVICE);
@@ -4843,6 +4896,7 @@ public final class MelodixNativeUi {
         backStack.open(tab, href, !detailOpen);
         if (!href.equals(playAfterRenderHref)) playAfterRenderHref = null; // another page: a pending play does not follow it
         detailOpen = true;
+        saveNav();
         android.util.Log.i("MelodixNativeUi", "openDetail set true href=" + href);
         detailHref = href;
         String dscreen = diagScreenOf(href);
@@ -6270,6 +6324,8 @@ public final class MelodixNativeUi {
     private void scanHome(final int tok, final int tries, final int still) {
         if (dead()) return; // activity gone: no more work
         if (tok != homeScanTok) return;
+        // The hidden page is shared: the scan scrolls it only while it is on the home and nobody else (a page read, a search, the library) holds it.
+        if (!"/".equals(lastPath) || !lease.tryAcquire("home", PageLease.BACKGROUND, now(), 6000)) { homeScanStarted = false; return; }
         js(HOME_SCROLL_JS, new ValueCallback<String>() { @Override public void onReceiveValue(String v) {
             if (tok != homeScanTok) return;
             final JSONObject c = parse(v);
