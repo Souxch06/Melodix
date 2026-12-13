@@ -445,6 +445,14 @@ public final class FilterTest {
         check(urlsOk && MelodixNativeUi.systemAction("notifications").equals("android.settings.APP_NOTIFICATION_SETTINGS") && MelodixNativeUi.systemAction("applocale").endsWith("APP_LOCALE_SETTINGS")
                 && MelodixNativeUi.systemAction("battery").contains("BATTERY"), "settings: real https Spotify pages and Android settings actions");
         check(MelodixNativeUi.SUB_PAGES.containsAll(MelodixNativeUi.WEB_PAGES) && MelodixNativeUi.SUB_PAGES.contains("radio"), "settings: web pages are sub-pages");
+        check(MelodixNativeUi.tapOk(1000, 900, 150) == false && MelodixNativeUi.tapOk(1000, 850, 150) && MelodixNativeUi.tapOk(5, 0, 150) && MelodixNativeUi.tapOk(10, 900, 150), "tap: within 150 ms ignored, first/later/clock-back taken");
+        check(!MelodixNativeUi.hideDue(5000, 0, 2000) && !MelodixNativeUi.hideDue(5000, 4000, 2000) && MelodixNativeUi.hideDue(6000, 4000, 2000), "empty track: hidden only after the 2 s grace");
+        check(MelodixNativeUi.toastDue(100, 0, 4000) && !MelodixNativeUi.toastDue(3000, 100, 4000) && MelodixNativeUi.toastDue(4100, 100, 4000), "failure toast rate-limited");
+        MelodixNativeUi.FailLog fl = new MelodixNativeUi.FailLog();
+        for (int i = 0; i < 7; i++) fl.add("c" + i, "noop", 0L);
+        check(fl.size() == 5 && fl.text().startsWith("c2: noop") && fl.text().contains("c6: noop"), "fail log keeps the last 5");
+        MelodixNativeUi.SleepTimer sd = new MelodixNativeUi.SleepTimer(); sd.start(1000, 1);
+        check(!sd.delayDue(60999) && sd.delayDue(61000) && sd.delayDue(900000), "sleep: due at the first check after the time, however late");
         System.exit(failures == 0 ? 0 : 1);
     }
 }

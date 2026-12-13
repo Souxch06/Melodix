@@ -318,6 +318,32 @@ public final class MelodixNativeUi {
     static double seekExpected(double target, long seekAt, long now, boolean playing) { return target + (playing ? Math.max(0, now - seekAt) : 0); }
     /** The displayed seek position is kept while the hold lasts and the engine is still reporting somewhere else than expected. */
     static boolean seekHeld(long now, long until, double enginePos, double expected, double tol) { return until != 0 && now < until && Math.abs(enginePos - expected) > tol; }
+    /** A tap is taken when the same command was not taken within gap ms (double taps and key repeats are one). */
+    static boolean tapOk(long now, long last, long gap) { return last == 0 || now - last >= gap || now < last; }
+    /** An empty track is shown as nothing only after it lasted grace ms: a track change or page reload reads empty for a moment. */
+    static boolean hideDue(long now, long emptySince, long grace) { return emptySince != 0 && now - emptySince >= grace; }
+    /** Toasts of failed commands are spaced out; the record below keeps every one. */
+    static boolean toastDue(long now, long last, long gap) { return last == 0 || now - last >= gap || now < last; }
+    /** The last 5 engine command failures, newest last: "name: reason (HH:mm:ss)". */
+    static final class FailLog {
+        private final java.util.ArrayList<String> rows = new java.util.ArrayList<String>();
+        void add(String name, String reason, long wallMs) {
+            rows.add((name.isEmpty() ? "?" : name) + ": " + reason + " (" + new java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.FRANCE).format(new java.util.Date(wallMs)) + ")");
+            while (rows.size() > 5) rows.remove(0);
+        }
+        int size() { return rows.size(); }
+        String text() { StringBuilder b = new StringBuilder(); for (String r : rows) b.append(b.length() > 0 ? "\n" : "").append(r); return b.toString(); }
+    }
+    private final FailLog cmdFails = new FailLog();
+    private long lastFailToast;
+    private final java.util.HashMap<String, Long> lastTap = new java.util.HashMap<String, Long>();
+    /** true when this command may go now (and is then recorded as taken). */
+    private boolean tap(String key) {
+        long now = android.os.SystemClock.uptimeMillis(); Long l = lastTap.get(key);
+        if (!tapOk(now, l == null ? 0 : l, 150)) return false;
+        lastTap.put(key, now); return true;
+    }
+    private long emptySince;
     private double seekTarget; private long seekAt, seekUntil; private String seekTrack = "";
 
     private void paintMini(double pos, double dur) {
@@ -1081,6 +1107,7 @@ public final class MelodixNativeUi {
     /** The engine's actPlayPause takes an explicit target and does nothing when it already matches: a toggle (null) could invert a stale display. */
     static String playCall(boolean play) { return "window.actPlayPause&&window.actPlayPause(" + play + ")"; }
     private void togglePlay(View v) {
+        if (!tap("play")) return; // a double tap is one command: the display and the engine would otherwise run two steps apart
         buzz(v);
         curPlaying = !curPlaying; holdPlay = android.os.SystemClock.uptimeMillis() + 1500;
         android.util.Log.i("MelodixNativeUi", "press play shown=" + curPlaying);
@@ -1091,6 +1118,7 @@ public final class MelodixNativeUi {
         act(playCall(curPlaying)); // explicit target, never a blind toggle
     }
     private void toggleShuffle(View v) {
+        if (!tap("shuffle")) return; // a double tap is one command: the display and the engine would otherwise run two steps apart
         buzz(v);
         curShuffle = !curShuffle; holdShuffle = android.os.SystemClock.uptimeMillis() + 1500;
         android.util.Log.i("MelodixNativeUi", "press shuffle shown=" + curShuffle);
@@ -1098,6 +1126,7 @@ public final class MelodixNativeUi {
         act("window.actShuffle&&window.actShuffle()");
     }
     private void toggleRepeat(View v) {
+        if (!tap("repeat")) return; // a double tap is one command: the display and the engine would otherwise run two steps apart
         buzz(v);
         curRepeat = (curRepeat + 1) % 3; holdRepeat = android.os.SystemClock.uptimeMillis() + 1500; // the engine's own order: off, all, one
         android.util.Log.i("MelodixNativeUi", "press repeat shown=" + curRepeat);
@@ -1105,6 +1134,7 @@ public final class MelodixNativeUi {
         act("window.actRepeat&&window.actRepeat()");
     }
     private void toggleFav(View v) {
+        if (!tap("fav")) return; // a double tap is one command: the display and the engine would otherwise run two steps apart
         buzz(v);
         curFav = !curFav; holdFav = android.os.SystemClock.uptimeMillis() + 1500;
         android.util.Log.i("MelodixNativeUi", "press fav shown=" + curFav);
@@ -1121,7 +1151,11 @@ public final class MelodixNativeUi {
             if ("full".equals(layoutCheck) && fullPane.getVisibility() != View.VISIBLE) showFull(true);
             return;
         }
-        if (title.isEmpty()) { // nothing playing: no mini-player, and no full player showing a track that is gone
+        long nowE = android.os.SystemClock.uptimeMillis();
+        if (!title.isEmpty()) emptySince = 0;
+        else if (emptySince == 0) emptySince = nowE;
+        if (title.isEmpty() && !hideDue(nowE, emptySince, 2000)) return; // a track change or page reload reads empty for a moment: the player stays
+        if (title.isEmpty()) { // nothing playing for 2 s: no mini-player, and no full player showing a track that is gone
             mini.setVisibility(View.GONE);
             if (fullPane.getVisibility() == View.VISIBLE) showFull(false);
             return;
@@ -1133,13 +1167,14 @@ public final class MelodixNativeUi {
         }
         setIfChanged(miniTitle, title);
         setIfChanged(miniArtist, s.optString("artist", ""));
-        if (!title.equals(lastLoggedTrack)) { lastLoggedTrack = title; android.util.Log.i("MelodixNativeUi", "state " + s); refreshQueue(); } // what the engine reported for this track; an open queue is read again
+        if (!title.equals(lastLoggedTrack)) { lastLoggedTrack = title; holdFav = 0; android.util.Log.i("MelodixNativeUi", "state " + s); refreshQueue(); } // what the engine reported for this track; an open queue is read again
         if (s.optBoolean("playing", false)) recordPlayed(title, s.optString("artist", ""), s.optString("cover", ""));
         long now = android.os.SystemClock.uptimeMillis();
         boolean ep = s.optBoolean("playing", false);
         if (holdSettled(now, holdPlay, ep == curPlaying)) { if (holdPlay != 0) settled("play", curPlaying, ep); holdPlay = 0; curPlaying = ep; }
         boolean playing = curPlaying;
         paintPlaying(playing);
+        if (sleep.delayDue(android.os.SystemClock.elapsedRealtime())) sleepRun.run(); // the posted timer can be late in doze: the first state tick after the due time fires it
         if (sleep.active()) {
             if (sleep.endOfTrack() && sleep.trackDue(title, s.optDouble("pos", 0), s.optDouble("dur", 0))) {
                 sleep.cancel();
@@ -2065,6 +2100,7 @@ public final class MelodixNativeUi {
                     + " · création de playlist " + (c.optBoolean("plCreate") ? "disponible" : "indisponible")
                     + " · file d’attente " + (c.optBoolean("queueAdd") ? "disponible" : "indisponible") + ".");
         } });
+        p.addView(note("Commandes refusées par le moteur : " + (cmdFails.size() == 0 ? "aucune" : "\n" + cmdFails.text())));
         p.addView(note("Historique (stockage local) : " + recents.length() + " recherches, " + playedHistory().length() + " écoutes, " + viewedHistory().length() + " pages consultées."));
         // What the hidden SpotiDuck WebView really shows right now (read-only probe): tells a page that never loaded
         // from a page that loaded but yields no sections.
@@ -2122,6 +2158,7 @@ public final class MelodixNativeUi {
                 sb.append("\n");
             }
         }
+        sb.append("Commandes refusées par le moteur (5 dernières) : ").append(cmdFails.size() == 0 ? "aucune" : "\n" + cmdFails.text()).append("\n");
         android.content.ClipboardManager cm = (android.content.ClipboardManager) activity.getSystemService(Context.CLIPBOARD_SERVICE);
         cm.setPrimaryClip(android.content.ClipData.newPlainText("Diagnostic Melodix", sb.toString()));
         toast("Diagnostic copié");
@@ -4246,7 +4283,7 @@ public final class MelodixNativeUi {
         } }));
         if (sleepRowPending) {
             sleepRowPending = false;
-            sheetPanel.addView(sheetRow("history", sleep.active() ? "Minuteur de veille (" + sleep.label(android.os.SystemClock.uptimeMillis()) + ")" : "Minuteur de veille", new Runnable() { @Override public void run() { showSleepSheet(); } }));
+            sheetPanel.addView(sheetRow("history", sleep.active() ? "Minuteur de veille (" + sleep.label(android.os.SystemClock.elapsedRealtime()) + ")" : "Minuteur de veille", new Runnable() { @Override public void run() { showSleepSheet(); } }));
         }
         addManageRows(title, href, kind);
         sheetPanel.animate().cancel();
@@ -6001,6 +6038,7 @@ public final class MelodixNativeUi {
     private void act(final String call) {
         java.util.regex.Matcher m = ACT_NAME.matcher(call);
         final String name = m.find() ? m.group(1) : "";
+        if ((name.equals("actSkipForward") || name.equals("actSkipBack")) && !tap(name)) return;
         String target = ACT_TARGET.get(name);
         String guard = target == null ? "" : "if(!(" + target + "))return \"noop\";";
         js("(function(){if(typeof window." + name + "!==\"function\")return \"missing\";" + guard + call + ";return \"ok\";})()", new ValueCallback<String>() {
@@ -6009,7 +6047,9 @@ public final class MelodixNativeUi {
                 // only the failed command's optimistic display is dropped: another command's pending hold stays
                 if (name.equals("actPlayPause")) holdPlay = 0; else if (name.equals("actAddToFav")) holdFav = 0;
                 else if (name.equals("actShuffle")) holdShuffle = 0; else if (name.equals("actRepeat")) holdRepeat = 0;
-                toast("Commande non exécutée par Spotify" + (name.isEmpty() ? "" : " (" + name + ")"));
+                cmdFails.add(name, String.valueOf(v).replace("\"", ""), System.currentTimeMillis());
+                long tn = android.os.SystemClock.uptimeMillis();
+                if (toastDue(tn, lastFailToast, 4000)) { lastFailToast = tn; toast("Commande non exécutée par Spotify" + (name.isEmpty() ? "" : " (" + name + ")")); }
                 js(STATE_JS, new ValueCallback<String>() { @Override public void onReceiveValue(String sv) {
                     JSONObject st = parse(sv);
                     if (st != null && "open.spotify.com".equals(st.optString("host"))) updateMini(st);
@@ -6034,7 +6074,7 @@ public final class MelodixNativeUi {
     private final SleepTimer sleep = new SleepTimer();
     private boolean sleepRowPending; // set by the full player's ⋯ only: showSheet adds the timer row once
     private final Runnable sleepRun = new Runnable() { @Override public void run() {
-        if (!sleep.delayDue(android.os.SystemClock.uptimeMillis())) return;
+        if (!sleep.delayDue(android.os.SystemClock.elapsedRealtime())) return;
         sleep.cancel(); paintSleep();
         js(STATE_JS, new ValueCallback<String>() { @Override public void onReceiveValue(String v) {
             JSONObject st = parse(v);
@@ -6043,15 +6083,15 @@ public final class MelodixNativeUi {
     } };
     private void startSleep(int minutes) {
         main.removeCallbacks(sleepRun);
-        if (minutes > 0) { sleep.start(android.os.SystemClock.uptimeMillis(), minutes); main.postDelayed(sleepRun, minutes * 60000L); }
+        if (minutes > 0) { sleep.start(android.os.SystemClock.elapsedRealtime(), minutes); main.postDelayed(sleepRun, minutes * 60000L); }
         else sleep.startEndOfTrack(fullTitle.getText().toString());
         paintSleep(); hideSheet();
-        toast("Minuteur : " + sleep.label(android.os.SystemClock.uptimeMillis()));
+        toast("Minuteur : " + sleep.label(android.os.SystemClock.elapsedRealtime()));
     }
     private void cancelSleep() { main.removeCallbacks(sleepRun); sleep.cancel(); paintSleep(); }
     private void paintSleep() {
         if (fullCaption == null) return;
-        fullCaption.setText(sleep.active() ? "MINUTEUR \u00b7 " + sleep.label(android.os.SystemClock.uptimeMillis()).toUpperCase() + " (toucher pour annuler)" : "LECTURE EN COURS");
+        fullCaption.setText(sleep.active() ? "MINUTEUR \u00b7 " + sleep.label(android.os.SystemClock.elapsedRealtime()).toUpperCase() + " (toucher pour annuler)" : "LECTURE EN COURS");
     }
     private void showSleepSheet() {
         clearBox(sheetPanel);
