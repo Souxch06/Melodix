@@ -35,7 +35,7 @@ window.setEngine = function (mode) {
     NAMES.forEach((n) => { window[n] = refuse; });
     return;
   }
-  window.actPlayPause = function (play) { const pb = q('button[data-testid="control-button-playpause"]'); if (!pb) return; if (play == null) pb.click(); };
+  window.actPlayPause = function (play) { const pb = q('button[data-testid="control-button-playpause"]'); if (!pb) return; const target = play == null ? !window.__c.playing : Boolean(play); if (window.__c.playing !== target) pb.click(); }; // as the real bridge: click only when the state differs from the target
   window.actSkipBack = function () { const b = q('button[data-testid=control-button-skip-back]'); if (b) b.click(); };
   window.actSkipForward = function () { const b = q('button[data-testid=control-button-skip-forward]'); if (b) b.click(); };
   window.actRepeat = function () { const b = q('button[data-testid=control-button-repeat]'); if (b) b.click(); };

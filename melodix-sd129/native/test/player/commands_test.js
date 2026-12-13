@@ -28,7 +28,7 @@ const STATE_JS = javaConst('STATE_JS');
 
 // Appels exactement tels que MelodixNativeUi.java les envoie a act().
 const CALLS = {
-  actPlayPause: 'window.actPlayPause&&window.actPlayPause(null)',
+  actPlayPause: 'window.actPlayPause&&window.actPlayPause(true)', // Java sends the shown target explicitly (playCall(boolean)), never a blind toggle
   actSkipForward: 'window.actSkipForward&&window.actSkipForward()',
   actSkipBack: 'window.actSkipBack&&window.actSkipBack()',
   actShuffle: 'window.actShuffle&&window.actShuffle()',
@@ -48,7 +48,9 @@ const gap = (label) => { gaps++; console.log(`KNOWN GAP ${label}`); };
 function checkDrift() {
   const guard = 'if(typeof window." + name + "!==\\"function\\")return \\"missing\\";';
   check(JAVA.includes(guard), 'derive: act() contient la garde typeof window.<name> === "function" (-> "missing")');
-  for (const n of NAMES.filter((x) => x !== 'actSeek')) check(JAVA.includes(CALLS[n]), `derive: appel Java ${n} inchange`);
+  for (const n of NAMES.filter((x) => x !== 'actSeek' && x !== 'actPlayPause')) check(JAVA.includes(CALLS[n]), `derive: appel Java ${n} inchange`);
+check(JAVA.includes('"window.actPlayPause&&window.actPlayPause(" + play + ")"'), 'derive: appel Java actPlayPause explicite (playCall(boolean), jamais null)');
+check(!JAVA.includes('actPlayPause(null)'), 'derive: aucun basculement aveugle actPlayPause(null) dans le Java');
   check(JAVA.includes('window.actSeek&&window.actSeek("') || JAVA.includes('"window.actSeek&&window.actSeek("'), 'derive: appel Java actSeek(pos) present');
   const engine = fs.readFileSync(ENGINE_PATH, 'utf8');
   for (const n of NAMES) check(new RegExp('window\\.' + n + '\\s*=\\s*function').test(engine), `moteur reel: window.${n} est defini dans spotify_bridge.js`);
@@ -216,7 +218,8 @@ async function fresh(browser) {
   }
 
   // 8) Garde duree nulle cote Java : un appui sur la barre sans duree ne doit rien envoyer.
-  check(JAVA.includes('if (fullDur <= 0 || v.getWidth() <= 0) return true;'), 'duree nulle: seek ignore (garde fullDur <= 0 dans Java)');
+  // the guard releases a drag in progress on UP/CANCEL (so the bar is not frozen) and returns before any seek is computed or sent
+check(/if \(fullDur <= 0 \|\| v\.getWidth\(\) <= 0\) \{[^\n]*\n[^\n]*\n\s*return true;\n\s*\}/.test(JAVA) && !/if \(fullDur <= 0 \|\| v\.getWidth\(\) <= 0\) \{[^\n]*\n[^\n]*actSeek/.test(JAVA), 'duree nulle: seek ignore (garde fullDur <= 0 dans Java, sans envoi de seek)');
 
   // 9) Etat optimiste, lu dans le corps de act() du Java (verification au niveau source, pas d'execution Java).
   //    9 PASS : le chemin "missing" remet holdPlay/holdFav/holdShuffle/holdRepeat a 0 (correction Java).
@@ -226,8 +229,10 @@ async function fresh(browser) {
     const body = start < 0 || end < 0 ? '' : JAVA.slice(start, end);
     const resetsPlayFav = body.includes('holdPlay = 0; holdFav = 0;');
     // Fixed in the Java: the missing path drops all four optimistic holds, so the real engine state shows at once.
-    const resetsAll = /holdPlay = 0; holdFav = 0; holdShuffle = 0; holdRepeat = 0/.test(body);
-    check(body !== '' && resetsAll, 'chemin "missing": les 4 retenues optimistes (play, fav, shuffle, repeat) remises a 0 dans act() (Java)');
+    // Current design: only the FAILED command's own hold is dropped (another command's pending optimistic display stays).
+    const perCommand = [['actPlayPause', 'holdPlay'], ['actAddToFav', 'holdFav'], ['actShuffle', 'holdShuffle'], ['actRepeat', 'holdRepeat']]
+      .every(([n, h]) => body.includes('name.equals("' + n + '")) ' + h + ' = 0'));
+    check(body !== '' && perCommand, 'chemin "missing": chaque commande en echec remet sa propre retenue optimiste a 0 (play, fav, shuffle, repeat) dans act() (Java)');
   }
 
   await browser.close();
