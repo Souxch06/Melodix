@@ -34,6 +34,16 @@ public final class FilterTest {
         check(order.toString().equals("A"), "a second engine op waits for the first");
         oq.finished();
         check(order.toString().equals("AB"), "the second engine op starts when the first is finished");
+        check(MelodixNativeUi.searchSections(false, false, false, false).toString().equals("[shortcuts, loading]")
+                && MelodixNativeUi.searchSections(true, true, false, true).toString().equals("[recents, played, shortcuts, error]")
+                && MelodixNativeUi.searchSections(true, false, true, false).toString().equals("[played, browse]")
+                && !MelodixNativeUi.searchSections(false, true, true, true).contains("shortcuts"), "search home sections: shortcuts only until the real categories are read");
+        boolean colorsOk = MelodixNativeUi.tileColor("Pop") == MelodixNativeUi.tileColor(" pop ");
+        java.util.HashSet<Integer> distinct = new java.util.HashSet<Integer>();
+        for (String t : MelodixNativeUi.SHORTCUTS) { colorsOk &= MelodixNativeUi.contrastWithWhite(MelodixNativeUi.tileColor(t)) >= 4.5; distinct.add(MelodixNativeUi.tileColor(t)); }
+        for (int i = 0; i < 2000; i++) colorsOk &= MelodixNativeUi.contrastWithWhite(MelodixNativeUi.tileColor("Cat" + i)) >= 4.5;
+        check(colorsOk && distinct.size() == MelodixNativeUi.SHORTCUTS.length, "tile colours: deterministic, distinct per shortcut, white text contrast >= 4.5");
+        check(MelodixNativeUi.categoriesDelay(0) == 250 && MelodixNativeUi.categoriesDelay(10) == 1000 && MelodixNativeUi.categoriesDelay(30) == 2500, "categories read backs off");
         check(MelodixNativeUi.gapNote(6, 40).contains("6 titres lus sur 40") && MelodixNativeUi.gapNote(40, 40).isEmpty() && MelodixNativeUi.gapNote(5, 0).isEmpty(), "a partial list is announced, a complete or count-less one is not");
 
         JSONObject shelf = new JSONObject().put("t", "Shelf").put("items", new JSONArray()

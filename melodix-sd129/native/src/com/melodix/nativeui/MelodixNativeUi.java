@@ -1671,7 +1671,7 @@ public final class MelodixNativeUi {
         if (screen.equals("Transitions")) { showSettings(false); transitionSelfTest(); return; }
         showSettings(false);
         if (screen.equals("Bibliothèque") || screen.equals("Titres likés")) { loadLibrary(true); return; }
-        if (screen.equals("Recherche")) { if (lastQuery != null && !lastQuery.isEmpty()) runSearch(lastQuery); else toast("Aucune recherche à relancer"); return; }
+        if (screen.equals("Recherche")) { if (lastQuery != null && !lastQuery.isEmpty()) runSearch(lastQuery); else { selectTab(TAB_SEARCH); showSearchHome(); } return; } // no query: read the categories again
         String href = screen.equals("File d’attente") ? "/queue" : diagHrefs.get(screen);
         if (href == null) toast("Aucune page ouverte à relancer");
         else openDetail(href);
@@ -2440,7 +2440,7 @@ public final class MelodixNativeUi {
         LinearLayout.LayoutParams fl = new LinearLayout.LayoutParams(-1, dp(48));
         fl.topMargin = dp(16);
         p.addView(field, fl);
-        searchStatus = text("Recherchez un titre, un artiste, un album ou une playlist.", 14, SUBDUED, false);
+        searchStatus = text("", 14, SUBDUED, false);
         searchStatus.setSingleLine(false);
         searchStatus.setPadding(0, dp(16), 0, 0);
         p.addView(searchStatus);
@@ -2720,7 +2720,7 @@ public final class MelodixNativeUi {
         ++searchToken; // a search still running must not paint over this page
         ++searchKindToken;
         if (searchChipBar != null) searchChipBar.setVisibility(View.GONE);
-        if (recents.length() == 0) { searchStatus.setText("Recherchez un titre, un artiste, un album ou une playlist."); categories(); return; }
+        if (recents.length() == 0) { searchStatus.setText(""); playedShelf(); categories(); return; } // the field's own hint says what to type
         searchStatus.setText("");
         TextView h = text("Recherches r\u00e9centes", 18, TEXT, true);
         h.setPadding(0, dp(8), 0, dp(8));
@@ -2796,36 +2796,149 @@ public final class MelodixNativeUi {
             showSearchHome();
         } });
         searchResults.addView(clearAll, new LinearLayout.LayoutParams(-1, -2));
+        playedShelf();
         categories();
     }
 
-    /** "Parcourir tout": the last categories read at once, then Spotify's /search page read again while the search tab shows it. */
+    // ---------------------------------------------------------------- Search home sections (pure choice, tile colour, read schedule)
+    /** Which sections the search home shows, in order: recent searches, the local "played recently" shelf, then either the real
+     *  "Parcourir tout" (categories read) or the honest "Raccourcis" (+ an error block once the read gave up, else a loading note). */
+    static java.util.List<String> searchSections(boolean history, boolean recents, boolean categoriesRead, boolean error) {
+        java.util.ArrayList<String> k = new java.util.ArrayList<String>();
+        if (recents) k.add("recents");
+        if (history) k.add("played");
+        if (categoriesRead) k.add("browse");
+        else { k.add("shortcuts"); k.add(error ? "error" : "loading"); }
+        return k;
+    }
+    /** A deep colour from the title: the same title always gives the same colour, dark enough for white text (contrast >= 4.5). */
+    static int tileColor(String title) {
+        int h = (title == null ? "" : title.trim().toLowerCase()).hashCode();
+        float hue = (h & 0x7fffffff) % 360, sat = 0.55f + ((h >>> 9) & 0x1f) / 100f, val = 0.34f + ((h >>> 17) & 0x0f) / 100f;
+        float c = val * sat, x = c * (1 - Math.abs((hue / 60f) % 2 - 1)), m = val - c, r, g, b;
+        int sector = (int) (hue / 60f);
+        switch (sector) { case 0: r = c; g = x; b = 0; break; case 1: r = x; g = c; b = 0; break; case 2: r = 0; g = c; b = x; break;
+            case 3: r = 0; g = x; b = c; break; case 4: r = x; g = 0; b = c; break; default: r = c; g = 0; b = x; }
+        return 0xff000000 | (Math.round((r + m) * 255) << 16) | (Math.round((g + m) * 255) << 8) | Math.round((b + m) * 255);
+    }
+    /** WCAG contrast ratio of white on this colour. */
+    static double contrastWithWhite(int rgb) {
+        double[] ch = { (rgb >> 16 & 255) / 255.0, (rgb >> 8 & 255) / 255.0, (rgb & 255) / 255.0 };
+        for (int i = 0; i < 3; i++) ch[i] = ch[i] <= 0.03928 ? ch[i] / 12.92 : Math.pow((ch[i] + 0.055) / 1.055, 2.4);
+        return 1.05 / (0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2] + 0.05);
+    }
+    /** Delay before the next read of the categories: quick at first, then backing off; the whole wait is CATEGORIES_BUDGET_MS. */
+    static long categoriesDelay(int attempt) { return attempt < 8 ? 250 : attempt < 16 ? 1000 : 2500; }
+    static final long CATEGORIES_BUDGET_MS = 45000;
+    static final String[] SHORTCUTS = { "Pop", "Hip-Hop", "Rock", "\u00c9lectro", "Rap fran\u00e7ais", "Chill", "Workout", "Podcasts", "Jazz", "Classique" };
+
+    /** "\u00c9cout\u00e9s r\u00e9cemment": a shelf of what the user really played (local history, covers loaded), when there is some. */
+    private void playedShelf() {
+        final JSONArray h = playedHistory();
+        if (h.length() == 0) return;
+        TextView t = text("\u00c9cout\u00e9s r\u00e9cemment", 18, TEXT, true);
+        t.setPadding(0, dp(16), 0, dp(8));
+        searchResults.addView(t);
+        LinearLayout row = new LinearLayout(activity);
+        for (int i = 0; i < h.length() && i < 12; i++) {
+            final JSONObject e = h.optJSONObject(i);
+            if (e == null || e.optString("t").isEmpty()) continue;
+            LinearLayout card = new LinearLayout(activity);
+            card.setOrientation(LinearLayout.VERTICAL);
+            ImageView img = new ImageView(activity);
+            img.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            img.setBackground(round(SURFACE, 8));
+            clip(img, 8);
+            card.addView(img, new LinearLayout.LayoutParams(dp(120), dp(120)));
+            if (e.optString("i").startsWith("https://")) load(img, e.optString("i"), 120);
+            TextView tt = text(e.optString("t"), 14, TEXT, true); tt.setSingleLine(true); tt.setEllipsize(android.text.TextUtils.TruncateAt.END); tt.setPadding(0, dp(6), 0, 0);
+            card.addView(tt);
+            if (!e.optString("s").isEmpty()) { TextView st = text(e.optString("s"), 12, SUBDUED, false); st.setSingleLine(true); st.setEllipsize(android.text.TextUtils.TruncateAt.END); card.addView(st); }
+            card.setContentDescription(e.optString("t") + (e.optString("s").isEmpty() ? "" : ", " + e.optString("s")));
+            card.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
+                buzz(v);
+                String href = PlayLog.openHref(e);
+                if (!href.isEmpty()) openDetail(href); else searchFor((e.optString("t") + " " + e.optString("s")).trim());
+            } });
+            pressFx(card);
+            LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(dp(120), -2);
+            cp.rightMargin = dp(12);
+            row.addView(card, cp);
+        }
+        android.widget.HorizontalScrollView hs = new android.widget.HorizontalScrollView(activity);
+        hs.setHorizontalScrollBarEnabled(false);
+        hs.addView(row);
+        searchResults.addView(hs, new LinearLayout.LayoutParams(-1, -2));
+    }
+
+    /** "Parcourir tout": the last categories read at once (else honest shortcuts); Spotify's /search page is read while the tab shows it. */
     private void categories() {
-        TextView h = text("Parcourir tout", 18, TEXT, true);
+        JSONArray cached = null;
+        try { cached = new JSONArray(uiCache().getString("browse", "[]")); } catch (Exception ignored) { }
+        boolean read = cached != null && cached.length() > 0;
+        TextView h = text(read ? "Parcourir tout" : "Raccourcis de recherche", 18, TEXT, true);
         h.setPadding(0, dp(20), 0, dp(8));
         searchResults.addView(h);
         LinearLayout box = new LinearLayout(activity);
         box.setOrientation(LinearLayout.VERTICAL);
         searchResults.addView(box, new LinearLayout.LayoutParams(-1, -2));
-        JSONArray cached = null;
-        try { cached = new JSONArray(uiCache().getString("browse", "[]")); } catch (Exception ignored) { }
-        if (cached != null && cached.length() > 0) renderCategories(box, cached);
-        else box.addView(empty("Chargement des cat\u00e9gories Spotify\u2026"));
-        if (TAB_SEARCH.equals(tab)) pollCategories(searchToken, box, cached == null ? "[]" : cached.toString(), 0);
+        if (read) renderCategories(box, cached); else shortcutTiles(box, "loading");
+        if (TAB_SEARCH.equals(tab)) pollCategories(searchToken, h, box, read ? cached.toString() : "[]", 0, android.os.SystemClock.uptimeMillis());
     }
 
-    private void pollCategories(final int tok, final LinearLayout box, final String shown, final int n) {
+    /** Tiles that each run a real search for their term. They are not Spotify categories and are labelled as shortcuts. */
+    private void shortcutTiles(LinearLayout box, String state) {
+        clearBox(box);
+        final int cols = gridColumns((int) (activity.getResources().getDisplayMetrics().widthPixels / activity.getResources().getDisplayMetrics().density));
+        LinearLayout line = null;
+        for (int i = 0; i < SHORTCUTS.length; i++) {
+            final String term = SHORTCUTS[i];
+            if (i % cols == 0) { line = new LinearLayout(activity); LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(100)); lp.bottomMargin = dp(12); box.addView(line, lp); }
+            FrameLayout tile = new FrameLayout(activity);
+            tile.setBackground(round(tileColor(term), 8));
+            clip(tile, 8);
+            TextView t = text(term, 16, 0xffffffff, true);
+            t.setPadding(dp(12), dp(10), dp(12), 0);
+            tile.addView(t, new FrameLayout.LayoutParams(-1, -2));
+            tile.setContentDescription("Rechercher " + term);
+            tile.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
+                buzz(v);
+                searchInput.setText(term);
+                searchInput.setSelection(term.length());
+                runSearch(term);
+            } });
+            pressFx(tile);
+            LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(0, -1, 1f);
+            if (i % cols != cols - 1) tp.rightMargin = dp(12);
+            line.addView(tile, tp);
+        }
+        for (int pad = SHORTCUTS.length % cols; pad != 0 && pad < cols && line != null; pad++) line.addView(new View(activity), new LinearLayout.LayoutParams(0, 1, 1f));
+        if ("error".equals(state)) box.addView(errorBlock("Recherche", "Cat\u00e9gories Spotify non lues : la page de recherche n\u2019a pas r\u00e9pondu."));
+        else box.addView(empty("Cat\u00e9gories Spotify en cours de lecture\u2026"));
+    }
+
+    /** Reads the categories from Spotify's /search page. The hidden page's real path comes from the reader (never from lastPath, which
+     *  lags a tick): when it is elsewhere it is sent to /search again. Bounded by CATEGORIES_BUDGET_MS, then an error with a retry. */
+    private void pollCategories(final int tok, final TextView head, final LinearLayout box, final String shown, final int n, final long t0) {
         if (dead()) return; // activity gone: no more work
+        if (n == 0) diagStart("Recherche");
         js(CATEGORIES_JS, new ValueCallback<String>() { @Override public void onReceiveValue(String v) {
             if (tok != searchToken) return;
             JSONObject o = parse(v);
-            JSONArray c = o != null && "/search".equals(o.optString("path")) ? o.optJSONArray("cats") : null;
+            String at = o == null ? "" : o.optString("path");
+            JSONArray c = o != null && "/search".equals(at) ? o.optJSONArray("cats") : null;
             if (c != null && c.length() > 0) {
+                diag("Recherche", "ok", c.length(), "page Spotify /search (WebView)", "", "cat\u00e9gories lues", "");
+                head.setText("Parcourir tout");
                 if (!c.toString().equals(shown)) { saveCache("browse", c.toString()); renderCategories(box, c); }
                 return;
             }
-            if (n < 60) main.postDelayed(new Runnable() { @Override public void run() { pollCategories(tok, box, shown, n + 1); } }, 250);
-            else if ("[]".equals(shown)) { clearBox(box); box.addView(empty("Cat\u00e9gories non lues depuis Spotify pour le moment (page en chargement ou structure diff\u00e9rente).")); }
+            if (!"/search".equals(at) && n % 4 == 0) navigate("/search"); // the hidden page is on another page (or not loaded): bring it back
+            long spent = android.os.SystemClock.uptimeMillis() - t0;
+            if (spent < CATEGORIES_BUDGET_MS) { main.postDelayed(new Runnable() { @Override public void run() { pollCategories(tok, head, box, shown, n + 1, t0); } }, categoriesDelay(n)); return; }
+            diag("Recherche", "erreur", 0, "page Spotify /search (WebView)", "cat\u00e9gories non lues apr\u00e8s " + (spent / 1000) + " s",
+                    "la page cach\u00e9e \u00e9tait sur \u00ab " + (at.isEmpty() ? "page inconnue" : at) + " \u00bb", String.valueOf(v));
+            if ("[]".equals(shown)) shortcutTiles(box, "error");
         } });
     }
 
@@ -2839,13 +2952,13 @@ public final class MelodixNativeUi {
             if (r == null) continue;
             if (i % cols == 0) {
                 line = new LinearLayout(activity);
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(96));
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(100));
                 lp.bottomMargin = dp(12);
                 box.addView(line, lp);
             }
             JSONArray c = r.optJSONArray("c");
             FrameLayout tile = new FrameLayout(activity);
-            tile.setBackground(round(c == null ? SURFACE : Color.rgb(c.optInt(0), c.optInt(1), c.optInt(2)), 8));
+            tile.setBackground(round(c == null ? tileColor(r.optString("t")) : Color.rgb(c.optInt(0), c.optInt(1), c.optInt(2)), 8));
             clip(tile, 8);
             if (r.optString("i").startsWith("https://")) {
                 ImageView art = new ImageView(activity);
