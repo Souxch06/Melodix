@@ -639,6 +639,19 @@ public final class FilterTest {
         check(!MelodixNativeUi.redact("Authorization: Bearer abc.def-123").contains("abc.def") && !MelodixNativeUi.redact("mail souxch@example.com ok").contains("souxch@")
                 && MelodixNativeUi.redact("see https://open.spotify.com/playlist/x?si=SECRET123 now").equals("see https://open.spotify.com/playlist/x now")
                 && !MelodixNativeUi.redact("tok " + "A1b2C3d4E5A1b2C3d4E5A1b2C3d4E5A1b2C3d4E5A1b2C3d4E5").contains("A1b2C3d4E5A1b2C3d4E5") && MelodixNativeUi.redact(null).isEmpty() && MelodixNativeUi.redact("Titre normal 123").equals("Titre normal 123"), "privacy: redact hides bearer values, e-mails, query strings and long token runs and leaves normal text alone");
+        {
+            MelodixNativeUi.PageLease lz = new MelodixNativeUi.PageLease();
+            boolean ok = lz.tryAcquire("detail", MelodixNativeUi.PageLease.USER, 0, 180000)        // a read in progress holds the hidden page
+                && !lz.tryAcquire("home", MelodixNativeUi.PageLease.BACKGROUND, 1000, 6000)         // the home scan waits while it reads
+                && "detail".equals(lz.owner(2000));
+            lz.release("detail");                                                                    // the read ended, was abandoned, or failed: released at once
+            ok = ok && lz.owner(2000) == null && lz.tryAcquire("home", MelodixNativeUi.PageLease.BACKGROUND, 2000, 6000);   // the page is free for the home scan, not after the 180 s lifetime
+            MelodixNativeUi.PageLease ly = new MelodixNativeUi.PageLease();
+            ly.tryAcquire("detail", MelodixNativeUi.PageLease.USER, 0, 180000);
+            ly.release("someone-else");                                                              // another owner cannot release it
+            ok = ok && "detail".equals(ly.owner(10));
+            check(ok, "page lease: held while a read runs, released when it ends, abandons or fails, never by another owner");
+        }
         System.exit(failures == 0 ? 0 : 1);
     }
 }

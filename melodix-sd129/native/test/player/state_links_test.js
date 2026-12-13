@@ -47,7 +47,7 @@ const OLD = { track: 'Titre A', artist: 'Artiste 1, Artiste 2', cover: 'https://
   check(eq(s.artistHrefs, ['/artist/AR1', '/artist/AR2']), `artist links read, deduplicated, locale prefix dropped: ${JSON.stringify(s.artistHrefs)}`);
   check(s.trackHref === '/track/TR1', `track link from highlight=: ${s.trackHref}`);
   check(Object.keys(OLD).every(k => s[k] === OLD[k]) && s.fav === true && s.host === 'open.spotify.com' && s.path === '/playlist/P1', 'earlier fields unchanged');
-  check(eq(Object.keys(s), ['broken', 'host', 'path', 'track', 'artist', 'cover', 'playing', 'pos', 'dur', 'shuffle', 'repeat', 'fav', 'albumHref', 'artistHrefs', 'trackHref']), 'fields: the earlier ones in order, the page-health flag (broken) first, then the earlier ones in order, then the three link fields');
+  check(eq(Object.keys(s), ['broken', 'host', 'path', 'track', 'artist', 'cover', 'playing', 'pos', 'dur', 'shuffle', 'shuffleRead', 'repeat', 'fav', 'albumHref', 'artistHrefs', 'trackHref']), 'fields: the earlier ones in order, the page-health flag (broken) first, then the earlier ones in order, then the three link fields');
 
   s = await run('https://open.spotify.com/', page(WIDGET_TRACK));
   check(s.trackHref === '/track/TR9' && s.albumHref === '/album/AL9' && eq(s.artistHrefs, []) && s.fav === false, 'direct /track/ link; no artist link gives []');

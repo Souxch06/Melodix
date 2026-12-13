@@ -4548,13 +4548,13 @@ public final class MelodixNativeUi {
         if (tries == 0) { detailGap = ""; detailGapHref = href; detailPass = 0; }
         if (tok != libToken || !detailOpen) { android.util.Log.i("MelodixNativeUi", "detail read dropped(before) tries=" + tries + " tokStale=" + (tok != libToken) + " detailOpen=" + detailOpen + " href=" + href); return; }
         lease.tryAcquire("detail", PageLease.USER, now(), 180000); // still reading: the lease stays
-        js(TRACK_SCROLL_JS, new ValueCallback<String>() { @Override public void onReceiveValue(String v) {
+        js(TRACK_SCROLL_JS, new ValueCallback<String>() { @Override public void onReceiveValue(String v) { try {
             if (tok != libToken || !detailOpen) { android.util.Log.i("MelodixNativeUi", "detail read dropped(after) tries=" + tries + " tokStale=" + (tok != libToken) + " detailOpen=" + detailOpen + " href=" + href); return; }
             JSONObject c = parse(v);
             JSONObject base = detailCache.get(href);
             if (c == null || base == null) {
                 if (tries < 120) main.postDelayed(new Runnable() { @Override public void run() { collectTracks(tok, href, tries + 1, lastN, still, idle); } }, 400);
-                else { detailReading = false; diag(diagScreenOf(href), "erreur", lastN < 0 ? 0 : lastN, "page Spotify " + href.split("\\?")[0] + " (WebView)", "", "lecture par défilement abandonnée : détail introuvable après 120 essais", ""); } // was silent
+                else { detailReading = false; lease.release("detail"); diag(diagScreenOf(href), "erreur", lastN < 0 ? 0 : lastN, "page Spotify " + href.split("\\?")[0] + " (WebView)", "", "lecture par défilement abandonnée : détail introuvable après 120 essais", ""); } // was silent
                 return;
             }
             JSONArray items = c.optJSONArray("items");
@@ -4608,7 +4608,10 @@ public final class MelodixNativeUi {
             }
             diag(diagScreenOf(href), "en cours", n, "page Spotify " + href.split("\\?")[0] + " (WebView)", "", "lecture par défilement : " + n + " titres lus, défilement en cours", "");
             main.postDelayed(new Runnable() { @Override public void run() { collectTracks(tok, href, tries + 1, n, nextStill, nextIdle); } }, 400);
-        } });
+        } catch (Throwable t) { // an error inside a read step must not leave the page "reading" or the hidden page held; it is reported, not hidden
+            detailReading = false; lease.release("detail"); android.util.Log.w("MelodixNativeUi", "detail read failed tries=" + tries + " " + t.getClass().getSimpleName());
+            throw new RuntimeException(t); // the js() wrapper reports it through internalError
+        } } });
     }
 
     /** Plays the list row with this aria-rowindex and title. A virtualised list keeps only the rows near the screen: when the row is
