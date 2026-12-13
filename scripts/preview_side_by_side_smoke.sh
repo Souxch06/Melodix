@@ -448,6 +448,8 @@ if tap_playlist_result; then
       [ "$f_rows" -ge 1 ] || { playlist_failed=1; echo "FAIL: the first paint of a reopened playlist has no rows (data missing)" >> "$out/result.txt"; }
       { [ -z "$fv_rows" ] || [ "$fv_rows" -lt 1 ] || [ "$f_head" = "$fv_head" ]; } || { playlist_failed=1; echo "FAIL: the reopened playlist's first paint starts with other titles than the first visit ended with (stale or reordered saved copy)" >> "$out/result.txt"; }
       { [ -z "$fv_rows" ] || [ "$fv_rows" -lt 1 ] || [ "$f_rows" -ge "$fv_rows" ]; } || { playlist_failed=1; echo "FAIL: the reopened playlist's first paint has fewer rows ($f_rows) than the first visit ended with ($fv_rows): the saved copy lost what the user had seen" >> "$out/result.txt"; }
+      min_rows=$(pl_paint_line | grep -oE 'rows=[0-9]+' | cut -d= -f2 | sort -n | head -1)
+      { [ -z "$min_rows" ] || [ "$min_rows" -ge "$f_rows" ]; } || { playlist_failed=1; echo "FAIL: the reopened playlist was redrawn with fewer rows ($min_rows) than its first paint ($f_rows): the list shrank and regrew (flicker)" >> "$out/result.txt"; }
       [ "$l_rows" -ge "$f_rows" ] || { playlist_failed=1; echo "FAIL: the reopened playlist lost rows after its first paint ($f_rows -> $l_rows)" >> "$out/result.txt"; }
       [ "$l_head" = "$f_head" ] || { playlist_failed=1; echo "FAIL: the saved copy shown first was stale: the list was later replaced by one starting with other titles" >> "$out/result.txt"; }
       { [ "$l_rows" != "$f_rows" ] || [ "$l_tail" = "$f_tail" ]; } || { playlist_failed=1; echo "FAIL: the reopened playlist kept its row count but changed its last titles (stale saved copy)" >> "$out/result.txt"; }

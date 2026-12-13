@@ -3067,6 +3067,8 @@ public final class MelodixNativeUi {
     private int searchKindToken;
 
     /** Cheap signature of a list of rows: count, first and last link, hash of every title. Equal signatures = nothing to redraw. */
+    /** A list read by scrolling may replace the rows on screen only when it is not shorter than them, or when the read reached the real end of the page (the playlist really shrank). */
+    static boolean mayRender(int readLen, int shownLen, boolean atRealEnd) { return readLen >= shownLen || atRealEnd; }
     static String listSig(JSONArray a) {
         if (a == null) return "0";
         int n = a.length(), h = 17;
@@ -4446,10 +4448,13 @@ public final class MelodixNativeUi {
             }
             JSONArray items = c.optJSONArray("items");
             int n = c.optInt("n", 0);
-            if (items != null && n > 0 && n != lastN && !(detailHref + "#" + listSig(items)).equals(detailRenderedSig)) renderDetail(base, items); // the rows already drawn are not drawn again
-            // What the user has seen is what the saved copy keeps: a reopened page starts from every row read so far (it used to start from the page's first partial read: 9 rows, then 25, 34, 44, 50)
             JSONArray savedNow = base.optJSONArray("items");
-            if (items != null && items.length() > (savedNow == null ? 0 : savedNow.length())) { try { base.put("items", items); } catch (Exception e) { android.util.Log.w("MelodixNativeUi", "saved copy not extended: " + e.getClass().getSimpleName()); } }
+            int savedLen = savedNow == null ? 0 : savedNow.length();
+            // A reopened page shows its saved rows at once; the scroll read restarts from the top and must not redraw a shorter list over them (it showed 50, then 25, 34, 44, 50 again)
+            boolean mayShow = items != null && mayRender(items.length(), savedLen, false);
+            if (mayShow && n > 0 && n != lastN && !(detailHref + "#" + listSig(items)).equals(detailRenderedSig)) renderDetail(base, items); // the rows already drawn are not drawn again
+            // What the user has seen is what the saved copy keeps: a reopened page starts from every row read so far (it used to start from the page's first partial read: 9 rows, then 25, 34, 44, 50)
+            if (items != null && items.length() > savedLen) { try { base.put("items", items); } catch (Exception e) { android.util.Log.w("MelodixNativeUi", "saved copy not extended: " + e.getClass().getSimpleName()); } }
             int nextStill = c.optBoolean("moved") ? 0 : still + 1;
             int nextIdle = n == lastN ? idle + 1 : 0; // steps since the last new title
             int total = c.optInt("total", 0); // the count the playlist header announces, 0 when not shown
@@ -4468,6 +4473,10 @@ public final class MelodixNativeUi {
             if ((atEnd || stuck) && items != null && n > 0 && n >= base.optJSONArray("items").length() && gapNote(n, total).isEmpty()) {
                 try { JSONObject full = new JSONObject(base.toString()); full.put("items", items); detailCache.put(href, full); detailFull.add(href); saveDetails(); } catch (Exception e) { android.util.Log.w("MelodixNativeUi", "full list not cached: " + e.getClass().getSimpleName()); }
             } // a complete read is saved whole: the next visit shows every title at once, with no partial-then-full redraw
+            if (atEnd && items != null && n > 0 && !mayShow && mayRender(items.length(), savedLen, true)) { // the read reached the real end and it is shorter than the saved copy: the playlist shrank, show the truth
+                renderDetail(base, items);
+                try { base.put("items", items); } catch (Exception e) { android.util.Log.w("MelodixNativeUi", "saved copy not corrected: " + e.getClass().getSimpleName()); }
+            }
             if (atEnd || stuck) {
                 String gap = gapNote(n, total);
                 if (!gap.equals(detailGap)) { detailGap = gap; detailGapHref = href; if (items != null && n > 0) renderDetail(base, items); }

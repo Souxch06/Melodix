@@ -506,6 +506,8 @@ public final class FilterTest {
                         && MelodixNativeUi.titlesKey(null, false).equals(MelodixNativeUi.titlesKey(new org.json.JSONArray(), true)), "titles key: stable for the same titles, order-sensitive, empty-safe");
             } catch (Exception e) { check(false, "list signature test raised " + e); }
         }
+        check(MelodixNativeUi.mayRender(50, 50, false) && MelodixNativeUi.mayRender(60, 50, false) && !MelodixNativeUi.mayRender(25, 50, false) && !MelodixNativeUi.mayRender(44, 50, false) && MelodixNativeUi.mayRender(44, 50, true) && MelodixNativeUi.mayRender(9, 0, false),
+                "playlist read: a partial scroll read never redraws a shorter list over the rows on screen (50 -> 25 -> 34 -> 44 -> 50 was observed), unless it reached the real end");
         check(MelodixNativeUi.deadPage(1000, 12000, true, true) && !MelodixNativeUi.deadPage(1000, 9999, true, true) && !MelodixNativeUi.deadPage(0, 99999, true, true)
                 && !MelodixNativeUi.deadPage(1000, 12000, false, true) && !MelodixNativeUi.deadPage(1000, 12000, true, false), "network: a page silent for 10 s is dead only while online and visible, never from a zero stamp");
         check(MelodixNativeUi.reReadAllowed(0, 5) && !MelodixNativeUi.reReadAllowed(1000, 5000) && MelodixNativeUi.reReadAllowed(1000, 11000), "network: a regain re-reads at most once per 10 s");
