@@ -312,6 +312,11 @@ public final class FilterTest {
         check(MelodixNativeUi.coverage(0.55f) < 1f && MelodixNativeUi.coverage(1.4f, -2f) == 1f, "coverage: alphas are clamped to 0..1");
         // detail hero sizing
         check(MelodixNativeUi.Hero.cover(360) == 214 && MelodixNativeUi.Hero.cover(390) == 232, "hero: cover is 60 % of the width (232 dp on 390)");
+        check(MelodixNativeUi.Look.card(300) == 140 && MelodixNativeUi.Look.card(390) == 156 && MelodixNativeUi.Look.card(900) == 160, "look: home card clamped 140..160 dp");
+        check(MelodixNativeUi.Look.headerTop(0) == 0xff2a2a2a, "look: neutral header gradient without a cover colour");
+        { int[] cs = { 0xffffffff, 0xff000000, 0xffff0000, 0xff1ed760 }; boolean ok = true;
+          for (int c : cs) { float[] f = MelodixNativeUi.hsv(MelodixNativeUi.Look.headerTop(c)); ok &= f[2] >= 0.21f && f[2] <= 0.51f && f[1] <= 0.76f; }
+          check(ok, "look: header gradient brightness 0.22..0.5, saturation capped"); }
         check(MelodixNativeUi.Hero.cover(200) == 200 && MelodixNativeUi.Hero.cover(900) == 280, "hero: cover clamped to 200..280 dp");
         check(MelodixNativeUi.Hero.AVATAR == 200 && MelodixNativeUi.Hero.PLAY == 56 && MelodixNativeUi.Hero.TARGET >= 48, "hero: avatar 200, play 56, targets >= 48 dp");
         // mini-player and bottom bar sizing

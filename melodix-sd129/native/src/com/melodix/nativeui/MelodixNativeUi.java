@@ -288,6 +288,18 @@ public final class MelodixNativeUi {
         }
     }
 
+    /** Pure look metrics of the home and the detail header (JVM-tested). */
+    static final class Look {
+        /** Home card side in dp: 40 % of the width, clamped 140..160. */
+        static int card(int widthDp) { return Math.max(140, Math.min(160, widthDp * 2 / 5)); }
+        /** Header gradient top for a cover's average colour: brightness clamped 0.22..0.5, saturation capped; 0 (unknown) gives a neutral grey. */
+        static int headerTop(int avg) {
+            if (avg == 0) return 0xff2a2a2a;
+            float[] f = hsv(avg);
+            return fromHsv(f[0], Math.min(f[1], 0.75f), Math.max(0.22f, Math.min(0.5f, f[2] * 0.6f)));
+        }
+    }
+
     static final class Stagger {
         static boolean animate(java.util.HashMap<Integer, String> last, int boxId, String key) {
             if (key.equals(last.get(boxId))) return false;
@@ -3743,7 +3755,7 @@ public final class MelodixNativeUi {
                         LinearLayout.LayoutParams xp = new LinearLayout.LayoutParams(dp(16), dp(16)); xp.rightMargin = dp(6);
                         subRow.addView(ex, xp);
                     }
-                    if (!sub.isEmpty()) subRow.addView(text(sub, 13, SUBDUED, false), new LinearLayout.LayoutParams(0, -2, 1f));
+                    if (!sub.isEmpty()) subRow.addView(text(sub, 14, SUBDUED, false), new LinearLayout.LayoutParams(0, -2, 1f));
                     col.addView(subRow);
                 }
             } else if (!sub.isEmpty()) col.addView(text(sub, 14, SUBDUED, false)); // an empty subtitle would still reserve a line and push the title above the cover's centre
@@ -5753,6 +5765,7 @@ public final class MelodixNativeUi {
             {
                 {
                     clearBox(libraryRows);
+                    libraryPane.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[] { Look.headerTop(0), BG, BG })); // neutral until the cover's colour is known
                     if (detailHref != null && detailHref.startsWith("/artist/")) {
                         // Same left edge as the rows below: libraryRows already has the page margin, so the heading adds no horizontal inset.
                         TextView popular = text("Titres populaires", 20, TEXT, true);
@@ -5853,7 +5866,7 @@ public final class MelodixNativeUi {
                                 final String page = detailHref;
                                 io.execute(new Runnable() { @Override public void run() {
                                     int c = Bitmap.createScaledBitmap(b, 1, 1, true).getPixel(0, 0); // average colour of the cover
-                                    final int dark = Color.rgb(Color.red(c) * 6 / 10, Color.green(c) * 6 / 10, Color.blue(c) * 6 / 10);
+                                    final int dark = Look.headerTop(c);
                                     main.post(new Runnable() { @Override public void run() {
                                         if (dead() || !detailOpen || !page.equals(detailHref)) return;
                                         libraryPane.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[] { dark, tone(dark, 0.16f), BG }));
@@ -6818,7 +6831,7 @@ public final class MelodixNativeUi {
             art.setScaleType(ImageView.ScaleType.CENTER_CROP);
             art.setBackgroundColor(SURFACE);
             tile.addView(art, new LinearLayout.LayoutParams(dp(56), dp(56)));
-            TextView t = text(p.optString("t"), 13, TEXT, true);
+            TextView t = text(p.optString("t"), 14, TEXT, true);
             t.setSingleLine(false);
             t.setMaxLines(2);
             t.setPadding(dp(8), 0, dp(8), 0);
@@ -6838,6 +6851,7 @@ public final class MelodixNativeUi {
 
     /** A Spotify shelf: section title and a horizontal row of cards (artwork, title, subtitle). */
     private View shelf(JSONObject s) {
+        final int cw = Look.card((int) (activity.getResources().getDisplayMetrics().widthPixels / activity.getResources().getDisplayMetrics().density));
         LinearLayout box = new LinearLayout(activity);
         box.setOrientation(LinearLayout.VERTICAL);
         View title = shelfHead(s.optString("t"), s.optString("more"));
@@ -6855,11 +6869,12 @@ public final class MelodixNativeUi {
             boolean round = it.optBoolean("round");
             ImageView art = new ImageView(activity);
             art.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            art.setBackground(round(SURFACE, coverRadiusDp(round, 150)));
-            clip(art, coverRadiusDp(round, 150));
-            card.addView(it.optString("i").startsWith("https://") ? art : initialTile(it.optString("t"), coverRadiusDp(round, 150)), new LinearLayout.LayoutParams(dp(150), dp(150)));
-            TextView t = text(it.optString("t"), 14, TEXT, false);
-            LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(dp(150), -2);
+            art.setBackground(round(SURFACE, coverRadiusDp(round, cw)));
+            clip(art, coverRadiusDp(round, cw));
+            card.addView(it.optString("i").startsWith("https://") ? art : initialTile(it.optString("t"), coverRadiusDp(round, cw)), new LinearLayout.LayoutParams(dp(cw), dp(cw)));
+            TextView t = text(it.optString("t"), 14, TEXT, true);
+            t.setSingleLine(false); t.setMaxLines(2); t.setEllipsize(TextUtils.TruncateAt.END);
+            LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(dp(cw), -2);
             tp.topMargin = dp(8);
             card.addView(t, tp);
             String sub = it.optString("s");
@@ -6868,11 +6883,11 @@ public final class MelodixNativeUi {
                 st.setSingleLine(false);
                 st.setMaxLines(2);
                 st.setEllipsize(TextUtils.TruncateAt.END);
-                LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(dp(150), -2);
+                LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(dp(cw), -2);
                 sp.topMargin = dp(4);
                 card.addView(st, sp);
             }
-            loadTitled(art, it.optString("i"), 150, it.optString("t"));
+            loadTitled(art, it.optString("i"), cw, it.optString("t"));
             card.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
                 if (it.optString("h").isEmpty()) searchFor((it.optString("t") + " " + it.optString("s")).trim()); else openNative(it.optString("h"));
             } });
@@ -6885,6 +6900,7 @@ public final class MelodixNativeUi {
             cp.rightMargin = dp(GUTTER);
             row.addView(card, cp);
         }
+        if (animations) { row.setAlpha(0f); row.animate().alpha(1f).setDuration(220).start(); }
         hs.addView(row);
         box.addView(hs);
         return box;
