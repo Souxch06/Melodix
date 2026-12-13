@@ -120,11 +120,12 @@ public final class MelodixNativeUi {
         /** Remaining ms of the delay (0 when none or over). */
         long remaining(long now) { return endAt == 0 ? 0 : Math.max(0, endAt - now); }
         boolean delayDue(long now) { return endAt != 0 && now >= endAt; }
+        static final int END_MS = 1500;
         /** End-of-track mode: the title changed, or the track reached its end (the last second). */
         boolean trackDue(String cur, double pos, double dur) {
             if (track == null) return false;
             if (!track.isEmpty() && cur != null && !cur.isEmpty() && !cur.equals(track)) return true;
-            return dur > 0 && pos >= dur - 1;
+            return dur > 0 && pos >= dur - END_MS; // the engine reports milliseconds: the last 1.5 s, so one 1 s poll always lands inside
         }
         /** Pausing is a toggle: only ever sent while the engine reports it is playing. */
         static boolean shouldPause(boolean enginePlaying) { return enginePlaying; }
@@ -933,6 +934,8 @@ public final class MelodixNativeUi {
         v.setScaleX(0.8f); v.setScaleY(0.8f);
         v.animate().scaleX(1f).scaleY(1f).setDuration(220).setInterpolator(new android.view.animation.OvershootInterpolator(2.2f)).start();
     }
+    /** The engine's actPlayPause takes an explicit target and does nothing when it already matches: a toggle (null) could invert a stale display. */
+    static String playCall(boolean play) { return "window.actPlayPause&&window.actPlayPause(" + play + ")"; }
     private void togglePlay(View v) {
         buzz(v);
         curPlaying = !curPlaying; holdPlay = android.os.SystemClock.uptimeMillis() + 1500;
@@ -941,7 +944,7 @@ public final class MelodixNativeUi {
         main.removeCallbacks(progressTick);
         basePlaying = curPlaying; baseAt = android.os.SystemClock.uptimeMillis();
         if (basePlaying) main.postDelayed(progressTick, 100);
-        act("window.actPlayPause&&window.actPlayPause(null)");
+        act(playCall(curPlaying)); // explicit target, never a blind toggle
     }
     private void toggleShuffle(View v) {
         buzz(v);
@@ -2011,7 +2014,10 @@ public final class MelodixNativeUi {
         // Seek: drag the thumb; on release SpotiDuck's own progress control (window.actSeek) moves to that point of the track.
         hit.setOnTouchListener(new View.OnTouchListener() {
             @Override public boolean onTouch(View v, MotionEvent e) {
-                if (fullDur <= 0 || v.getWidth() <= 0) return true;
+                if (fullDur <= 0 || v.getWidth() <= 0) { // duration lost mid-drag (track ended): release the drag, never seek to 0
+                    if (seeking && (e.getActionMasked() == MotionEvent.ACTION_UP || e.getActionMasked() == MotionEvent.ACTION_CANCEL)) { seeking = false; growThumb(false); fullElapsed.setTextColor(0xffd0d0d0); }
+                    return true;
+                }
                 double f = Math.max(0, Math.min(1, (e.getX() - dp(6)) / Math.max(1, v.getWidth() - dp(12))));
                 int a = e.getActionMasked();
                 if (a == MotionEvent.ACTION_DOWN) { seeking = true; fullElapsed.setTextColor(TEXT); v.getParent().requestDisallowInterceptTouchEvent(true); growThumb(true); }

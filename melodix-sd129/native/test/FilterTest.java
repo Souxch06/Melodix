@@ -197,8 +197,8 @@ public final class FilterTest {
         check(!st.active() && !st.delayDue(10000000), "sleep: cancel clears the timer");
         st.startEndOfTrack("A");
         check(st.active() && st.endOfTrack() && st.remaining(0) == 0 && !st.delayDue(1L << 40), "sleep: end of track has no delay");
-        check(!st.trackDue("A", 10, 200) && !st.trackDue("", 10, 200) && !st.trackDue(null, 0, 0), "sleep: same track mid-way is not due");
-        check(st.trackDue("B", 1, 200) && st.trackDue("A", 199.5, 200), "sleep: a changed title or the end of the track is due");
+        check(!st.trackDue("A", 10, 200000) && !st.trackDue("A", 198000, 200000) && !st.trackDue("", 10, 200000) && !st.trackDue(null, 0, 0), "sleep: same track mid-way is not due");
+        check(st.trackDue("B", 1, 200) && st.trackDue("A", 199000, 200000), "sleep: a changed title or the end of the track is due");
         st.start(0, 10);
         check(!st.endOfTrack() && !st.trackDue("B", 0, 0), "sleep: a delay replaces end-of-track mode");
         check(MelodixNativeUi.SleepTimer.shouldPause(true) && !MelodixNativeUi.SleepTimer.shouldPause(false), "sleep: only pauses what plays, never starts it");
@@ -308,6 +308,7 @@ public final class FilterTest {
         // list sizing helpers
         check(MelodixNativeUi.rowCoverDp(false) == 56 && MelodixNativeUi.rowCoverDp(true) == 48, "rows: 56 dp cover in browse rows, 48 dp in numbered track rows");
         check(MelodixNativeUi.coverRadiusDp(true, 56) == 28 && MelodixNativeUi.coverRadiusDp(true, 150) == 75 && MelodixNativeUi.coverRadiusDp(false, 150) == 4, "covers: artists round, albums 4 dp");
+        check("window.actPlayPause&&window.actPlayPause(true)".equals(MelodixNativeUi.playCall(true)) && MelodixNativeUi.playCall(false).endsWith("(false)"), "play: explicit target, never a blind toggle");
         System.exit(failures == 0 ? 0 : 1);
     }
 }
