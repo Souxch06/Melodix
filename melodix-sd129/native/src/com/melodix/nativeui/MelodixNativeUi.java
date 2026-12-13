@@ -3070,9 +3070,16 @@ public final class MelodixNativeUi {
     static String listSig(JSONArray a) {
         if (a == null) return "0";
         int n = a.length(), h = 17;
-        for (int i = 0; i < n; i++) { JSONObject r = a.optJSONObject(i); if (r != null) h = h * 31 + (r.optString("t") + "|" + r.optString("s") + "|" + r.optString("h")).hashCode(); }
+        for (int i = 0; i < n; i++) { JSONObject r = a.optJSONObject(i); if (r != null) h = h * 31 + (r.optString("t") + "|" + r.optString("s") + "|" + r.optString("h") + "|" + r.optString("i") + "|" + r.optBoolean("x") + "|" + r.optInt("u") + "|" + r.optLong("ms")).hashCode(); } // cover, explicit, unavailable and duration included: a later read that only adds covers is a real change
         JSONObject f = a.optJSONObject(0), l = a.optJSONObject(n - 1);
         return n + ":" + (f == null ? "" : f.optString("h")) + ":" + (l == null ? "" : l.optString("h")) + ":" + h;
+    }
+    /** Order-sensitive fingerprint of the first (or last) five titles with their links: lets a log line prove which titles a paint started or ended with. */
+    static String titlesKey(JSONArray a, boolean end) {
+        int n = a == null ? 0 : a.length(), from = end ? Math.max(0, n - 5) : 0, to = end ? n : Math.min(n, 5);
+        StringBuilder sb = new StringBuilder();
+        for (int i = from; i < to; i++) { JSONObject r = a.optJSONObject(i); if (r != null) sb.append(r.optString("t")).append('|').append(r.optString("h")).append(';'); }
+        return Integer.toHexString(sb.toString().hashCode());
     }
     private final java.util.Set<String> detailFull = new java.util.HashSet<String>(); // hrefs whose saved copy is a complete scroll read
     private String detailRenderedSig = ""; // listSig of the rows renderDetail last drew
@@ -5643,7 +5650,7 @@ public final class MelodixNativeUi {
         if (detailHref != null && !detailHref.equals(detailSortFor)) { detailSortFor = detailHref; detailSort = 0; }
         int withCover = 0;
         for (int k = 0; k < a.length(); k++) { JSONObject r = a.optJSONObject(k); if (r != null && !r.optString("i").isEmpty()) withCover++; }
-        android.util.Log.i("MelodixNativeUi", "detail covers rows=" + a.length() + " withCover=" + withCover + " href=" + detailHref + " sig=" + Integer.toHexString(listSig(a).hashCode()));
+        android.util.Log.i("MelodixNativeUi", "detail covers rows=" + a.length() + " withCover=" + withCover + " href=" + detailHref + " sig=" + Integer.toHexString(listSig(a).hashCode()) + " head=" + titlesKey(a, false) + " tail=" + titlesKey(a, true));
         {
             {
                 {

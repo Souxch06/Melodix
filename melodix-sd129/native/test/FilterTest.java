@@ -486,6 +486,26 @@ public final class FilterTest {
                 && !plx.tryAcquire("prefs", MelodixNativeUi.PageLease.TASK, 30, 25000);          // and the bridge is then refused (never navigates under a playlist read)
             check(ok, "lease: home scan < preferences bridge < user read");
         }
+        {
+            try {
+                org.json.JSONArray lsBase = new org.json.JSONArray().put(new JSONObject().put("t", "A").put("s", "x").put("h", "/track/1")).put(new JSONObject().put("t", "B").put("s", "y").put("h", "/track/2"));
+                String s0 = MelodixNativeUi.listSig(lsBase);
+                org.json.JSONArray same = new org.json.JSONArray(lsBase.toString());
+                boolean eq = s0.equals(MelodixNativeUi.listSig(same));
+                String[] muts = { "i", "x", "u", "ms", "s", "t", "h" };
+                boolean allDiff = true;
+                for (String k : muts) {
+                    org.json.JSONArray m = new org.json.JSONArray(lsBase.toString());
+                    JSONObject r0 = m.getJSONObject(0);
+                    if (k.equals("x")) r0.put("x", true); else if (k.equals("u")) r0.put("u", 1); else if (k.equals("ms")) r0.put("ms", 1234); else r0.put(k, "changed");
+                    if (s0.equals(MelodixNativeUi.listSig(m))) { allDiff = false; System.out.println("listSig does not see a change of " + k); }
+                }
+                org.json.JSONArray rev = new org.json.JSONArray().put(lsBase.get(1)).put(lsBase.get(0));
+                check(eq && allDiff && !s0.equals(MelodixNativeUi.listSig(rev)), "list signature: identical lists match; a change of any title, artist, link, cover, explicit, unavailable, duration or the order changes it");
+                check(MelodixNativeUi.titlesKey(lsBase, false).equals(MelodixNativeUi.titlesKey(new org.json.JSONArray(lsBase.toString()), false)) && !MelodixNativeUi.titlesKey(lsBase, false).equals(MelodixNativeUi.titlesKey(rev, false))
+                        && MelodixNativeUi.titlesKey(null, false).equals(MelodixNativeUi.titlesKey(new org.json.JSONArray(), true)), "titles key: stable for the same titles, order-sensitive, empty-safe");
+            } catch (Exception e) { check(false, "list signature test raised " + e); }
+        }
         check(MelodixNativeUi.deadPage(1000, 12000, true, true) && !MelodixNativeUi.deadPage(1000, 9999, true, true) && !MelodixNativeUi.deadPage(0, 99999, true, true)
                 && !MelodixNativeUi.deadPage(1000, 12000, false, true) && !MelodixNativeUi.deadPage(1000, 12000, true, false), "network: a page silent for 10 s is dead only while online and visible, never from a zero stamp");
         check(MelodixNativeUi.reReadAllowed(0, 5) && !MelodixNativeUi.reReadAllowed(1000, 5000) && MelodixNativeUi.reReadAllowed(1000, 11000), "network: a regain re-reads at most once per 10 s");

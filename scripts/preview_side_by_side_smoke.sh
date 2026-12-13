@@ -416,6 +416,10 @@ if tap_playlist_result; then
   echo "first visit of a playlist (never opened in this run): header shown at ${fv_prov:-none} ms, full page (tracks) shown at ${fv_full:-none} ms, network-dependent, recorded not gated" >> "$out/result.txt"
   [ -n "$fv_prov" ] || { playlist_failed=1; echo "FAIL: a first visit showed no header at once" >> "$out/result.txt"; }
   # the same playlist again: its tracks come from the saved copy at once, no waiting on Spotify's page
+  # What the first visit ended with (rows and the fingerprints of its first and last five titles), kept before the log is cleared.
+  pl_paint_line() { adb logcat -d -s MelodixNativeUi:I 2>/dev/null | grep 'detail covers' | grep '/playlist/'; }
+  pl_field() { echo "$1" | grep -oE "$2=[^ ]+" | head -1 | cut -d= -f2; }
+  fv_line=$(pl_paint_line | tail -1); fv_rows=$(pl_field "$fv_line" rows); fv_head=$(pl_field "$fv_line" head)
   adb logcat -c
   if tap_playlist_result; then sleep 3
     # The first paint after the tap is what must be immediate (the saved copy); a later paint is the complete list replacing a partial copy, recorded not gated.
@@ -429,6 +433,20 @@ if tap_playlist_result; then
     prev_sig=""; dup_paint=0
     while read -r r sg; do [ -n "$sg" ] && [ "$sg" = "$prev_sig" ] && dup_paint=1; prev_sig=$sg; done <<< "$reopen_paints"
     [ "$dup_paint" = 0 ] || { playlist_failed=1; echo "FAIL: a playlist reopened from its saved copy was redrawn with an identical list (redundant repaint = flicker)" >> "$out/result.txt"; }
+    # Content of the paints, not only their number: the first paint must hold the expected titles in the expected order (same first five titles as the first visit ended with),
+    # nothing missing (rows >= 1, never fewer rows later), nothing stale (the last paint starts with the same titles as the first; the same list ends with the same titles).
+    first_line=$(pl_paint_line | head -1); last_line=$(pl_paint_line | tail -1)
+    f_rows=$(pl_field "$first_line" rows); f_head=$(pl_field "$first_line" head); f_tail=$(pl_field "$first_line" tail)
+    l_rows=$(pl_field "$last_line" rows); l_head=$(pl_field "$last_line" head); l_tail=$(pl_field "$last_line" tail)
+    echo "playlist reopen content: first visit ended rows=${fv_rows:-?} head=${fv_head:-?}; first paint rows=${f_rows:-?} head=${f_head:-?}; last paint rows=${l_rows:-?} head=${l_head:-?}" >> "$out/result.txt"
+    if [ -z "$f_rows" ]; then echo "NOT VERIFIED: no paint of the reopened playlist was logged" >> "$out/result.txt"
+    else
+      [ "$f_rows" -ge 1 ] || { playlist_failed=1; echo "FAIL: the first paint of a reopened playlist has no rows (data missing)" >> "$out/result.txt"; }
+      { [ -z "$fv_rows" ] || [ "$fv_rows" -lt 1 ] || [ "$f_head" = "$fv_head" ]; } || { playlist_failed=1; echo "FAIL: the reopened playlist's first paint starts with other titles than the first visit ended with (stale or reordered saved copy)" >> "$out/result.txt"; }
+      [ "$l_rows" -ge "$f_rows" ] || { playlist_failed=1; echo "FAIL: the reopened playlist lost rows after its first paint ($f_rows -> $l_rows)" >> "$out/result.txt"; }
+      [ "$l_head" = "$f_head" ] || { playlist_failed=1; echo "FAIL: the saved copy shown first was stale: the list was later replaced by one starting with other titles" >> "$out/result.txt"; }
+      { [ "$l_rows" != "$f_rows" ] || [ "$l_tail" = "$f_tail" ]; } || { playlist_failed=1; echo "FAIL: the reopened playlist kept its row count but changed its last titles (stale saved copy)" >> "$out/result.txt"; }
+    fi
     { [ -n "$again" ] && [ "$again" -le 400 ]; } || { playlist_failed=1; echo "FAIL: a playlist already seen was not shown at once from its saved copy (${again:-none} ms)" >> "$out/result.txt"; }
     adb shell input keyevent 4; sleep 2
   fi
