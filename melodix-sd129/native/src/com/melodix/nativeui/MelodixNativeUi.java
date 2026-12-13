@@ -469,7 +469,7 @@ public final class MelodixNativeUi {
     private FillBar miniProgress;
     private LinearLayout nav;
     private String tab = TAB_HOME;
-    private String lastHome = "";
+    private String lastHome = "", lastHomeRaw;
     private String homeFilter = "";
 
     // shortcut: whole JSON strings in one small prefs file of the native layer (not SpotiDuck's prefs); fine for a few
@@ -498,11 +498,13 @@ public final class MelodixNativeUi {
         if (bs != null) {
             bs.setVisibility(View.GONE);
             // SpotiDuck's own top button is hidden again the moment its code shows it, not at the next one-second tick (no flash over the gear).
-            bs.getViewTreeObserver().addOnGlobalLayoutListener(new android.view.ViewTreeObserver.OnGlobalLayoutListener() {
+            ui.btnGl = new android.view.ViewTreeObserver.OnGlobalLayoutListener() {
                 @Override public void onGlobalLayout() {
                     if (bs.getVisibility() == View.VISIBLE && (ui.root == null || ui.root.getVisibility() == View.VISIBLE)) bs.setVisibility(View.GONE); // also before the native layer is built
                 }
-            });
+            };
+            ui.btnView = bs;
+            bs.getViewTreeObserver().addOnGlobalLayoutListener(ui.btnGl);
         }
     }
 
@@ -791,7 +793,15 @@ public final class MelodixNativeUi {
     private void restoreScroll(final String key) {
         if (libScroll == null) return;
         final int y = scrollMem.get(key);
-        if (y > 0) libScroll.post(new Runnable() { @Override public void run() { libScroll.scrollTo(0, y); } });
+        if (y <= 0) return;
+        if (rowsPending > 0) scrollWait = y; // rows still being added: scrolling now would clamp to the half-built list
+        else libScroll.post(new Runnable() { @Override public void run() { libScroll.scrollTo(0, y); } });
+    }
+    private int rowsPending, scrollWait; // chunk continuations outstanding; a scroll offset waiting for them
+    private void rowsStep() {
+        if (rowsPending > 0 || scrollWait <= 0 || libScroll == null) return;
+        final int y = scrollWait; scrollWait = 0;
+        libScroll.post(new Runnable() { @Override public void run() { libScroll.scrollTo(0, y); } });
     }
 
     /** Rows of a list appear one after the other (first ten only). View animations: they do not collide with pressFx. */
@@ -1040,17 +1050,23 @@ public final class MelodixNativeUi {
         main.removeCallbacks(progressTick);
         paintMini(pos, dur);
         if (playing) main.postDelayed(progressTick, 100);
-        String cover = s.optString("cover", "");
+        final String cover = s.optString("cover", "");
         if (!cover.equals(lastMiniCover)) {
             lastMiniCover = cover;
             load(miniArt, cover, 48, new ValueCallback<Bitmap>() {
-                @Override public void onReceiveValue(Bitmap b) {
-                    int[] px = new int[16 * 16];
-                    Bitmap small = Bitmap.createScaledBitmap(b, 16, 16, true);
-                    small.getPixels(px, 0, 16, 0, 0, 16, 16);
-                    int c = dominantColor(px);
-                    mini.setBackground(round(tone(c, 0.34f), 8));
-                    fullPane.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[] { tone(c, 0.55f), tone(c, 0.22f), BG }));
+                @Override public void onReceiveValue(final Bitmap b) {
+                    if (io.isShutdown()) return;
+                    io.execute(new Runnable() { @Override public void run() { // scaling and colour counting off the UI thread
+                        int[] px = new int[16 * 16];
+                        Bitmap small = Bitmap.createScaledBitmap(b, 16, 16, true);
+                        small.getPixels(px, 0, 16, 0, 0, 16, 16);
+                        final int c = dominantColor(px);
+                        main.post(new Runnable() { @Override public void run() {
+                            if (dead() || !cover.equals(lastMiniCover)) return; // the track changed meanwhile
+                            mini.setBackground(round(tone(c, 0.34f), 8));
+                            fullPane.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[] { tone(c, 0.55f), tone(c, 0.22f), BG }));
+                        } });
+                    } });
                 }
             }, true, title);
         }
@@ -1114,7 +1130,7 @@ public final class MelodixNativeUi {
     private View buildNav() {
         nav = new LinearLayout(activity);
         // Like Spotify, the bottom bar steps aside while the keyboard is open instead of covering the results.
-        root.getViewTreeObserver().addOnGlobalLayoutListener(new android.view.ViewTreeObserver.OnGlobalLayoutListener() {
+        root.getViewTreeObserver().addOnGlobalLayoutListener(imeGl = new android.view.ViewTreeObserver.OnGlobalLayoutListener() {
             @Override public void onGlobalLayout() {
                 android.graphics.Rect r = new android.graphics.Rect();
                 root.getWindowVisibleDisplayFrame(r);
@@ -2850,14 +2866,17 @@ public final class MelodixNativeUi {
     private void scheduleRows(final LinearLayout box, final JSONArray a, final int from, final int gen, final boolean showKind, final boolean numbered,
                               final List<String> heartUris, final List<ToolIcon> hearts, final java.util.Map<Integer, String> disc) {
         final int added = box.getChildCount();
+        rowsPending++;
         main.post(new Runnable() { @Override public void run() {
+            rowsPending--;
             Integer g = rowsGen.get(box);
-            if (dead() || g == null || g != gen || box.getChildCount() != added || box.getWindowToken() == null) return; // replaced, cleared or gone
+            if (dead() || g == null || g != gen || box.getChildCount() != added || box.getWindowToken() == null) { if (rowsPending == 0) scrollWait = 0; return; } // replaced, cleared or gone
             int to = Math.min(a.length(), from + ROWS_CHUNK);
             addRows(box, a, from, to, showKind, numbered, false, heartUris, hearts, disc);
             describeRows(box);
             if (to < a.length()) scheduleRows(box, a, to, gen, showKind, numbered, heartUris, hearts, disc);
             else if (!hearts.isEmpty()) queryHearts(heartUris, hearts);
+            rowsStep();
         } });
     }
 
@@ -4828,11 +4847,17 @@ public final class MelodixNativeUi {
                         hero.setElevation(dp(12));
                         if (artistPage) clip(hero, Hero.AVATAR); // a round picture, as Spotify draws artists
                         load(hero, head, 320, new ValueCallback<Bitmap>() {
-                            @Override public void onReceiveValue(Bitmap b) {
-                                if (!detailOpen) return;
-                                int c = Bitmap.createScaledBitmap(b, 1, 1, true).getPixel(0, 0); // average colour of the cover
-                                int dark = Color.rgb(Color.red(c) * 6 / 10, Color.green(c) * 6 / 10, Color.blue(c) * 6 / 10);
-                                libraryPane.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[] { dark, BG, BG }));
+                            @Override public void onReceiveValue(final Bitmap b) {
+                                if (!detailOpen || io.isShutdown()) return;
+                                final String page = detailHref;
+                                io.execute(new Runnable() { @Override public void run() {
+                                    int c = Bitmap.createScaledBitmap(b, 1, 1, true).getPixel(0, 0); // average colour of the cover
+                                    final int dark = Color.rgb(Color.red(c) * 6 / 10, Color.green(c) * 6 / 10, Color.blue(c) * 6 / 10);
+                                    main.post(new Runnable() { @Override public void run() {
+                                        if (dead() || !detailOpen || !page.equals(detailHref)) return;
+                                        libraryPane.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[] { dark, BG, BG }));
+                                    } });
+                                } });
                             }
                         }, false, o.optString("name"));
                         LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(dp(heroDp), dp(heroDp));
@@ -5266,10 +5291,14 @@ public final class MelodixNativeUi {
         else if (libraryPane != null && libraryPane.getVisibility() == View.VISIBLE && TAB_LIBRARY.equals(tab)) loadLibrary(true);
     }
     private boolean cleaned;
+    private android.view.ViewTreeObserver.OnGlobalLayoutListener btnGl, imeGl; // removed with the activity
+    private View btnView;
     private void cleanup() {
         if (cleaned) return; // idempotent: tick() reaches it more than once
         cleaned = true;
         main.removeCallbacksAndMessages(null); sleep.cancel();
+        try { if (btnGl != null && btnView != null) btnView.getViewTreeObserver().removeOnGlobalLayoutListener(btnGl); } catch (Exception e) { /* observer gone */ }
+        try { if (imeGl != null && root != null) root.getViewTreeObserver().removeOnGlobalLayoutListener(imeGl); } catch (Exception e) { /* observer gone */ }
         try { if (origWindowCb != null) activity.getWindow().setCallback(origWindowCb); } catch (Exception e) { /* window already gone */ }
         io.shutdownNow();
         try {
@@ -5338,12 +5367,14 @@ public final class MelodixNativeUi {
                     int ns = pageBroken ? 0 : sessionState(d.optBoolean("user"), d.optBoolean("login"));
                     if (ns != 0 && ns != sess) {
                         if (accountChanged(sess, ns)) { // other account state: nothing read for the previous one is kept
-                            lastHome = ""; homeSeen.clear(); libItems = null; libFetchedAt = 0; saveCache("home", null); saveCache("library", null);
+                            lastHome = ""; lastHomeRaw = null; homeSeen.clear(); libItems = null; libFetchedAt = 0; saveCache("home", null); saveCache("library", null);
                         }
                         sess = ns; refreshAccount();
                     }
                     boolean live = d.optJSONArray("shelves") != null && d.optJSONArray("shelves").length() > 0;
                     // A live read is merged into the sections already read (it only sees the part of the page on screen).
+                    if (live && v.equals(lastHomeRaw)) return; // same read as the last second: no merge, re-serialise and quote of the whole home
+                    lastHomeRaw = live ? v : null;
                     String m = live ? mergeHome(d) : v;
                     if (m == null || m.equals(lastHome)) return;
                     if (live) {
@@ -5849,21 +5880,20 @@ public final class MelodixNativeUi {
         final String src = sharperCover(url, px);
         final String key = src + "@" + px;
         Bitmap cached = images.get(key);
-        if (cached == null) {
-            // shortcut: synchronous read of a small JPEG from the app's cache dir on the UI thread is ~1 ms; move to io if covers grow
-            java.io.File f = imageFile(key);
-            if (f.isFile()) { cached = BitmapFactory.decodeFile(f.getPath()); if (cached != null) images.put(key, cached); }
-        }
         if (cached != null) { view.setImageBitmap(cached); if (done != null) done.onReceiveValue(cached); return; }
         if (io.isShutdown()) return; // after cleanup: no new download
         io.execute(new Runnable() {
             @Override public void run() {
                 if (!url.equals(view.getTag())) return; // row removed or reused while queued: no download
-                Bitmap b = fetch(src, px);
+                java.io.File f = imageFile(key);
+                Bitmap b = f.isFile() ? BitmapFactory.decodeFile(f.getPath()) : null; // disk cache: off the UI thread
+                final boolean fromDisk = b != null;
+                if (b == null) b = fetch(src, px);
                 if (b == null && !src.equals(url)) b = fetch(url, px); // the larger copy does not exist: the page's own picture
                 final Bitmap fb = b;
                 if (fb != null) {
                     images.put(key, fb);
+                    if (!fromDisk)
                     try (java.io.FileOutputStream out = new java.io.FileOutputStream(imageFile(key))) { fb.compress(Bitmap.CompressFormat.JPEG, 90, out); }
                     catch (Exception e) { /* not cached on disk: downloaded again next time */ }
                 }
@@ -5903,16 +5933,35 @@ public final class MelodixNativeUi {
         return b;
     }
 
+    /** Largest power-of-two subsampling that still leaves both sides at least px (the decoded picture is then scaled to px). */
+    static int sampleSize(int w, int h, int px) {
+        int s = 1;
+        while (px > 0 && w / (s * 2) >= px && h / (s * 2) >= px) s *= 2;
+        return s;
+    }
+
     private static Bitmap fetch(String address, int px) {
         try {
             HttpURLConnection c = (HttpURLConnection) new URL(address).openConnection();
             c.setConnectTimeout(8000);
             c.setReadTimeout(8000);
             if (c.getResponseCode() != 200) return null;
+            java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
             InputStream in = c.getInputStream();
-            Bitmap full = BitmapFactory.decodeStream(in);
+            byte[] buf = new byte[16384]; int n;
+            while ((n = in.read(buf)) > 0) { bos.write(buf, 0, n); if (bos.size() > 12 << 20) { in.close(); return null; } } // not a cover
             in.close();
-            return full == null ? null : Bitmap.createScaledBitmap(full, px, px, true);
+            byte[] data = bos.toByteArray();
+            BitmapFactory.Options o = new BitmapFactory.Options();
+            o.inJustDecodeBounds = true; // bounds first: a 3000 px cover is never decoded whole to be scaled down
+            BitmapFactory.decodeByteArray(data, 0, data.length, o);
+            if (o.outWidth <= 0) return null;
+            o.inJustDecodeBounds = false; o.inSampleSize = sampleSize(o.outWidth, o.outHeight, px);
+            Bitmap full = BitmapFactory.decodeByteArray(data, 0, data.length, o);
+            if (full == null) return null;
+            Bitmap sc = Bitmap.createScaledBitmap(full, px, px, true);
+            if (sc != full) full.recycle(); // private to this thread: not cached anywhere
+            return sc;
         } catch (Exception e) { return null; } // image unavailable: the placeholder colour stays
     }
 

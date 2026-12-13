@@ -152,6 +152,7 @@ public final class FilterTest {
         check(MelodixNativeUi.initialOf("  éclair").equals("É"), "an accented initial is kept, spaces before it are ignored");
         check(MelodixNativeUi.initialOf("").isEmpty() && MelodixNativeUi.initialOf("   ").isEmpty(), "no title gives no initial");
         check(MelodixNativeUi.initialOf(null).isEmpty(), "a missing title gives no initial");
+        check(MelodixNativeUi.sampleSize(3000, 3000, 320) == 8 && MelodixNativeUi.sampleSize(640, 640, 320) == 2 && MelodixNativeUi.sampleSize(300, 300, 320) == 1 && MelodixNativeUi.sampleSize(3000, 500, 320) == 1, "decode subsampling keeps both sides at or above the display size");
         check(MelodixNativeUi.busyFree(0, 9000) && !MelodixNativeUi.busyFree(1000, 3000) && MelodixNativeUi.busyFree(1000, 6500), "a poll waits for its outstanding read, a lost one (over 5 s) is re-asked");
         check(MelodixNativeUi.initialOf("\uD83C\uDFB5 Mix").equals("\uD83C\uDFB5"), "a non-BMP first character is one whole code point");
         // per-tab back stacks
