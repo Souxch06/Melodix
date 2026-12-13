@@ -354,8 +354,14 @@ tap_re() { # taps the centre of the first native view whose text matches the ext
   [ -n "$b" ] || return 1
   read -r a1 b1 a2 b2 <<< "$b"; adb shell input tap $(( (a1 + a2) / 2 )) $(( (b1 + b2) / 2 ))
 }
-tap_re_scroll() { # like tap_re, but scrolls the results (up to 5 times) when no matching row is visible yet: the section order and the keyboard decide what is on screen
-  local i; for i in 1 2 3 4 5; do tap_re "$1" && return 0; adb shell input swipe 540 1400 540 500 300; sleep 1; done; return 1
+tap_re_scroll() { # like tap_re, but also accepts a row whose content-desc is "Ouvrir (la) playlist ..." or "<title>, Playlist ..." (never the "Filtre Playlists" chip) and scrolls the results (up to 5 times) when none is visible yet: the section order and the keyboard decide what is on screen. Every attempt's dump is kept for diagnosis.
+  local i bd; for i in 1 2 3 4 5; do
+    tap_re "$1" && return 0
+    cp "$out/ui-native.xml" "$out/ui-native-plsearch-$i.xml" 2>/dev/null
+    bd=$(grep -oE 'content-desc="(Ouvrir (la )?playlist|[^"]*, Playlist)[^"]*"[^>]*bounds="\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' "$out/ui-native.xml" | head -1 | grep -oE '\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' | tr '][,' '  ')
+    if [ -n "$bd" ]; then read -r a1 b1 a2 b2 <<< "$bd"; adb shell input tap $(( (a1 + a2) / 2 )) $(( (b1 + b2) / 2 )); return 0; fi
+    adb shell input swipe 540 1400 540 500 300; sleep 1
+  done; adb exec-out screencap -p > "$out/native-plsearch-none.png" 2>/dev/null; return 1
 }
 # Artist page: open the real Daft Punk artist from the saved search results (public page, no account): header, kind, back.
 artist_failed=0
