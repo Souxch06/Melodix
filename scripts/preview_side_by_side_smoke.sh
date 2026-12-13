@@ -354,6 +354,9 @@ tap_re() { # taps the centre of the first native view whose text matches the ext
   [ -n "$b" ] || return 1
   read -r a1 b1 a2 b2 <<< "$b"; adb shell input tap $(( (a1 + a2) / 2 )) $(( (b1 + b2) / 2 ))
 }
+tap_re_scroll() { # like tap_re, but scrolls the results (up to 5 times) when no matching row is visible yet: the section order and the keyboard decide what is on screen
+  local i; for i in 1 2 3 4 5; do tap_re "$1" && return 0; adb shell input swipe 540 1400 540 500 300; sleep 1; done; return 1
+}
 # Artist page: open the real Daft Punk artist from the saved search results (public page, no account): header, kind, back.
 artist_failed=0
 if tap_text "Daft Punk"; then
@@ -367,7 +370,7 @@ if tap_text "Daft Punk"; then
   adb shell input keyevent 4; sleep 2
 else artist_failed=1; echo "FAIL: no Daft Punk artist row to open" >> "$out/result.txt"; fi
 adb logcat -c
-if tap_re '([^"]* · )?Playlist'; then
+if tap_re_scroll '([^"]* · )?Playlist'; then
   for i in $(seq 1 20); do adb exec-out uiautomator dump /dev/tty > "$out/ui-native-playlist.xml" 2>>"$out/uiautomator-stderr.txt" || true; grep -q 'content-desc="Lire"' "$out/ui-native-playlist.xml" && break; sleep 2; done
   # the header comes from the card at once (no waiting on Spotify's page); then the tracks are read: wait for them
   prov=$(adb logcat -d -s MelodixNativeUi:I 2>/dev/null | grep -oE 'detail provisional ms=[0-9]+ href=/playlist/' | tail -1 | grep -oE 'ms=[0-9]+' | cut -d= -f2)
