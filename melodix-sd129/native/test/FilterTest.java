@@ -509,7 +509,8 @@ public final class FilterTest {
         {
             String[][] tt = {
                 { "50", "9", "0", "1", "0", "50 titres" },       // announced total known: it is shown even while only 9 rows are read
-                { "0", "9", "0", "1", "0", "" },                 // loading, no total: no number at all
+                { "0", "9", "0", "1", "0", "9 titres lus" },     // loading, no total: what was read so far, said so (never presented as the total)
+                { "0", "0", "0", "1", "0", "" },                 // loading, nothing read yet: no number (the caller adds "chargement…")
                 { "0", "9", "0", "0", "0", "9 titres lus" },     // the read ended without a total: only what was read, said so
                 { "0", "1", "0", "0", "0", "1 titre lu" },
                 { "0", "50", "1", "0", "0", "50 titres" },       // read to the real end, no total announced: the rows are the total

@@ -236,13 +236,13 @@ public final class MelodixNativeUi {
         /** Meta line under the title: "Playlist \u2022 owner \u2022 12 titres \u2022 45 min"; every part only when really known. */
         /** What the header says about the size of the list, never a count of rows that are merely on screen as if it were the total.
          *  announced = the total the page's own header states (0 when unknown); complete = the scroll read reached the real end;
-         *  loading = a read is still running; popular = an artist page, whose rows are only the popular tracks. "" means: say nothing (the caller shows "chargement…"). */
+         *  loading = a read is still running; popular = an artist page, whose rows are only the popular tracks. "" means: nothing read yet (the caller shows "chargement…" while a read runs). */
         static String countLabel(int announced, int rows, boolean complete, boolean loading, boolean popular) {
             if (popular) return rows > 0 ? rows + (rows > 1 ? " titres populaires" : " titre populaire") : "";
             int n;
             if (announced > 0) n = Math.max(announced, rows); // a total cannot be lower than what was seen
             else if (complete && rows > 0) n = rows;
-            else if (!loading && rows > 0) return rows + (rows > 1 ? " titres lus" : " titre lu"); // the read ended without a total: say it is only what was read
+            else if (rows > 0) return rows + (rows > 1 ? " titres lus" : " titre lu"); // no total announced and the read not (yet) at its real end: only what was read so far, said so (a read without a total needs ~24 s of quiet to be sure it ended)
             else return "";
             return n + (n > 1 ? " titres" : " titre");
         }
