@@ -174,7 +174,7 @@ public final class MelodixNativeUi {
         } catch (Exception e) { return null; }
     }
     private void saveNav() {
-        try { settingsPrefs().edit().putString("nav_state", encodeNav(tab, detailOpen ? detailHref : "", libScroll == null ? 0 : libScroll.getScrollY(), System.currentTimeMillis())).apply(); } catch (Exception ignored) { }
+        try { settingsPrefs().edit().putString("nav_state", encodeNav(tab, detailOpen ? detailHref : "", libScroll == null ? 0 : libScroll.getScrollY(), System.currentTimeMillis())).apply(); } catch (Exception e) { android.util.Log.w("MelodixNativeUi", "nav state not saved: " + e.getClass().getSimpleName()); }
     }
     private void restoreNav() {
         String[] n = decodeNav(prefStr("nav_state", ""), System.currentTimeMillis(), 6L * 3600 * 1000);
@@ -671,7 +671,7 @@ public final class MelodixNativeUi {
             if (t instanceof OutOfMemoryError) { images.evictAll(); detailCache.clear(); lastHomeRaw = null; } // real relief before going on
             String msg = t.getClass().getSimpleName() + (t.getMessage() == null ? "" : ": " + t.getMessage());
             if (msg.length() > 200) msg = msg.substring(0, 200);
-            android.util.Log.e("MelodixNativeUi", "contained error in " + where + ": " + msg);
+            android.util.Log.e("MelodixNativeUi", "contained error in " + where + ": " + redact(msg));
             internalErrors++;
             diag("Interne", "erreur", internalErrors, where, msg, "", "");
             long now = android.os.SystemClock.uptimeMillis();
@@ -4456,7 +4456,7 @@ public final class MelodixNativeUi {
                 return;
             }
             if ((atEnd || stuck) && items != null && n > 0 && n >= base.optJSONArray("items").length() && gapNote(n, total).isEmpty()) {
-                try { JSONObject full = new JSONObject(base.toString()); full.put("items", items); detailCache.put(href, full); detailFull.add(href); saveDetails(); } catch (Exception ignored) { }
+                try { JSONObject full = new JSONObject(base.toString()); full.put("items", items); detailCache.put(href, full); detailFull.add(href); saveDetails(); } catch (Exception e) { android.util.Log.w("MelodixNativeUi", "full list not cached: " + e.getClass().getSimpleName()); }
             } // a complete read is saved whole: the next visit shows every title at once, with no partial-then-full redraw
             if (atEnd || stuck) {
                 String gap = gapNote(n, total);
