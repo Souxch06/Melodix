@@ -284,10 +284,10 @@ public final class MelodixNativeUi {
         View track = (View) miniProgress.getParent();
         int w = track.getWidth();
         // scaleX only redraws: a width change here (10 times a second) was a layout + accessibility event each time, which kept uiautomator and TalkBack from ever seeing an idle window
-        miniProgress.setScaleX(dur > 0 && w > 0 ? (float) Math.max(0, Math.min(1, pos / dur)) : 0f);
+        miniProgress.setFraction(dur > 0 && w > 0 ? (float) Math.max(0, Math.min(1, pos / dur)) : 0f);
     }
     private double lastPos;
-    private View fullThumb;
+    private Thumb fullThumb;
     private TextView fullElapsed, fullRemaining;
     private ToolIcon fullHeart, fullShuffle, fullRepeat, miniHeart;
     private FrameLayout fullCoverBox;
@@ -457,7 +457,7 @@ public final class MelodixNativeUi {
     private LinearLayout fullPane;
     private ImageView fullArt;
     private TextView fullTitle, fullArtist;
-    private View fullProgress;
+    private FillBar fullProgress;
     private PlayIcon fullPlay;
     private String lastFullCover = "";
     private String curAlbumHref = "", curArtistHref = "", curTrackHref = ""; // links of the playing track, read from Spotify's now-playing widget
@@ -465,7 +465,7 @@ public final class MelodixNativeUi {
     private ImageView miniArt;
     private TextView miniTitle, miniArtist;
     private PlayIcon miniPlay;
-    private View miniProgress;
+    private FillBar miniProgress;
     private LinearLayout nav;
     private String tab = TAB_HOME;
     private String lastHome = "";
@@ -887,9 +887,7 @@ public final class MelodixNativeUi {
         });
         FrameLayout track = new FrameLayout(activity);
         track.setBackgroundColor(0x4dffffff);
-        miniProgress = new View(activity);
-        miniProgress.setBackgroundColor(TEXT);
-        miniProgress.setPivotX(0f); miniProgress.setScaleX(0f);
+        miniProgress = new FillBar(activity);
         track.addView(miniProgress, new FrameLayout.LayoutParams(-1, -1));
         LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(-1, dp(2));
         tp.leftMargin = dp(8); tp.rightMargin = dp(8); // flush with the card's bottom edge
@@ -1059,8 +1057,12 @@ public final class MelodixNativeUi {
     /** The thumb grows while the finger is on the seek bar, so the point being set is easy to see; it returns to 12 dp on release. */
     private void growThumb(boolean on) {
         float k = on ? 1.5f : 1f;
-        if (animations) fullThumb.animate().scaleX(k).scaleY(k).setDuration(120).start();
-        else { fullThumb.setScaleX(k); fullThumb.setScaleY(k); }
+        if (animations) { // a value animator drawing in onDraw: View.setScaleX would be an accessibility event per frame
+            final float from = fullThumb.grow;
+            android.animation.ValueAnimator va = android.animation.ValueAnimator.ofFloat(from, k).setDuration(120);
+            va.addUpdateListener(new android.animation.ValueAnimator.AnimatorUpdateListener() { @Override public void onAnimationUpdate(android.animation.ValueAnimator a) { fullThumb.setGrow((Float) a.getAnimatedValue()); } });
+            va.start();
+        } else fullThumb.setGrow(k);
     }
 
     /** A text rewritten 10 times a second must not be re-set when it did not change: each set is an accessibility event. */
@@ -1073,8 +1075,8 @@ public final class MelodixNativeUi {
         boolean known = dur > 0 && !Double.isInfinite(dur) && !Double.isNaN(dur);
         double at = clampPos(pos, dur);
         double f = known ? at / dur : 0;
-        fullProgress.setScaleX((float) f); // redraw only, see paintMini
-        fullThumb.setTranslationX((float) (w * f)); // the thumb's left edge sits at the track's left edge: its centre is 6 dp in
+        fullProgress.setFraction((float) f); // drawn in onDraw: see FillBar
+        fullThumb.setFraction((float) f);
         setIfChanged(fullElapsed, clockMs(at));
         setIfChanged(fullRemaining, known ? "-" + clockMs(dur - at) : "--:--");
     }
@@ -1997,18 +1999,15 @@ public final class MelodixNativeUi {
         FrameLayout track = new FrameLayout(activity);
         track.setBackground(round(0xff414244, 2));
         clip(track, 2);
-        fullProgress = new View(activity);
-        fullProgress.setBackgroundColor(TEXT);
-        fullProgress.setPivotX(0f); fullProgress.setScaleX(0f);
+        fullProgress = new FillBar(activity);
         track.addView(fullProgress, new FrameLayout.LayoutParams(-1, -1));
         FrameLayout hit = new FrameLayout(activity); // 48dp touch area (the touch target size) around the 4dp visible bar and its thumb
         FrameLayout.LayoutParams tkl = new FrameLayout.LayoutParams(-1, dp(4), Gravity.CENTER_VERTICAL);
         tkl.leftMargin = dp(6); tkl.rightMargin = dp(6); // room for the thumb at both ends: it is never cut
         hit.addView(track, tkl);
         hit.setContentDescription("Progression");
-        fullThumb = new View(activity);
-        fullThumb.setBackground(round(TEXT, 6));
-        hit.addView(fullThumb, new FrameLayout.LayoutParams(dp(12), dp(12), Gravity.CENTER_VERTICAL | Gravity.START));
+        fullThumb = new Thumb(activity);
+        hit.addView(fullThumb, new FrameLayout.LayoutParams(-1, dp(18), Gravity.CENTER_VERTICAL)); // 18 dp: room for the 1.5x thumb; touches stay on "hit"
         // Seek: drag the thumb; on release SpotiDuck's own progress control (window.actSeek) moves to that point of the track.
         hit.setOnTouchListener(new View.OnTouchListener() {
             @Override public boolean onTouch(View v, MotionEvent e) {
@@ -5760,6 +5759,24 @@ public final class MelodixNativeUi {
 
     /** Pure sizing of the full player (dp unless named px). Targets Spotify Android's now-playing: 24 dp cover margins, 64 dp play
      *  circle, 32 dp skip glyphs in 48 dp cells, 24 dp shuffle/repeat, 80 dp control row. */
+    /** A bar filled to a fraction of its width, drawn in onDraw. invalidate() raises no accessibility event, whereas View.setScaleX/setTranslationX/setLayoutParams
+     *  each raise one: at 10 updates a second that kept uiautomator from ever seeing an idle window (measured: 48 content-changed events in 5 s from a plain View). */
+    static final class FillBar extends View {
+        private final Paint p = new Paint(); private float f = -1f;
+        FillBar(Context c) { super(c); p.setColor(TEXT); }
+        void setFraction(float x) { x = Math.max(0f, Math.min(1f, x)); if (x != f) { f = x; invalidate(); } }
+        @Override protected void onDraw(Canvas c) { if (f > 0f) c.drawRect(0, 0, getWidth() * f, getHeight(), p); }
+    }
+
+    /** The seek bar's thumb (12 dp circle, 1.5x while touched), drawn at the fraction of the track: its centre runs from 6 dp in to 6 dp short of the right edge. */
+    static final class Thumb extends View {
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG); private float f; float grow = 1f; private final float six;
+        Thumb(Context c) { super(c); p.setColor(TEXT); six = 6f * c.getResources().getDisplayMetrics().density; }
+        void setFraction(float x) { x = Math.max(0f, Math.min(1f, x)); if (x != f) { f = x; invalidate(); } }
+        void setGrow(float k) { grow = k; invalidate(); }
+        @Override protected void onDraw(Canvas c) { c.drawCircle(six + (getWidth() - 2 * six) * f, getHeight() / 2f, six * grow, p); }
+    }
+
     static final class PlayerMetrics {
         static final int CELL_DP = 48, PLAY_DP = 64, SKIP_GLYPH_DP = 32, SIDE_GLYPH_DP = 24, ROW_DP = 80, ROW_LAND_DP = 64;
         // Glyph widths in units of ToolIcon's s (= half the side * scale): shuffle spans 1.39 s, repeat 1.76 s.
