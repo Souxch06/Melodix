@@ -6469,8 +6469,10 @@ public final class MelodixNativeUi {
     /** Hides what must never reach a log, the diagnostic or the clipboard: e-mails, query strings, bearer tokens, cookies, long token-like runs. */
     static String redact(String t) {
         if (t == null) return "";
-        t = t.replaceAll("(?i)\\b(bearer)\\s+[^\\s\"',;&}]+", "$1 [masqué]"); // "Authorization: Bearer <token>": the token is the word after Bearer
-        t = t.replaceAll("(?i)(bearer|authorization|cookie|sp_dc|sp_key|access_?token|refresh_?token|password)([\"'=: ]+)[^\\s\"',;&}]+", "$1$2[masqué]");
+        t = t.replaceAll("(?i)\\b(bearer|basic)\\s+[^\\s\"',;&}]+", "$1 [masqué]"); // "Authorization: Bearer|Basic <credential>": the credential is the word after the scheme
+        t = t.replaceAll("\\beyJ[A-Za-z0-9_\\-]{8,}\\.[A-Za-z0-9_\\-]{4,}\\.[A-Za-z0-9_\\-]*", "[jeton masqué]"); // a whole JWT: its payload names the user
+        t = t.replaceAll("(?i)(bearer|authorization|cookie|sp_dc|sp_key|access_?token|refresh_?token|id_?token|password|passwd|client_?secret|secret|api_?key|csrf[-_]?token)([\"'=: ]+)[^\\s\"',;&}]+", "$1$2[masqué]");
+        t = t.replaceAll("(?i)\\b(code|state)(=)[A-Za-z0-9_\\-.~]{12,}", "$1$2[masqué]"); // an OAuth code/state outside a URL query (a short 'code=404' is kept)
         t = t.replaceAll("[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}", "[e-mail masqué]");
         t = t.replaceAll("(https?://[^\\s\"'?#]+)[?#][^\\s\"']*", "$1");
         return t.replaceAll("[A-Za-z0-9_\\-]{40,}", "[masqué]");

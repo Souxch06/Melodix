@@ -465,6 +465,19 @@ public final class FilterTest {
         check(MelodixNativeUi.decodeNav(navEnc, 99999, 5000) == null && MelodixNativeUi.decodeNav("{bad", 2000, 5000) == null && MelodixNativeUi.decodeNav("", 2000, 5000) == null
                 && MelodixNativeUi.decodeNav(MelodixNativeUi.encodeNav("evil", "/a", 0, 1000), 2000, 5000) == null && MelodixNativeUi.decodeNav(navEnc, 500, 5000) == null
                 && MelodixNativeUi.decodeNav(MelodixNativeUi.encodeNav("home", "http://x", 0, 1000), 2000, 5000)[1].isEmpty(), "nav-state: stale, future, damaged, unknown-tab states are refused; a non-path href is dropped");
+        {
+            String[][] rc = {
+                { "Authorization: Basic dXNlcjpwYXNz", "dXNlcjpwYXNz" }, { "Authorization: Bearer BQDabc123def456ghi789", "BQDabc123" },
+                { "client_secret=ABC123XYZ", "ABC123XYZ" }, { "x-csrf-token: abcDEF123", "abcDEF123" }, { "api_key=K-998877", "K-998877" },
+                { "{\"id_token\":\"ZZtop123\"}", "ZZtop123" }, { "code=AQDcodevalue12345 state=xyzstatevalue99", "AQDcodevalue12345" },
+                { "jwt eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dBjftJeZ4CV", "eyJzdWIiOiIxMjM0NTY3ODkwIn0" },
+                { "Cookie: sp_dc=AQDxyz; sp_key=1234-abcd", "AQDxyz" }, { "https://x.test/cb?code=SECRET#access_token=T0K", "SECRET" },
+                { "mail souxch.dev+tag@gmail.com", "souxch.dev" }, { "device_id=0123456789abcdef0123456789abcdef01234567", "0123456789abcdef0123456789abcdef" } };
+            boolean allMasked = true;
+            for (String[] c : rc) if (MelodixNativeUi.redact(c[0]).contains(c[1])) { allMasked = false; System.out.println("redact leaks: " + c[0]); }
+            check(allMasked, "privacy: redact masks Basic/Bearer credentials, JWT, OAuth code/state, client secrets, csrf, api keys, cookies, e-mails, query strings and long ids");
+            check(MelodixNativeUi.redact("HTTP code=404 titres 1999 2000 3:45").equals("HTTP code=404 titres 1999 2000 3:45") && MelodixNativeUi.redact("Titre (feat. X) - Artiste").equals("Titre (feat. X) - Artiste"), "privacy: redact keeps short codes, numbers and normal titles");
+        }
         check(MelodixNativeUi.deadPage(1000, 12000, true, true) && !MelodixNativeUi.deadPage(1000, 9999, true, true) && !MelodixNativeUi.deadPage(0, 99999, true, true)
                 && !MelodixNativeUi.deadPage(1000, 12000, false, true) && !MelodixNativeUi.deadPage(1000, 12000, true, false), "network: a page silent for 10 s is dead only while online and visible, never from a zero stamp");
         check(MelodixNativeUi.reReadAllowed(0, 5) && !MelodixNativeUi.reReadAllowed(1000, 5000) && MelodixNativeUi.reReadAllowed(1000, 11000), "network: a regain re-reads at most once per 10 s");
