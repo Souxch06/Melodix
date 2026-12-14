@@ -103,5 +103,6 @@ nc_nav_real() { # REAL anonymous page; the mock is gone after the navigation tha
     native_tap "Accueil"; sleep 4; pdump; tapbox "$top"; sleep 6
     adb shell am force-stop "$pkg"; sleep 2; adb shell am start -W -n "$pkg/com.melodix.music.MainActivity" > /dev/null 2>&1; sleep 20; pdump
     pl_restored "$top" "$out/ui-player.xml"
+    echo "nav restore log (informational): $(adb logcat -d -s MelodixNativeUi:I 2>/dev/null | grep -o 'nav restore .*' | tail -2 | tr '\n' ';' | cut -c1-260)" >> "$out/result.txt"
     native_tap "Retour"; sleep 3 ) || nc_nv "nav (REAL page) block aborted"
 }

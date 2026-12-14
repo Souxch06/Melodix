@@ -186,7 +186,10 @@ public final class MelodixNativeUi {
         return restored;
     }
     private void restoreNav() {
-        String[] n = startNav(prefStr("start_tab", "last"), decodeNav(prefStr("nav_state", ""), System.currentTimeMillis(), 6L * 3600 * 1000));
+        String rawNav = prefStr("nav_state", "");
+        String[] n = startNav(prefStr("start_tab", "last"), decodeNav(rawNav, System.currentTimeMillis(), 6L * 3600 * 1000));
+        // Decision log (tab and page only, no data): explains a restore that lands on the home (the saved state may have been overwritten by the default tab before this ran).
+        android.util.Log.i("MelodixNativeUi", "nav restore saved=" + (rawNav.isEmpty() ? "none" : redact(rawNav.length() > 120 ? rawNav.substring(0, 120) : rawNav)) + " -> " + (n == null ? "nothing (absent, expired or invalid)" : n[0] + " " + n[1]));
         if (n == null || (n[0].equals(TAB_HOME) && n[1].isEmpty())) return;
         selectTab(n[0]);
         if (!n[1].isEmpty() && backStack.top(n[0]) == null) { openDetail(n[1]); final int y = Integer.parseInt(n[2]); if (y > 0) libScroll.postDelayed(new Runnable() { @Override public void run() { libScroll.scrollTo(0, y); } }, 600); }
@@ -5102,14 +5105,15 @@ public final class MelodixNativeUi {
     static final class Restored {
         JSONArray library, recent; JSONObject sres; final java.util.LinkedHashMap<String, JSONObject> details = new java.util.LinkedHashMap<String, JSONObject>();
         int bad; // keys present but unreadable (left untouched in the file until that data is next saved)
+        String badKeys = ""; // their names only (never their content): which entry a restore could not read
     }
     static Restored restore(java.util.Map<String, ?> c) {
         Restored r = new Restored();
         Object o;
-        if ((o = c.get("library")) instanceof String) try { r.library = new JSONArray((String) o); } catch (Exception e) { r.bad++; }
-        if ((o = c.get("recent")) instanceof String) try { r.recent = new JSONArray((String) o); } catch (Exception e) { r.bad++; }
-        if ((o = c.get("sres")) instanceof String) try { r.sres = new JSONObject((String) o); } catch (Exception e) { r.bad++; }
-        if ((o = c.get("details")) instanceof String) try { r.bad += detailsParse((String) o, r.details); } catch (Exception e) { r.bad++; }
+        if ((o = c.get("library")) instanceof String) try { r.library = new JSONArray((String) o); } catch (Exception e) { r.bad++; r.badKeys += "library "; }
+        if ((o = c.get("recent")) instanceof String) try { r.recent = new JSONArray((String) o); } catch (Exception e) { r.bad++; r.badKeys += "recent "; }
+        if ((o = c.get("sres")) instanceof String) try { r.sres = new JSONObject((String) o); } catch (Exception e) { r.bad++; r.badKeys += "sres "; }
+        if ((o = c.get("details")) instanceof String) try { int skipped = detailsParse((String) o, r.details); r.bad += skipped; if (skipped > 0) r.badKeys += "details(" + skipped + " page(s)) "; } catch (Exception e) { r.bad++; r.badKeys += "details(parse) "; }
         return r;
     }
     /** Version of the formats of the two native pref files. Bump it with a step in migrate(); formats only gain optional fields so far (v0 = files written before the stamp existed). */
@@ -5130,7 +5134,7 @@ public final class MelodixNativeUi {
         detailCache.putAll(r.details);
         // counts only, no content: the smoke reads this line after an update to prove the previous version's data was read back
         android.util.Log.i("MelodixNativeUi", "cache restored details=" + r.details.size() + " library=" + (r.library == null ? 0 : r.library.length()) + " recent=" + (r.recent == null ? 0 : r.recent.length())
-                + " home=" + (cacheStr("home") == null ? 0 : 1) + " played=" + history("played").length() + " viewed=" + history("viewed").length() + " unreadable=" + r.bad);
+                + " home=" + (cacheStr("home") == null ? 0 : 1) + " played=" + history("played").length() + " viewed=" + history("viewed").length() + " unreadable=" + r.bad + (r.bad > 0 ? " keys=[" + r.badKeys.trim() + "]" : ""));
     }
 
     private boolean saveDetailsQueued;
