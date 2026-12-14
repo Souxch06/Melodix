@@ -4199,6 +4199,45 @@ public final class MelodixNativeUi {
         return true;
     }
 
+    /** The page's own save heart (playlist/album): state from LibraryAPI.contains, toggled with LibraryAPI.add/remove like the rows' hearts.
+     *  Removing asks first: for a playlist of the user's own it deletes it. Absent when the engine exposes no library API. */
+    private ToolIcon pageSaveHeart(final String uri, final String title, final String page) {
+        final ToolIcon h = new ToolIcon(activity, "heart");
+        h.setTint(SUBDUED); h.setVisibility(View.GONE);
+        h.setContentDescription("Enregistrer dans la biblioth\u00e8que");
+        final Boolean[] saved = new Boolean[1];
+        final Runnable paint = new Runnable() { @Override public void run() {
+            if (saved[0] == null) return;
+            h.setKind(saved[0] ? "heart_on" : "heart"); h.setTint(saved[0] ? GREEN : SUBDUED); h.setVisibility(View.VISIBLE);
+            h.setContentDescription(saved[0] ? "Retirer de la biblioth\u00e8que" : "Enregistrer dans la biblioth\u00e8que");
+        } };
+        js(CAPS_JS, new ValueCallback<String>() { @Override public void onReceiveValue(String v) {
+            JSONObject caps = parse(v);
+            if (caps == null || !(caps.optBoolean("libContains") && caps.optBoolean("libAdd") && caps.optBoolean("libRemove"))) return;
+            engineOp("P.LibraryAPI.contains(" + JSONObject.quote(uri) + ")", new OpDone() { @Override public void done(boolean ok, JSONObject r) {
+                JSONArray a = r == null ? null : r.optJSONArray("v");
+                if (!ok || a == null || a.length() != 1 || !detailOpen || !page.equals(detailHref)) return;
+                saved[0] = a.optBoolean(0); paint.run();
+            } });
+        } });
+        h.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
+            if (saved[0] == null || heartBusy) return;
+            buzz(v);
+            final boolean was = saved[0];
+            final Runnable go = new Runnable() { @Override public void run() {
+                heartBusy = true;
+                engineOp("P.LibraryAPI." + (was ? "remove" : "add") + "({uris:[" + JSONObject.quote(uri) + "]})", new OpDone() { @Override public void done(boolean ok, JSONObject r) {
+                    heartBusy = false;
+                    if (ok) { saved[0] = !was; paint.run(); libFetchedAt = 0; toast(was ? "Retir\u00e9 de la biblioth\u00e8que" : "Ajout\u00e9 \u00e0 la biblioth\u00e8que"); }
+                    else toast("Spotify a refus\u00e9 : " + (r == null ? "" : r.optString("e")));
+                } });
+            } };
+            if (was) confirm("Retirer de la biblioth\u00e8que", "\u00ab " + title + " \u00bb sera retir\u00e9 de votre biblioth\u00e8que Spotify.", "Retirer", go); else go.run();
+        } });
+        pressFx(h);
+        return h;
+    }
+
     private ToolIcon heartButton(final String uri) {
         final ToolIcon h = new ToolIcon(activity, "heart");
         h.setTint(SUBDUED);
@@ -6489,6 +6528,13 @@ public final class MelodixNativeUi {
                     final String pageName = name;
                     java.util.List<String> acts = Hero.actions(hk, provisional, !pageLink.isEmpty());
                     boolean firstIcon = true;
+                    final String saveUri = !provisional && (hk.startsWith("/playlist/") || hk.startsWith("/album/")) ? uriOf(hk) : "";
+                    if (!saveUri.isEmpty()) { // Spotify's heart of a playlist or album page: save it to the library (hidden until the engine says whether it is saved)
+                        ToolIcon sv = pageSaveHeart(saveUri, name, hk);
+                        LinearLayout.LayoutParams vp = new LinearLayout.LayoutParams(dp(Hero.TARGET), dp(Hero.TARGET));
+                        vp.leftMargin = dp(-12);
+                        bar.addView(sv, vp); firstIcon = false;
+                    }
                     if (acts.contains("share")) { // the ⋯ sheet keeps "Partager" and "Copier le lien" as well
                         ToolIcon sh = new ToolIcon(activity, "g_share");
                         sh.setScale(0.55f); // 22 dp wide ink in the 48 dp cell
