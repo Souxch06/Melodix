@@ -4806,7 +4806,7 @@ public final class MelodixNativeUi {
         js(OWNER_JS, new ValueCallback<String>() { @Override public void onReceiveValue(String v) {
             if (!"1".equals(v) || !sheetShown()) return;
             final String plUri = uriOf(pl), uri = uriOf(href);
-            if (track && !rm.isEmpty()) addRanked(sheetRow("close", "Supprimer de cette playlist", new Runnable() { @Override public void run() {
+            if (track && !rm.isEmpty()) addRanked(sheetRow("remove", "Supprimer de cette playlist", new Runnable() { @Override public void run() {
                 hideSheet();
                 confirm("Retirer de cette playlist", "« " + title + " » sera retiré de cette playlist.", "Retirer", new Runnable() { @Override public void run() {
                     toast("En cours…");
@@ -4912,7 +4912,7 @@ public final class MelodixNativeUi {
             JSONObject r = parse(v);
             if (r == null || !sheetShown()) return;
             final JSONObject al = r.optJSONObject("album");
-            if (al != null && !al.optString("h").isEmpty()) addRanked(sheetRow("open", "Accéder à l'album", new Runnable() { @Override public void run() {
+            if (al != null && !al.optString("h").isEmpty()) addRanked(sheetRow("album", "Accéder à l'album", new Runnable() { @Override public void run() {
                 hideSheet(); openDetail(al.optString("h"));
             } }), 50);
             JSONArray ar = r.optJSONArray("artists");
@@ -4930,7 +4930,7 @@ public final class MelodixNativeUi {
     private void addToPlaylistRow(final String title, final String trackUri) {
         final JSONArray pls = filterLibraryItems(libItems, "/playlist/");
         if (pls.length() == 0) return;
-        addRanked(sheetRow("list", "Ajouter à la playlist", new Runnable() { @Override public void run() {
+        addRanked(sheetRow("add", "Ajouter à la playlist", new Runnable() { @Override public void run() {
             hideSheet();
             final String[] names = new String[pls.length()];
             for (int i = 0; i < names.length; i++) names[i] = pls.optJSONObject(i).optString("t");
@@ -8159,10 +8159,10 @@ public final class MelodixNativeUi {
         static final float HEADER_SCALE = 0.6f; // header/toolbar glyphs: 24-unit grid = 24 dp in the 48 dp cell
         static final java.util.List<String> HEADER = java.util.Arrays.asList("s_grid", "s_list", "s_refresh", "s_gear", "s_close", "s_back");
         static final float SHEET_SCALE = 0.6f, SETTINGS_SCALE = 0.875f; // sheet: 40 dp view; settings: 32 dp view
-        static final java.util.List<String> GRID24 = java.util.Arrays.asList("g_open", "g_play", "g_link", "g_share", "g_queue");
+        static final java.util.List<String> GRID24 = java.util.Arrays.asList("g_open", "g_play", "g_link", "g_share", "g_queue", "g_add", "g_remove", "g_album");
         static boolean isGrid24(String kind) { return GRID24.contains(kind); }
         /** Kinds the sheets draw: the old drawings at their old size (/ SHEET_SCALE) with the new stroke, or the GRID24 ones. */
-        static final java.util.List<String> SHEET = java.util.Arrays.asList("g_open", "g_play", "g_link", "g_share", "g_queue", "g_list", "g_history", "g_close", "g_chevron", "g_user", "g_heart");
+        static final java.util.List<String> SHEET = java.util.Arrays.asList("g_open", "g_play", "g_link", "g_share", "g_queue", "g_add", "g_remove", "g_album", "g_list", "g_history", "g_close", "g_chevron", "g_user", "g_heart");
         static final java.util.List<String> SETTINGS = java.util.Arrays.asList("s_tune", "s_home", "s_library", "s_palette", "s_player", "s_storage", "s_info", "s_pulse");
         static final java.util.List<String> PLAIN = java.util.Arrays.asList("heart", "heart_on", "user", "chevron", "close", "grid", "list", "dots", "back", "history", "refresh");
         private static float[] ink(float l, float t, float r, float b, float k) { return new float[] { l * k - ICON_STROKE, t * k - ICON_STROKE, r * k + ICON_STROKE, b * k + ICON_STROKE }; }
@@ -8206,6 +8206,7 @@ public final class MelodixNativeUi {
             float z = kind != null && kind.startsWith("g_") && !isGrid24(kind) ? 1f / SHEET_SCALE : 1f;
             if ("shuffle".equals(k) || k.startsWith("repeat")) { float[] r = bounds(strokes("repeat".equals(k) ? "repeat_one" : k), 0); return ink(r[0] / 24f, r[1] / 24f, r[2] / 24f, r[3] / 24f, 1f); }
             if ("g_open".equals(k)) return u24(-9, -9, 9, 9);
+            if ("g_add".equals(k) || "g_remove".equals(k) || "g_album".equals(k)) return u24(-10, -10, 10, 10); // circled glyphs of the real track menu
             if ("g_play".equals(k)) return u24(-7.5f, -9, 7.5f, 9);
             if ("g_link".equals(k)) return u24(-10, -5, 10, 5);
             if ("g_share".equals(k)) return new float[] { -11f / 12f, -10.6f / 12f, 11f / 12f, 10.6f / 12f };
@@ -8340,6 +8341,12 @@ public final class MelodixNativeUi {
                     Paint.Style o = p.getStyle(); p.setStyle(Paint.Style.FILL);
                     c.drawCircle(cx - 8.4f * u, cy, 2.6f * u, p); c.drawCircle(cx + 8.4f * u, cy - 8f * u, 2.6f * u, p); c.drawCircle(cx + 8.4f * u, cy + 8f * u, 2.6f * u, p);
                     p.setStyle(o);
+                } else if ("g_add".equals(kind) || "g_remove".equals(kind)) { // the real menu's circled plus / minus (Ajouter à la playlist, Supprimer de cette playlist)
+                    c.drawCircle(cx, cy, 10f * u, p);
+                    c.drawLine(cx - 5f * u, cy, cx + 5f * u, cy, p);
+                    if ("g_add".equals(kind)) c.drawLine(cx, cy - 5f * u, cx, cy + 5f * u, p);
+                } else if ("g_album".equals(kind)) { // a disc: Accéder à l'album
+                    c.drawCircle(cx, cy, 10f * u, p); c.drawCircle(cx, cy, 2.5f * u, p);
                 } else { // g_queue: two long lines, a shorter third and a play triangle
                     c.drawLine(cx - 9f * u, cy - 8f * u, cx + 9f * u, cy - 8f * u, p);
                     c.drawLine(cx - 9f * u, cy - 1f * u, cx + 9f * u, cy - 1f * u, p);
