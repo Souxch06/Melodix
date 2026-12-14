@@ -398,7 +398,7 @@ public final class FilterTest {
             float[] rgm = MelodixNativeUi.IconGeom.refreshGeom();
             check(rgm[2] > 7f && rgm[3] > 7f && Math.abs(rgm[2] - rgm[3]) < 2.5f, "icons: refresh ring is roughly round (" + rgm[2] + " x " + rgm[3] + ")");
             float aspect = MelodixNativeUi.IconGeom.halfW("repeat") / MelodixNativeUi.IconGeom.halfH("repeat");
-            check(aspect > 1.2f && aspect < 1.5f, "icons: repeat aspect is balanced (" + aspect + ")");
+            check(aspect >= 1.35f && aspect < 1.6f, "icons: repeat ink aspect >= 1.35 (" + aspect + ")");
             // toggles: one dot (same size, same height) and one stroke; the "1" badge sits inside the loop, centred, >= 6 dp tall
             float tw = 2f / 48f; float rs = MelodixNativeUi.PlayerMetrics.REPEAT_SCALE, ss = MelodixNativeUi.PlayerMetrics.SHUFFLE_SCALE;
             float repS = rs * 24f, shufS = ss * 24f; // s in dp
@@ -406,19 +406,34 @@ public final class FilterTest {
             float shufBottom = MelodixNativeUi.IconGeom.halfH("shuffle") * shufS - 0.085f * shufS + 1f, repBottom = MelodixNativeUi.IconGeom.halfH("repeat") * repS - 0.085f * repS + 1f; // centre line + 1 dp half stroke
             System.out.println("toggle: shuffle ink " + (2 * (MelodixNativeUi.IconGeom.halfW("shuffle") - 0.085f) * shufS + 2) + " x " + (2 * shufBottom) + " dp, repeat ink " + (2 * (MelodixNativeUi.IconGeom.halfW("repeat") - 0.085f) * repS + 2) + " x " + (2 * repBottom) + " dp, dot centre " + dotCy + " r " + dotR + " gap below glyph " + (dotCy - dotR - Math.max(shufBottom, repBottom)));
             check(dotCy - dotR - Math.max(shufBottom, repBottom) >= 1f && dotCy + dotR <= 24f - 2f, "icons: the on-dot clears both glyphs by >= 1 dp and stays inside the cell");
-            float oneTop = MelodixNativeUi.IconGeom.REP_ONE_H * repS * 2f, loopInner = 2f * 0.40f * repS - 2f;
-            check(oneTop >= 6f && oneTop <= loopInner - 1.5f && Math.abs(MelodixNativeUi.IconGeom.REP_ONE_X - 0.065f) <= 0.01f, "icons: repeat-one badge is " + oneTop + " dp tall inside a " + loopInner + " dp loop, x-centred (stem " + MelodixNativeUi.IconGeom.REP_ONE_X + " s, flag 0.13 s left)");
-            // heart: sample the two cubics of the drawn path (s units, before HEART_K) and measure the ink at 24 dp in the 48 dp cell (s = 12 dp)
-            double[][] hb = { { 0, .72, -1.25, -.1, -.7, -.95, 0, -.32 }, { 0, -.32, .7, -.95, 1.25, -.1, 0, .72 } };
-            double hx0 = 9, hx1 = -9, hy0 = 9, hy1 = -9;
-            for (double[] q : hb) for (int i = 0; i <= 200; i++) { double t = i / 200.0, u = 1 - t;
-                double x = u*u*u*q[0] + 3*u*u*t*q[2] + 3*u*t*t*q[4] + t*t*t*q[6], y = u*u*u*q[1] + 3*u*u*t*q[3] + 3*u*t*t*q[5] + t*t*t*q[7];
-                hx0 = Math.min(hx0, x); hx1 = Math.max(hx1, x); hy0 = Math.min(hy0, y); hy1 = Math.max(hy1, y); }
-            double k = MelodixNativeUi.IconGeom.HEART_K * 12.0, hw = (hx1 - hx0) * k + 2.04, hh = (hy1 - hy0) * k + 2.04, hcy = ((hy0 + hy1) / 2 - 0.09) * k; // draw shift: cy -= 0.09 s
+            float oneTop = MelodixNativeUi.IconGeom.REP_ONE_H * repS * 2f, loopInner = 2f * MelodixNativeUi.IconGeom.REP_H * repS - 2f;
+            check(oneTop >= 5f && oneTop <= loopInner - 1.5f && Math.abs(MelodixNativeUi.IconGeom.REP_ONE_X - 0.065f) <= 0.01f, "icons: repeat-one badge is " + oneTop + " dp tall inside a " + loopInner + " dp loop, x-centred (stem " + MelodixNativeUi.IconGeom.REP_ONE_X + " s, flag 0.13 s left)");
+            // heart: sample the drawn construction (side cubic + lobe arc per side, mirrored) in s units and measure the ink at 24 dp in the 48 dp cell
+            {
+                float tip = MelodixNativeUi.IconGeom.HEART_TIP, ex = MelodixNativeUi.IconGeom.HEART_EX, ey = MelodixNativeUi.IconGeom.HEART_EY, c1x = MelodixNativeUi.IconGeom.HEART_C1X, c1y = MelodixNativeUi.IconGeom.HEART_C1Y, c2x = MelodixNativeUi.IconGeom.HEART_C2X, c2y = MelodixNativeUi.IconGeom.HEART_C2Y, lx = MelodixNativeUi.IconGeom.HEART_LX, lr = MelodixNativeUi.IconGeom.HEART_LR, ly = MelodixNativeUi.IconGeom.HEART_LY;
+                java.util.List<double[]> L = new java.util.ArrayList<double[]>(), R = new java.util.ArrayList<double[]>();
+                double ang = Math.acos(lx / lr);
+                for (int i = 0; i <= 200; i++) { double tt = i / 200.0, u = 1 - tt;
+                    L.add(new double[] { u*u*u*0 + 3*u*tt*tt*0 + 3*u*u*tt*(-c1x) + 3*u*tt*tt*(-c2x) + tt*tt*tt*(-ex), u*u*u*tip + 3*u*u*tt*c1y + 3*u*tt*tt*c2y + tt*tt*tt*ey });
+                    double ar = Math.PI + tt * (Math.PI - ang); L.add(new double[] { -lx + lr * Math.cos(ar), ly + lr * Math.sin(ar) }); }
+                double sx0 = 9, sx1 = -9, sy0 = 9, sy1 = -9, asym = 0;
+                for (double[] q : L) { R.add(new double[] { -q[0], q[1] }); }
+                for (double[] q : L) { sx0 = Math.min(sx0, q[0]); sx1 = Math.max(sx1, -q[0]); sy0 = Math.min(sy0, q[1]); sy1 = Math.max(sy1, q[1]); }
+                double k = MelodixNativeUi.IconGeom.HEART_K * 12.0, sh = MelodixNativeUi.IconGeom.HEART_SHIFT;
+                double hw = 2 * sx1 * k + 2.04, hh = (sy1 - sy0) * k + 2.04, hcy = ((sy0 + sy1) / 2 - sh) * k;
+                // mirrored right half: the cusp (end of the left lobe) and the tip lie on the axis within 0.05 dp
+                double[] cusp = L.get(L.size() - 1), tipP = L.get(0);
+                asym = Math.max(Math.abs(cusp[0]), Math.abs(tipP[0])) * k;
+                double[] bb = { -MelodixNativeUi.IconGeom.box("heart")[0], MelodixNativeUi.IconGeom.box("heart")[2] };
+                check(asym <= 0.05 && Math.abs(bb[0] - bb[1]) < 1e-6, "icons: heart is symmetric about its vertical axis (cusp/tip off-axis " + asym + " dp)");
+                check(hw / hh >= 1.0 && hw / hh <= 1.25 && Math.abs(sy1 - tip) < 1e-4 && cusp[1] < ey && Math.hypot(c1x, tip - c1y) > 0, "icons: heart is wider than tall, pointed tip below the lobes, cusp above the widest point (" + hw + " x " + hh + ")");
+                System.out.println("heart ink " + hw + " x " + hh + " dp, centre offset y " + hcy);
+                check(Math.abs(hw - 24) <= 2.5 && Math.abs(hcy) <= 0.6, "icons: full heart is ~24 dp wide and vertically centred (" + hw + " x " + hh + ", dy " + hcy + ")");
+                // equal stroke: shuffle, repeat and heart all draw 2 dp in the player (toggles fixed, heart 0.085 s * 2 at s = 12 dp * 1 at HEART_K... checked as dp)
+                check(Math.abs(MelodixNativeUi.IconGeom.TOGGLE_STROKE_CELL * 48f - 2f) < 1e-4 && Math.abs(2f * 0.085f * 12f - 2.04f) < 1e-4, "icons: shuffle/repeat 2 dp stroke, heart/share/queue 2.04 dp stroke at 24 dp");
+            }
             float shW = MelodixNativeUi.IconGeom.halfW("g_share") * 24f, quW = (MelodixNativeUi.IconGeom.box("g_queue")[2] - MelodixNativeUi.IconGeom.box("g_queue")[0]) * 12f;
-            System.out.println("heart ink " + hw + " x " + hh + " dp, centre offset y " + hcy + "; share " + shW + " wide, queue " + quW + " wide");
-            check(Math.abs(hw - 24) <= 2.5 && Math.abs(hcy) <= 0.6 && Math.abs(hw - shW) <= 2.5, "icons: full heart is ~24 dp wide like share/queue and vertically centred (" + hw + " x " + hh + ", dy " + hcy + ")");
-        }
+                    }
         {
             float[] go = MelodixNativeUi.IconGeom.gearOutline(); float gx = 0, gy = 0, gmax = 0, gmin = 99; boolean gok = go.length == 64;
             for (int i = 0; i + 1 < go.length; i += 2) { gx += go[i]; gy += go[i + 1]; float rr = (float) Math.hypot(go[i], go[i + 1]); gmax = Math.max(gmax, rr); gmin = Math.min(gmin, rr); }

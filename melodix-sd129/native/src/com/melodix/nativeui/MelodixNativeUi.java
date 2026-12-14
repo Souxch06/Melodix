@@ -7643,8 +7643,10 @@ public final class MelodixNativeUi {
 
     /** Pure glyph geometry in units of ToolIcon's s (half the side * scale), centred on the cell; extents include the stroke. */
     static final class IconGeom {
-        static final float SHUF_A = 0.75f, SHUF_SHIFT = 0.075f, SHUF_RIGHT = 0.85f, SHUF_HEAD = 0.82f, REP_ONE_H = 0.24f, REP_ONE_X = 0.06f;
-        static final float REP_W = 0.80f, REP_H = 0.40f, REP_R = 0.20f, REP_HEAD = 0.20f, REP_GAP = 0.32f;
+        static final float SHUF_A = 0.75f, SHUF_SHIFT = 0.075f, SHUF_RIGHT = 0.85f, SHUF_HEAD = 0.82f, REP_ONE_H = 0.20f, REP_ONE_X = 0.06f;
+        static final float REP_W = 0.80f, REP_H = 0.40f, REP_R = 0.30f, REP_HEAD = 0.14f, REP_GAP = 0.30f; // loop 1.6 x 0.8 s, heads +-0.14: ink about 1.42:1
+        // Heart in units of s: tip at the bottom, a curve up to each side's widest point (vertical tangent), then a circular lobe (centre +-HEART_LX, radius HEART_LR) over the top to the cusp on the axis.
+        static final float HEART_TIP = 0.78f, HEART_EX = 0.80f, HEART_EY = -0.20f, HEART_C1X = 0.30f, HEART_C1Y = 0.40f, HEART_C2X = 0.80f, HEART_C2Y = 0.15f, HEART_LX = 0.38f, HEART_LR = 0.42f, HEART_LY = -0.20f, HEART_SHIFT = 0.08f;
         static final float DOT_Y = 0.86f, DOT_R = 0.075f;
         // Skip next/previous: ink is SKIP_W x SKIP_H of the glyph box (0.75 x 0.75 of 32 dp = 24 dp), triangle + 2 dp gap + 2.8 dp round bar.
         static final int SKIP_BOX_DP = 32;
@@ -7728,7 +7730,7 @@ public final class MelodixNativeUi {
             if ("g_link".equals(k)) return u24(-10, -5, 10, 5);
             if ("g_share".equals(k)) return new float[] { -11f / 12f, -10.6f / 12f, 11f / 12f, 10.6f / 12f };
             if ("g_queue".equals(k)) return new float[] { -9f / 12f - ICON_STROKE, -8f / 12f - ICON_STROKE, 10f / 12f, 9f / 12f };
-            if ("heart".equals(k) || "heart_on".equals(k)) return ink(-0.74f, -0.63f, 0.74f, 0.63f, z);
+            if ("heart".equals(k) || "heart_on".equals(k)) return ink(-HEART_EX, (HEART_LY - HEART_LR) - HEART_SHIFT, HEART_EX, HEART_TIP - HEART_SHIFT, z);
             if ("user".equals(k)) return ink(-0.705f, -0.645f, 0.705f, 0.645f, z);
             if ("chevron".equals(k)) return ink(-0.55f, -0.28f, 0.55f, 0.28f, z); // drawn -0.25..0.3: 0.025 s off, well under 1 px
             if ("close".equals(k)) return ink(-0.45f, -0.45f, 0.45f, 0.45f, z);
@@ -7964,9 +7966,15 @@ public final class MelodixNativeUi {
                 Path hp = new Path();
                 s *= heartK; // the full player's heart: same 2 dp stroke, 15% more ink to match share/queue
                 cy -= s * 0.09f; // the drawn heart sits low: centre its ink
-                hp.moveTo(cx, cy + s * 0.72f);
-                hp.cubicTo(cx - s * 1.25f, cy - s * 0.1f, cx - s * 0.7f, cy - s * 0.95f, cx, cy - s * 0.32f);
-                hp.cubicTo(cx + s * 0.7f, cy - s * 0.95f, cx + s * 1.25f, cy - s * 0.1f, cx, cy + s * 0.72f);
+                cy -= s * IconGeom.HEART_SHIFT; // = the old 0.09 shift: centre the ink
+                float ex = s * IconGeom.HEART_EX, ey = cy + s * IconGeom.HEART_EY, lx = s * IconGeom.HEART_LX, lr = s * IconGeom.HEART_LR;
+                float sweep = 180f - (float) Math.toDegrees(Math.acos(IconGeom.HEART_LX / IconGeom.HEART_LR)), ly = cy + s * IconGeom.HEART_LY;
+                hp.moveTo(cx, cy + s * IconGeom.HEART_TIP);
+                hp.cubicTo(cx - s * IconGeom.HEART_C1X, cy + s * IconGeom.HEART_C1Y, cx - s * IconGeom.HEART_C2X, cy + s * IconGeom.HEART_C2Y, cx - ex, ey);
+                hp.arcTo(new RectF(cx - lx - lr, ly - lr, cx - lx + lr, ly + lr), 180f, sweep); // left lobe, clockwise over the top to the cusp
+                hp.arcTo(new RectF(cx + lx - lr, ly - lr, cx + lx + lr, ly + lr), 360f - sweep, sweep); // right lobe from the cusp to its widest point
+                hp.cubicTo(cx + s * IconGeom.HEART_C2X, cy + s * IconGeom.HEART_C2Y, cx + s * IconGeom.HEART_C1X, cy + s * IconGeom.HEART_C1Y, cx, cy + s * IconGeom.HEART_TIP);
+                hp.close();
                 if ("heart_on".equals(kind)) p.setStyle(Paint.Style.FILL_AND_STROKE);
                 c.drawPath(hp, p);
                 p.setStyle(Paint.Style.STROKE);
