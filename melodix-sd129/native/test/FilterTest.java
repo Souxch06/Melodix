@@ -753,6 +753,10 @@ public final class FilterTest {
         }
         check(MelodixNativeUi.skeletonRemoveCount(3, 9) == 6 && MelodixNativeUi.skeletonRemoveCount(-1, 9) == 0 && MelodixNativeUi.skeletonRemoveCount(9, 9) == 0 && MelodixNativeUi.skeletonRemoveCount(0, 4) == 4,
                 "stalled home: the notice replaces the placeholders (from the first placeholder to the end), nothing when none was drawn");
+        String[][] fav = { {"Ajouter à Titres likés","false"}, {"Retirer de Titres likés","true"}, {"Remove from Liked Songs","true"}, {"Add to Liked Songs","false"},
+                {"Enregistrer dans Votre bibliothèque","false"}, {"Save to Your Library","false"}, {"Retirer de Votre bibliothèque","true"}, {"  retirer des titres likés","true"}, {"Lecture","null"}, {"","null"} };
+        for (String[] r : fav) check(String.valueOf(MelodixNativeUi.favLabelState(r[0])).equals(r[1]), "fav label \"" + r[0] + "\" -> " + r[1]);
+        check(MelodixNativeUi.favLabelState(null) == null, "fav label null -> unknown");
         System.exit(failures == 0 ? 0 : 1);
     }
 }

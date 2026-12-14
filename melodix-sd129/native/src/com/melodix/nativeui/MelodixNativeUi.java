@@ -2405,6 +2405,7 @@ public final class MelodixNativeUi {
             }
         }
         sb.append("Commandes refusées par le moteur (5 dernières) : ").append(cmdFails.size() == 0 ? "aucune" : "\n" + cmdFails.text()).append("\n");
+        sb.append("fav probe ").append(favProbeText.isEmpty() ? "(pas encore lu)" : favProbeText).append("\n");
         android.content.ClipboardManager cm = (android.content.ClipboardManager) activity.getSystemService(Context.CLIPBOARD_SERVICE);
         cm.setPrimaryClip(android.content.ClipData.newPlainText("Diagnostic Melodix", sb.toString()));
         toast("Diagnostic copié");
@@ -3134,11 +3135,48 @@ public final class MelodixNativeUi {
         } });
     }
 
+    /** Label wording of the like button (FR+EN): "Retirer de / Remove from" = liked, "Ajouter / Add / Enregistrer / Save" = not liked. */
+    static final String FAV_LIKED_RE = "^(retirer|remove|supprimer|unlike|ne plus aimer)";
+    static final String FAV_NOT_RE = "^(ajouter|add|enregistrer|save|aimer|like)";
+    private static final java.util.regex.Pattern FAV_LIKED = java.util.regex.Pattern.compile(FAV_LIKED_RE, java.util.regex.Pattern.CASE_INSENSITIVE | java.util.regex.Pattern.UNICODE_CASE);
+    private static final java.util.regex.Pattern FAV_NOT = java.util.regex.Pattern.compile(FAV_NOT_RE, java.util.regex.Pattern.CASE_INSENSITIVE | java.util.regex.Pattern.UNICODE_CASE);
+    /** true = liked, false = not liked, null = the label says nothing (same table as FAV_BTN_JS). */
+    static Boolean favLabelState(String label) {
+        String l = label == null ? "" : label.trim();
+        if (FAV_LIKED.matcher(l).find()) return Boolean.TRUE;
+        if (FAV_NOT.matcher(l).find()) return Boolean.FALSE;
+        return null;
+    }
+    /** Finds the like/saved button of the now-playing bar: returns {el, liked, via}. Order: the engine's own selector, then
+     *  candidates by data-testid / aria-label / aria-checked|pressed inside the widget (then the bar). The real Spotify selector
+     *  is not verified: FAV_PROBE_JS reports what the page really holds. */
+    static final String FAV_BTN_JS = "function(){var LK=new RegExp('" + FAV_LIKED_RE + "','i'),NT=new RegExp('" + FAV_NOT_RE + "','i');"
+            + "function lb(b){return String(b.getAttribute('aria-label')||b.title||'').replace(/\\s+/g,' ').trim();}"
+            + "function st(b){var a=['aria-checked','aria-pressed'],i,v;for(i=0;i<2;i++){v=b.getAttribute(a[i]);if(v==='true')return true;if(v==='false')return false;}var l=lb(b);return LK.test(l)?true:NT.test(l)?false:null;}"
+            + "var w=document.querySelector('div[data-testid=\"now-playing-widget\"] > div:last-child > button');"
+            + "if(w)return {el:w,liked:st(w)===true,via:'engine'};"
+            + "var roots=[document.querySelector('[data-testid=\"now-playing-widget\"]'),document.querySelector('[data-testid=\"now-playing-bar\"]'),document.querySelector('aside[data-testid=\"now-playing-bar\"]')],first=null,r,k,bs,b,t,l,s;"
+            + "for(r=0;r<roots.length;r++){if(!roots[r])continue;bs=roots[r].querySelectorAll('button,[role=\"button\"]');"
+            + "for(k=0;k<bs.length;k++){b=bs[k];t=String(b.getAttribute('data-testid')||'');l=lb(b);"
+            + "if(/control-button|shuffle|repeat|playpause|skip|volume|queue|lyrics|connect|fullscreen|mute|speed/i.test(t)||/queue|file d.attente/i.test(l))continue;"
+            + "if(!(/add|remove|save|like|heart|library/i.test(t)||/(titres? lik|liked songs|your library|votre biblioth.que|enregistr|ajouter . |retirer de|add to|remove from|save to)/i.test(l)||b.hasAttribute('aria-checked')||b.hasAttribute('aria-pressed')))continue;"
+            + "s=st(b);if(s!==null)return {el:b,liked:s===true,via:'scan'};if(!first)first=b;}"
+            + "if(first)break;}"
+            + "return first?{el:first,liked:false,via:'scan'}:{el:null,liked:false,via:''};}";
+    /** The buttons the now-playing widget really holds (12 at most, strings cut to 40, URLs removed), for the Diagnostic. */
+    static final String FAV_PROBE_JS = "(function(){var w=document.querySelector('[data-testid=\"now-playing-widget\"]');if(!w)return '[]';"
+            + "function c(x){return x==null?'':String(x).replace(/https?:[^ ]*/g,'').slice(0,40);}"
+            + "var bs=w.querySelectorAll('button,[role=\"button\"]'),o=[],i;for(i=0;i<bs.length&&o.length<12;i++){var b=bs[i];"
+            + "o.push({testid:c(b.getAttribute('data-testid')),label:c(b.getAttribute('aria-label')),checked:c(b.getAttribute('aria-checked')),pressed:c(b.getAttribute('aria-pressed'))});}"
+            + "return JSON.stringify(o);})()";
+    private boolean favProbed;
+    private String favProbeText = "";
+
     private static final String STATE_JS = "(function(){window.__melNativeUi=1;"
             + "var r=document.querySelector('div[data-testid=playback-progressbar] input[type=range]');"
             + "var sh=document.querySelector('button[data-testid=\"control-button-shuffle\"]'),rp=document.querySelector('button[data-testid=\"control-button-repeat\"]'),"
-            + "fv=document.querySelector('div[data-testid=\"now-playing-widget\"] > div:last-child > button');"
-            + "var rc=rp?rp.getAttribute('aria-checked'):'false',fc=fv?fv.getAttribute('aria-checked'):'false';"
+            + "FF=(" + FAV_BTN_JS + ")(),fv=FF.el;"
+            + "var rc=rp?rp.getAttribute('aria-checked'):'false';"
             // Links of the playing track, from Spotify's now-playing widget on the real page only ('' / [] when absent).
             + "var np=location.host==='open.spotify.com'?document.querySelector('[data-testid=\"now-playing-widget\"]'):null;"
             + "function lk(k){var o=[];if(np)[].forEach.call(np.querySelectorAll('a[href*=\"/'+k+'/\"]'),function(a){var m=a.pathname.match(new RegExp('/'+k+'/[A-Za-z0-9]+'));if(m&&o.indexOf(m[0])<0)o.push(m[0]);});return o;}"
@@ -3147,7 +3185,7 @@ public final class MelodixNativeUi {
             + "return JSON.stringify({broken:bk,host:location.host,path:location.pathname,track:typeof window.track==='string'?window.track:'',"
             + "artist:typeof window.artist==='string'?window.artist:'',cover:typeof window.cover==='string'?window.cover:'',"
             + "playing:window.playing===true,pos:r?+r.getAttribute('value')||0:0,dur:r?+r.getAttribute('max')||0:0,"
-            + "shuffle:!!sh&&(sh.getAttribute('aria-checked')==='true'||sh.getAttribute('aria-checked')==='mixed'),shuffleRead:!!sh,repeatRead:!!rp,favRead:!!fv,posRead:!!r,repeat:rc==='mixed'?2:rc==='true'?1:0,fav:fc==='true',"
+            + "shuffle:!!sh&&(sh.getAttribute('aria-checked')==='true'||sh.getAttribute('aria-checked')==='mixed'),shuffleRead:!!sh,repeatRead:!!rp,favRead:!!fv,posRead:!!r,repeat:rc==='mixed'?2:rc==='true'?1:0,fav:!!FF.liked,"
             + "albumHref:al[0]||'',artistHrefs:lk('artist'),trackHref:tk[0]||''});})()";
 
     /** One step of the home scroll: the largest scrollable block in <main> (else the page) moves down by most of a screen. */
@@ -6671,7 +6709,9 @@ public final class MelodixNativeUi {
         if ((name.equals("actSkipForward") || name.equals("actSkipBack")) && !tap(name)) return;
         String target = ACT_TARGET.get(name);
         String guard = target == null ? "" : "if(!(" + target + "))return \"noop\";";
-        js("(function(){if(typeof window." + name + "!==\"function\")return \"missing\";" + guard + call + ";return \"ok\";})()", new ValueCallback<String>() {
+        // like button: the engine's selector gone, the button found by FAV_BTN_JS is clicked directly (the real Spotify control)
+        if (name.equals("actAddToFav")) guard = "if(!(" + target + ")){var f=(" + FAV_BTN_JS + ")();if(!f.el)return \"noop\";f.el.click();return \"ok\";}";
+        js("(function(){" + (name.equals("actAddToFav") ? "" : "if(typeof window." + name + "!==\"function\")return \"missing\";") + guard + (name.equals("actAddToFav") ? "if(typeof window.actAddToFav!==\"function\")return \"missing\";" : "") + call + ";return \"ok\";})()", new ValueCallback<String>() {
             @Override public void onReceiveValue(String v) {
                 if (v != null && v.contains("\"ok\"")) return;  // "noop" and "missing" both mean: not run
                 // only the failed command's optimistic display is dropped: another command's pending hold stays
@@ -6807,6 +6847,13 @@ public final class MelodixNativeUi {
                 stateBusy = 0;
                 JSONObject s = parse(v);
                 long nowT = android.os.SystemClock.uptimeMillis();
+                if (s != null && !favProbed && "open.spotify.com".equals(s.optString("host")) && !s.optString("track").isEmpty()) {
+                    favProbed = true;
+                    js(FAV_PROBE_JS, new ValueCallback<String>() { @Override public void onReceiveValue(String pv) {
+                        favProbeText = String.valueOf(pv).replace("\\\"", "'"); // strings only, bounded by the probe itself
+                        android.util.Log.i("MelodixNativeUi", "fav probe " + favProbeText);
+                    } });
+                }
                 if (s == null) { // no answer from the page: a dead page or render process shows after 10 s online, never while offline
                     if (nullSince == 0) nullSince = nowT;
                     if (deadPage(nullSince, nowT, !offline, root != null && root.isShown())) { brokenMsg = DEAD_MSG; pageHealth(true); }

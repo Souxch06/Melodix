@@ -12,8 +12,8 @@ function javaConst(name) {
   const i = src.indexOf('String ' + name + ' = ');
   if (i < 0) throw new Error('constant not found: ' + name);
   const j = src.indexOf(';\n', i);
-  const pieces = [...src.slice(i, j).split('=').slice(1).join('=').matchAll(/"((?:[^"\\]|\\.)*)"/g)].map(m => m[1]);
-  return pieces.join('').replace(/\\(.)/g, '$1');
+  const pieces = [...src.slice(i, j).split('=').slice(1).join('=').matchAll(/"((?:[^"\\]|\\.)*)"|\b(FAV_[A-Z_]+)\b/g)].map(m => m[2] ? javaConst(m[2]) : m[1].replace(/\\(.)/g, '$1'));
+  return pieces.join('');
 }
 const STATE_JS = javaConst('STATE_JS');
 

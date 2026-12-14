@@ -18,11 +18,12 @@ const JAVA = fs.readFileSync(JAVA_PATH, 'utf8');
 
 // Constante Java (ex. STATE_JS) reduite a sa valeur JS, comme le compilateur Java le fait.
 function javaConst(name) {
-  const i = JAVA.indexOf('String ' + name + ' = ');
-  if (i < 0) throw new Error('constante introuvable : ' + name);
-  const j = JAVA.indexOf(';\n', i);
-  const pieces = [...JAVA.slice(i, j).split('=').slice(1).join('=').matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((m) => m[1]);
-  return pieces.join('').replace(/\\(.)/g, '$1');
+  const src = JAVA;
+  const i = src.indexOf('String ' + name + ' = ');
+  if (i < 0) throw new Error('constant not found: ' + name);
+  const j = src.indexOf(';\n', i);
+  const pieces = [...src.slice(i, j).split('=').slice(1).join('=').matchAll(/"((?:[^"\\]|\\.)*)"|\b(FAV_[A-Z_]+)\b/g)].map(m => m[2] ? javaConst(m[2]) : m[1].replace(/\\(.)/g, '$1'));
+  return pieces.join('');
 }
 const STATE_JS = javaConst('STATE_JS');
 
