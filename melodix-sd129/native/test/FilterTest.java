@@ -813,6 +813,10 @@ public final class FilterTest {
                 && !MelodixNativeUi.Hero.keepQuery("/playlist/a", "/playlist/b", true, "lo") && !MelodixNativeUi.Hero.keepQuery("/playlist/a", "/playlist/a", false, "")
                 && !MelodixNativeUi.Hero.keepQuery("", null, true, "x"),
                 "in-page search: kept across re-renders of the same page while reading, never carried to another page");
+        check(MelodixNativeUi.dataSaverOn("on", false) && !MelodixNativeUi.dataSaverOn("off", true) && MelodixNativeUi.dataSaverOn("auto", true) && !MelodixNativeUi.dataSaverOn("auto", false)
+                && "on".equals(MelodixNativeUi.saverModeOf("", true)) && "auto".equals(MelodixNativeUi.saverModeOf("", false)) && "off".equals(MelodixNativeUi.saverModeOf("off", true))
+                && "auto".equals(MelodixNativeUi.saverModeOf("weird", false)),
+                "data saver: Automatique follows Android, Toujours activé/désactivé are fixed; the old switch on migrates to Toujours activé");
         System.exit(failures == 0 ? 0 : 1);
     }
 }

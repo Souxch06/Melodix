@@ -11,7 +11,10 @@ nc_screen() { nc_bounds "$1" 'class="android.widget.FrameLayout"' | awk '{ print
 nc_tog() { grep -oE "content-desc=\"$2\" checkable=\"true\" checked=\"(true|false)\"" "$1" 2>/dev/null | head -1 | grep -oE 'checked="(true|false)"' | grep -oE '(true|false)' || true; }
 nc_norm() { echo "$1" | tr -d ': \r' | tr 'a-f' 'A-F'; }
 nc_pref() { # $1 = prefs xml text, $2 = key -> true|false|"" (as stored)
-  echo "$1" | grep -oE "name=\"$2\" value=\"(true|false)\"" | head -1 | grep -oE 'checked="(true|false)"' | grep -oE '(true|false)' || true; }
+  echo "$1" | grep -oE "name=\"$2\" value=\"(true|false)\"" | head -1 | grep -oE 'value="(true|false)"' | grep -oE '(true|false)' || true; } # (it grepped checked=, so it always returned empty)
+nc_prefstr() { echo "$1" | grep -oE "<string name=\"$2\">[^<]*" | head -1 | sed -E 's/.*>//' || true; } # $1 prefs xml, $2 key -> stored string
+nc_saver() { grep -oE 'content-desc="Économiseur de données, (Automatique|Toujours activé|Toujours désactivé)"' "$1" 2>/dev/null | head -1 | sed -E 's/.*, ([^"]+)"$/\1/' || true; } # $1 dump -> the mode shown
+nc_saver_label() { case "$1" in auto) echo Automatique;; on) echo "Toujours activé";; off) echo "Toujours désactivé";; *) echo "";; esac; }
 nc_persist() { # $1 name, $2 state before toggle, $3 state after toggle, $4 state after restart, $5 optional stored pref after restart
   if [ -z "$2" ] || [ -z "$3" ] || [ "$2" = "$3" ]; then nc_nv "persistence $1: the switch did not flip in the dump (before=${2:-none} toggled=${3:-none})"; return; fi
   if [ -z "$4" ]; then nc_nv "persistence $1: switch not readable after restart"; return; fi

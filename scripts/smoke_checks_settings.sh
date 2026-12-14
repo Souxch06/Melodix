@@ -149,16 +149,18 @@ nc_verify() { # block 3: after the restart, every toggled switch is read back (p
       [ "$(nc_sw_get "$out/ui-nc-walk.xml" "$name")" = "$st" ] || echo "NOT VERIFIED: smoke-check persistence $name could not be restored to $st" >> "$out/result.txt"; fi
   done
   nc_to_root >/dev/null 2>&1 || true; }
-nc_reset() { # last: toggle two switches of Données et stockage away from their defaults, Réinitialiser, read them back
-  local a0 a1 a2 b0 b1 b2
+nc_reset() { # Données et stockage: data saver moved to another mode and "Confirmer avant d'effacer" toggled, Réinitialiser, both read back at their defaults
+  local a0 a1 a2 b0 b1 b2 tgt
   nc_to_root || { nc_nv "reset: settings root not reachable"; return 0; }; nc_open_page 'content-desc:Données et stockage' || { nc_nv "reset: Données et stockage not reachable"; return 0; }
-  sleep 3; nc_sdump "$out/ui-nc-reset0.xml"; a0=$(nc_sw_get "$out/ui-nc-reset0.xml" 'Économiseur de données'); b0=$(nc_sw_get "$out/ui-nc-reset0.xml" 'Confirmer avant d’effacer')
-  [ -n "$a0" ] && native_tap 'Économiseur de données' >/dev/null 2>&1; [ -n "$b0" ] && row_tap content-desc 'Confirmer avant d’effacer' >/dev/null 2>&1; sleep 1
-  nc_sdump "$out/ui-nc-reset1.xml"; a1=$(nc_sw_get "$out/ui-nc-reset1.xml" 'Économiseur de données'); b1=$(nc_sw_get "$out/ui-nc-reset1.xml" 'Confirmer avant d’effacer')
+  sleep 3; nc_sdump "$out/ui-nc-reset0.xml"; a0=$(nc_saver "$out/ui-nc-reset0.xml"); b0=$(nc_sw_get "$out/ui-nc-reset0.xml" 'Confirmer avant d’effacer')
+  tgt="Toujours activé"; [ "$a0" = "$tgt" ] && tgt="Toujours désactivé"
+  [ -n "$a0" ] && { native_tap 'Économiseur de données, [^"]*' >/dev/null 2>&1; sleep 2; tap_text "$tgt" >/dev/null 2>&1; sleep 2; }
+  [ -n "$b0" ] && row_tap content-desc 'Confirmer avant d’effacer' >/dev/null 2>&1; sleep 1
+  nc_sdump "$out/ui-nc-reset1.xml"; a1=$(nc_saver "$out/ui-nc-reset1.xml"); b1=$(nc_sw_get "$out/ui-nc-reset1.xml" 'Confirmer avant d’effacer')
   row_tap text 'Réinitialiser les réglages Melodix' >/dev/null 2>&1 || { nc_nv "reset: Réinitialiser row not found"; return 0; }; sleep 3
   nc_to_root >/dev/null 2>&1 || true; nc_open_page 'content-desc:Données et stockage' >/dev/null 2>&1; sleep 2
-  nc_sdump "$out/ui-nc-reset2.xml"; a2=$(nc_sw_get "$out/ui-nc-reset2.xml" 'Économiseur de données'); b2=$(nc_sw_get "$out/ui-nc-reset2.xml" 'Confirmer avant d’effacer')
-  nc_defaults_back 'data saver' false "$a0" "$a1" "$a2"; nc_defaults_back 'confirm before clearing' true "$b0" "$b1" "$b2"
+  nc_sdump "$out/ui-nc-reset2.xml"; a2=$(nc_saver "$out/ui-nc-reset2.xml"); b2=$(nc_sw_get "$out/ui-nc-reset2.xml" 'Confirmer avant d’effacer')
+  nc_defaults_back 'data saver' Automatique "$a0" "$a1" "$a2"; nc_defaults_back 'confirm before clearing' true "$b0" "$b1" "$b2"
   nc_to_root >/dev/null 2>&1 || true; }
 # Foreground = a uiautomator dump with nodes of the Preview. `dumpsys window mCurrentFocus` is NOT reliable on API 34: it showed the launcher 114 times in one run while the app answered every tap and dump.
 nc_fg() { nc_sdump "$out/ui-nc-fg.xml"; grep -q "package=\"$pkg\"" "$out/ui-nc-fg.xml" 2>/dev/null || nc_focus_line | grep -q "$pkg"; }

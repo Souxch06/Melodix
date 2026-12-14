@@ -56,4 +56,13 @@ expect NOT\ VERIFIED nc_defaults_back ds false false true ""; expect NOT\ VERIFI
 expect OK nc_focus intent "mCurrentFocus=Window{1 u0 com.android.settings/.Settings}" com.melodix.music.preview; expect OK nc_focus intent "mCurrentFocus=Window{1 u0 com.melodix.music.preview/.Main}" com.melodix.music.preview
 expect FAIL nc_focus intent "mCurrentFocus=Window{1 u0 Application Error: com.melodix.music.preview}" com.melodix.music.preview; expect NOT\ VERIFIED nc_focus intent "" com.melodix.music.preview
 expect NOT\ VERIFIED nc_focus intent "mCurrentFocus=Window{1 u0 com.google.android.apps.nexuslauncher/.Launcher}" com.melodix.music.preview
+# three-way data saver readers (dump value, stored string pref) and the fixed boolean pref reader
+eq() { if [ "$2" = "$3" ]; then echo "pass  $1"; else echo "WRONG $1: want=[$3] got=[$2]"; fails=$((fails+1)); fi; }
+d '<n content-desc="Économiseur de données, Toujours activé" clickable="true"/>' ds1; d '<n text="Économiseur de données"/>' ds2
+eq "nc_saver reads the shown mode" "$(nc_saver "$out/ds1")" "Toujours activé"; eq "nc_saver: no row -> empty" "$(nc_saver "$out/ds2")" ""
+PX='<map><string name="data_saver_mode">off</string><boolean name="animations" value="false" /></map>'
+eq "nc_prefstr reads a stored string" "$(nc_prefstr "$PX" data_saver_mode)" off; eq "nc_saver_label maps it" "$(nc_saver_label off)" "Toujours désactivé"
+eq "nc_pref reads a stored boolean (it always returned empty before)" "$(nc_pref "$PX" animations)" false
+expect FAIL nc_persist "data saver" Automatique "Toujours activé" "Toujours activé" "Toujours désactivé"; expect OK nc_persist "data saver" Automatique "Toujours activé" "Toujours activé" "Toujours activé"
+expect OK nc_defaults_back 'data saver' Automatique Automatique "Toujours activé" Automatique; expect FAIL nc_defaults_back 'data saver' Automatique Automatique "Toujours activé" "Toujours activé"
 echo "failures: $fails"; exit "$fails"

@@ -782,20 +782,23 @@ nc_settings_block() {
   row_tap content-desc 'Données et stockage' || { nc_nv "Données et stockage page not reachable"; return 0; }
   sleep 5; for i in 1 2 3; do adb exec-out uiautomator dump /dev/tty > "$out/ui-nc-storage.xml" 2>>"$out/uiautomator-stderr.txt" || true; grep -q 'Calcul…' "$out/ui-nc-storage.xml" || break; sleep 3; done
   nc_storage "$out/ui-nc-storage.xml"
-  s0=$(nc_tog "$out/ui-nc-storage.xml" 'Économiseur de données')
-  if [ -z "$s0" ]; then nc_nv "persistence data saver: switch not in the dump"; native_tap "Retour"; sleep 2; return 0; fi
-  native_tap 'Économiseur de données' || true; sleep 2; adb exec-out uiautomator dump /dev/tty > "$out/ui-nc-toggle.xml" 2>>"$out/uiautomator-stderr.txt" || true; s1=$(nc_tog "$out/ui-nc-toggle.xml" 'Économiseur de données')
+  # Économiseur de données is Spotify's three-way choice (Automatique / Toujours activé / Toujours désactivé): one other mode is chosen, the app is
+  # restarted, the screen and the stored pref must both show it, then the original mode is chosen again.
+  s0=$(nc_saver "$out/ui-nc-storage.xml")
+  if [ -z "$s0" ]; then nc_nv "persistence data saver: row not in the dump"; native_tap "Retour"; sleep 2; return 0; fi
+  tgt="Toujours activé"; [ "$s0" = "$tgt" ] && tgt="Toujours désactivé"
+  native_tap 'Économiseur de données, [^"]*' || true; sleep 2; tap_text "$tgt" || true; sleep 2
+  adb exec-out uiautomator dump /dev/tty > "$out/ui-nc-toggle.xml" 2>>"$out/uiautomator-stderr.txt" || true; s1=$(nc_saver "$out/ui-nc-toggle.xml")
   adb shell log -t melodix-smoke "EXPECTED_STOP $pkg"; adb shell am force-stop "$pkg"; sleep 2
   adb shell monkey -p "$pkg" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; sleep 20
   s2=""; for t in 1 2 3; do
-    if native_tap "Paramètres"; then sleep 4; row_tap content-desc 'Données et stockage' && { sleep 3; adb exec-out uiautomator dump /dev/tty > "$out/ui-nc-after.xml" 2>>"$out/uiautomator-stderr.txt" || true; s2=$(nc_tog "$out/ui-nc-after.xml" 'Économiseur de données'); }; break; fi; sleep 10
+    if native_tap "Paramètres"; then sleep 4; row_tap content-desc 'Données et stockage' && { sleep 3; adb exec-out uiautomator dump /dev/tty > "$out/ui-nc-after.xml" 2>>"$out/uiautomator-stderr.txt" || true; s2=$(nc_saver "$out/ui-nc-after.xml"); }; break; fi; sleep 10
   done
   adb root >/dev/null 2>&1 || true; adb wait-for-device
-  pr=$(adb shell "cat /data/data/com.melodix.music.preview/shared_prefs/melodix_native_settings.xml 2>/dev/null" | tr -d '\r' || true); pf=$(nc_pref "$pr" data_saver)
-  [ -z "$pf" ] && [ -n "$pr" ] && [ "$s2" = false ] && pf=false # absent boolean = default false; no root/no file: screen only
+  pr=$(adb shell "cat /data/data/com.melodix.music.preview/shared_prefs/melodix_native_settings.xml 2>/dev/null" | tr -d '\r' || true); pf=$(nc_saver_label "$(nc_prefstr "$pr" data_saver_mode)")
   nc_persist "data saver" "$s0" "$s1" "$s2" "$pf"
-  # leave the profile as found: toggle back whenever the switch is not at its original state
-  if [ -n "$s2" ] && [ "$s2" != "$s0" ]; then native_tap 'Économiseur de données' || true; sleep 2; adb exec-out uiautomator dump /dev/tty > "$out/ui-nc-toggle.xml" 2>>"$out/uiautomator-stderr.txt" || true; s3=$(nc_tog "$out/ui-nc-toggle.xml" 'Économiseur de données')
+  if [ -n "$s2" ] && [ "$s2" != "$s0" ]; then native_tap 'Économiseur de données, [^"]*' || true; sleep 2; tap_text "$s0" || true; sleep 2
+    adb exec-out uiautomator dump /dev/tty > "$out/ui-nc-toggle.xml" 2>>"$out/uiautomator-stderr.txt" || true; s3=$(nc_saver "$out/ui-nc-toggle.xml")
     [ "$s3" = "$s0" ] || echo "NOT VERIFIED: smoke-check data saver could not be restored to $s0 (now ${s3:-unknown})" >> "$out/result.txt"; fi
   native_tap "Retour"; sleep 2
 }

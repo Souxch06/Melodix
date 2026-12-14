@@ -525,7 +525,19 @@ public final class MelodixNativeUi {
     private FrameLayout fullCoverBox;
     private static int GREEN = 0xff1ed760; // the accent: the user's choice in Réglages, read once at start
     private static boolean animations = true;
-    private static boolean dataSaver; // Économiseur de données (pref data_saver): smaller covers, slower refreshes
+    private static boolean dataSaver; // effective Économiseur de données (pref data_saver_mode): smaller covers, slower refreshes
+    static final String[] SAVER_MODES = { "auto", "on", "off" }, SAVER_LABELS = { "Automatique", "Toujours activé", "Toujours désactivé" };
+    /** Effective data saver: "on" always, "off" never, "auto" when Android's Data Saver restricts background data. */
+    static boolean dataSaverOn(String mode, boolean androidSaver) { return "on".equals(mode) || ("auto".equals(mode) && androidSaver); }
+    /** The stored mode; an older install that had switched the old toggle on keeps it on, otherwise Automatique (Spotify's default). */
+    static String saverModeOf(String stored, boolean oldSwitchOn) { return java.util.Arrays.asList(SAVER_MODES).contains(stored) ? stored : oldSwitchOn ? "on" : "auto"; }
+    private String saverMode() { return saverModeOf(prefStr("data_saver_mode", ""), pref("data_saver", false)); }
+    private boolean androidSaver() {
+        try { android.net.ConnectivityManager cm = (android.net.ConnectivityManager) activity.getSystemService(Context.CONNECTIVITY_SERVICE);
+              return cm != null && android.os.Build.VERSION.SDK_INT >= 24 && cm.getRestrictBackgroundStatus() == android.net.ConnectivityManager.RESTRICT_BACKGROUND_STATUS_ENABLED; }
+        catch (Exception e) { return false; }
+    }
+    private void applySaver() { dataSaver = dataSaverOn(saverMode(), androidSaver()); }
 
     /** Long titles scroll (Spotify does the same) instead of being cut. */
     private static void marquee(TextView t) {
@@ -815,7 +827,7 @@ public final class MelodixNativeUi {
             @Override public void onActivityStarted(Activity a) { if (a == activity && stopped) { stopped = false; main.removeCallbacks(tickRun); main.post(tickRun); } } // an immediate state read on return
             @Override public void onActivityStopped(Activity a) { if (a == activity) { stopped = true; flushDetails(); } }
             @Override public void onActivityCreated(Activity a, android.os.Bundle b) { }
-            @Override public void onActivityResumed(Activity a) { }
+            @Override public void onActivityResumed(Activity a) { if (a == activity) applySaver(); } // Android's Data Saver may have changed meanwhile ("Automatique")
             @Override public void onActivityPaused(Activity a) { if (a == activity) { flushDetails(); saveNav(); } }
             @Override public void onActivitySaveInstanceState(Activity a, android.os.Bundle b) { }
             @Override public void onActivityDestroyed(Activity a) { }
@@ -848,7 +860,7 @@ public final class MelodixNativeUi {
         restoreCache();
         libGrid = "grid".equals(prefStr("lib_layout", "list"));
         animations = pref("animations", true);
-        dataSaver = pref("data_saver", false);
+        applySaver();
         try { GREEN = Color.parseColor(prefStr("accent", "#1ed760")); } catch (Exception e) { GREEN = 0xff1ed760; }
         libFilter = prefStr("lib_filter", "");
         libSort = prefStr("lib_sort", "recent");
@@ -2357,8 +2369,15 @@ public final class MelodixNativeUi {
 
     private void settingsData(final LinearLayout p) {
         p.addView(settingsSection("Économiseur de données"));
-        p.addView(switchRow("Économiseur de données", "Pochettes téléchargées et décodées à 60 % de leur taille, lectures de l’accueil et de la bibliothèque 3 à 5 fois moins fréquentes. Ne touche pas au flux audio du moteur.", "data_saver", false, new Runnable() { @Override public void run() {
-            dataSaver = pref("data_saver", false);
+        // Spotify 9.2.4 "Data saver mode": Automatic (follows Android's Data Saver) / Always on / Always off. Effect unchanged: covers at 60 %, reads 3 to 5 times rarer.
+        final int sv = java.util.Arrays.asList(SAVER_MODES).indexOf(saverMode());
+        p.addView(valueRow("Économiseur de données", "Pochettes à 60 % de leur taille, lectures de l’accueil et de la bibliothèque 3 à 5 fois moins fréquentes. Automatique : suit l’économiseur de données d’Android. Ne touche pas au flux audio du moteur.",
+                SAVER_LABELS[Math.max(0, sv)], new View.OnClickListener() { @Override public void onClick(View v) {
+            buzz(v);
+            showChoiceSheet("Économiseur de données", SAVER_LABELS, Math.max(0, sv), new IntAction() { @Override public void run(int k) {
+                settingsPrefs().edit().putString("data_saver_mode", SAVER_MODES[k]).remove("data_saver").apply();
+                applySaver(); hideSheet(); renderSettings();
+            } });
         } }));
         p.addView(settingsSection("Diagnostic"));
         p.addView(switchRow("Diagnostic temporaire", "Affiche ou masque la ligne Diagnostic de Paramètres (chargements, données et erreurs lus sur l’appareil, rien n’est envoyé)", "diagnostic", true, null));
@@ -2391,7 +2410,7 @@ public final class MelodixNativeUi {
         p.addView(danger);
         p.addView(actionRow("Réinitialiser les réglages Melodix", "Rend leurs valeurs d’origine aux réglages de ces pages (le moteur n’est pas touché)", true, new Runnable() { @Override public void run() {
             settingsPrefs().edit().clear().apply();
-            libSort = "recent"; libGrid = false; libFilter = ""; animations = true; dataSaver = false; GREEN = 0xff1ed760; applyKeepOn(false); rerenderHome(); toast("Réglages réinitialisés"); renderSettings();
+            libSort = "recent"; libGrid = false; libFilter = ""; animations = true; applySaver(); GREEN = 0xff1ed760; applyKeepOn(false); rerenderHome(); toast("Réglages réinitialisés"); renderSettings();
         } }));
     }
 
