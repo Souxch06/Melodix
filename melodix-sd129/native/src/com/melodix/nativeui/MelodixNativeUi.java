@@ -7643,8 +7643,54 @@ public final class MelodixNativeUi {
 
     /** Pure glyph geometry in units of ToolIcon's s (half the side * scale), centred on the cell; extents include the stroke. */
     static final class IconGeom {
-        static final float SHUF_A = 0.75f, SHUF_SHIFT = 0.075f, SHUF_RIGHT = 0.85f, SHUF_HEAD = 0.82f, REP_ONE_H = 0.20f, REP_ONE_X = 0.06f;
-        static final float REP_W = 0.80f, REP_H = 0.40f, REP_R = 0.30f, REP_HEAD = 0.14f, REP_GAP = 0.30f; // loop 1.6 x 0.8 s, heads +-0.14: ink about 1.42:1
+        /** Spotify's own shuffle and repeat, copied from a real screenshot of its player. Centre lines in dp at 24 dp of ink (2 dp stroke), y down, from the glyph centre; s units = dp / 24 (scale ~1). */
+        static final float CH_DX = 4.5f, CH_DY = 3.5f, SH_X = 11f, SH_ROW = 6.4f, SH_START = 7.9f, SH_CLEAR = 4.3f;
+        static final float REP_X = 11f, REP_T = -9.65f, REP_B = 7.25f, REP_R = 4f, REP_GAPX = 6.25f, REP_TIP = -1.4f, REP_TAIL = -6f, ONE_X = 1.1f, ONE_TOP = -10.65f, ONE_BOT = -1f;
+        static final float[][] SHUFFLE = shuffleStrokes(), REPEAT = repeatStrokes(false), REPEAT_ONE = repeatStrokes(true);
+        private static void pt(java.util.List<float[]> l, float x, float y) { l.add(new float[] { x, y }); }
+        private static void arc(java.util.List<float[]> l, float cx, float cy, float r, float a0, float sw) { // Android angles: degrees clockwise from +x
+            for (int i = 0; i <= 12; i++) { double a = Math.toRadians(a0 + sw * i / 12.0); pt(l, (float) (cx + r * Math.cos(a)), (float) (cy + r * Math.sin(a))); }
+        }
+        private static float[] flat(java.util.List<float[]> l) { float[] o = new float[l.size() * 2]; for (int i = 0; i < l.size(); i++) { o[2 * i] = l.get(i)[0]; o[2 * i + 1] = l.get(i)[1]; } return o; }
+        private static float[] chevron(float tipX, float tipY, float dx) { return new float[] { tipX + dx, tipY - CH_DY, tipX, tipY, tipX + dx, tipY + CH_DY }; }
+        private static float segDist(float px, float py, float ax, float ay, float bx, float by) {
+            float vx = bx - ax, vy = by - ay, t = Math.max(0f, Math.min(1f, ((px - ax) * vx + (py - ay) * vy) / (vx * vx + vy * vy)));
+            return (float) Math.hypot(px - (ax + t * vx), py - (ay + t * vy));
+        }
+        /** Shuffle: {B (rises, unbroken), A1 and A2 (falls, cut where it passes under B), chevron on B, chevron on A}. */
+        static float[][] shuffleStrokes() {
+            java.util.List<float[]> b = new java.util.ArrayList<float[]>(), a1 = new java.util.ArrayList<float[]>(), a2 = new java.util.ArrayList<float[]>(), a = new java.util.ArrayList<float[]>();
+            pt(b, -SH_X, SH_START); pt(a, -SH_X, -SH_START);
+            for (int i = 0; i <= 80; i++) { // one S curve from the left run to the right run: (-8.5, start) .. (3.5, row)
+                float t = i / 80f, u = 1 - t, x = u * u * u * -8.5f + 3 * u * u * t * -6.2f + 3 * u * t * t * 1.2f + t * t * t * 3.5f;
+                float y = (u * u * u + 3 * u * u * t) * SH_START + (3 * u * t * t + t * t * t) * -SH_ROW;
+                pt(b, x, y); pt(a, x, -y);
+            }
+            pt(b, SH_X, -SH_ROW); pt(a, SH_X, SH_ROW);
+            int state = 0; // 0 before the break, 1 inside it, 2 after it
+            for (float[] q : a) {
+                float d = 1e9f; for (int i = 0; i + 1 < b.size(); i++) d = Math.min(d, segDist(q[0], q[1], b.get(i)[0], b.get(i)[1], b.get(i + 1)[0], b.get(i + 1)[1]));
+                if (state == 0 && d < SH_CLEAR) state = 1; else if (state == 1 && d >= SH_CLEAR) state = 2;
+                if (state == 0) a1.add(q); else if (state == 2) a2.add(q);
+            }
+            return new float[][] { flat(b), flat(a1), flat(a2), chevron(SH_X, -SH_ROW, -CH_DX), chevron(SH_X, SH_ROW, -CH_DX) };
+        }
+        /** Repeat: rounded loop, one chevron at the bottom pointing left. Repeat-one: loop {S1, S2, chevron} cut at the top for the "1" {stem, flag}; plain repeat: {closed loop, chevron}. */
+        static float[][] repeatStrokes(boolean one) {
+            java.util.List<float[]> s1 = new java.util.ArrayList<float[]>(), s2 = new java.util.ArrayList<float[]>();
+            pt(s2, REP_TAIL, REP_B); pt(s2, -REP_X + REP_R, REP_B); arc(s2, -REP_X + REP_R, REP_B - REP_R, REP_R, 90, 90); pt(s2, -REP_X, REP_T + REP_R); arc(s2, -REP_X + REP_R, REP_T + REP_R, REP_R, 180, 90); pt(s2, -REP_GAPX, REP_T);
+            pt(s1, REP_GAPX, REP_T); pt(s1, REP_X - REP_R, REP_T); arc(s1, REP_X - REP_R, REP_T + REP_R, REP_R, 270, 90); pt(s1, REP_X, REP_B - REP_R); arc(s1, REP_X - REP_R, REP_B - REP_R, REP_R, 0, 90); pt(s1, REP_TIP, REP_B);
+            float[] ch = chevron(REP_TIP, REP_B, CH_DX + 1f);
+            if (!one) { java.util.List<float[]> all = new java.util.ArrayList<float[]>(s2); all.addAll(s1); return new float[][] { flat(all), ch }; }
+            return new float[][] { flat(s1), flat(s2), ch, { ONE_X, ONE_TOP, ONE_X, ONE_BOT }, { ONE_X, ONE_TOP, ONE_X - 3.4f, ONE_TOP + 2f } };
+        }
+        static float[][] strokes(String k) { return "shuffle".equals(k) ? SHUFFLE : "repeat_one".equals(k) ? REPEAT_ONE : REPEAT; }
+        /** Centre-line bounds {l, t, r, b} in dp of the strokes of a kind; from `from` on, only the strokes at or after that index. */
+        static float[] bounds(float[][] st, int from) {
+            float[] r = { 1e9f, 1e9f, -1e9f, -1e9f };
+            for (int j = from; j < st.length; j++) for (int i = 0; i < st[j].length; i += 2) { r[0] = Math.min(r[0], st[j][i]); r[2] = Math.max(r[2], st[j][i]); r[1] = Math.min(r[1], st[j][i + 1]); r[3] = Math.max(r[3], st[j][i + 1]); }
+            return r;
+        }
         // Heart in units of s: tip at the bottom, a curve up to each side's widest point (vertical tangent), then a circular lobe (centre +-HEART_LX, radius HEART_LR) over the top to the cusp on the axis.
         static final float HEART_TIP = 0.78f, HEART_EX = 0.80f, HEART_EY = -0.20f, HEART_C1X = 0.30f, HEART_C1Y = 0.40f, HEART_C2X = 0.80f, HEART_C2Y = 0.15f, HEART_LX = 0.38f, HEART_LR = 0.42f, HEART_LY = -0.20f, HEART_SHIFT = 0.08f;
         static final float DOT_Y = 0.86f, DOT_R = 0.075f;
@@ -7723,8 +7769,7 @@ public final class MelodixNativeUi {
         static float[] box(String kind) {
             String k = kind != null && kind.startsWith("g_") && !isGrid24(kind) ? kind.substring(2) : kind;
             float z = kind != null && kind.startsWith("g_") && !isGrid24(kind) ? 1f / SHEET_SCALE : 1f;
-            if ("shuffle".equals(k)) { float a = SHUF_A; return ink(-a * (1f - SHUF_SHIFT), -a * SHUF_HEAD, a * (SHUF_SHIFT + SHUF_RIGHT) + 0f, a * SHUF_HEAD, 1f); }
-            if (k.startsWith("repeat")) return ink(-REP_W, -REP_H - REP_HEAD, REP_W, REP_H + REP_HEAD, 1f);
+            if ("shuffle".equals(k) || k.startsWith("repeat")) { float[] r = bounds(strokes("repeat".equals(k) ? "repeat_one" : k), 0); return ink(r[0] / 24f, r[1] / 24f, r[2] / 24f, r[3] / 24f, 1f); }
             if ("g_open".equals(k)) return u24(-9, -9, 9, 9);
             if ("g_play".equals(k)) return u24(-7.5f, -9, 7.5f, 9);
             if ("g_link".equals(k)) return u24(-10, -5, 10, 5);
@@ -7766,8 +7811,8 @@ public final class MelodixNativeUi {
         }
         static float halfW(String kind) { float[] b = box(kind); return Math.max(-b[0], b[2]); }
         static float halfH(String kind) { float[] b = box(kind); return Math.max(-b[1], b[3]); }
-        /** Shuffle/repeat share one stroke (2 dp in the 48 dp cell) and one "on" dot (3 dp wide, centre 13.5 dp below the cell centre), whatever their scale. */
-        static final float TOGGLE_STROKE_CELL = 2f / 48f, DOT_CY_CELL = 13.5f / 48f, DOT_R_CELL = 1.5f / 48f, HEART_K = 1.15f;
+        /** Shuffle/repeat share one stroke (2 dp in the 48 dp cell) and one "on" dot (6 dp wide like Spotify's, centre 18.8 dp below the cell centre), whatever their scale. */
+        static final float TOGGLE_STROKE_CELL = 2f / 48f, DOT_CY_CELL = 18.8f / 48f, DOT_R_CELL = 3f / 48f, HEART_K = 1.15f;
         static boolean isToggle(String kind) { return kind != null && (kind.startsWith("shuffle") || kind.startsWith("repeat")); }
         /** The dot's bottom edge in s units for a glyph drawn at this scale in its 48 dp cell. */
         static float dotBottom(float scale) { return 2f * (DOT_CY_CELL + DOT_R_CELL) / scale; }
@@ -7836,35 +7881,11 @@ public final class MelodixNativeUi {
             float w = getWidth(), h = getHeight(), s = Math.min(w, h) * 0.5f * scale, cx = w / 2f, cy = h / 2f;
             p.setStrokeWidth(IconGeom.isToggle(kind) ? Math.min(w, h) * IconGeom.TOGGLE_STROKE_CELL : s * ICON_STROKE * 2f); // s is half the side: the same 0.085 of the side as the tabs; shuffle/repeat keep 2 dp
             if (kind != null && kind.startsWith("g_") && !IconGeom.isGrid24(kind)) { kind = kind.substring(2); s /= IconGeom.SHEET_SCALE; } // old drawing at its old size, new stroke
-            if ("shuffle".equals(kind)) {
-                float a = s * 0.75f;
-                c.save(); c.translate(a * 0.075f, 0f); // the glyph spans -a..+0.85a: re-centre it (measured 3 px off in the real render)
-                Path up = new Path(), down = new Path();
-                down.moveTo(cx - a, cy - a * 0.55f); down.lineTo(cx - a * 0.25f, cy - a * 0.55f); down.cubicTo(cx + a * 0.1f, cy - a * 0.55f, cx + a * 0.2f, cy + a * 0.55f, cx + a * 0.55f, cy + a * 0.55f); down.lineTo(cx + a * 0.85f, cy + a * 0.55f);
-                up.moveTo(cx - a, cy + a * 0.55f); up.lineTo(cx - a * 0.25f, cy + a * 0.55f); up.cubicTo(cx + a * 0.1f, cy + a * 0.55f, cx + a * 0.2f, cy - a * 0.55f, cx + a * 0.55f, cy - a * 0.55f); up.lineTo(cx + a * 0.85f, cy - a * 0.55f);
-                c.drawPath(down, p); c.drawPath(up, p);
-                c.drawLine(cx + a * 0.85f, cy + a * 0.55f, cx + a * 0.6f, cy + a * 0.82f, p); c.drawLine(cx + a * 0.85f, cy + a * 0.55f, cx + a * 0.6f, cy + a * 0.28f, p);
-                c.drawLine(cx + a * 0.85f, cy - a * 0.55f, cx + a * 0.6f, cy - a * 0.82f, p); c.drawLine(cx + a * 0.85f, cy - a * 0.55f, cx + a * 0.6f, cy - a * 0.28f, p);
-                c.restore();
-            } else if ("repeat".equals(kind) || "repeat_one".equals(kind)) {
-                // Spotify style: a rounded-rect loop cut open at the top right and bottom left, each cut ending in a chevron arrowhead.
-                float W = s * IconGeom.REP_W, H = s * IconGeom.REP_H, R = s * IconGeom.REP_R, hd = s * IconGeom.REP_HEAD, gp = s * IconGeom.REP_GAP;
-                android.graphics.RectF cr = new android.graphics.RectF();
-                Path top = new Path(); // from the left side, over the top edge, to the arrow tip at the right
-                top.moveTo(cx - W, cy + H - gp); top.lineTo(cx - W, cy - H + R);
-                cr.set(cx - W, cy - H, cx - W + 2 * R, cy - H + 2 * R); top.arcTo(cr, 180, 90);
-                top.lineTo(cx + W, cy - H);
-                top.moveTo(cx + W - hd, cy - H - hd); top.lineTo(cx + W, cy - H); top.lineTo(cx + W - hd, cy - H + hd);
-                Path bot = new Path(); // the same turned half a turn: right side, bottom edge, arrow tip at the left
-                bot.moveTo(cx + W, cy - H + gp); bot.lineTo(cx + W, cy + H - R);
-                cr.set(cx + W - 2 * R, cy + H - 2 * R, cx + W, cy + H); bot.arcTo(cr, 0, 90);
-                bot.lineTo(cx - W, cy + H);
-                bot.moveTo(cx - W + hd, cy + H - hd); bot.lineTo(cx - W, cy + H); bot.lineTo(cx - W + hd, cy + H + hd);
-                c.drawPath(top, p); c.drawPath(bot, p);
-                if ("repeat_one".equals(kind)) { // the "1": stem with a flag, ~0.5 s tall (about 7 dp at 24 dp wide), inside the loop
-                    float ox = cx + s * IconGeom.REP_ONE_X, hh = s * IconGeom.REP_ONE_H; // stem + flag, ink centred on the loop
-                    c.drawLine(ox, cy - hh, ox, cy + hh, p);
-                    c.drawLine(ox, cy - hh, ox - s * 0.13f, cy - hh + s * 0.1f, p);
+            if ("shuffle".equals(kind) || "repeat".equals(kind) || "repeat_one".equals(kind)) { // Spotify's drawings: polylines in dp at 24 dp of ink (IconGeom), s = 24 dp at scale 1
+                for (float[] st : IconGeom.strokes(kind)) {
+                    Path q = new Path();
+                    for (int n = 0; n < st.length; n += 2) { float x = cx + st[n] / 24f * s, y = cy + st[n + 1] / 24f * s; if (n == 0) q.moveTo(x, y); else q.lineTo(x, y); }
+                    c.drawPath(q, p);
                 }
             } else if (kind != null && kind.startsWith("g_")) { // 24-unit grid sheet glyphs, symmetric about the centre, <= 22 units wide
                 float u = s / 12f;

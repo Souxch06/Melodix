@@ -77,23 +77,35 @@ def heart(c, C, s, filled):
     if filled: c.fill(poly)
     c.stroke(poly, sw, True)
 
-def repeat(c, C, s, one):
-    W, H, R, hd, gp = [C[k] * s for k in ('REP_W', 'REP_H', 'REP_R', 'REP_HEAD', 'REP_GAP')]; sw = 2.0
-    top = [(-W, H - gp), (-W, -H + R)] + arc(-W + R, -H + R, R, 180, 90) + [(W, -H)]
-    c.stroke(top, sw); c.stroke([(W - hd, -H - hd), (W, -H), (W - hd, -H + hd)], sw)
-    bot = [(W, -H + gp), (W, H - R)] + arc(W - R, H - R, R, 0, 90) + [(-W, H)]
-    c.stroke(bot, sw); c.stroke([(-W + hd, H - hd), (-W, H), (-W + hd, H + hd)], sw)
-    if one:
-        ox, hh = C['REP_ONE_X'] * s, C['REP_ONE_H'] * s
-        c.stroke([(ox, -hh), (ox, hh)], sw); c.stroke([(ox, -hh), (ox - s * .13, -hh + s * .1)], sw)
-
-def shuffle(c, C, s):
-    a = s * .75; sh = a * .075; sw = 2.0
-    P = lambda x, y: (x * a + sh, y * a)
-    d = [P(-1, -.55), P(-.25, -.55)] + cubic(P(-.25, -.55), P(.1, -.55), P(.2, .55), P(.55, .55)) + [P(.85, .55)]
-    u = [P(-1, .55), P(-.25, .55)] + cubic(P(-.25, .55), P(.1, .55), P(.2, -.55), P(.55, -.55)) + [P(.85, -.55)]
-    c.stroke(d, sw); c.stroke(u, sw)
-    for y, sg in ((.55, 1), (-.55, -1)): c.stroke([P(.6, y + sg*.27), P(.85, y), P(.6, y - sg*.27)], sw)
+def _chev(tx, ty, dx, C): return [(tx + dx, ty - C['CH_DY']), (tx, ty), (tx + dx, ty + C['CH_DY'])]
+def shuffle_strokes(C):  # port of IconGeom.shuffleStrokes (dp, y down)
+    X, ROW, ST, CL = C['SH_X'], C['SH_ROW'], C['SH_START'], C['SH_CLEAR']
+    cur = [(((1-t)**3)*-8.5 + 3*(1-t)**2*t*-6.2 + 3*(1-t)*t*t*1.2 + t**3*3.5, ((1-t)**3 + 3*(1-t)**2*t)*ST + (3*(1-t)*t*t + t**3)*-ROW) for t in [i/80 for i in range(81)]]
+    b = [(-X, ST)] + cur + [(X, -ROW)]; a = [(-X, -ST)] + [(x, -y) for x, y in cur] + [(X, ROW)]
+    def dist(q):
+        best = 1e9
+        for p0, p1 in zip(b, b[1:]):
+            vx, vy = p1[0]-p0[0], p1[1]-p0[1]; t = max(0, min(1, ((q[0]-p0[0])*vx + (q[1]-p0[1])*vy) / (vx*vx + vy*vy)))
+            best = min(best, math.hypot(q[0]-p0[0]-t*vx, q[1]-p0[1]-t*vy))
+        return best
+    a1, a2, st = [], [], 0
+    for q in a:
+        d = dist(q)
+        if st == 0 and d < CL: st = 1
+        elif st == 1 and d >= CL: st = 2
+        if st == 0: a1.append(q)
+        elif st == 2: a2.append(q)
+    return [b, a1, a2, _chev(X, -ROW, -C['CH_DX'], C), _chev(X, ROW, -C['CH_DX'], C)]
+def repeat_strokes(C, one):  # port of IconGeom.repeatStrokes
+    X, T, B, R, G, TIP, TAIL = [C[k] for k in ('REP_X', 'REP_T', 'REP_B', 'REP_R', 'REP_GAPX', 'REP_TIP', 'REP_TAIL')]
+    s2 = [(TAIL, B), (-X + R, B)] + arc(-X + R, B - R, R, 90, 90, 12) + [(-X, T + R)] + arc(-X + R, T + R, R, 180, 90, 12) + [(-G, T)]
+    s1 = [(G, T), (X - R, T)] + arc(X - R, T + R, R, 270, 90, 12) + [(X, B - R)] + arc(X - R, B - R, R, 0, 90, 12) + [(TIP, B)]
+    ch = _chev(TIP, B, C['CH_DX'] + 1, C)
+    if not one: return [s2 + s1, ch]
+    ox, top, bot = C['ONE_X'], C['ONE_TOP'], C['ONE_BOT']
+    return [s1, s2, ch, [(ox, top), (ox, bot)], [(ox, top), (ox - 3.4, top + 2)]]
+def draw_strokes(c, strokes, s):  # dp coords at 24 dp ink -> cv units
+    for st in strokes: c.stroke([(x * s / 24, y * s / 24) for x, y in st], 2.0)
 
 def skip(c, C):
     S = 24.0 * 32 / 24 if False else C['SKIP_BOX_DP'] * 0 + 32.0 * 1  # SKIP_GLYPH_DP 32 in the 48 dp cell
@@ -130,13 +142,6 @@ def gear(c, C, s):
             a = math.radians(-90 + i * 360 / C['GEAR_TEETH'] + da); pts.append((math.cos(a)*rad*u, math.sin(a)*rad*u))
     c.stroke(pts, sw, True); c.stroke(arc(0, 0, C['GEAR_HOLE']*u, 0, 360), sw, True)
 
-def scale_for_ink(C, kind):  # IconGeom.scaleForInk(kind, 24, 48)
-    if kind == 'shuffle': hw = .75 * (1 - .075) if False else None
-    ws = {'shuffle': (.75 * (.075 + .85) + 0.0 + .75 * (1 - .075)) / 2 + C['ICON_STROKE'], 'repeat': C['REP_W'] + C['ICON_STROKE']}[kind]
-    # box() is centred by construction for repeat; shuffle box is -a(1-sh)..a(sh+right): halfW = max of both
-    if kind == 'shuffle': a = .75; ws = max(a * (1 - C['SHUF_SHIFT']), a * (C['SHUF_SHIFT'] + C['SHUF_RIGHT'])) + C['ICON_STROKE']
-    return (24 - 2.0) / (48 * (ws - C['ICON_STROKE']))
-
 def glyph(name, C, ppd):
     c = Cv(48, ppd); s = 24.0
     if name == 'heart': heart(c, C, s * .5 * 1.15, False)
@@ -145,8 +150,8 @@ def glyph(name, C, ppd):
     elif name == 'pause': play(c, C, 32.0, True)
     elif name == 'prev': skip(c, C); c.im = c.im.rotate(180); 
     elif name == 'next': skip(c, C)
-    elif name in ('shuffle', 'shuffle_on'): shuffle(c, C, s * scale_for_ink(C, 'shuffle'))
-    elif name in ('repeat', 'repeat_on', 'repeat_one'): repeat(c, C, s * scale_for_ink(C, 'repeat'), name == 'repeat_one')
+    elif name in ('shuffle', 'shuffle_on'): draw_strokes(c, shuffle_strokes(C), 24.0)
+    elif name in ('repeat', 'repeat_on', 'repeat_one'): draw_strokes(c, repeat_strokes(C, name == 'repeat_one'), 24.0)
     elif name == 'share': share(c, C, 12.0)
     elif name == 'queue': queue(c, C, 12.0)
     elif name == 'close': close(c, C, 24.0 * .6)

@@ -397,8 +397,9 @@ public final class FilterTest {
             check(fhi - flo <= 1f && fhi >= 23f && fhi <= 25.5f, "icons: header/toolbar family is ~24 dp wide within 1 dp (" + flo + ".." + fhi + ")");
             float[] rgm = MelodixNativeUi.IconGeom.refreshGeom();
             check(rgm[2] > 7f && rgm[3] > 7f && Math.abs(rgm[2] - rgm[3]) < 2.5f, "icons: refresh ring is roughly round (" + rgm[2] + " x " + rgm[3] + ")");
-            float aspect = MelodixNativeUi.IconGeom.halfW("repeat") / MelodixNativeUi.IconGeom.halfH("repeat");
-            check(aspect >= 1.35f && aspect < 1.6f, "icons: repeat ink aspect >= 1.35 (" + aspect + ")");
+            float[][] shS = MelodixNativeUi.IconGeom.SHUFFLE, rpS = MelodixNativeUi.IconGeom.REPEAT, r1S = MelodixNativeUi.IconGeom.REPEAT_ONE;
+            float aspect = (2f * MelodixNativeUi.IconGeom.REP_X + 2f) / (MelodixNativeUi.IconGeom.REP_B - MelodixNativeUi.IconGeom.REP_T + 2f);
+            check(aspect >= 1.2f && aspect <= 1.35f, "icons: repeat loop ink aspect in [1.2, 1.35] (" + aspect + ")");
             // toggles: one dot (same size, same height) and one stroke; the "1" badge sits inside the loop, centred, >= 6 dp tall
             float tw = 2f / 48f; float rs = MelodixNativeUi.PlayerMetrics.REPEAT_SCALE, ss = MelodixNativeUi.PlayerMetrics.SHUFFLE_SCALE;
             float repS = rs * 24f, shufS = ss * 24f; // s in dp
@@ -406,8 +407,24 @@ public final class FilterTest {
             float shufBottom = MelodixNativeUi.IconGeom.halfH("shuffle") * shufS - 0.085f * shufS + 1f, repBottom = MelodixNativeUi.IconGeom.halfH("repeat") * repS - 0.085f * repS + 1f; // centre line + 1 dp half stroke
             System.out.println("toggle: shuffle ink " + (2 * (MelodixNativeUi.IconGeom.halfW("shuffle") - 0.085f) * shufS + 2) + " x " + (2 * shufBottom) + " dp, repeat ink " + (2 * (MelodixNativeUi.IconGeom.halfW("repeat") - 0.085f) * repS + 2) + " x " + (2 * repBottom) + " dp, dot centre " + dotCy + " r " + dotR + " gap below glyph " + (dotCy - dotR - Math.max(shufBottom, repBottom)));
             check(dotCy - dotR - Math.max(shufBottom, repBottom) >= 1f && dotCy + dotR <= 24f - 2f, "icons: the on-dot clears both glyphs by >= 1 dp and stays inside the cell");
-            float oneTop = MelodixNativeUi.IconGeom.REP_ONE_H * repS * 2f, loopInner = 2f * MelodixNativeUi.IconGeom.REP_H * repS - 2f;
-            check(oneTop >= 5f && oneTop <= loopInner - 1.5f && Math.abs(MelodixNativeUi.IconGeom.REP_ONE_X - 0.065f) <= 0.01f, "icons: repeat-one badge is " + oneTop + " dp tall inside a " + loopInner + " dp loop, x-centred (stem " + MelodixNativeUi.IconGeom.REP_ONE_X + " s, flag 0.13 s left)");
+            {   // Spotify's drawings (dp at 24 dp of ink, 2 dp stroke): shuffle 24 x 22, crossing break in the second path, single chevron, digit above the loop
+                float[] sbd = MelodixNativeUi.IconGeom.bounds(shS, 0);
+                check(Math.abs(sbd[2] - sbd[0] + 2f - 24f) <= 0.3f && Math.abs(sbd[3] - sbd[1] + 2f - 22f) <= 1f, "icons: shuffle ink " + (sbd[2] - sbd[0] + 2f) + " x " + (sbd[3] - sbd[1] + 2f) + " dp (24 x 22)");
+                float[] a1 = shS[1], a2 = shS[2], bb = shS[0];
+                float ex = a1[a1.length - 2], ey = a1[a1.length - 1], sx = a2[0], sy = a2[1];
+                float cutDp = (float) Math.hypot(sx - ex, sy - ey), bMidY = 0f; boolean bBetween = false;
+                for (int i = 0; i + 3 < bb.length; i += 2) { // does B cross the segment between the two ends of A?
+                    float d1 = (sx - ex) * (bb[i + 1] - ey) - (sy - ey) * (bb[i] - ex), d2 = (sx - ex) * (bb[i + 3] - ey) - (sy - ey) * (bb[i + 2] - ex);
+                    if (d1 * d2 <= 0f) { float t = d1 / (d1 - d2), px = bb[i] + t * (bb[i + 2] - bb[i]), py = bb[i + 1] + t * (bb[i + 3] - bb[i + 1]); if (px > Math.min(ex, sx) - 0.01f && px < Math.max(ex, sx) + 0.01f && py > Math.min(ey, sy) - 0.01f && py < Math.max(ey, sy) + 0.01f) bBetween = true; }
+                }
+                check(cutDp >= 5f && bBetween, "icons: shuffle path A is cut " + cutDp + " dp wide and path B passes between its two parts");
+                check(shS.length == 5 && rpS.length == 2 && r1S.length == 5, "icons: shuffle has two chevrons (one per path), repeat exactly one (plain and repeat-one)");
+                float[] lb = MelodixNativeUi.IconGeom.bounds(new float[][] { r1S[0], r1S[1] }, 0), dg = MelodixNativeUi.IconGeom.bounds(r1S, 3);
+                check(dg[1] - 1f < lb[1] - 1f, "icons: the repeat-one digit's top (" + (dg[1] - 1f) + ") is above the loop's top edge (" + (lb[1] - 1f) + ")");
+                float[] rb = MelodixNativeUi.IconGeom.bounds(rpS, 0);
+                check(Math.abs(rb[2] - rb[0] + 2f - 24f) <= 0.3f, "icons: repeat ink is 24 dp wide, on the margins like shuffle");
+                check(MelodixNativeUi.IconGeom.DOT_R_CELL * 48f * 2f >= 5.5f && Math.abs(MelodixNativeUi.IconGeom.TOGGLE_STROKE_CELL * 48f - 2f) < 1e-4, "icons: one 6 dp dot and one 2 dp stroke for shuffle and repeat (both draw through isToggle and the same dot)");
+            }
             // heart: sample the drawn construction (side cubic + lobe arc per side, mirrored) in s units and measure the ink at 24 dp in the 48 dp cell
             {
                 float tip = MelodixNativeUi.IconGeom.HEART_TIP, ex = MelodixNativeUi.IconGeom.HEART_EX, ey = MelodixNativeUi.IconGeom.HEART_EY, c1x = MelodixNativeUi.IconGeom.HEART_C1X, c1y = MelodixNativeUi.IconGeom.HEART_C1Y, c2x = MelodixNativeUi.IconGeom.HEART_C2X, c2y = MelodixNativeUi.IconGeom.HEART_C2Y, lx = MelodixNativeUi.IconGeom.HEART_LX, lr = MelodixNativeUi.IconGeom.HEART_LR, ly = MelodixNativeUi.IconGeom.HEART_LY;
