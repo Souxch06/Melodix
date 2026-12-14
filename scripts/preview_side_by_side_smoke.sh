@@ -1241,7 +1241,8 @@ adb shell am start -W -n "$pkg/com.melodix.music.MainActivity" --es melodix_test
 adb exec-out uiautomator dump /dev/tty > "$out/ui-home-stalled.xml" 2>>"$out/uiautomator-stderr.txt" || true
 adb exec-out screencap -p > "$out/native-home-stalled.png"
 # The message is the fallback text, or the real reason of the diagnostic record when one exists (errorBlock/failText): both are the stalled state.
-grep -qE 'toujours pas charg|aucune section lue' "$out/ui-home-stalled.xml" || stall_fail "the stalled message is not shown after 25 s"
+# The CI emulator has no Spotify account: the account-aware wording ("Compte non connecté : touchez « Se connecter »") is the honest stalled message there.
+grep -qE 'toujours pas charg|aucune section lue|Compte non connect' "$out/ui-home-stalled.xml" || stall_fail "the stalled message is not shown after 25 s"
 rb=$(pbox "$out/ui-home-stalled.xml" 'text="Réessayer"')
 if [ -n "$rb" ]; then read -r r1 r2 r3 r4 <<< "$rb"; adb shell input tap $(( (r1 + r3) / 2 )) $(( (r2 + r4) / 2 )); sleep 4
   adb logcat -d -s MelodixNativeUi:I | grep -q 'toast Accueil relancé' || stall_fail "tapping Réessayer did not run the retry (no toast in the log)"

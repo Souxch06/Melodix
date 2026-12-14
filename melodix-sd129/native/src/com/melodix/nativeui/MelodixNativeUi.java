@@ -1323,7 +1323,6 @@ public final class MelodixNativeUi {
 
     private void updateMini(JSONObject s) {
         String title = s.optString("track", "");
-        if (signedOut() && layoutCheck.isEmpty()) title = ""; // logged out: the engine's last track is stale
         if (title.isEmpty() && !layoutCheck.isEmpty()) {
             // Layout check (test launch only): the player panes stay on screen in their honest empty state, with no track and no
             // data, so their geometry and controls can be captured. Nothing is played or simulated.
@@ -5180,7 +5179,7 @@ public final class MelodixNativeUi {
             diag("Accueil", "erreur", 0, "page Spotify", "", brokenMsg, "");
             diag("Biblioth\u00e8que", "erreur", 0, "page Spotify", "", brokenMsg, "");
             refreshAccount();
-            if (homeContent != null && TAB_HOME.equals(tab)) { homeContent.removeAllViews(); homeNoticeShown = false; stallNotice(); }
+            if (homeContent != null && TAB_HOME.equals(tab)) { clearBox(homeContent); homeContent.addView(homeHeader()); homeNoticeShown = false; homeSkelFrom = -1; stallNotice(); } // the header stays: the notice is not the whole screen
             else if (libraryRows != null && libItems == null && TAB_LIBRARY.equals(tab)) { clearBox(libraryRows); libraryRows.addView(errorBlock("Biblioth\u00e8que", brokenMsg)); }
             return;
         }
@@ -7125,10 +7124,8 @@ public final class MelodixNativeUi {
         main.postDelayed(new Runnable() { @Override public void run() { if (token == homeRender && !homeLoaded) stallNotice(); } }, Math.max(0, left) + 100);
     }
 
-    private void renderHome(JSONObject d) {
-        clearBox(homeContent);
-        homeLoaded = false;
-        homeNoticeShown = false;
+    /** The home header (greeting and settings gear): drawn by every home state, including the Spotify error page. */
+    private View homeHeader() {
         int h = Calendar.getInstance().get(Calendar.HOUR_OF_DAY);
         LinearLayout head = new LinearLayout(activity);
         head.setGravity(Gravity.CENTER_VERTICAL);
@@ -7144,7 +7141,14 @@ public final class MelodixNativeUi {
             }
         });
         head.addView(gear, new LinearLayout.LayoutParams(dp(48), dp(48)));
-        homeContent.addView(head);
+        return head;
+    }
+
+    private void renderHome(JSONObject d) {
+        clearBox(homeContent);
+        homeLoaded = false;
+        homeNoticeShown = false;
+        homeContent.addView(homeHeader());
         if (d == null) {
             homeSkeleton(true);
             // No answer yet and no cache: after 25 s, say so and offer a retry. renderHome(null) runs only once at start,
