@@ -910,7 +910,7 @@ public final class MelodixNativeUi {
         FrameLayout.LayoutParams fp = new FrameLayout.LayoutParams(-1, dp(230), Gravity.BOTTOM);
         root.addView(fade, fp);
 
-        LinearLayout bottom = new LinearLayout(activity);
+        LinearLayout bottom = new LinearLayout(activity); bottomBar = bottom;
         bottom.setOrientation(LinearLayout.VERTICAL);
         bottom.addView(buildMini(), new LinearLayout.LayoutParams(-1, -2));
         bottom.addView(buildNav(), new LinearLayout.LayoutParams(-1, -2));
@@ -2687,7 +2687,32 @@ public final class MelodixNativeUi {
         return t;
     }
 
-    private void toast(String s) { android.util.Log.i("MelodixNativeUi", "toast " + s); android.widget.Toast.makeText(activity, s, android.widget.Toast.LENGTH_SHORT).show(); }
+    /** In-app message bar above the mini-player and the tabs (the APK's snackbar values: #323232, 12/14 dp padding, 6 dp elevation), instead of a
+     *  system toast drawn over everything at the bottom of the screen. The log line "toast …" is kept (the smoke test reads it). */
+    private TextView snack; private View bottomBar; // the mini-player + tabs block, set when the layout is built
+    private final Runnable hideSnack = new Runnable() { @Override public void run() { if (snack != null) snack.animate().alpha(0f).setDuration(150).withEndAction(new Runnable() { @Override public void run() { if (snack != null) snack.setVisibility(View.GONE); } }).start(); } };
+    private void toast(final String s) {
+        android.util.Log.i("MelodixNativeUi", "toast " + s);
+        if (android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) { main.post(new Runnable() { @Override public void run() { toast(s); } }); return; }
+        if (root == null || dead() || root.getVisibility() != View.VISIBLE) { android.widget.Toast.makeText(activity, s, android.widget.Toast.LENGTH_SHORT).show(); return; } // the web page is shown (login): the native layer cannot carry it
+        if (snack == null) {
+            snack = text("", 14, TEXT, false);
+            snack.setSingleLine(false); snack.setMaxLines(3);
+            snack.setPadding(dp(16), dp(14), dp(16), dp(14));
+            snack.setBackground(round(0xff323232, 8));
+            snack.setElevation(dp(6));
+            snack.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+            root.addView(snack, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
+        }
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) snack.getLayoutParams();
+        lp.leftMargin = lp.rightMargin = dp(8);
+        lp.bottomMargin = (bottomBar != null && bottomBar.getVisibility() == View.VISIBLE ? bottomBar.getHeight() : navInset) + dp(8);
+        snack.setLayoutParams(lp);
+        snack.setText(s);
+        snack.bringToFront(); if (sheetLayer != null && sheetShown()) sheetLayer.bringToFront(); // never over an open menu
+        snack.setVisibility(View.VISIBLE); snack.setAlpha(0f); snack.animate().alpha(1f).setDuration(150).start();
+        main.removeCallbacks(hideSnack); main.postDelayed(hideSnack, 2800);
+    }
 
     private SettingsToggle styledSwitch(boolean checked) {
         SettingsToggle sw = new SettingsToggle(activity, GREEN, checked);
