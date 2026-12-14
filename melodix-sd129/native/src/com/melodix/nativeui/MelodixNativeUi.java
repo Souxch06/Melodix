@@ -7020,6 +7020,9 @@ public final class MelodixNativeUi {
                 @Override public void onLost(android.net.Network n) { main.post(new Runnable() { @Override public void run() { setOffline(true); } }); }
             };
             cm.registerDefaultNetworkCallback(netCb);
+            // The callback only reports changes: started without any network, onLost never comes and the app believed it was online
+            // (no offline banner, and a "dead page" message instead of the offline one). The state at start is read once here.
+            if (cm.getActiveNetwork() == null) main.post(new Runnable() { @Override public void run() { setOffline(true); } });
         } catch (Exception e) { netCb = null; android.util.Log.w("MelodixNativeUi", "network watch: " + e.getClass().getSimpleName()); }
     }
     private void setOffline(boolean off) {
