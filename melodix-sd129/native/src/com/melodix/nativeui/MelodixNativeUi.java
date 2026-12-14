@@ -2739,9 +2739,20 @@ public final class MelodixNativeUi {
     interface IntAction { void run(int i); }
 
     /** A small choice menu (bottom sheet): one row per label, the current one marked. */
+    /** The grey grab handle at the top of Spotify's bottom sheets (seen on the real track menu): 36 x 4 dp, centred. */
+    private View sheetHandle() {
+        View h = new View(activity);
+        h.setBackground(round(0xff7f7f7f, 2));
+        h.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(36), dp(4));
+        lp.gravity = Gravity.CENTER_HORIZONTAL; lp.topMargin = -dp(8); lp.bottomMargin = dp(12);
+        h.setLayoutParams(lp);
+        return h;
+    }
     private void showChoiceSheet(String title, String[] labels, int selected, final IntAction action) {
         final long t0 = android.os.SystemClock.uptimeMillis();
         clearBox(sheetPanel);
+        sheetPanel.addView(sheetHandle());
         sheetPanel.setPadding(dp(16), dp(16), dp(16), dp(8) + navInset);
         TextView h = text(title, 18, TEXT, true);
         h.setPadding(0, 0, 0, dp(8));
@@ -4575,7 +4586,7 @@ public final class MelodixNativeUi {
         sheetPanel = new LinearLayout(activity);
         sheetPanel.setOrientation(LinearLayout.VERTICAL);
         GradientDrawable bg = new GradientDrawable();
-        bg.setColor(ROW_PRESS);
+        bg.setColor(0xff242424); // the APK's bg_page_bottom_sheet_color
         float r = dp(SHEET_R);
         bg.setCornerRadii(new float[] { r, r, r, r, 0, 0, 0, 0 });
         sheetPanel.setBackground(bg);
@@ -4939,6 +4950,7 @@ public final class MelodixNativeUi {
         final String kind = kindOf(href);
         final String link = shareLink(href);
         clearBox(sheetPanel);
+        sheetPanel.addView(sheetHandle());
         sheetPanel.setPadding(dp(16), dp(16), dp(16), dp(8) + navInset);
         LinearLayout head = new LinearLayout(activity);
         head.setGravity(Gravity.CENTER_VERTICAL);
@@ -7031,6 +7043,7 @@ public final class MelodixNativeUi {
     }
     private void showSleepSheet() {
         clearBox(sheetPanel);
+        sheetPanel.addView(sheetHandle());
         sheetPanel.setPadding(dp(16), dp(16), dp(16), dp(8) + navInset);
         sheetPanel.addView(text("Minuteur de veille", 16, TEXT, true));
         int[] mins = {5, 10, 15, 30, 45, 60};
