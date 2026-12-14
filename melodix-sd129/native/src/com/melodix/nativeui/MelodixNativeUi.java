@@ -7491,20 +7491,20 @@ public final class MelodixNativeUi {
         HorizontalScrollView hs = new HorizontalScrollView(activity);
         hs.setHorizontalScrollBarEnabled(false);
         LinearLayout row = new LinearLayout(activity);
-        row.setPadding(dp(16), 0, dp(8), dp(4));
+        row.setPadding(dp(16), dp(4), dp(8), dp(12)); // APK: chips 32dp high (library_chip_min_height), 8dp apart
         String[][] chips = { { "Tout", "" }, { "Musique", "music" }, { "Podcasts", "podcast" } };
         for (final String[] c : chips) {
             boolean on = homeFilter.equals(c[1]);
             TextView chip = text(c[0], CHIP_SP, TEXT, false);
             chip.setGravity(Gravity.CENTER);
-            chip.setPadding(dp(CHIP_SP + 2), 0, dp(CHIP_SP + 2), 0);
+            chip.setPadding(dp(16), 0, dp(16), 0); // APK chip_button_horizontal_padding
             styleChip(chip, on);
             chip.setContentDescription("Filtre accueil " + c[0]);
             chip.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
                 homeFilter = c[1];
                 renderHome(parse(lastHome.isEmpty() ? cacheStr("home") : lastHome));
             } });
-            LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(-2, dp(CHIP_TAP));
+            LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(-2, dp(CHIP_H));
             cl.rightMargin = dp(8);
             row.addView(chip, cl);
         }
@@ -7624,7 +7624,7 @@ public final class MelodixNativeUi {
             attachMenu(card, it.optString("t"), it.optString("s"), it.optString("i"), hk);
             pressFx(card);
             LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(-2, -2);
-            cp.rightMargin = dp(GUTTER);
+            cp.rightMargin = dp(16);
             row.addView(card, cp);
         }
         boolean fade = Look.shouldAnimate(shelfSigs.get(shelfKey), shelfSig, animations);
