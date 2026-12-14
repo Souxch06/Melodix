@@ -1572,7 +1572,7 @@ public final class MelodixNativeUi {
         saveScroll(); // before detailOpen is reset: the page being left keeps its scroll
         tab = t;
         android.util.Log.i("MelodixNativeUi", "selectTab resets detailOpen t=" + t);
-        detailOpen = false; detailReading = false; // the root is shown first; a tab switched to reopens its own last page below
+        detailOpen = false; detailReading = false; webPrerender = false; // the root is shown first; a tab switched to reopens its own last page below
         lease.release("detail");
         if (!TAB_LIBRARY.equals(t) && libReadingTok == -1) lease.release("lib"); // its 300 s lease otherwise kept the Home scan out for minutes after a visit to the library
         playAfterRenderHref = null;
@@ -5001,7 +5001,7 @@ public final class MelodixNativeUi {
             + "var tot=0,h1=document.querySelector('main h1'),hr=h1;while(hr&&hr.parentElement&&hr.parentElement!==document.body&&!hr.parentElement.querySelector('[data-testid=tracklist-row],[role=row]')&&hr.parentElement.tagName!=='MAIN')hr=hr.parentElement;"
             + "if(hr){var hs=[].slice.call(hr.querySelectorAll('span,div,p,h2'));hs.push(hr);for(var j=0;j<hs.length&&!tot;j++){var e=hs[j],tx=(e.textContent||'').replace(/\\s+/g,' ').trim();if(tx.length>120||!IN(e))continue;"
             + "var m=/(?:^|[^\\d])(\\d[\\d\\s.,\\u202f\\u00a0]*)\\s*(titres?|songs?|morceaux|canciones|canci\\u00f3n|titel|lieder|tracks?|brani|nummers?)\\b/i.exec(tx);if(m)tot=parseInt(m[1].replace(/\\D/g,''),10)||0;}}"
-            + "if(!tot){var g=document.querySelector('[role=grid][aria-rowcount]');if(g)tot=Math.max(0,(parseInt(g.getAttribute('aria-rowcount'),10)||0)-1);}var anyH=w.__mlOrder.some(function(o){return o.h});w.__mlOrder.forEach(function(o){o.u=anyH&&!o.h?1:0});var allR=w.__mlOrder.length>0&&w.__mlOrder.every(function(o){return o.r>0});if(allR)w.__mlOrder.sort(function(a,b){return a.r-b.r});else if(w.__mlOrder.length&&w.__mlOrder.every(function(o){return !o.r}))w.__mlOrder.sort(function(a,b){return a.y-b.y||a.k-b.k});var rs=w.__mlOrder.map(function(o){return o.r}).filter(function(x){return x>0}),miss=[];if(rs.length&&rs.length===w.__mlOrder.length){var lo=Math.min.apply(null,rs),hi=Math.max.apply(null,rs),hs2={};rs.forEach(function(x){hs2[x]=1});for(var q=Math.min(2,lo);q<=hi&&miss.length<60;q++)if(!hs2[q])miss.push(q);}var lz=!!document.querySelector('main [data-testid*=sentinel],main [data-testid*=load-more],main [data-testid*=loading]');return JSON.stringify({n:w.__mlOrder.length,total:tot,bottom:bottom,moved:moved,items:w.__mlOrder.map(function(o){return{h:o.h,k:o.k,r:o.r,t:o.t,s:o.s,i:o.i,u:o.u}}),rowsOn:rows.length,miss:miss,rlo:rs.length?Math.min.apply(null,rs):0,rhi:rs.length?Math.max.apply(null,rs):0,steps:w.__mlSteps,resets:w.__mlResets||0,lz:lz,kind:w.__mlKind||'',sc:(sc.tagName||'')+'.'+String(sc.className||'').slice(0,40),st:Math.round(sc.scrollTop),sh:sc.scrollHeight,ch:sc.clientHeight});})()";
+            + "if(!tot){var g=document.querySelector('[role=grid][aria-rowcount]');if(g)tot=Math.max(0,(parseInt(g.getAttribute('aria-rowcount'),10)||0)-1);}var anyH=w.__mlOrder.some(function(o){return o.h});w.__mlOrder.forEach(function(o){o.u=anyH&&!o.h?1:0});var allR=w.__mlOrder.length>0&&w.__mlOrder.every(function(o){return o.r>0});if(allR)w.__mlOrder.sort(function(a,b){return a.r-b.r});else if(w.__mlOrder.length&&w.__mlOrder.every(function(o){return !o.r}))w.__mlOrder.sort(function(a,b){return a.y-b.y||a.k-b.k});var rs=w.__mlOrder.map(function(o){return o.r}).filter(function(x){return x>0}),miss=[];if(rs.length&&rs.length===w.__mlOrder.length){var lo=Math.min.apply(null,rs),hi=Math.max.apply(null,rs),hs2={};rs.forEach(function(x){hs2[x]=1});for(var q=Math.min(2,lo);q<=hi&&miss.length<60;q++)if(!hs2[q])miss.push(q);}var lz=!!document.querySelector('main [data-testid*=sentinel],main [data-testid*=load-more],main [data-testid*=loading]');return JSON.stringify({n:w.__mlOrder.length,total:tot,bottom:bottom,moved:moved,items:w.__mlOrder.map(function(o){return{h:o.h,k:o.k,r:o.r,t:o.t,s:o.s,i:o.i,u:o.u}}),rowsOn:rows.length,miss:miss,rlo:rs.length?Math.min.apply(null,rs):0,rhi:rs.length?Math.max.apply(null,rs):0,steps:w.__mlSteps,resets:w.__mlResets||0,lz:lz,vis:document.visibilityState,kind:w.__mlKind||'',sc:(sc.tagName||'')+'.'+String(sc.className||'').slice(0,40),st:Math.round(sc.scrollTop),sh:sc.scrollHeight,ch:sc.clientHeight});})()";
 
     private static final String ROW_PLAY_JS = "(function(h){var a=document.querySelector('main a[href^=\"'+h+'\"]');if(!a)return 'norow';"
             + "var r=a.closest('[data-testid=tracklist-row]')||a.closest('[role=row]');if(!r)return 'norow';"
@@ -5045,7 +5045,7 @@ public final class MelodixNativeUi {
         if (miss == null || miss.length() == 0) b.append("aucun"); else { for (int i = 0; i < miss.length(); i++) b.append(i > 0 ? "," : "").append(miss.optInt(i)); }
         b.append(" · pas ").append(c.optInt("steps", 0)).append(" · passes de réparation ").append(pass).append(" · tris détectés ").append(c.optInt("resets", 0));
         b.append(" · défilement ").append(c.optInt("st")).append("/").append(c.optInt("sh")).append(" (affiché ").append(c.optInt("ch")).append(")");
-        b.append(" · chargement paresseux ").append(c.optBoolean("lz") ? "oui" : "non").append(" · lignes ").append(c.optString("kind", "?")).append(" · conteneur ").append(c.optString("sc"));
+        b.append(" · chargement paresseux ").append(c.optBoolean("lz") ? "oui" : "non").append(" · lignes ").append(c.optString("kind", "?")).append(" · conteneur ").append(c.optString("sc")).append(" · page ").append(c.optString("vis", "?")); // "hidden" would support the GONE-WebView stall hypothesis
         return b.toString();
     }
 
@@ -5064,7 +5064,7 @@ public final class MelodixNativeUi {
             if (base != null) detailDirty.add(href); // this step may change the saved copy in place: its text is made again at the next save (also the pause/stop flush)
             if (c == null || base == null) {
                 if (tries < 120) main.postDelayed(new Runnable() { @Override public void run() { collectTracks(tok, href, tries + 1, lastN, still, idle); } }, 400);
-                else { detailReading = false; lease.release("detail"); diag(diagScreenOf(href), "erreur", lastN < 0 ? 0 : lastN, "page Spotify " + href.split("\\?")[0] + " (WebView)", "", "lecture par défilement abandonnée : détail introuvable après 120 essais", ""); diagPlaylistRead(href, "erreur", 0, lastN < 0 ? 0 : lastN, "abandon : détail introuvable"); readPageErr(href); } // was silent
+                else { detailReading = false; setWebPrerender(false); lease.release("detail"); diag(diagScreenOf(href), "erreur", lastN < 0 ? 0 : lastN, "page Spotify " + href.split("\\?")[0] + " (WebView)", "", "lecture par défilement abandonnée : détail introuvable après 120 essais", ""); diagPlaylistRead(href, "erreur", 0, lastN < 0 ? 0 : lastN, "abandon : détail introuvable"); readPageErr(href); } // was silent
                 return;
             }
             JSONArray items = c.optJSONArray("items");
@@ -5095,6 +5095,7 @@ public final class MelodixNativeUi {
             if (atEnd || stuck) { // the read is over: what the header says becomes final
                 try { base.put("complete", atEnd); if (total > 0) base.put("total", total); } catch (Exception e) { android.util.Log.w("MelodixNativeUi", "read state not kept: " + e.getClass().getSimpleName()); }
                 detailReading = false;
+                if (detailOpen && href.equals(detailHref)) setWebPrerender(false); // the whole list is read: the page's layout is no longer needed
                 lease.release("detail"); // the read is over (complete or abandoned): the hidden page is free again
                 updateDetailMeta(base);
                 saveDetails(href);
@@ -5123,7 +5124,7 @@ public final class MelodixNativeUi {
             diag(diagScreenOf(href), "en cours", n, "page Spotify " + href.split("\\?")[0] + " (WebView)", "", "lecture par défilement : " + n + " titres lus, défilement en cours", "");
             main.postDelayed(new Runnable() { @Override public void run() { collectTracks(tok, href, tries + 1, n, nextStill, nextIdle); } }, 400);
         } catch (Throwable t) { // an error inside a read step must not leave the page "reading" or the hidden page held; it is reported, not hidden
-            detailReading = false; lease.release("detail"); android.util.Log.w("MelodixNativeUi", "detail read failed tries=" + tries + " " + t.getClass().getSimpleName());
+            detailReading = false; setWebPrerender(false); lease.release("detail"); android.util.Log.w("MelodixNativeUi", "detail read failed tries=" + tries + " " + t.getClass().getSimpleName());
             throw new RuntimeException(t); // the js() wrapper reports it through internalError
         } } });
     }
@@ -5498,7 +5499,7 @@ public final class MelodixNativeUi {
     private void loadLibrary(boolean force) {
         android.util.Log.i("MelodixNativeUi", "loadLibrary resets detailOpen");
         homeScanTok++; lease.tryAcquire("lib", PageLease.USER, now(), 300000);
-        detailOpen = false; detailReading = false;
+        detailOpen = false; detailReading = false; setWebPrerender(false);
         playAfterRenderHref = null; // a pending play does not follow the user to the library
         final int tok = ++libToken;
         clearBox(libraryRows);
@@ -5601,7 +5602,7 @@ public final class MelodixNativeUi {
             String prev = backStack.pop(tab);
             if (prev != null) { scrollRestoreKey = prev; openDetail(prev); return true; } // one level up, swapped in place (no fade), from detailCache when read
             if (detailReading) diagPlaylistRead(detailHref, "en cours", detailTotalSeen, 0, "page quittée par l’utilisateur pendant la lecture"); detailOpen = false; detailReading = false; // leaving a page mid-read abandons that read: its state must not stay "reading"
-            lease.release("detail");
+            lease.release("detail"); setWebPrerender(false); // a read left mid-way must not keep the hidden page laid out
             saveNav(); // the page was closed: a relaunch must not reopen it
             playAfterRenderHref = null; // a play asked before the page was read does not follow the user to another screen
             // The root is put back opaque UNDER the page and the page peels away over it: never both semi-transparent at once.
@@ -5830,7 +5831,10 @@ public final class MelodixNativeUi {
                         main.postDelayed(new Runnable() { @Override public void run() { collectTracks(tok, href, 0, -1, 0, 0); } }, 500);
                     if (href.startsWith("/show/")) { final int got0 = a.length(); final long t0 = android.os.SystemClock.uptimeMillis(); main.postDelayed(new Runnable() { @Override public void run() { collectShow(tok, href, got0, 0, 0, t0); } }, 400); }
                     if (isBrowse(href)) { final int got = a.length(); final long t0 = android.os.SystemClock.uptimeMillis(); main.postDelayed(new Runnable() { @Override public void run() { collectBrowse(tok, href, got, 0, 0, t0); } }, 400); }
-                    setWebPrerender(false); // the rows are shown: the page does not need its layout any more
+                    // Hypothesis kept to the read (no phone proof yet): a GONE WebView is a hidden page for Chromium (no animation frames), and
+                    // Spotify's virtualised list may stop rendering the next rows; the real phone read of "Flex and chill" stalled at 26 of 51 with
+                    // the scroller already at its bottom. So the page stays laid out (visible, alpha 0, no touch) until the whole list is read.
+                    if (!detailReading) setWebPrerender(false);
                     if (href.equals(playAfterRenderHref)) {
                         playAfterRenderHref = null; playCtxHref = href;
                         js("(function(){var b=document.querySelector('[data-testid=play-button]');if(b){b.click();return 'ok';}return 'no-play-button';})()", null);
