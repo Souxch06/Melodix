@@ -5380,8 +5380,17 @@ public final class MelodixNativeUi {
     /** Called each tick with the page's own verdict: shows the honest message once, reloads with a back-off (3 tries), then waits for Réessayer. */
     private String brokenMsg = BROKEN_MSG;
     private long nullSince, regainAt;
+    private long healthyAt;
+    static boolean healedLongEnough(long healthyAt, long now) { return healthyAt != 0 && now - healthyAt >= 60000; }
     private void pageHealth(boolean broken) {
-        if (!broken) { if (pageBroken) { pageBroken = false; if (sess != 0) reloadTries = 0; } return; }
+        if (!broken) {
+            long t = android.os.SystemClock.uptimeMillis();
+            // The page just recovered: sess was zeroed when it broke, so the old test (sess != 0) kept the counter forever and, after three episodes in a long
+            // session, automatic reloads stopped for good. The counter now restarts after the page has stayed healthy for a minute (a page that flaps keeps its count).
+            if (pageBroken) { pageBroken = false; healthyAt = t; if (sess != 0) reloadTries = 0; }
+            else if (reloadTries > 0 && healedLongEnough(healthyAt, t)) reloadTries = 0;
+            return;
+        }
         long now = android.os.SystemClock.uptimeMillis();
         if (!pageBroken) {
             pageBroken = true; sess = 0; nextReloadAt = now + reloadBackoffMs(reloadTries);

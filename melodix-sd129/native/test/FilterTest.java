@@ -797,6 +797,9 @@ public final class FilterTest {
         }
         check(MelodixNativeUi.miniTextWidth(320) >= 80 && MelodixNativeUi.navTabWidth(320) * 4 == 320 && MelodixNativeUi.MINI_CARD_DP == 58 && MelodixNativeUi.MINI_ART_DP == 40, "mini/nav: 58 dp card, 40 dp cover, four-tab width (real capture)");
         check("https://www.spotify.com/legal/cookies-policy/".equals(MelodixNativeUi.spotifyUrl("cookies")) && "https://support.spotify.com/".equals(MelodixNativeUi.spotifyUrl("support")), "settings: cookies and support links");
+        check(!MelodixNativeUi.healedLongEnough(0, 100000) && !MelodixNativeUi.healedLongEnough(1000, 30000) && MelodixNativeUi.healedLongEnough(1000, 61000)
+                && MelodixNativeUi.reloadBackoffMs(2) > 0 && MelodixNativeUi.reloadBackoffMs(3) < 0,
+                "page health: the reload counter restarts after a minute of healthy page (never when nothing recovered), still capped at 3 tries per episode");
         System.exit(failures == 0 ? 0 : 1);
     }
 }
