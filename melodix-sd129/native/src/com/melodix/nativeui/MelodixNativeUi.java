@@ -246,6 +246,7 @@ public final class MelodixNativeUi {
         static String countLabel(int announced, int rows, boolean complete, boolean loading, boolean popular) {
             if (popular) return rows > 0 ? rows + (rows > 1 ? " titres populaires" : " titre populaire") : "";
             int n;
+            if (announced > 0 && rows > 0 && rows < announced && !complete && !loading) return rows + " sur " + announced + " titres"; // the read ended short of the announced total: both numbers, never the rows as the total nor the announced total as if every row was there: what was read, said so (the gap note gives the total)
             if (announced > 0) n = Math.max(announced, rows); // a total cannot be lower than what was seen
             else if (complete && rows > 0) n = rows;
             else if (rows > 0) return rows + (rows > 1 ? " titres lus" : " titre lu"); // no total announced and the read not (yet) at its real end: only what was read so far, said so (a read without a total needs ~24 s of quiet to be sure it ended)
@@ -786,10 +787,10 @@ public final class MelodixNativeUi {
     private void watchLifecycle() {
         lifeCb = new android.app.Application.ActivityLifecycleCallbacks() {
             @Override public void onActivityStarted(Activity a) { if (a == activity && stopped) { stopped = false; main.removeCallbacks(tickRun); main.post(tickRun); } } // an immediate state read on return
-            @Override public void onActivityStopped(Activity a) { if (a == activity) stopped = true; }
+            @Override public void onActivityStopped(Activity a) { if (a == activity) { stopped = true; flushDetails(); } }
             @Override public void onActivityCreated(Activity a, android.os.Bundle b) { }
             @Override public void onActivityResumed(Activity a) { }
-            @Override public void onActivityPaused(Activity a) { }
+            @Override public void onActivityPaused(Activity a) { if (a == activity) flushDetails(); }
             @Override public void onActivitySaveInstanceState(Activity a, android.os.Bundle b) { }
             @Override public void onActivityDestroyed(Activity a) { }
         };
@@ -1303,7 +1304,7 @@ public final class MelodixNativeUi {
         act("window.actRepeat&&window.actRepeat()");
     }
     /** A like/unlike changes Titres likés: its saved copy is dropped so a reopen never shows the old list. */
-    private void dropLikedPage() { detailCache.remove("/collection/tracks"); detailFull.remove("/collection/tracks"); saveDetails(); }
+    private void dropLikedPage() { detailCache.remove("/collection/tracks"); detailFull.remove("/collection/tracks"); saveDetails("/collection/tracks"); } // the page is gone from the cache: the next snapshot no longer holds it
     private void toggleFav(View v) {
         if (!tap("fav")) return; // a double tap is one command: the display and the engine would otherwise run two steps apart
         buzz(v); dropLikedPage();
@@ -3338,6 +3339,24 @@ public final class MelodixNativeUi {
         }
         return all.toString();
     }
+    /** The same text as detailsJson, assembled from the JSON text of each page ({href, json}, oldest first): only string concatenation, so it can run on a worker thread. */
+    static String assembleDetails(java.util.List<String[]> pages) {
+        StringBuilder b = new StringBuilder("{");
+        for (int i = 0; i < pages.size(); i++) b.append(i > 0 ? "," : "").append(JSONObject.quote(pages.get(i)[0])).append(':').append(pages.get(i)[1]);
+        return b.append('}').toString();
+    }
+    /** Writes of the saved copy, each stamped with a number taken on the main thread when its snapshot was made: a write older than the newest one already done is dropped (last snapshot wins, whatever thread runs it). */
+    static final class SeqWriter {
+        interface Sink { void put(String json); }
+        private long last; // guarded by this
+        synchronized boolean write(long seq, String json, Sink sink) { if (seq <= last) return false; last = seq; sink.put(json); return true; }
+    }
+    static String[] jsonNames(JSONObject o) {
+        JSONArray n = o.names();
+        String[] r = new String[n == null ? 0 : n.length()];
+        for (int i = 0; i < r.length; i++) r[i] = n.optString(i);
+        return r;
+    }
     /** Fills `into` with every page that is a JSON object; returns how many entries were skipped (damaged), which never cost the others. */
     static int detailsParse(String json, java.util.Map<String, JSONObject> into) throws org.json.JSONException {
         JSONObject all = new JSONObject(json);
@@ -4712,7 +4731,7 @@ public final class MelodixNativeUi {
             + "var alt0=document.scrollingElement||document.documentElement;for(var i=0;i<rows.length;i++){var ri=rows[i].getAttribute('aria-rowindex'),dg=0;var L=(rows[i].innerText||'').split('\\n').map(function(x){return x.trim()}).filter(function(x){if(!x||x==='E'||/^\\d+:\\d\\d$/.test(x))return false;if(/^\\d+$/.test(x)){if(ri&&dg++>0)return true;return false;}return true;});"
             + "if(!L.length)continue;var t=L[0],u=L[1]||'';var D=(rows[i].innerText||'').split('\\n').map(function(x){return x.trim()}).filter(function(x){return /^\\d+:\\d\\d$/.test(x)})[0]||'';var key=ri?'r'+ri:t+'|'+u+'|'+D;if(!ri){var rh=Math.max(20,rows[i].offsetHeight||56),py=rows[i].getBoundingClientRect().top+sc.scrollTop-(sc===alt0?0:sc.getBoundingClientRect().top);key+='@'+Math.round(py/rh);}"
             + "var sig=t+'|'+u;if(ri&&w.__mlMap[key]&&w.__mlMap[key]!==1&&w.__mlMap[key]!==sig&&(w.__mlResets||0)<3){w.__mlResets=(w.__mlResets||0)+1;w.__mlOrder=[];w.__mlMap={};w.__mlRewind=1;break;}"
-            + "if(!w.__mlMap[key]){var img=rows[i].querySelector('img'),lk=rows[i].querySelector('a[href^=\"/track/\"]');w.__mlMap[key]=ri?sig:1;w.__mlOrder.push({h:lk?lk.getAttribute('href').split('?')[0]:'',k:w.__mlOrder.length,r:ri?+ri:0,t:t,s:u,i:img?img.src:''});}}"
+            + "if(!w.__mlMap[key]){var img=rows[i].querySelector('img'),lk=rows[i].querySelector('a[href^=\"/track/\"]');w.__mlMap[key]=ri?sig:1;w.__mlOrder.push({h:lk?lk.getAttribute('href').split('?')[0]:'',k:w.__mlOrder.length,r:ri?+ri:0,y:ri?0:Math.round(py),t:t,s:u,i:img?img.src:''});}}"
             + "var alt=document.scrollingElement||document.documentElement;function AB(e){return e.scrollTop+e.clientHeight>=e.scrollHeight-4}"
             + "var before=sc.scrollTop;if(w.__mlRewind){w.__mlRewind=0;sc.scrollTop=0;if(alt!==sc)alt.scrollTop=0;}else sc.scrollTop=before+Math.max(120,Math.floor(sc.clientHeight*(w.__mlStepF||0.8)));"
             + "var moved=sc.scrollTop!==before;if(!moved&&alt!==sc&&!AB(alt)){alt.scrollTop+=Math.max(120,Math.floor(alt.clientHeight*(w.__mlStepF||0.8)));moved=true;}"
@@ -4721,7 +4740,7 @@ public final class MelodixNativeUi {
             + "var tot=0,h1=document.querySelector('main h1'),hr=h1;while(hr&&hr.parentElement&&hr.parentElement!==document.body&&!hr.parentElement.querySelector('[data-testid=tracklist-row],[role=row]')&&hr.parentElement.tagName!=='MAIN')hr=hr.parentElement;"
             + "if(hr){var hs=[].slice.call(hr.querySelectorAll('span,div,p,h2'));hs.push(hr);for(var j=0;j<hs.length&&!tot;j++){var e=hs[j],tx=(e.textContent||'').replace(/\\s+/g,' ').trim();if(tx.length>120||!IN(e))continue;"
             + "var m=/(?:^|[^\\d])(\\d[\\d\\s.,\\u202f\\u00a0]*)\\s*(titres?|songs?|morceaux|canciones|canci\\u00f3n|titel|lieder|tracks?|brani|nummers?)\\b/i.exec(tx);if(m)tot=parseInt(m[1].replace(/\\D/g,''),10)||0;}}"
-            + "if(!tot){var g=document.querySelector('[role=grid][aria-rowcount]');if(g)tot=Math.max(0,(parseInt(g.getAttribute('aria-rowcount'),10)||0)-1);}var anyH=w.__mlOrder.some(function(o){return o.h});w.__mlOrder.forEach(function(o){o.u=anyH&&!o.h?1:0});var allR=w.__mlOrder.length>0&&w.__mlOrder.every(function(o){return o.r>0});if(allR)w.__mlOrder.sort(function(a,b){return a.r-b.r});var rs=w.__mlOrder.map(function(o){return o.r}).filter(function(x){return x>0}),miss=[];if(rs.length&&rs.length===w.__mlOrder.length){var lo=Math.min.apply(null,rs),hi=Math.max.apply(null,rs),hs2={};rs.forEach(function(x){hs2[x]=1});for(var q=Math.min(2,lo);q<=hi&&miss.length<60;q++)if(!hs2[q])miss.push(q);}var lz=!!document.querySelector('main [data-testid*=sentinel],main [data-testid*=load-more],main [data-testid*=loading]');return JSON.stringify({n:w.__mlOrder.length,total:tot,bottom:bottom,moved:moved,items:w.__mlOrder,rowsOn:rows.length,miss:miss,rlo:rs.length?Math.min.apply(null,rs):0,rhi:rs.length?Math.max.apply(null,rs):0,steps:w.__mlSteps,resets:w.__mlResets||0,lz:lz,kind:w.__mlKind||'',sc:(sc.tagName||'')+'.'+String(sc.className||'').slice(0,40),st:Math.round(sc.scrollTop),sh:sc.scrollHeight,ch:sc.clientHeight});})()";
+            + "if(!tot){var g=document.querySelector('[role=grid][aria-rowcount]');if(g)tot=Math.max(0,(parseInt(g.getAttribute('aria-rowcount'),10)||0)-1);}var anyH=w.__mlOrder.some(function(o){return o.h});w.__mlOrder.forEach(function(o){o.u=anyH&&!o.h?1:0});var allR=w.__mlOrder.length>0&&w.__mlOrder.every(function(o){return o.r>0});if(allR)w.__mlOrder.sort(function(a,b){return a.r-b.r});else if(w.__mlOrder.length&&w.__mlOrder.every(function(o){return !o.r}))w.__mlOrder.sort(function(a,b){return a.y-b.y||a.k-b.k});var rs=w.__mlOrder.map(function(o){return o.r}).filter(function(x){return x>0}),miss=[];if(rs.length&&rs.length===w.__mlOrder.length){var lo=Math.min.apply(null,rs),hi=Math.max.apply(null,rs),hs2={};rs.forEach(function(x){hs2[x]=1});for(var q=Math.min(2,lo);q<=hi&&miss.length<60;q++)if(!hs2[q])miss.push(q);}var lz=!!document.querySelector('main [data-testid*=sentinel],main [data-testid*=load-more],main [data-testid*=loading]');return JSON.stringify({n:w.__mlOrder.length,total:tot,bottom:bottom,moved:moved,items:w.__mlOrder.map(function(o){return{h:o.h,k:o.k,r:o.r,t:o.t,s:o.s,i:o.i,u:o.u}}),rowsOn:rows.length,miss:miss,rlo:rs.length?Math.min.apply(null,rs):0,rhi:rs.length?Math.max.apply(null,rs):0,steps:w.__mlSteps,resets:w.__mlResets||0,lz:lz,kind:w.__mlKind||'',sc:(sc.tagName||'')+'.'+String(sc.className||'').slice(0,40),st:Math.round(sc.scrollTop),sh:sc.scrollHeight,ch:sc.clientHeight});})()";
 
     private static final String ROW_PLAY_JS = "(function(h){var a=document.querySelector('main a[href^=\"'+h+'\"]');if(!a)return 'norow';"
             + "var r=a.closest('[data-testid=tracklist-row]')||a.closest('[role=row]');if(!r)return 'norow';"
@@ -4778,6 +4797,7 @@ public final class MelodixNativeUi {
             if (tok != libToken || !detailOpen) { android.util.Log.i("MelodixNativeUi", "detail read dropped(after) tries=" + tries + " tokStale=" + (tok != libToken) + " detailOpen=" + detailOpen + " href=" + href); return; }
             JSONObject c = parse(v);
             JSONObject base = detailCache.get(href);
+            if (base != null) detailDirty.add(href); // this step may change the saved copy in place: its text is made again at the next save (also the pause/stop flush)
             if (c == null || base == null) {
                 if (tries < 120) main.postDelayed(new Runnable() { @Override public void run() { collectTracks(tok, href, tries + 1, lastN, still, idle); } }, 400);
                 else { detailReading = false; lease.release("detail"); diag(diagScreenOf(href), "erreur", lastN < 0 ? 0 : lastN, "page Spotify " + href.split("\\?")[0] + " (WebView)", "", "lecture par défilement abandonnée : détail introuvable après 120 essais", ""); } // was silent
@@ -4813,10 +4833,10 @@ public final class MelodixNativeUi {
                 detailReading = false;
                 lease.release("detail"); // the read is over (complete or abandoned): the hidden page is free again
                 updateDetailMeta(base);
-                saveDetails();
+                saveDetails(href);
             }
             if ((atEnd || stuck) && items != null && n > 0 && n >= base.optJSONArray("items").length() && gapNote(n, total).isEmpty()) {
-                try { JSONObject full = new JSONObject(base.toString()); full.put("items", items); detailCache.put(href, full); detailFull.add(href); saveDetails(); } catch (Exception e) { android.util.Log.w("MelodixNativeUi", "full list not cached: " + e.getClass().getSimpleName()); }
+                try { JSONObject full = new JSONObject(base, jsonNames(base)); full.put("items", items); detailCache.put(href, full); detailFull.add(href); saveDetails(href); } catch (Exception e) { android.util.Log.w("MelodixNativeUi", "full list not cached: " + e.getClass().getSimpleName()); }
             } // a complete read is saved whole: the next visit shows every title at once, with no partial-then-full redraw
             if (atEnd && items != null && n > 0 && !mayShow && mayRender(items.length(), savedLen, true)) { // the read reached the real end and it is shorter than the saved copy: the playlist shrank, show the truth
                 renderDetail(base, items);
@@ -4960,16 +4980,45 @@ public final class MelodixNativeUi {
     }
 
     private boolean saveDetailsQueued;
-    /** Coalesced: several page reads within 2 s serialise the cache once (it is up to 30 pages of JSON). */
-    private void saveDetails() {
+    // Saved copy: the JSON text of each page is made on the main thread only for a page that is new or marked dirty (cost of that one page); the other pages keep their last text.
+    // The texts are immutable Strings: the worker thread only concatenates them (assembleDetails) and writes, so nothing mutable is shared across threads.
+    private final java.util.HashMap<String, Object[]> detailText = new java.util.HashMap<String, Object[]>(); // href -> {JSONObject serialised, String json}; main thread only
+    private final java.util.HashSet<String> detailDirty = new java.util.HashSet<String>(); // pages changed since their text was made; main thread only
+    private long saveSeq; // main thread only
+    private final SeqWriter detailWriter = new SeqWriter();
+    private final SeqWriter.Sink detailSink = new SeqWriter.Sink() { @Override public void put(String json) { saveCache("details", json); } };
+    private java.util.concurrent.ExecutorService saveExec; // one thread: writes run in the order they were queued
+    private final Runnable saveDetailsRun = new Runnable() { @Override public void run() { saveDetailsQueued = false; saveDetailsNow(false); } };
+    /** Coalesced: several page reads within 2 s save once. The page `href` changed (its text is made again); the others are kept as they are. */
+    private void saveDetails(String href) {
+        detailDirty.add(href);
         if (saveDetailsQueued) return;
         saveDetailsQueued = true;
-        main.postDelayed(new Runnable() { @Override public void run() { saveDetailsQueued = false; saveDetailsNow(); } }, 2000);
+        main.postDelayed(saveDetailsRun, 2000);
     }
-    private void saveDetailsNow() {
-        // The cache is in access order: the last entries are the most recent pages. Keep those 30 (a copy of the entries, so reading
-        // them does not change the order).
-        saveCache("details", detailsJson(detailCache.entrySet(), 30));
+    /** Pause/stop: a pending save is done now (a killed process must not lose the last read). */
+    private void flushDetails() {
+        if (!saveDetailsQueued && detailDirty.isEmpty()) return;
+        main.removeCallbacks(saveDetailsRun); saveDetailsQueued = false;
+        saveDetailsNow(true);
+    }
+    private void saveDetailsNow(boolean now) {
+        // The cache is in access order: the last entries are the most recent pages. Keep those 30 (a copy of the entries, so reading them does not change the order).
+        java.util.List<java.util.Map.Entry<String, JSONObject>> l = new java.util.ArrayList<java.util.Map.Entry<String, JSONObject>>(detailCache.entrySet());
+        final java.util.List<String[]> pages = new java.util.ArrayList<String[]>();
+        java.util.HashSet<String> live = new java.util.HashSet<String>();
+        for (int i = Math.max(0, l.size() - 30); i < l.size(); i++) {
+            String href = l.get(i).getKey(); JSONObject o = l.get(i).getValue();
+            Object[] c = detailText.get(href);
+            if (c == null || c[0] != o || detailDirty.contains(href)) { String t = o.toString(); if (t == null) continue; c = new Object[] { o, t }; detailText.put(href, c); }
+            live.add(href); pages.add(new String[] { href, (String) c[1] });
+        }
+        detailText.keySet().retainAll(live); detailDirty.clear();
+        final long seq = ++saveSeq;
+        if (now) { detailWriter.write(seq, assembleDetails(pages), detailSink); return; }
+        if (saveExec == null) saveExec = java.util.concurrent.Executors.newSingleThreadExecutor(new java.util.concurrent.ThreadFactory() {
+            @Override public Thread newThread(Runnable r) { Thread t = new Thread(r, "melodix-save"); t.setDaemon(true); return t; } });
+        saveExec.execute(new Runnable() { @Override public void run() { try { detailWriter.write(seq, assembleDetails(pages), detailSink); } catch (Throwable t) { android.util.Log.w("MelodixNativeUi", "saved copy not written: " + t.getClass().getSimpleName()); } } });
     }
 
     private void styleChips() {
@@ -5419,7 +5468,7 @@ public final class MelodixNativeUi {
             final int nextIdle = n > lastN ? 0 : idle + 1;
             boolean all = c != null && c.optInt("total") > 0 && n >= c.optInt("total");
             boolean atEnd = c != null && c.optBoolean("bottom") && nextStill >= 3 && nextIdle >= 10;
-            if (all || atEnd || android.os.SystemClock.uptimeMillis() - t0 > SHOW_READ_MS) { if (c != null && c.optInt("total") > n) toast("Liste incompl\u00e8te : " + n + " \u00e9pisodes lus sur " + c.optInt("total") + " annonc\u00e9s"); saveDetails(); return; }
+            if (all || atEnd || android.os.SystemClock.uptimeMillis() - t0 > SHOW_READ_MS) { if (c != null && c.optInt("total") > n) toast("Liste incompl\u00e8te : " + n + " \u00e9pisodes lus sur " + c.optInt("total") + " annonc\u00e9s"); saveDetails(href); return; }
             main.postDelayed(new Runnable() { @Override public void run() { collectShow(tok, href, n, nextStill, nextIdle, t0); } }, 400);
         } });
     }
@@ -5450,7 +5499,7 @@ public final class MelodixNativeUi {
                 boolean ok = a != null && a.length() > 0 && href.split("\\?")[0].equals(o.optString("path"));
                 if (ok && !artistKey(o, follow).equals(before)) {
                     artistBusy = false;
-                    detailCache.put(href, o); saveDetails();
+                    detailCache.put(href, o); saveDetails(href);
                     renderDetail(o, a);
                 } else if (n < 5) artistReread(tok, href, follow, before, refused, n + 1);
                 else { artistBusy = false; toast(refused); }
@@ -5484,7 +5533,7 @@ public final class MelodixNativeUi {
                         if (libraryRows.getChildCount() == 0) renderDetail(saved, savedItems);
                     } else {
                     JSONObject before = detailCache.put(href, o);
-                    if (before == null || !before.toString().equals(o.toString())) saveDetails();
+                    if (before == null || !before.toString().equals(o.toString())) saveDetails(href);
                     // Shown from the cache already and unchanged: no second render (no flicker).
                     if (before == null || !before.toString().equals(o.toString()) || libraryRows.getChildCount() == 0) renderDetail(o, a);
                     }
@@ -5543,7 +5592,7 @@ public final class MelodixNativeUi {
             final int nextIdle = n > lastN ? 0 : idle + 1;
             boolean atEnd = c != null && c.optBoolean("bottom") && nextStill >= 3 && nextIdle >= 10;
             if (atEnd || android.os.SystemClock.uptimeMillis() - t0 > BROWSE_READ_MS) {
-                saveDetails();
+                saveDetails(href);
                 android.util.Log.i("MelodixNativeUi", "browse read " + (atEnd ? "end" : "time limit") + " cards=" + n + " href=" + href);
                 return;
             }

@@ -684,7 +684,14 @@ public final class FilterTest {
                 { "0", "1", "0", "0", "0", "1 titre lu" },
                 { "0", "50", "1", "0", "0", "50 titres" },       // read to the real end, no total announced: the rows are the total
                 { "50", "50", "1", "0", "0", "50 titres" },
-                { "50", "30", "0", "0", "0", "50 titres" },      // partial read: still the announced total (the gap banner says 30 of 50)
+                { "50", "30", "0", "0", "0", "30 sur 50 titres" },  // the read ended short of the announced total: only what was read, said so (the gap note says 30 of 50)
+                { "50", "30", "0", "1", "0", "50 titres" },      // still reading: the announced total
+                { "51", "26", "0", "0", "0", "26 sur 51 titres" }, { "51", "51", "1", "0", "0", "51 titres" }, { "51", "26", "0", "1", "0", "51 titres" },
+                { "80", "55", "0", "0", "0", "55 sur 80 titres" }, { "80", "80", "1", "0", "0", "80 titres" }, { "81", "56", "0", "0", "0", "56 sur 81 titres" }, { "81", "81", "1", "0", "0", "81 titres" },
+                { "200", "175", "0", "0", "0", "175 sur 200 titres" }, { "200", "200", "1", "0", "0", "200 titres" }, { "200", "0", "0", "1", "0", "200 titres" },
+                { "2500", "1200", "0", "0", "0", "1200 sur 2500 titres" }, { "2500", "1200", "0", "1", "0", "2500 titres" }, { "2500", "2500", "1", "0", "0", "2500 titres" },
+                { "0", "2500", "0", "1", "0", "2500 titres lus" }, { "0", "2500", "0", "0", "0", "2500 titres lus" }, { "0", "2500", "1", "0", "0", "2500 titres" },
+                { "0", "26", "0", "1", "0", "26 titres lus" }, { "0", "51", "0", "0", "0", "51 titres lus" }, { "0", "80", "1", "0", "0", "80 titres" },
                 { "28", "30", "1", "0", "0", "30 titres" },      // a total below what was seen cannot be right: never below the rows
                 { "0", "0", "1", "0", "0", "" },
                 { "1", "1", "1", "0", "0", "1 titre" },
