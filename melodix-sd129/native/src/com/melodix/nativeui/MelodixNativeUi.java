@@ -296,6 +296,10 @@ public final class MelodixNativeUi {
         }
         static String sortLabel(int mode) { return mode == 1 ? "Titre A-Z" : mode == 2 ? "Artiste A-Z" : "Ordre"; }
         /** A row is the playing one when its track link equals the player's (query strings ignored). */
+        /** The open page's big button shows Pause only when this very page started the playback (the engine does not tell which list is playing: the page that asked is remembered) and audio is playing. */
+        static boolean ctxPlaying(String ctx, String page, boolean playing) {
+            return playing && ctx != null && page != null && !ctx.isEmpty() && ctx.split("[?#]")[0].equals(page.split("[?#]")[0]);
+        }
         static boolean nowPlaying(String rowHref, String cur) {
             if (rowHref == null || cur == null || !rowHref.startsWith("/track/") || !cur.startsWith("/track/")) return false;
             return rowHref.split("[?#]")[0].equals(cur.split("[?#]")[0]);
@@ -1241,7 +1245,15 @@ public final class MelodixNativeUi {
         android.util.Log.i("MelodixNativeUi", "settled " + what + " shown=" + shown + " engine=" + engine + (String.valueOf(shown).equals(String.valueOf(engine)) ? " confirmed" : " reverted"));
     }
 
+    private String playCtxHref = ""; // the page (playlist/album) the user last started playback from
+    private PlayIcon heroPlay;       // the open page's big button
+    private void paintHero(boolean playing) {
+        if (heroPlay == null) return;
+        boolean on = Hero.ctxPlaying(playCtxHref, detailHref, playing);
+        heroPlay.setPlaying(on); heroPlay.setContentDescription(on ? "Pause" : "Lire");
+    }
     private void paintPlaying(boolean playing) {
+        paintHero(playing);
         miniPlay.setPlaying(playing);
         miniPlay.setContentDescription(playing ? "Pause" : "Lecture");
         fullPlay.setPlaying(playing);
@@ -4139,6 +4151,7 @@ public final class MelodixNativeUi {
             if (unavailable) row.setAlpha(0.45f);
             row.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
                 if (unavailable) { toast("Titre indisponible ou fichier local : lecture impossible ici"); return; }
+                if (playsHere) playCtxHref = detailHref; // a row of this page starts it: the big button then shows Pause
                 if (playsHere && rowIndex > 1 && !rowTitle.isEmpty()) playRowAt(rowIndex, rowTitle, rowArtist, href, 0);
                 else if (href.startsWith("/track/")) playTrack(href, playsHere);
                 else if (href.isEmpty() && !rowTitle.isEmpty()) playRowByTitle(rowTitle, rowArtist);
@@ -5714,7 +5727,7 @@ public final class MelodixNativeUi {
                     if (isBrowse(href)) { final int got = a.length(); final long t0 = android.os.SystemClock.uptimeMillis(); main.postDelayed(new Runnable() { @Override public void run() { collectBrowse(tok, href, got, 0, 0, t0); } }, 400); }
                     setWebPrerender(false); // the rows are shown: the page does not need its layout any more
                     if (href.equals(playAfterRenderHref)) {
-                        playAfterRenderHref = null;
+                        playAfterRenderHref = null; playCtxHref = href;
                         js("(function(){var b=document.querySelector('[data-testid=play-button]');if(b){b.click();return 'ok';}return 'no-play-button';})()", null);
                     }
                     // An artist page still opening "Voir plus" or its sections: read it again for about 10 s.
@@ -6515,11 +6528,14 @@ public final class MelodixNativeUi {
                     PlayIcon play = new PlayIcon(activity);
                     play.setIconColor(0xff000000);
                     play.setBackground(round(GREEN, 28));
-                    play.setContentDescription("Lire");
+                    heroPlay = play; play.setPlaying(Hero.ctxPlaying(playCtxHref, detailHref, curPlaying));
+                    play.setContentDescription(Hero.ctxPlaying(playCtxHref, detailHref, curPlaying) ? "Pause" : "Lire");
                     play.setClickable(true);
                     play.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View x) {
                         buzz(x);
                         if (provisional) { playAfterRenderHref = detailHref; toast("Lecture d\u00e8s que la page est lue"); return; }
+                        if (Hero.ctxPlaying(playCtxHref, detailHref, curPlaying)) { togglePlay(x); return; } // this page is playing: the big button pauses it, as on Spotify
+                        playCtxHref = detailHref;
                         js("(function(){var b=document.querySelector('[data-testid=play-button]');if(b){b.click();return 'ok';}return 'no-play-button';})()", null);
                     } });
                     pressFx(play);

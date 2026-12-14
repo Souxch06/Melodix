@@ -515,6 +515,9 @@ public final class FilterTest {
         org.json.JSONArray sb = new org.json.JSONArray().put(new org.json.JSONObject().put("t", "A").put("h", "/track/1")).put(new org.json.JSONObject().put("t", "B").put("h", "/track/2"));
         org.json.JSONArray sc = new org.json.JSONArray().put(new org.json.JSONObject().put("t", "A").put("h", "/track/1")).put(new org.json.JSONObject().put("t", "B2").put("h", "/track/2"));
         check(MelodixNativeUi.listSig(sa).equals(MelodixNativeUi.listSig(sb)) && !MelodixNativeUi.listSig(sa).equals(MelodixNativeUi.listSig(sc)) && "0".equals(MelodixNativeUi.listSig(null)), "render: list signature equal for same rows, differs on a changed title");
+        check(MelodixNativeUi.Hero.ctxPlaying("/playlist/p1?si=x", "/playlist/p1", true) && !MelodixNativeUi.Hero.ctxPlaying("/playlist/p1", "/playlist/p1", false)
+                && !MelodixNativeUi.Hero.ctxPlaying("/playlist/p2", "/playlist/p1", true) && !MelodixNativeUi.Hero.ctxPlaying("", "/playlist/p1", true) && !MelodixNativeUi.Hero.ctxPlaying(null, null, true),
+                "hero button: Pause only when this page started the playback and audio plays; another page, paused or unknown context shows Lire");
         { boolean[] pa = MelodixNativeUi.panes(false, "home", true), pb = MelodixNativeUi.panes(false, "home", false),
                   pc = MelodixNativeUi.panes(false, "search", true), pd = MelodixNativeUi.panes(true, "home", true);
           check(!pa[0] && pa[1] && !pa[2] && pb[0] && !pb[1] && !pc[2] && pc[1] && !pd[0] && !pd[1] && !pd[2],
