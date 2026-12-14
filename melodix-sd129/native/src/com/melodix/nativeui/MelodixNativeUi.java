@@ -2577,7 +2577,12 @@ public final class MelodixNativeUi {
                 .putExtra(android.media.audiofx.AudioEffect.EXTRA_PACKAGE_NAME, activity.getPackageName())
                 .putExtra(android.media.audiofx.AudioEffect.EXTRA_CONTENT_TYPE, android.media.audiofx.AudioEffect.CONTENT_TYPE_MUSIC);
     }
-    private boolean equalizerAvailable() { try { return equalizerIntent().resolveActivity(activity.getPackageManager()) != null; } catch (Exception e) { return false; } }
+    // targetSdk 35: Android 11+ package visibility hides the equalizer panels from resolveActivity without a <queries> entry, and the manifest is the
+    // engine's (not changed), so the row was never shown on a modern phone. There it is shown and the tap itself says when no panel answers.
+    private boolean equalizerAvailable() {
+        if (android.os.Build.VERSION.SDK_INT >= 30) return true;
+        try { return equalizerIntent().resolveActivity(activity.getPackageManager()) != null; } catch (Exception e) { return false; }
+    }
     private void openEqualizer() { try { activity.startActivity(equalizerIntent()); } catch (Exception e) { toast("Égaliseur indisponible sur cet appareil"); } }
 
     /** Accessibilité: the text follows Android's font size (every size is in sp), the animation and haptic prefs are the same ones as elsewhere. */
