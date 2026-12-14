@@ -43,20 +43,20 @@ nc_sdump() { adb exec-out uiautomator dump /dev/tty > "$1" 2>>"${out:-.}/uiautom
 nc_to_root() { local i; for i in 1 2 3 4; do root_shown && return 0; native_tap "Retour" >/dev/null 2>&1 || native_tap "Paramètres" >/dev/null 2>&1; sleep 2; done; root_shown; }
 nc_open_page() { row_tap "${1%%:*}" "${1#*:}" && sleep 2; } # "kind:regex"
 nc_focus_line() { adb shell dumpsys window 2>/dev/null | tr -d '\r' | grep -m1 'mCurrentFocus' | sed 's/^ *//' || true; }
-nc_intents() { # system-intent rows: no crash, Back returns to Melodix
-  local spec name via i f; for spec in 'Notifications|content-desc:Notifications' 'Bluetooth|content-desc:Appareils audio et Bluetooth'; do
-    name="${spec%%|*}"; via="${spec#*|}"; nc_to_root || { nc_nv "intent $name: settings root not reachable"; continue; }
-    if ! row_tap "${via%%:*}" "${via#*:}"; then nc_nv "intent $name: row not found"; continue; fi
-    sleep 3; f=$(nc_focus_line); nc_focus "intent $name" "$f" "$pkg"
-    for i in 1 2 3; do adb shell input keyevent 4; sleep 2; echo "$(nc_focus_line)" | grep -q "$pkg" && break; done
-    nc_dump_back_ok "intent $name"
-  done
-  nc_to_root || { nc_nv "intent Accessibilité: settings root not reachable"; return 0; }
-  if nc_open_page 'content-desc:Accessibilité' && row_tap content-desc 'Taille du texte'; then
-    sleep 3; f=$(nc_focus_line); nc_focus "intent Accessibilité" "$f" "$pkg"
-    for i in 1 2 3; do adb shell input keyevent 4; sleep 2; echo "$(nc_focus_line)" | grep -q "$pkg" && break; done
-    nc_dump_back_ok "intent Accessibilité"; nc_to_root >/dev/null 2>&1 || true
-  else nc_nv "intent Accessibilité: row not found"; fi; }
+nc_intents() { # the three system rows: the action the row fires has a handler on this image, the tap opens a system screen (read from a dump), then the Preview is relaunched
+  local spec name via act f
+  for spec in 'Notifications|content-desc:Notifications|android.settings.APP_NOTIFICATION_SETTINGS' 'Bluetooth|content-desc:Appareils audio et Bluetooth|android.settings.BLUETOOTH_SETTINGS' 'Accessibilité|content-desc:Accessibilité|android.settings.ACCESSIBILITY_SETTINGS'; do
+    name="${spec%%|*}"; via="${spec#*|}"; act="${via#*|}"; via="${via%%|*}"
+    if adb shell cmd package resolve-activity --brief -a "$act" 2>/dev/null | tr -d '\r' | grep -q '/'; then nc_ok "intent $name: the action it fires ($act) has a handler on this device"
+    else nc_nv "intent $name: no handler resolved for $act on this device"; continue; fi
+    nc_to_root || { nc_nv "intent $name: settings root not reachable"; continue; }
+    if [ "$name" = Accessibilité ]; then nc_open_page 'content-desc:Accessibilité' && row_tap content-desc 'Taille du texte' || { nc_nv "intent $name: row not found"; nc_recover; continue; }
+    elif ! row_tap "${via%%:*}" "${via#*:}"; then nc_nv "intent $name: row not found"; continue; fi
+    sleep 4; nc_sdump "$out/ui-nc-intent.xml"; f=$(nc_front_pkg "$out/ui-nc-intent.xml")
+    case "$f" in "") nc_nv "intent $name: nothing readable after the tap";; "$pkg") nc_nv "intent $name: the tap did not leave the app (the row may open a dialog)";;
+      *) if grep -qiE 'has stopped|keeps stopping|isn.t responding|ne répond pas|s.est arrêté' "$out/ui-nc-intent.xml"; then nc_fail "intent $name: crash or ANR dialog after the tap"; else nc_ok "intent $name: the tap opens a system screen ($f), no crash"; fi;; esac
+    nc_recover
+  done; }
 nc_dump_back_ok() { # after Back: Melodix focused again, else relaunch it so the rest of the smoke is not stranded
   if nc_focus_line | grep -q "$pkg"; then nc_ok "$1: Back returns to Melodix"
   else nc_nv "$1: Back did not return to Melodix (relaunched)"; adb shell monkey -p "$pkg" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; sleep 8; native_tap "Paramètres" >/dev/null 2>&1; sleep 3; fi; }
@@ -107,32 +107,42 @@ nc_collect() { # $1 output file: "name<TAB>state<TAB>page" for the switches of e
         [ -n "$name" ] || continue; case "$name" in 'Réduire les animations') continue;; esac # same pref as Animations, inverted: toggling both would cancel out
         grep -qF "$name"$'\t' "$1" && continue
         case "$name" in 'Afficher '*) [ "$(grep -c '^Afficher ' "$1")" -ge 3 ] && continue;; esac # three home sections are enough, the walk stays short
-        [ "$(wc -l < "$1")" -ge 30 ] && continue; printf '%s\t%s\t%s\n' "$name" "$st" "$title" >> "$1"; done
+        [ "$(wc -l < "$1")" -ge 30 ] && continue; printf '%s\t%s\t%s\t%s\n' "$name" "$st" "$title" "$via" >> "$1"; done
       adb shell input swipe 540 1700 540 800 500; sleep 1; done
   done; }
-nc_persistence() {
-  local f="$out/nc-sw-before.tsv" name st title via cur res=0 n k r; local -a rows
-  nc_collect "$f"; n=$(wc -l < "$f" | tr -d ' '); [ "${n:-0}" -gt 0 ] || { nc_nv "persistence: no native switch found in the settings tree"; return 0; }
-  echo "persistence walk: $n switch(es): $(cut -f1 "$f" | tr '\n' ',')" >> "$out/result.txt"
-  # toggle every switch once (page by page, in dump order)
-  : > "$out/nc-sw-toggled.tsv"; local lastp=""
-  mapfile -t rows < "$f"
-  for r in "${rows[@]}"; do IFS=$'\t' read -r name st title <<< "$r"
-    via=$(nc_walk_pages | grep -F "$title|" | head -1); via="${via#*|}"
-    if [ "$title" != "$lastp" ]; then nc_to_root >/dev/null 2>&1 || true; nc_open_page "$via" || { lastp=""; continue; }; lastp="$title"; to_top; fi
+# ---- stranding guard: a tap that leaves the Preview (an Android settings row, the launcher) is LOGGED with the step that caused it, then undone
+# by force-stopping the system Settings app and relaunching the Preview (Back/mCurrentFocus are not reliable enough on API 34).
+nc_front_pkg() { grep -oE 'package="[^"]+"' "${1:-$out/ui-native.xml}" 2>/dev/null | grep -v 'com.android.systemui' | head -1 | cut -d'"' -f2 || true; }
+nc_recover() { adb shell am force-stop com.android.settings >/dev/null 2>&1; adb shell am force-stop com.melodix.music >/dev/null 2>&1
+  adb shell monkey -p "$pkg" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; sleep 10; native_tap "Paramètres" >/dev/null 2>&1; sleep 3; }
+nc_stranded() { # $1 step, $2 dump -> 0 when the Preview is in front; else logs the step, recovers, returns 1
+  local f; f=$(nc_front_pkg "$2"); [ -z "$f" ] || [ "$f" = "$pkg" ] && return 0
+  echo "INFO: settings walk stranded in $f after: $1 (recovered by relaunching the Preview)" >> "$out/result.txt"; nc_recover; return 1; }
+nc_discover() { # block 1: the switches of every page, found once; the page-opening spec of each is kept in the file (4th column)
+  local f="$out/nc-sw-before.tsv" n; nc_collect "$f"; n=$(wc -l < "$f" | tr -d ' ')
+  [ "${n:-0}" -gt 0 ] || { nc_nv "persistence: no native switch found in the settings tree"; return 0; }
+  echo "persistence walk: $n switch(es): $(cut -f1 "$f" | tr '\n' ',')" >> "$out/result.txt"; }
+nc_toggle() { # block 2: every discovered switch toggled once (pages opened once each), then an app restart
+  local f="$out/nc-sw-before.tsv" name st title via lastp="" r; local -a rows
+  [ -s "$f" ] || { nc_nv "persistence toggle: no discovery file (block 1 did not complete)"; return 0; }
+  : > "$out/nc-sw-toggled.tsv"; rm -f "$out/nc-restarted"; mapfile -t rows < "$f"
+  for r in "${rows[@]}"; do IFS=$'\t' read -r name st title via <<< "$r"
+    if [ "$title" != "$lastp" ]; then nc_to_root >/dev/null 2>&1 || true; nc_open_page "$via" || { lastp=""; continue; }; nc_stranded "open $title" "$out/ui-native.xml" || { lastp=""; continue; }; lastp="$title"; to_top; fi
     row_tap content-desc "$(nc_esc "$name")" || continue; sleep 1; nc_sdump "$out/ui-nc-walk.xml"
+    nc_stranded "tap $name" "$out/ui-nc-walk.xml" || { lastp=""; continue; }
     printf '%s\t%s\t%s\n' "$name" "$(nc_sw_get "$out/ui-nc-walk.xml" "$name")" "$title" >> "$out/nc-sw-toggled.tsv"
   done
   adb shell log -t melodix-smoke "EXPECTED_STOP $pkg" 2>/dev/null; adb shell am force-stop "$pkg"; sleep 2
-  adb shell monkey -p "$pkg" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; sleep 20
+  adb shell monkey -p "$pkg" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; sleep 20; : > "$out/nc-restarted"; }
+nc_verify() { # block 3: after the restart, every toggled switch is read back (persistence), then restored to its start value
+  local f="$out/nc-sw-before.tsv" name st title via cur res lastp="" r k; local -a rows
+  [ -e "$out/nc-restarted" ] || { nc_nv "persistence verify: the toggle block did not reach its restart"; return 0; }
   native_tap "Paramètres" >/dev/null 2>&1 || { nc_nv "persistence: settings not reachable after the restart"; return 0; }; sleep 4
-  # read every switch back after the restart, and restore the ones that differ from their start value
-  lastp=""
-  for r in "${rows[@]}"; do IFS=$'\t' read -r name st title <<< "$r"
-    cur=$(grep -F "$name"$'\t' "$out/nc-sw-toggled.tsv" | head -1 | cut -f2)
-    via=$(nc_walk_pages | grep -F "$title|" | head -1); via="${via#*|}"
-    if [ "$title" != "$lastp" ]; then nc_to_root >/dev/null 2>&1 || true; nc_open_page "$via" || { nc_nv "persistence $name: page $title not reachable after restart"; lastp=""; continue; }; lastp="$title"; to_top; fi
-    for k in 1 2 3; do nc_sdump "$out/ui-nc-walk.xml"; res=$(nc_sw_get "$out/ui-nc-walk.xml" "$name"); [ -n "$res" ] && break; adb shell input swipe 540 1700 540 800 400; sleep 1; done
+  mapfile -t rows < "$f"
+  for r in "${rows[@]}"; do IFS=$'\t' read -r name st title via <<< "$r"
+    cur=$(grep -F "$name"$'\t' "$out/nc-sw-toggled.tsv" | head -1 | cut -f2); [ -n "$cur" ] || continue
+    if [ "$title" != "$lastp" ]; then nc_to_root >/dev/null 2>&1 || true; nc_open_page "$via" || { nc_nv "persistence $name: page $title not reachable after restart"; lastp=""; continue; }; nc_stranded "reopen $title" "$out/ui-native.xml" || { lastp=""; continue; }; lastp="$title"; to_top; fi
+    res=""; for k in 1 2 3; do nc_sdump "$out/ui-nc-walk.xml"; res=$(nc_sw_get "$out/ui-nc-walk.xml" "$name"); [ -n "$res" ] && break; adb shell input swipe 540 1700 540 800 400; sleep 1; done
     nc_persist "$name" "$st" "$cur" "$res"
     if [ -n "$res" ] && [ "$res" != "$st" ]; then row_tap content-desc "$(nc_esc "$name")" >/dev/null 2>&1; sleep 1; nc_sdump "$out/ui-nc-walk.xml"
       [ "$(nc_sw_get "$out/ui-nc-walk.xml" "$name")" = "$st" ] || echo "NOT VERIFIED: smoke-check persistence $name could not be restored to $st" >> "$out/result.txt"; fi
@@ -159,18 +169,18 @@ nc_timed() { # $1 = seconds, then a command: it runs in a subshell that is kille
   wait "$p" 2>/dev/null; rc=$?
   kill "$w" 2>/dev/null; wait "$w" 2>/dev/null
   return $rc; }
-nc_settings_extra() { # called once, LAST in the smoke. Each block: foreground check, own time limit; the whole thing has a 14 min budget (the CI job is capped at 60 min)
+nc_settings_extra() { # called once, LAST in the smoke. Seven blocks, each with a foreground check and its own limit; the whole has a 24 min budget (the job is capped at 80 min)
   type row_tap >/dev/null 2>&1 && type native_tap >/dev/null 2>&1 || { nc_nv "settings extra checks: smoke helpers missing"; return 0; }
-  local t0 spec b lim n rc; t0=$(date +%s)
-  # System intents (Notifications, Bluetooth, Accessibilité) are NOT exercised in CI: they leave the app for system screens and, on API 34, stranded the
-  # run on the launcher until the job timeout. nc_intents stays in this file for a manual run; the gap is stated, not hidden.
-  nc_nv "system intents (Notifications, Bluetooth, Accessibilité): not exercised in CI (they left the app and exhausted the job time)"
-  # On the launcher, tapping "Paramètres" opens ANDROID's Settings app (same label): so the Preview must be in front before every block.
-  for spec in "nc_persistence 420" "nc_reset 90" "nc_hide_shelf 120" "nc_layout 100" "nc_fontscale 60"; do
+  local t0 spec b lim n rc t1; t0=$(date +%s)
+  # The main smoke ends with the system app-info page and the normal app in front: start from a clean state, so that "Paramètres" is the Preview's row and not Android's.
+  nc_recover
+  # exit 137 in earlier runs = this function's own kill -9 at the limit (no memory kill: no lowmemorykiller line in logcat). Every block now logs its duration.
+  for spec in "nc_discover 240" "nc_toggle 420" "nc_verify 420" "nc_reset 150" "nc_hide_shelf 180" "nc_layout 150" "nc_fontscale 90" "nc_intents 240"; do
     b="${spec% *}"; lim="${spec#* }"; n=$(( $(date +%s) - t0 ))
-    if [ "$n" -ge 840 ]; then nc_nv "$b skipped: the heavy settings checks used their 14 min time budget"; continue; fi
-    nc_ensure_fg || { nc_nv "$b skipped: the Preview is not in the foreground and could not be brought back"; continue; }
-    nc_timed "$lim" "$b"; rc=$?
+    if [ "$n" -ge 1440 ]; then nc_nv "$b skipped: the settings checks used their 24 min time budget"; continue; fi
+    nc_ensure_fg || { nc_recover; nc_ensure_fg; } || { nc_nv "$b skipped: the Preview is not in the foreground and could not be brought back"; continue; }
+    t1=$(date +%s); nc_timed "$lim" "$b"; rc=$?
+    echo "timing: $b took $(( $(date +%s) - t1 )) s (limit ${lim} s, exit $rc)" >> "$out/result.txt"
     [ "$rc" -eq 0 ] || nc_nv "$b did not complete (exit $rc, limit ${lim}s): see the partial results above"
   done
   nc_ensure_fg >/dev/null 2>&1 || true
