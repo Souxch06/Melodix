@@ -110,6 +110,8 @@ nc_nav_real() { # REAL anonymous page; the mock is gone after the navigation tha
     for t in 1 2 3 4; do sleep 10; pdump; grep -q 'content-desc="Retour"' "$out/ui-player.xml" && break; done
     cp "$out/ui-player.xml" "$out/ui-nav-restore.xml" 2>/dev/null; adb exec-out screencap -p > "$out/nav-restore.png" 2>/dev/null || true
     pl_restored "$want" "$out/ui-player.xml"
+    # Trace of what the app did after the relaunch (tab/page decisions only): which reset closed the restored page, if one did.
+    echo "nav restore trace (informational): $(adb logcat -d -s MelodixNativeUi:I 2>/dev/null | grep -E 'nav restore|openDetail set true|resets detailOpen|handleBack' | tail -10 | sed 's/^[0-9-]* [0-9:.]* *[0-9]* *[0-9]* I MelodixNativeUi: //' | cut -c1-110 | tr '\n' ';')" >> "$out/result.txt"
     echo "nav restore log (informational): $(adb logcat -d -s MelodixNativeUi:I 2>/dev/null | grep -o 'nav restore .*' | tail -2 | tr '\n' ';' | cut -c1-260)" >> "$out/result.txt"
     native_tap "Retour"; sleep 3 ) || nc_nv "nav (REAL page) block aborted"
 }
