@@ -517,6 +517,13 @@ public final class FilterTest {
                 && MelodixNativeUi.backLayer(false, false, true, true, false, false, true) == MelodixNativeUi.BACK_EXIT
                 && MelodixNativeUi.backLayer(false, false, false, false, false, false, false) == MelodixNativeUi.BACK_HOME, "back: layers close top-down; a layer already sliding out is skipped by a quick second Back");
         check(MelodixNativeUi.sidePad(320, 640, 16) == 16 && MelodixNativeUi.sidePad(1280, 640, 16) == 320 && MelodixNativeUi.sidePad(650, 640, 16) == 16, "layout: pane side padding caps content at 640 and centres it, never below the margin");
+        for (int w : new int[] { 320, 360, 411 }) {
+            int c = MelodixNativeUi.gridColumns(w), tl = MelodixNativeUi.gridTileDp(w, c);
+            check(tl >= 120 && tl * c + (c - 1) * MelodixNativeUi.GUTTER + 2 * MelodixNativeUi.SIDE_PAD <= w && w - (tl * c + (c - 1) * MelodixNativeUi.GUTTER + 2 * MelodixNativeUi.SIDE_PAD) < c, "grid: tiles fill the width with equal gutters at " + w + " dp");
+        }
+        check(MelodixNativeUi.gridBatchEnd(0, 500, 2) == 48 && MelodixNativeUi.gridBatchEnd(48, 500, 2) == 96 && MelodixNativeUi.gridBatchEnd(0, 5, 2) == 5 && MelodixNativeUi.gridBatchEnd(0, 500, 5) == 45, "grid: batches are whole lines and bounded");
+        { int at = 0, n = 501, steps = 0; while (at < n) { int e = MelodixNativeUi.gridBatchEnd(at, n, 3); check(e > at && (e == n || e % 3 == 0), "grid: batch progresses"); at = e; steps++; } check(steps > 1 && steps < 20, "grid: 501 tiles take several frames"); }
+        check(MelodixNativeUi.libraryCountLine(0).isEmpty() && MelodixNativeUi.libraryCountLine(1).equals("1 \u00e9l\u00e9ment") && MelodixNativeUi.libraryCountLine(240).equals("240 \u00e9l\u00e9ments"), "count line: N elements");
         check(MelodixNativeUi.libraryEmptyMsg(3, "x", "").isEmpty() && MelodixNativeUi.libraryEmptyMsg(0, " ab ", "").contains("\u00ab ab \u00bb")
                 && MelodixNativeUi.libraryEmptyMsg(0, "", "/album/").contains("de ce type") && MelodixNativeUi.libraryEmptyMsg(0, "", "").contains("est vide"), "empty: library empty message depends on query, filter, or nothing at all");
         java.util.List<String> mv = new java.util.ArrayList<String>(java.util.Arrays.asList("a", "b", "c"));

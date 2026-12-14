@@ -4166,10 +4166,11 @@ public final class MelodixNativeUi {
         TextView title = text("Biblioth\u00e8que", 22, TEXT, true);
         title.setPadding(0, dp(8), 0, dp(12));
         head.addView(title, new LinearLayout.LayoutParams(0, -2, 1f));
-        final ToolIcon layoutToggle = new ToolIcon(activity, "s_grid");
-        layoutToggle.setContentDescription("Affichage en grille");
+        final ToolIcon layoutToggle = new ToolIcon(activity, libGrid ? "s_list" : "s_grid"); // libGrid is read from the prefs in build(), before the panes
+        layoutToggle.setContentDescription(libGrid ? "Affichage en liste" : "Affichage en grille");
         layoutToggle.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
             libGrid = !libGrid;
+            settingsPrefs().edit().putString("lib_layout", libGrid ? "grid" : "list").apply();
             layoutToggle.setKind(libGrid ? "s_list" : "s_grid");
             layoutToggle.setContentDescription(libGrid ? "Affichage en liste" : "Affichage en grille");
             renderLibrary();
@@ -4291,11 +4292,38 @@ public final class MelodixNativeUi {
     /** Columns of the library grid for a screen width: about 170 dp per tile, from 2 (phone) to 5 (tablet). */
     static int gridColumns(int widthDp) { return Math.max(2, Math.min(5, widthDp / 170)); }
 
-    private void renderGrid(LinearLayout box, JSONArray a) {
+    /** Grid tiles are built in batches (hundreds of tiles in one frame froze the list); a batch is whole lines. */
+    static final int GRID_BATCH = 48;
+    static int gridBatchEnd(int from, int n, int cols) { return Math.min(n, from + Math.max(1, GRID_BATCH / cols) * cols); }
+    /** Side of a square tile: the width left after the side padding and the gutters, shared by the columns. */
+    static int gridTileDp(int widthDp, int cols) { return (widthDp - 2 * SIDE_PAD - (cols - 1) * GUTTER) / cols; }
+    /** The count line under the tools: nothing for an empty list (the empty message speaks then). */
+    static String libraryCountLine(int n) { return n <= 0 ? "" : n + (n == 1 ? " \u00e9l\u00e9ment" : " \u00e9l\u00e9ments"); }
+
+    private void renderGrid(final LinearLayout box, final JSONArray a) {
         clearBox(box);
-        final int cols = gridColumns((int) (activity.getResources().getDisplayMetrics().widthPixels / activity.getResources().getDisplayMetrics().density));
+        final int wdp = (int) (activity.getResources().getDisplayMetrics().widthPixels / activity.getResources().getDisplayMetrics().density);
+        final int cols = gridColumns(wdp);
+        final Integer prev = rowsGen.get(box);
+        final int gen = prev == null ? 1 : prev + 1;
+        rowsGen.put(box, gen);
+        addGridTiles(box, a, 0, gridBatchEnd(0, a.length(), cols), cols, gridTileDp(wdp, cols));
+        if (gridBatchEnd(0, a.length(), cols) < a.length()) scheduleGrid(box, a, gridBatchEnd(0, a.length(), cols), cols, gridTileDp(wdp, cols), gen);
+    }
+
+    private void scheduleGrid(final LinearLayout box, final JSONArray a, final int from, final int cols, final int tile, final int gen) {
+        main.post(new Runnable() { @Override public void run() {
+            Integer g = rowsGen.get(box);
+            if (dead() || g == null || g != gen || box.getWindowToken() == null) return; // replaced, cleared or gone
+            int to = gridBatchEnd(from, a.length(), cols);
+            addGridTiles(box, a, from, to, cols, tile);
+            if (to < a.length()) scheduleGrid(box, a, to, cols, tile, gen);
+        } });
+    }
+
+    private void addGridTiles(LinearLayout box, JSONArray a, int from, int to, final int cols, final int tile) {
         LinearLayout line = null;
-        for (int i = 0; i < a.length(); i++) {
+        for (int i = from; i < to; i++) {
             final JSONObject r = a.optJSONObject(i);
             if (r == null) continue;
             if (i % cols == 0) {
@@ -4312,13 +4340,7 @@ public final class MelodixNativeUi {
             art.setBackground(round(SURFACE, artist ? 200 : 4));
             clip(art, artist ? 200 : 4);
             final View pic = r.optString("i").startsWith("https://") ? art : initialTile(r.optString("t"), artist ? 200 : 4);
-            card.addView(pic, new LinearLayout.LayoutParams(-1, dp(160)));
-            pic.addOnLayoutChangeListener(new View.OnLayoutChangeListener() { // square tiles, as wide as their column
-                @Override public void onLayoutChange(View v, int l, int t, int rr, int b, int ol, int ot, int or, int ob) {
-                    int w = rr - l; ViewGroup.LayoutParams lp = v.getLayoutParams();
-                    if (w > 0 && lp.height != w) { lp.height = w; v.post(new Runnable() { @Override public void run() { pic.requestLayout(); } }); }
-                }
-            });
+            card.addView(pic, new LinearLayout.LayoutParams(-1, dp(tile)));
             loadTitled(art, r.optString("i"), 180, r.optString("t"));
             TextView t = text(r.optString("t"), 14, TEXT, false);
             LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(-1, -2);
@@ -4332,7 +4354,7 @@ public final class MelodixNativeUi {
             if (i % cols != cols - 1) cp.rightMargin = dp(GUTTER);
             line.addView(card, cp);
         }
-        for (int pad = a.length() % cols; pad != 0 && pad < cols && line != null; pad++) line.addView(new View(activity), new LinearLayout.LayoutParams(0, 1, 1f)); // keeps the last row's tiles the width of the others
+        if (to >= a.length()) for (int pad = a.length() % cols; pad != 0 && pad < cols && line != null; pad++) line.addView(new View(activity), new LinearLayout.LayoutParams(0, 1, 1f)); // keeps the last row's tiles the width of the others
     }
 
     // A removed view that still runs an animation stays on screen until it ends: the pulsing skeleton rows never end,
@@ -5220,7 +5242,7 @@ public final class MelodixNativeUi {
         }
         if (libGrid) renderGrid(libraryRows, shown); else { renderRows(libraryRows, shown); describeRows(libraryRows); }
         shown("library");
-        libraryStatus.setText(libraryEmptyMsg(shown.length(), libQuery, libFilter));
+        libraryStatus.setText(shown.length() > 0 ? libraryCountLine(shown.length()) : libraryEmptyMsg(0, libQuery, libFilter));
     }
 
     private long libFetchedAt, homeReadAt;
