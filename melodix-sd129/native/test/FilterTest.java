@@ -315,7 +315,11 @@ public final class FilterTest {
         check(worstNew > 0.999f, "coverage: with the root opaque under the leaving page the screen is always fully covered");
         check(MelodixNativeUi.coverage(0.55f) < 1f && MelodixNativeUi.coverage(1.4f, -2f) == 1f, "coverage: alphas are clamped to 0..1");
         // detail hero sizing
-        check(MelodixNativeUi.Hero.cover(360) == 214 && MelodixNativeUi.Hero.cover(390) == 232, "hero: cover is 60 % of the width (232 dp on 390)");
+        check(MelodixNativeUi.Hero.cover(360, 780) == 187 && MelodixNativeUi.Hero.cover(320, 640) == 166 && MelodixNativeUi.Hero.cover(393, 851) == 204 && MelodixNativeUi.Hero.cover(411, 915) == 213 && MelodixNativeUi.Hero.cover(600, 960) == 232 && MelodixNativeUi.Hero.cover(800, 360) == 160, "hero: cover = clamp(min(52 % width, 26 % height), 160, 232) on six real screens");
+            { int[][] sc = { { 360, 780 }, { 393, 851 }, { 411, 915 } }; boolean ok = true;
+              for (int[] q : sc) ok &= 24 + MelodixNativeUi.Hero.headerHeightDp(q[0], q[1], true, false) <= q[1] * 0.55; // first track row above 55 % of the height (status bar 24 dp)
+              check(ok && MelodixNativeUi.Hero.headerHeightDp(360, 780, true, false) == 4 + 187 + 16 + 32 + 4 + 18 + 80 + 49, "hero: header height table, first row above 55 % of the screen on three phones (320x640 is 57 %, below the clamp floor)"); }
+            check(MelodixNativeUi.Look.stickyAlpha(0, 232, 2f) == 0f && MelodixNativeUi.Look.stickyAlpha(2000, 232, 2f) == 1f && MelodixNativeUi.Look.stickyAlpha(400, 232, 2f) > 0f && MelodixNativeUi.Look.stickyAlpha(400, 232, 2f) < 1f, "sticky bar: alpha 0 at rest, 1 once the title is gone, progressive between");
         check(MelodixNativeUi.Look.card(300) == 140 && MelodixNativeUi.Look.card(390) == 150 && MelodixNativeUi.Look.card(900) == 150, "look: home cards are 150 dp (140 on very narrow screens)");
         { try { org.json.JSONArray q = new org.json.JSONArray("[{\"t\":\"A\",\"h\":\"/playlist/1\"}]"), pl = new org.json.JSONArray("[{\"t\":\"A2\",\"h\":\"/playlist/1\"},{\"t\":\"B\",\"h\":\"/album/2\"},{\"t\":\"T\",\"h\":\"/track/3\"},{\"t\":\"\",\"h\":\"/album/9\"}]"), vw = new org.json.JSONArray("[{\"t\":\"C\",\"h\":\"/artist/4\"}]");
           org.json.JSONArray r = MelodixNativeUi.Look.quickItems(q, pl, vw, 8);
@@ -326,7 +330,7 @@ public final class FilterTest {
         { int[] cs = { 0xffffffff, 0xff000000, 0xffff0000, 0xff1ed760 }; boolean ok = true;
           for (int c : cs) { float[] f = MelodixNativeUi.hsv(MelodixNativeUi.Look.headerTop(c)); ok &= f[2] >= 0.21f && f[2] <= 0.51f && f[1] <= 0.76f; }
           check(ok, "look: header gradient brightness 0.22..0.5, saturation capped"); }
-        check(MelodixNativeUi.Hero.cover(200) == 200 && MelodixNativeUi.Hero.cover(900) == 280, "hero: cover clamped to 200..280 dp");
+        check(MelodixNativeUi.Hero.cover(200, 300) == 160 && MelodixNativeUi.Hero.cover(900, 2000) == 232, "hero: cover clamped to 160..232 dp");
         check(MelodixNativeUi.Hero.AVATAR == 200 && MelodixNativeUi.Hero.PLAY == 56 && MelodixNativeUi.Hero.TARGET >= 48, "hero: avatar 200, play 56, targets >= 48 dp");
         // mini-player and bottom bar sizing
         check(MelodixNativeUi.miniRowPad() * 2 + MelodixNativeUi.MINI_ART_DP + MelodixNativeUi.MINI_LINE_DP == MelodixNativeUi.MINI_CARD_DP, "mini: cover + paddings + progress line = 64 dp card");

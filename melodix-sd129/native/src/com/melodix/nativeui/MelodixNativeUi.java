@@ -99,6 +99,9 @@ public final class MelodixNativeUi {
     private int searchToken;
     private LinearLayout libraryPane, libraryRows, libraryChips, libraryHead, detailBar;
     private TextView detailBarTitle;
+    private float detailBarAlpha;
+    private int detailTopColor; private String detailTopHref = ""; // cover colour of the page last coloured: kept across re-renders so the header gradient never flashes grey
+    private int heroCoverDp() { android.util.DisplayMetrics m = activity.getResources().getDisplayMetrics(); return Hero.cover((int) (m.widthPixels / m.density), (int) (m.heightPixels / m.density)); }
     private JSONArray libItems;
     private String libFilter = "", libQuery = "";
     private TextView sortChip, newPlaylistChip;
@@ -231,8 +234,10 @@ public final class MelodixNativeUi {
      *  arriving, a sort, a return from the cache): replaying it made the first ten rows vanish and reappear on every render. */
     /** Detail-page hero sizes in dp. */
     static final class Hero {
-        /** Album/playlist cover: 60 % of the width, clamped 200..280 (232 on a 360 dp phone is ~ 60 %). */
-        static int cover(int widthDp) { return Math.max(200, Math.min(280, widthDp * 232 / 390)); }
+        /** Album/playlist cover: min(52 % of the width, 26 % of the height), clamped 160..232 dp. */
+        static int cover(int widthDp, int heightDp) { return (int) Math.max(160, Math.min(232, Math.min(widthDp * 0.52, heightDp * 0.26))); }
+        /** Height in dp of the header above the first track row (status bar excluded): cover, title 16 top + 32, meta 4 + 18, actions 12 + 56 + 12, optional owner row 30 and search row 5 + 44; the back arrow overlaps the cover's row. */
+        static int headerHeightDp(int widthDp, int heightDp, boolean searchRow, boolean ownerRow) { return 4 + cover(widthDp, heightDp) + 16 + 32 + 4 + 18 + 12 + PLAY + 12 + (ownerRow ? 30 : 0) + (searchRow ? 49 : 0); }
         static final int AVATAR = 200, PLAY = 56, GLYPH = 32, TARGET = 48; // 200 dp: the round artist picture kept its size on the real render (120 looked small)
         /** Meta line under the title: "Playlist \u2022 owner \u2022 12 titres \u2022 45 min"; every part only when really known. */
         /** What the header says about the size of the list, never a count of rows that are merely on screen as if it were the total.
@@ -308,7 +313,13 @@ public final class MelodixNativeUi {
     /** Entrance animations play only when enabled and the content differs from what the view last showed (a refresh with the same content never flashes). */
     static boolean shouldAnimate(String prevSig, String newSig, boolean animationsEnabled) { return animationsEnabled && newSig != null && !newSig.equals(prevSig); }
         /** The playlist name replaces the page title in the top bar once the title (cover + name) has scrolled out of sight. */
-        static boolean stickyShown(int scrollPx, int coverDp, float density) { return scrollPx > (int) ((coverDp + 40) * density); }
+        static boolean stickyShown(int scrollPx, int coverDp, float density) { return stickyAlpha(scrollPx, coverDp, density) > 0f; }
+        /** Opacity of the overlay top bar: 0 until the cover is 60 % scrolled away, 1 once the title is gone (coverDp + 40), linear between; rounded to 0.05 so the view is touched rarely. */
+        static float stickyAlpha(int scrollPx, int coverDp, float density) {
+            float from = coverDp * 0.6f * density, to = (coverDp + 40) * density;
+            float t = Math.max(0f, Math.min(1f, (scrollPx - from) / (to - from)));
+            return Math.round(t * 20f) / 20f;
+        }
         /** Header gradient top for a cover's average colour: brightness clamped 0.22..0.5, saturation capped; 0 (unknown) gives a neutral grey. */
         static int headerTop(int avg) {
             if (avg == 0) return 0xff2a2a2a;
@@ -812,6 +823,7 @@ public final class MelodixNativeUi {
         libraryPane.setVisibility(View.GONE);
         capPane(libraryPane);
         root.addView(libraryPane, new FrameLayout.LayoutParams(-1, -1));
+        root.addView(detailBar, new FrameLayout.LayoutParams(-1, dp(56), Gravity.TOP)); // overlay above the list; height grows with the status-bar inset (pageAreaTop)
 
         // Bottom gradient under the mini-player and the bar (Spotify MainLayout bottom_gradient).
         View fade = bottomFade = new View(activity) { // solid black behind the mini-player and the bar, then a fade up to the end of the list's clearance
@@ -948,6 +960,7 @@ public final class MelodixNativeUi {
         if (homeContent != null) homeContent.setPadding(0, top + dp(8), 0, listClearance());
         if (searchPane != null) searchPane.setPadding(paneSide, top + dp(8), paneSide, 0);
         if (libraryPane != null) libraryPane.setPadding(paneSide, top + dp(8), paneSide, 0);
+        if (detailBar != null) { detailBar.setPadding(0, top, 0, 0); detailBar.getLayoutParams().height = top + dp(56); }
         if (settingsPane != null) settingsPane.setPadding(dp(16), top + dp(8), dp(16), dp(24));
         if (fullPane != null) fullPane.setPadding(dp(24), top + dp(8), dp(24), dp(32));
     }
@@ -2935,6 +2948,7 @@ public final class MelodixNativeUi {
         View bs = activity.findViewById(activity.getResources().getIdentifier("btnSettings", "id", activity.getPackageName()));
         if (bs != null) bs.setVisibility(show ? View.VISIBLE : View.GONE);
         if (libraryPane != null) libraryPane.setVisibility(!show && TAB_LIBRARY.equals(tab) ? View.VISIBLE : View.GONE);
+        if (detailBar != null && (show || !TAB_LIBRARY.equals(tab))) { detailBar.setVisibility(View.GONE); detailBarAlpha = 0f; }
         if (searchPane != null) {
             searchPane.setVisibility(!show && TAB_SEARCH.equals(tab) ? View.VISIBLE : View.GONE);
             searchPane.requestLayout(); // a pane that was GONE measures 0x0 until a layout pass runs
@@ -3972,18 +3986,18 @@ public final class MelodixNativeUi {
         } });
         head.addView(refresh, new LinearLayout.LayoutParams(dp(48), dp(48)));
         p.addView(head);
-        detailBar = new LinearLayout(activity); // Spotify's collapsed top bar: back arrow + page name once the title has scrolled away
+        detailBar = new LinearLayout(activity); // Spotify's collapsed top bar, an overlay on the root (added in the constructor of the panes): the list never resizes
         detailBar.setGravity(Gravity.CENTER_VERTICAL);
+        detailBar.setBackgroundColor(0xff2a2a2a);
         detailBar.setVisibility(View.GONE);
         ToolIcon bb = new ToolIcon(activity, "s_back");
         bb.setContentDescription("Retour");
         bb.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View x) { handleBack(); } });
-        detailBar.addView(bb, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        detailBar.addView(bb, new LinearLayout.LayoutParams(dp(48), dp(56)));
         detailBarTitle = text("", 16, TEXT, true);
         detailBarTitle.setSingleLine(true);
         detailBarTitle.setEllipsize(TextUtils.TruncateAt.END);
         detailBar.addView(detailBarTitle, new LinearLayout.LayoutParams(0, -2, 1f));
-        p.addView(detailBar);
         libraryChips = new LinearLayout(activity);
         libraryChips.setPadding(0, 0, 0, dp(12));
         String[][] chips = { { "Playlists", "/playlist/" }, { "Albums", "/album/" }, { "Artistes", "/artist/" } };
@@ -4064,11 +4078,12 @@ public final class MelodixNativeUi {
         sc.addView(libraryRows, new ScrollView.LayoutParams(-1, -2));
         libScroll = sc;
         sc.getViewTreeObserver().addOnScrollChangedListener(new android.view.ViewTreeObserver.OnScrollChangedListener() { @Override public void onScrollChanged() {
-            boolean show = detailOpen && Look.stickyShown(libScroll.getScrollY(), Hero.cover((int) (activity.getResources().getDisplayMetrics().widthPixels / activity.getResources().getDisplayMetrics().density)), activity.getResources().getDisplayMetrics().density);
-            if (show != (detailBar.getVisibility() == View.VISIBLE)) {
-                detailBar.setVisibility(show ? View.VISIBLE : View.GONE);
-                if (show && animations) { detailBar.setAlpha(0f); detailBar.animate().alpha(1f).setDuration(150).start(); }
-            }
+            float a = detailOpen && libraryPane.getVisibility() == View.VISIBLE ? Look.stickyAlpha(libScroll.getScrollY(), heroCoverDp(), activity.getResources().getDisplayMetrics().density) : 0f;
+            if (a == detailBarAlpha) return; // stickyAlpha steps by 0.05: setAlpha only on a real change
+            detailBarAlpha = a;
+            boolean vis = a > 0f;
+            if (vis != (detailBar.getVisibility() == View.VISIBLE)) detailBar.setVisibility(vis ? View.VISIBLE : View.GONE);
+            if (vis) detailBar.setAlpha(a);
         } });
         libPull = new PullRefresh(activity, sc, GREEN, new Runnable() { @Override public void run() {
             if (detailOpen) libPull.done(); else loadLibrary(true); // a playlist or album page open in this pane is not the list
@@ -4975,7 +4990,7 @@ public final class MelodixNativeUi {
         libraryChips.setVisibility(View.VISIBLE);
         if (libraryTools != null) libraryTools.setVisibility(View.VISIBLE);
         libraryHead.setVisibility(View.VISIBLE);
-        detailBar.setVisibility(View.GONE);
+        detailBar.setVisibility(View.GONE); detailBarAlpha = 0f;
         rest(libraryPane);
         libraryPane.setBackgroundColor(BG);
         libraryStatus.setText("");
@@ -5872,7 +5887,7 @@ public final class MelodixNativeUi {
             {
                 {
                     clearBox(libraryRows);
-                    libraryPane.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[] { Look.headerTop(0), BG, BG })); // neutral until the cover's colour is known
+                    libraryPane.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[] { detailHref != null && detailHref.equals(detailTopHref) ? detailTopColor : Look.headerTop(0), BG, BG })); // neutral until the cover's colour is known (kept when the same page re-renders)
                     if (detailHref != null && detailHref.startsWith("/artist/")) {
                         // Same left edge as the rows below: libraryRows already has the page margin, so the heading adds no horizontal inset.
                         TextView popular = text("Titres populaires", 20, TEXT, true);
@@ -5948,7 +5963,9 @@ public final class MelodixNativeUi {
                     ToolIcon back = new ToolIcon(activity, "s_back");
                     back.setContentDescription("Retour");
                     back.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View x) { handleBack(); } });
-                    header.addView(back, new LinearLayout.LayoutParams(dp(48), dp(48)));
+                    LinearLayout.LayoutParams backLp = new LinearLayout.LayoutParams(dp(48), dp(48));
+                    backLp.bottomMargin = -dp(48); // the cover (>= 24 % of the width from each edge) sits beside the arrow: no 48 dp row of its own
+                    header.addView(back, backLp);
                     final boolean artistPage = detailHref != null && detailHref.startsWith("/artist/");
                     String head = artistPage ? artistImage(o, hints.get(detailHref)) : o.optString("image", ""); // never an album cover as an artist's picture
                     android.util.Log.i("MelodixNativeUi", "detail hero href=" + detailHref + " image=" + head);
@@ -5957,12 +5974,12 @@ public final class MelodixNativeUi {
                         tile.setGravity(Gravity.CENTER);
                         tile.setBackground(round(SURFACE, 200));
                         LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(dp(Hero.AVATAR), dp(Hero.AVATAR));
-                        tp.gravity = Gravity.CENTER_HORIZONTAL; tp.topMargin = dp(8); tp.bottomMargin = dp(20);
+                        tp.gravity = Gravity.CENTER_HORIZONTAL; tp.topMargin = dp(8); tp.bottomMargin = 0;
                         header.addView(tile, tp);
                     }
                     if (!head.isEmpty()) {
                         ImageView hero = new ImageView(activity);
-                        final int heroDp = artistPage ? Hero.AVATAR : Hero.cover((int) (activity.getResources().getDisplayMetrics().widthPixels / activity.getResources().getDisplayMetrics().density));
+                        final int heroDp = artistPage ? Hero.AVATAR : heroCoverDp();
                         hero.setScaleType(ImageView.ScaleType.CENTER_CROP);
                         hero.setElevation(dp(24)); // the outline below gives the shadow its shape
                         header.setClipChildren(false);
@@ -5977,13 +5994,15 @@ public final class MelodixNativeUi {
                                     final int dark = Look.headerTop(c);
                                     main.post(new Runnable() { @Override public void run() {
                                         if (dead() || !detailOpen || !page.equals(detailHref)) return;
+                                        detailTopColor = dark; detailTopHref = page;
+                                        detailBar.setBackgroundColor(dark);
                                         libraryPane.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[] { dark, tone(dark, 0.16f), BG }));
                                     } });
                                 } });
                             }
                         }, false, o.optString("name"));
                         LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(dp(heroDp), dp(heroDp));
-                        hp.gravity = Gravity.CENTER_HORIZONTAL; hp.topMargin = dp(4); hp.bottomMargin = dp(24);
+                        hp.gravity = Gravity.CENTER_HORIZONTAL; hp.topMargin = dp(4); hp.bottomMargin = 0;
                         header.addView(hero, hp);
                     }
                     String name = o.optString("name", "");
@@ -5996,6 +6015,7 @@ public final class MelodixNativeUi {
                         detailBarTitle.setText(name);
                         nt.setSingleLine(false);
                         nt.setMaxLines(2);
+                        nt.setPadding(0, dp(16), 0, 0);
                         header.addView(nt);
                     }
                     JSONArray artistLinks = detailHref != null && detailHref.startsWith("/album/") ? o.optJSONArray("ar") : null;
@@ -6104,7 +6124,7 @@ public final class MelodixNativeUi {
                     pressFx(play);
                     bar.addView(play, new LinearLayout.LayoutParams(dp(Hero.PLAY), dp(Hero.PLAY)));
                     LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(-1, -2);
-                    bl.topMargin = dp(8); bl.bottomMargin = dp(8);
+                    bl.topMargin = dp(12); bl.bottomMargin = dp(12);
                     header.addView(bar, bl);
                     if (artistPage && !provisional) {
                         final String href0 = detailHref;
