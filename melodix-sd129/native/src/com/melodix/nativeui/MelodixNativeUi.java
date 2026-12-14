@@ -85,7 +85,19 @@ public final class MelodixNativeUi {
             try { super.dispatchMessage(m); } catch (Throwable t) { internalError("main", t); }
         }
     };
-    private final ExecutorService io = Executors.newFixedThreadPool(6);
+    // A Throwable in a background task (image decode, colour count, file write) reached the thread's default handler, which kills the whole app.
+    // It is now recorded like the main thread's (log, Diagnostic "Interne", toast at most once a minute) on the main thread; the pool replaces the thread.
+    private final ExecutorService io = Executors.newFixedThreadPool(6, new java.util.concurrent.ThreadFactory() {
+        @Override public Thread newThread(Runnable r) {
+            Thread t = new Thread(r, "melodix-io");
+            t.setUncaughtExceptionHandler(new Thread.UncaughtExceptionHandler() { @Override public void uncaughtException(Thread th, final Throwable e) {
+                if (e instanceof ThreadDeath) return;
+                android.util.Log.e("MelodixNativeUi", "background task failed: " + e.getClass().getSimpleName());
+                new android.os.Handler(android.os.Looper.getMainLooper()).post(new Runnable() { @Override public void run() { internalError("io", e); } });
+            } });
+            return t;
+        }
+    });
     private final LruCache<String, Bitmap> images = new LruCache<String, Bitmap>(24 * 1024 * 1024) {
         @Override protected int sizeOf(String k, Bitmap b) { return b.getByteCount(); }
     };
