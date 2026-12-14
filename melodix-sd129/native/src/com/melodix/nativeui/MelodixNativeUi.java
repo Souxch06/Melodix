@@ -6835,7 +6835,7 @@ public final class MelodixNativeUi {
                     JSONObject d = parse(v);
                     if (d == null || !"/".equals(d.optString("path", "/"))) return; // another Spotify page: not the home
                     int ns = pageBroken ? 0 : sessionState(d.optBoolean("user"), d.optBoolean("login"));
-                    outStreak = (sess == 1 && ns == 2) ? outStreak + 1 : 0;
+                    outStreak = (sess != 2 && ns == 2) ? outStreak + 1 : 0;
                     if (ns != 0 && ns != sess && confirmOut(sess, ns, outStreak)) {
                         if (ns == 1) wasIn = true;
                         if (ns == 2 || accountChanged(sess, ns)) dropAccountData(); // not connected (from unknown too) or another account state: nothing read for the previous one is kept
@@ -7040,8 +7040,8 @@ public final class MelodixNativeUi {
             default: return null;
         }
     }
-    /** The account is shown as left only after two reads in a row (one read during a page transition proves nothing). */
-    static boolean confirmOut(int cur, int ns, int streak) { return !(cur == 1 && ns == 2 && streak < 2); }
+    /** The account is shown as signed out (from connected or from unknown) only after two reads in a row: one read during a page transition proves nothing, and the move drops saved data. */
+    static boolean confirmOut(int cur, int ns, int streak) { return !(ns == 2 && cur != 2 && streak < 2); } // into "not connected" from connected OR unknown: it also drops saved data, so one read is not enough
     /** Spotify's own error page text (the Web Player without its Platform interface). */
     static boolean pageBroken(String text) { String t = text == null ? "" : text.toLowerCase(java.util.Locale.ROOT); return t.contains("something went wrong") || t.contains("try reloading the page"); }
     /** Wait before the next automatic reload of a broken page: 5 s, 10 s, 20 s, then -1 (stop; only Réessayer goes on). */
