@@ -425,6 +425,10 @@ public final class MelodixNativeUi {
     static boolean shuffleShown(long now, long hold, boolean cur, boolean present, boolean engineOn) {
         return !present ? cur : holdSettled(now, hold, engineOn == cur) ? engineOn : cur;
     }
+    /** Same rule for repeat (0 off, 1 all, 2 one): no repeat button in the page is no read. */
+    static int repeatShown(long now, long hold, int cur, boolean present, int engine) { return !present ? cur : holdSettled(now, hold, engine == cur) ? engine : cur; }
+    /** No progress bar in the page on the track already shown is no read (it would draw 0:00 / 0:00); a new track is accepted. */
+    static boolean posKept(boolean posRead, boolean sameTrack) { return !posRead && sameTrack; }
     /** Whether the retry fires: the engine still differs from the pressed target, and no newer press replaced it. */
     static boolean shuffleRetry(boolean present, boolean engineOn, boolean target, int pressId, int nowId) { return present && engineOn != target && pressId == nowId; }
     /** The engine only has a toggle: it is called only when the button's real state differs from the target (never a blind flip). */
@@ -1323,6 +1327,8 @@ public final class MelodixNativeUi {
             paintSleep();
         }
         double pos = s.optDouble("pos", 0), dur = s.optDouble("dur", 0);
+        if (posKept(s.optBoolean("posRead", true), title.equals(baseTitle))) { pos = interpPos(basePos, baseDur, baseAt, now, playing); dur = baseDur; } // bar absent mid-change: not a real 0:00
+        baseTitle = title;
         if (seekUntil != 0) { // after a seek the bar stays at the asked point until the engine reports it (or the hold expires, or the track changes)
             double exp = seekExpected(seekTarget, seekAt, now, playing);
             if (title.equals(seekTrack) && seekHeld(now, seekUntil, pos, exp, 2500)) pos = exp; else seekUntil = 0;
@@ -1373,10 +1379,10 @@ public final class MelodixNativeUi {
         curShuffle = shNew;
         paintShuffle(curShuffle);
         int er = s.optInt("repeat", 0);
-        if (holdSettled(now, holdRepeat, er == curRepeat)) { if (holdRepeat != 0) settled("repeat", curRepeat, er); holdRepeat = 0; curRepeat = er; }
+        if (s.optBoolean("repeatRead", true) && holdSettled(now, holdRepeat, er == curRepeat)) { if (holdRepeat != 0) settled("repeat", curRepeat, er); holdRepeat = 0; curRepeat = er; }
         paintRepeat(curRepeat);
         boolean ef = s.optBoolean("fav");
-        if (holdSettled(now, holdFav, ef == curFav)) { if (holdFav != 0) settled("fav", curFav, ef); holdFav = 0; curFav = ef; }
+        if (s.optBoolean("favRead", true) && holdSettled(now, holdFav, ef == curFav)) { if (holdFav != 0) settled("fav", curFav, ef); holdFav = 0; curFav = ef; }
         paintFav(curFav);
         // The cover shrinks a little while paused and grows back when playing, as in Spotify.
         float coverScale = playing || !pref("player_shrink", true) ? 1f : 0.95f;
@@ -1516,6 +1522,7 @@ public final class MelodixNativeUi {
     // a refused command is shown reverting within a second, never as done. hold* = until when the shown state is kept against a stale read.
     private boolean curPlaying, curShuffle, curFav;
     private int curRepeat;
+    private String baseTitle = "";
     private long holdPlay, holdShuffle, holdRepeat, holdFav;
     private void recordPlayed(String title, String artist, String cover) {
         String k = title + "|" + artist + "|" + curTrackHref + "|" + curAlbumHref; // links often arrive a tick after the title: the entry is then completed
@@ -2984,7 +2991,7 @@ public final class MelodixNativeUi {
             + "return JSON.stringify({broken:bk,host:location.host,path:location.pathname,track:typeof window.track==='string'?window.track:'',"
             + "artist:typeof window.artist==='string'?window.artist:'',cover:typeof window.cover==='string'?window.cover:'',"
             + "playing:window.playing===true,pos:r?+r.getAttribute('value')||0:0,dur:r?+r.getAttribute('max')||0:0,"
-            + "shuffle:!!sh&&(sh.getAttribute('aria-checked')==='true'||sh.getAttribute('aria-checked')==='mixed'),shuffleRead:!!sh,repeat:rc==='mixed'?2:rc==='true'?1:0,fav:fc==='true',"
+            + "shuffle:!!sh&&(sh.getAttribute('aria-checked')==='true'||sh.getAttribute('aria-checked')==='mixed'),shuffleRead:!!sh,repeatRead:!!rp,favRead:!!fv,posRead:!!r,repeat:rc==='mixed'?2:rc==='true'?1:0,fav:fc==='true',"
             + "albumHref:al[0]||'',artistHrefs:lk('artist'),trackHref:tk[0]||''});})()";
 
     /** One step of the home scroll: the largest scrollable block in <main> (else the page) moves down by most of a screen. */
