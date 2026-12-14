@@ -2944,7 +2944,7 @@ public final class MelodixNativeUi {
         titleRow.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout titleCol = new LinearLayout(activity);
         titleCol.setOrientation(LinearLayout.VERTICAL);
-        fullTitle = text("", 24, TEXT, true);
+        fullTitle = text("", 20, TEXT, true); // TitleSmall: encore_text_size_larger 20 sp
         marquee(fullTitle);
         titleCol.addView(fullTitle);
         fullArtist = text("", 16, (0xb3 << 24) | (TEXT & 0xffffff), false);
@@ -2970,12 +2970,12 @@ public final class MelodixNativeUi {
         trw.rightMargin = -dp((PlayerMetrics.HEART_CELL_DP - PlayerMetrics.GLYPH_DP) / 2); // the heart glyph, not its 48 dp cell, ends on the margin
         lower.addView(titleRow, trw);
         FrameLayout track = new FrameLayout(activity);
-        track.setBackground(round(0x4dffffff, 2)); // remaining part: 30% white
-        clip(track, 2);
+        track.setBackground(round(0x4dffffff, 1)); // remaining part: opacity_white_30, radius 1 dp (seekbar_progress.xml)
+        clip(track, 1);
         fullProgress = new FillBar(activity);
         track.addView(fullProgress, new FrameLayout.LayoutParams(-1, -1));
         FrameLayout hit = new FrameLayout(activity); // 48dp touch area (the touch target size) around the 4dp visible bar and its thumb
-        FrameLayout.LayoutParams tkl = new FrameLayout.LayoutParams(-1, dp(4), Gravity.CENTER_VERTICAL);
+        FrameLayout.LayoutParams tkl = new FrameLayout.LayoutParams(-1, dp(3), Gravity.CENTER_VERTICAL); // seekbar_height 3 dp
         tkl.leftMargin = dp(PlayerMetrics.THUMB_R_DP); tkl.rightMargin = dp(PlayerMetrics.THUMB_R_DP); // room for the thumb at both ends: it is never cut
         hit.addView(track, tkl);
         hit.setContentDescription("Progression");
@@ -2985,14 +2985,14 @@ public final class MelodixNativeUi {
         hit.setOnTouchListener(new View.OnTouchListener() {
             @Override public boolean onTouch(View v, MotionEvent e) {
                 if (fullDur <= 0 || v.getWidth() <= 0) { // duration lost mid-drag (track ended): release the drag, never seek to 0
-                    if (seeking && (e.getActionMasked() == MotionEvent.ACTION_UP || e.getActionMasked() == MotionEvent.ACTION_CANCEL)) { seeking = false; growThumb(false); fullElapsed.setTextColor(0xffd0d0d0); }
+                    if (seeking && (e.getActionMasked() == MotionEvent.ACTION_UP || e.getActionMasked() == MotionEvent.ACTION_CANCEL)) { seeking = false; growThumb(false); fullElapsed.setTextColor(0xffb3b3b3); }
                     return true;
                 }
                 double f = Math.max(0, Math.min(1, (e.getX() - dp(PlayerMetrics.THUMB_R_DP)) / Math.max(1, v.getWidth() - dp(2 * PlayerMetrics.THUMB_R_DP))));
                 int a = e.getActionMasked();
                 if (a == MotionEvent.ACTION_DOWN) { seeking = true; fullElapsed.setTextColor(TEXT); v.getParent().requestDisallowInterceptTouchEvent(true); growThumb(true); }
                 if (seeking) paintProgress(f * fullDur, fullDur);
-                if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) { fullElapsed.setTextColor(0xffd0d0d0); growThumb(false); }
+                if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) { fullElapsed.setTextColor(0xffb3b3b3); growThumb(false); }
                 if (a == MotionEvent.ACTION_UP) { seeking = false; seekTarget = f * fullDur; seekAt = android.os.SystemClock.uptimeMillis(); seekUntil = seekAt + 3000; realAt = seekAt; stalled = false; advanceAt = seekAt; seekTrack = String.valueOf(miniTitle.getText()); basePos = seekTarget; baseAt = seekAt; act("window.actSeek&&window.actSeek(" + (f * fullDur) + ")"); }
                 if (a == MotionEvent.ACTION_CANCEL) { seeking = false; paintProgress(lastPos, fullDur); } // nothing was sought: the bar goes back to the real position
                 return true;
@@ -3003,8 +3003,8 @@ public final class MelodixNativeUi {
         trl.leftMargin = -dp(PlayerMetrics.THUMB_R_DP); trl.rightMargin = -dp(PlayerMetrics.THUMB_R_DP);
         lower.addView(hit, trl);
         LinearLayout times = new LinearLayout(activity);
-        fullElapsed = text("0:00", 12, 0xffd0d0d0, false);
-        fullRemaining = text("-0:00", 12, 0xffd0d0d0, false);
+        fullElapsed = text("0:00", 12, 0xffb3b3b3, false); // gray_70 (NowPlayingTimestamps)
+        fullRemaining = text("-0:00", 12, 0xffb3b3b3, false);
         fullRemaining.setGravity(Gravity.END);
         times.addView(fullElapsed, new LinearLayout.LayoutParams(0, -2, 1f));
         times.addView(fullRemaining, new LinearLayout.LayoutParams(0, -2, 1f));
@@ -3061,7 +3061,12 @@ public final class MelodixNativeUi {
         queue.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
             buzz(v); showFull(false); openDetail("/queue");
         } });
-        pressFx(share); pressFx(queue);
+        ToolIcon timer = new ToolIcon(activity, "history"); // the sleep timer's sheet (also reachable from the ⋯ menu)
+        timer.setScale(0.5f);
+        timer.setContentDescription("Minuteur de veille");
+        timer.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { buzz(v); showSleepSheet(); } });
+        pressFx(share); pressFx(queue); pressFx(timer);
+        bottom.addView(timer, new LinearLayout.LayoutParams(dp(48), dp(48)));
         bottom.addView(share, new LinearLayout.LayoutParams(dp(48), dp(48)));
         bottom.addView(queue, new LinearLayout.LayoutParams(dp(48), dp(48)));
         LinearLayout.LayoutParams btl = new LinearLayout.LayoutParams(-1, dp(PlayerMetrics.BOTTOM_DP));
