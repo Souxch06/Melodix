@@ -865,6 +865,7 @@ public final class MelodixNativeUi {
         libGrid = "grid".equals(prefStr("lib_layout", "list"));
         animations = pref("animations", true);
         applySaver(); showUnplayable = pref("show_unplayable", true);
+        if (!io.isShutdown()) io.execute(new Runnable() { @Override public void run() { trimImageCache(); } }); // a cache filled before the limit existed
         try { GREEN = Color.parseColor(prefStr("accent", "#1ed760")); } catch (Exception e) { GREEN = 0xff1ed760; }
         libFilter = prefStr("lib_filter", "");
         libSort = prefStr("lib_sort", "recent");
@@ -2392,6 +2393,15 @@ public final class MelodixNativeUi {
         p.addView(settingsRow("Stockage de l’appli", "Espace utilisé par Melodix, dans Android", systemClick("storage")));
         p.addView(settingsSection("Utilisation"));
         p.addView(settingsRow("Cache d’images", imgBytes < 0 ? "Calcul…" : formatBytes(imgBytes) + " sur cet appareil", null));
+        int li = 1; for (int k = 0; k < CACHE_LIMITS_MB.length; k++) if (CACHE_LIMITS_MB[k] == cacheLimitMb()) li = k;
+        final int curLimit = li;
+        p.addView(valueRow("Limite du cache", "Taille maximale des pochettes gardées sur l’appareil ; les plus anciennes partent en premier", CACHE_LIMIT_LABELS[li], new View.OnClickListener() { @Override public void onClick(View v) {
+            buzz(v);
+            showChoiceSheet("Limite du cache", CACHE_LIMIT_LABELS, curLimit, new IntAction() { @Override public void run(int k) {
+                settingsPrefs().edit().putString("cache_limit_mb", String.valueOf(CACHE_LIMITS_MB[k])).apply();
+                hideSheet(); if (!io.isShutdown()) io.execute(new Runnable() { @Override public void run() { trimImageCache(); main.post(new Runnable() { @Override public void run() { refreshSizes(); renderSettings(); } }); } });
+            } });
+        } }));
         p.addView(settingsRow("Copies enregistrées", savedBytes < 0 ? "Calcul…" : formatBytes(savedBytes) + " de pages (albums, playlists, artistes) gardées pour un affichage immédiat", null));
         p.addView(settingsRow("Historiques", recents.length() + " recherches, " + playedHistory().length() + " écoutes, " + viewedHistory().length() + " pages consultées", null));
         p.addView(settingsSection("Stockage"));
@@ -7780,6 +7790,30 @@ public final class MelodixNativeUi {
     // ---------------------------------------------------------------- images
     private void load(ImageView view, String url, int sizeDp) { load(view, url, sizeDp, null); }
 
+    /** Spotify 9.2.4 "Cache limit": the image disk cache had no bound and grew with every cover ever shown. */
+    static final int[] CACHE_LIMITS_MB = { 100, 250, 500, 1000 }; static final String[] CACHE_LIMIT_LABELS = { "100 Mo", "250 Mo", "500 Mo", "1 Go" };
+    private int imgWrites;
+    private int cacheLimitMb() { try { return Integer.parseInt(prefStr("cache_limit_mb", "250")); } catch (Exception e) { return 250; } }
+    /** Indices of the files to delete, oldest first, until the total is back under 90 % of the limit (nothing when under the limit). */
+    static java.util.List<Integer> evictOrder(final long[] size, final long[] mtime, long limit) {
+        long total = 0; for (long z : size) total += z;
+        java.util.List<Integer> out = new java.util.ArrayList<Integer>();
+        if (total <= limit) return out;
+        Integer[] idx = new Integer[size.length]; for (int i = 0; i < idx.length; i++) idx[i] = i;
+        java.util.Arrays.sort(idx, new java.util.Comparator<Integer>() { @Override public int compare(Integer a, Integer b) { return Long.compare(mtime[a], mtime[b]); } });
+        for (Integer i : idx) { if (total <= limit * 9 / 10) break; out.add(i); total -= size[i]; }
+        return out;
+    }
+    /** Runs on a background thread. */
+    private void trimImageCache() {
+        java.io.File[] fs = imageDir().listFiles();
+        if (fs == null || fs.length == 0) return;
+        long[] sz = new long[fs.length], mt = new long[fs.length];
+        for (int i = 0; i < fs.length; i++) { sz[i] = fs[i].length(); mt[i] = fs[i].lastModified(); }
+        java.util.List<Integer> del = evictOrder(sz, mt, cacheLimitMb() * 1024L * 1024L);
+        int n = 0; for (Integer i : del) if (fs[i].delete()) n++;
+        if (n > 0) android.util.Log.i("MelodixNativeUi", "image cache trimmed: " + n + " files");
+    }
     private java.io.File imageFile(String url) {
         java.io.File dir = new java.io.File(activity.getCacheDir(), "melodix-img");
         if (!dir.isDirectory()) dir.mkdirs();
@@ -7826,13 +7860,14 @@ public final class MelodixNativeUi {
                 java.io.File f = imageFile(key);
                 Bitmap b = f.isFile() ? BitmapFactory.decodeFile(f.getPath()) : null; // disk cache: off the UI thread
                 final boolean fromDisk = b != null;
+                if (fromDisk) f.setLastModified(System.currentTimeMillis()); // a cover still in use is the last to go when the cache is trimmed
                 if (b == null) b = fetch(src, px);
                 if (b == null && !src.equals(url)) b = fetch(url, px); // the larger copy does not exist: the page's own picture
                 final Bitmap fb = b;
                 if (fb != null) {
                     images.put(key, fb);
                     if (!fromDisk)
-                    try (java.io.FileOutputStream out = new java.io.FileOutputStream(imageFile(key))) { fb.compress(Bitmap.CompressFormat.JPEG, 90, out); }
+                    try (java.io.FileOutputStream out = new java.io.FileOutputStream(imageFile(key))) { fb.compress(Bitmap.CompressFormat.JPEG, 90, out); if (++imgWrites % 40 == 0) trimImageCache(); }
                     catch (Exception e) { /* not cached on disk: downloaded again next time */ }
                 }
                 main.post(new Runnable() {

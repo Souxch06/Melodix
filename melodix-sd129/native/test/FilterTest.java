@@ -819,6 +819,9 @@ public final class FilterTest {
                 "data saver: Automatique follows Android, Toujours activé/désactivé are fixed; the old switch on migrates to Toujours activé");
         check(!MelodixNativeUi.hidesRow(true, true, 1) && MelodixNativeUi.hidesRow(true, false, 1) && !MelodixNativeUi.hidesRow(true, false, 0) && !MelodixNativeUi.hidesRow(false, false, 1),
                 "unplayable songs: hidden only in track lists, only when the setting is off, only for unavailable rows");
+        { java.util.List<Integer> ev = MelodixNativeUi.evictOrder(new long[] { 40, 30, 50, 20 }, new long[] { 300, 100, 400, 200 }, 100);
+          check(MelodixNativeUi.evictOrder(new long[] { 40, 30 }, new long[] { 1, 2 }, 100).isEmpty() && ev.equals(java.util.Arrays.asList(1, 3)),
+                  "image cache limit: nothing removed under the limit; over it, the oldest go first until at most 90 % (140 -> 90, oldest two)"); }
         System.exit(failures == 0 ? 0 : 1);
     }
 }
