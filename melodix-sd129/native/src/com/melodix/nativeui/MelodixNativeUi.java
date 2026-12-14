@@ -4793,6 +4793,45 @@ public final class MelodixNativeUi {
     private void confirmClear(String title, String message, Runnable action) {
         if (needsConfirm(pref("confirm_clear", true))) confirm(title, message, "Effacer", action); else action.run();
     }
+    interface TextAction { void run(String s); }
+    /** A playlist name, in the same dark card as confirm(): the field is a pill like the search fields; an empty name keeps the card open. */
+    private void promptName(String title, String current, String okLabel, final TextAction action) {
+        final android.app.Dialog d = new android.app.Dialog(activity);
+        d.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+        LinearLayout box = new LinearLayout(activity);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(24), dp(24), dp(16), dp(8));
+        box.setBackground(round(0xff282828, 8));
+        TextView t = text(title, 20, TEXT, true); box.addView(t);
+        final EditText name = new EditText(activity);
+        name.setSingleLine(true); name.setText(current); name.setSelection(current.length());
+        name.setHint("Nom de la playlist"); name.setHintTextColor(0xffa0a0a0); name.setTextColor(TEXT); name.setTextSize(16);
+        name.setPadding(dp(14), 0, dp(14), 0); name.setBackground(pill(CHIP, CHIP_R)); name.setContentDescription("Nom de la playlist");
+        LinearLayout.LayoutParams np = new LinearLayout.LayoutParams(-1, dp(48)); np.topMargin = dp(16); np.bottomMargin = dp(16); np.rightMargin = dp(8);
+        box.addView(name, np);
+        LinearLayout row = new LinearLayout(activity);
+        row.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        TextView no = text("Annuler", 15, TEXT, true); no.setGravity(Gravity.CENTER); no.setPadding(dp(16), 0, dp(16), 0);
+        no.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { d.dismiss(); } });
+        TextView ok = text(okLabel, 15, GREEN, true); ok.setGravity(Gravity.CENTER); ok.setPadding(dp(16), 0, dp(16), 0);
+        ok.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
+            String n = name.getText().toString().trim();
+            if (n.isEmpty()) { toast("Donnez un nom à la playlist"); return; }
+            d.dismiss(); action.run(n);
+        } });
+        pressFx(no); pressFx(ok);
+        row.addView(no, new LinearLayout.LayoutParams(-2, dp(48)));
+        row.addView(ok, new LinearLayout.LayoutParams(-2, dp(48)));
+        box.addView(row, new LinearLayout.LayoutParams(-1, -2));
+        d.setContentView(box);
+        android.view.Window w = d.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0));
+            w.setLayout(Math.min(dp(400), (int) (activity.getResources().getDisplayMetrics().widthPixels * 0.88f)), -2);
+            w.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE);
+        }
+        d.show(); name.requestFocus();
+    }
     /** Confirmation in Melodix's own dark style (the system AlertDialog drew grey Holo boxes with teal uppercase buttons): #282828 card,
      *  8 dp corners, white title, grey message, "Annuler" and the destructive action as 48 dp text buttons. */
     private void confirm(String title, String message, String yes, final Runnable action) {
@@ -4876,19 +4915,13 @@ public final class MelodixNativeUi {
     }
 
     private void renamePlaylistDialog(final String api, final String plUri, String current, final String pl) {
-        final EditText name = new EditText(activity);
-        name.setSingleLine(true);
-        name.setText(current);
-        new android.app.AlertDialog.Builder(activity).setTitle("Renommer la playlist").setView(name)
-                .setPositiveButton("Renommer", new android.content.DialogInterface.OnClickListener() { @Override public void onClick(android.content.DialogInterface d, int w) {
-                    final String n = name.getText().toString().trim();
-                    if (n.isEmpty()) { toast("Donnez un nom à la playlist"); return; }
+        promptName("Renommer la playlist", current, "Renommer", new TextAction() { @Override public void run(final String n) {
                     toast("Renommage…");
                     engineOp("P." + api + "(" + JSONObject.quote(plUri) + "," + JSONObject.quote(n) + ")", new OpDone() { @Override public void done(boolean ok, JSONObject r) {
                         toast(ok ? "Playlist renommée" : "Spotify a refusé : " + r.optString("e"));
                         libFetchedAt = 0; refreshDetail(pl);
                     } });
-                } }).setNegativeButton("Annuler", null).show();
+                } });
     }
 
     /** Adds the management rows a given item really supports to its open menu. */
@@ -5522,19 +5555,13 @@ public final class MelodixNativeUi {
     }
 
     private void createPlaylistDialog() {
-        final EditText name = new EditText(activity);
-        name.setSingleLine(true);
-        name.setHint("Nom de la playlist");
-        new android.app.AlertDialog.Builder(activity).setTitle("Nouvelle playlist").setView(name)
-                .setPositiveButton("Créer", new android.content.DialogInterface.OnClickListener() { @Override public void onClick(android.content.DialogInterface d, int w) {
-                    final String n = name.getText().toString().trim();
-                    if (n.isEmpty()) { toast("Donnez un nom à la playlist"); return; }
+        promptName("Nouvelle playlist", "", "Créer", new TextAction() { @Override public void run(final String n) {
                     toast("Création…");
                     engineOp("P.RootlistAPI.createPlaylist(" + JSONObject.quote(n) + ")", new OpDone() { @Override public void done(boolean ok, JSONObject r) {
                         if (ok) { toast("Playlist « " + n + " » créée"); loadLibrary(true); }
                         else toast("Spotify a refusé : " + r.optString("e"));
                     } });
-                } }).setNegativeButton("Annuler", null).show();
+                } });
     }
 
     /** The explicit French message of a library list that ends empty (nothing when rows are shown): a search, a kind filter, or an empty library. */
