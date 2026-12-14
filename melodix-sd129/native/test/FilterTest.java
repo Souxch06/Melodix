@@ -800,6 +800,11 @@ public final class FilterTest {
         check(!MelodixNativeUi.healedLongEnough(0, 100000) && !MelodixNativeUi.healedLongEnough(1000, 30000) && MelodixNativeUi.healedLongEnough(1000, 61000)
                 && MelodixNativeUi.reloadBackoffMs(2) > 0 && MelodixNativeUi.reloadBackoffMs(3) < 0,
                 "page health: the reload counter restarts after a minute of healthy page (never when nothing recovered), still capped at 3 tries per episode");
+        { java.util.Set<String> cached = new java.util.LinkedHashSet<String>(java.util.Arrays.asList("/p/new")), text = new java.util.LinkedHashSet<String>(java.util.Arrays.asList("/p/new", "/p/a", "/p/b"));
+          java.util.Set<String> many = new java.util.LinkedHashSet<String>(); for (int i = 0; i < 30; i++) many.add("/c/" + i);
+          check(MelodixNativeUi.savedExtras(cached, text, 30).equals(java.util.Arrays.asList("/p/a", "/p/b")) && MelodixNativeUi.savedExtras(many, text, 30).isEmpty()
+                  && MelodixNativeUi.savedExtras(new java.util.LinkedHashSet<String>(), text, 2).size() == 2,
+                  "saved copies: pages dropped from the memory cache by a trim stay in the next save (cap 30 counts cached pages first)"); }
         System.exit(failures == 0 ? 0 : 1);
     }
 }

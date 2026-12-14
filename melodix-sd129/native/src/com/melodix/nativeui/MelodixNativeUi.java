@@ -5252,6 +5252,12 @@ public final class MelodixNativeUi {
         main.removeCallbacks(saveDetailsRun); saveDetailsQueued = false;
         saveDetailsNow(true);
     }
+    /** The saved pages that are no longer in the memory cache, as many as still fit under the cap once the cached ones are counted. */
+    static java.util.List<String> savedExtras(java.util.Set<String> cached, java.util.Set<String> textKeys, int cap) {
+        java.util.List<String> r = new java.util.ArrayList<String>();
+        for (String k : textKeys) { if (cached.size() + r.size() >= cap) break; if (!cached.contains(k)) r.add(k); }
+        return r;
+    }
     private void saveDetailsNow(boolean now) {
         // The cache is in access order: the last entries are the most recent pages. Keep those 30 (a copy of the entries, so reading them does not change the order).
         java.util.List<java.util.Map.Entry<String, JSONObject>> l = new java.util.ArrayList<java.util.Map.Entry<String, JSONObject>>(detailCache.entrySet());
@@ -5263,6 +5269,9 @@ public final class MelodixNativeUi {
             if (c == null || c[0] != o || detailDirty.contains(href)) { String t = o.toString(); if (t == null) continue; c = new Object[] { o, t }; detailText.put(href, c); }
             live.add(href); pages.add(new String[] { href, (String) c[1] });
         }
+        // Pages the memory trim dropped from detailCache stay saved: their serialised text is still here. Without this, the first save after a trim rewrote the
+        // file with only the pages read since, and every other saved copy was lost.
+        for (String extra : savedExtras(live, detailText.keySet(), 30)) { Object[] c = detailText.get(extra); if (c != null) { live.add(extra); pages.add(new String[] { extra, (String) c[1] }); } }
         detailText.keySet().retainAll(live); detailDirty.clear();
         final long seq = ++saveSeq;
         if (now) { detailWriter.write(seq, assembleDetails(pages), detailSink); return; }
