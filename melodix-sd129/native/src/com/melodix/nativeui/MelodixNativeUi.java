@@ -5404,9 +5404,9 @@ public final class MelodixNativeUi {
     /** The explicit French message of a library list that ends empty (nothing when rows are shown): a search, a kind filter, or an empty library. */
     static String libraryEmptyMsg(int shown, String query, String filter) {
         if (shown > 0) return "";
-        if (query != null && !query.trim().isEmpty()) return "Aucun r\u00e9sultat pour \u00ab " + query.trim() + " \u00bb dans votre biblioth\u00e8que.";
+        if (query != null && !query.trim().isEmpty()) return "Aucun r\u00e9sultat pour \u00ab " + query.trim() + " \u00bb dans votre biblioth\u00e8que.\nEssayez avec une autre orthographe ou un autre mot-cl\u00e9.";
         if (filter != null && !filter.isEmpty()) return "Aucun \u00e9l\u00e9ment de ce type dans votre biblioth\u00e8que.";
-        return "Votre biblioth\u00e8que est vide.";
+        return "Votre biblioth\u00e8que est vide.\nGardez vos favoris pour les \u00e9couter quand vous voulez.";
     }
 
     private void renderLibrary() {
