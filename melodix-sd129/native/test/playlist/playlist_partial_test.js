@@ -122,13 +122,14 @@ async function expectPermanent(b, N, ri) {
   const r = await read(pg, S, 1); await pg.close();
   const lost = new Set(Array.from({ length: Math.min(CH, N - CH) }, (_, k) => 'Titre ' + (CH + k))), want = src(N).filter(t => !lost.has(t)), got = titles(S);
   const hd = header(S);
-  check(eq(got, want) && r.end === 'stuck' && !S.base.complete && S.gap !== '' && hd === want.length + ' titres lus' && !S.lease && !S.reading && r.steps < 4000,
+  check(eq(got, want) && r.end === 'stuck' && !S.base.complete && S.gap !== '' && hd === want.length + ' sur ' + N + ' titres' && !S.lease && !S.reading && r.steps < 4000,
     `chunk fails for ever ${ri ? '' : 'no-rowindex '}${N} rows: ${got.length}/${N} read (${want.length} reachable), ends ${r.end}, complete=${S.base.complete}, header '${hd}', gap '${S.gap}', lease ${S.lease ? 'HELD' : 'released'}`);
 }
 async function pageChange(b, N) {
   // A is read for a while, the user opens B (URL changes at once, the page keeps A's rows 4 s, then shows B's), B is read: nothing of A may be in B
   const pg = await open(b, '/playlist/A', N, { ri: true, d: chunkDelays(N, () => [800]) }), SA = newState(), SB = newState();
-  const ra = read(pg, SA, 1); await sleep(900);
+  const ra = read(pg, SA, 1);
+  for (let i = 0; i < 400 && SA.base.items.length === 0; i++) await sleep(10); // drop A as soon as it has read something and before it can finish (a fixed wait raced with a fast machine)
   SA.tok = 2; // libToken++: A's read is dropped, its in-flight step is ignored
   const rA = await ra; SA.lease = false; // leaving releases the lease
   const aRows = SA.base.items.length;
