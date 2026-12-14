@@ -83,3 +83,6 @@ Statuts : REAL = contrôle natif branché sur une vraie fonction ; SYSTEM-INTENT
 | Licences tierces | licences | aucune URL vérifiée | n/a | IMPOSSIBLE (omis) |
 
 Smoke : « Économiseur de données » sur la page Données et stockage est maintenant le switch natif (titre conservé, checkable/checked) ; la ligne Android est renommée « Économiseur de données d'Android ».
+
+## Round 4
+Voir `docs/settings-fidelity.md` (matrice de fidélité, étude de mémoire non vérifiée). Ajouts : `start_tab`, `keep_screen_on`, `confirm_clear` (REAL), contrôles du smoke dans `scripts/smoke_checks_settings.sh`.

@@ -757,6 +757,12 @@ public final class FilterTest {
                 {"Enregistrer dans Votre bibliothèque","false"}, {"Save to Your Library","false"}, {"Retirer de Votre bibliothèque","true"}, {"  retirer des titres likés","true"}, {"Lecture","null"}, {"","null"} };
         for (String[] r : fav) check(String.valueOf(MelodixNativeUi.favLabelState(r[0])).equals(r[1]), "fav label \"" + r[0] + "\" -> " + r[1]);
         check(MelodixNativeUi.favLabelState(null) == null, "fav label null -> unknown");
+        String[] rsn = { "library", "/album/1", "40" };
+        check(MelodixNativeUi.startNav("last", rsn) == rsn && MelodixNativeUi.startNav("", rsn) == rsn && MelodixNativeUi.startNav("last", null) == null && MelodixNativeUi.startNav("bogus", rsn) == rsn, "start tab: last/unknown keeps the restored state");
+        String[] stn = MelodixNativeUi.startNav("search", rsn);
+        check(stn[0].equals("search") && stn[1].isEmpty() && stn[2].equals("0") && MelodixNativeUi.startNav("home", null)[0].equals("home") && MelodixNativeUi.startNav("library", rsn)[0].equals("library"), "start tab: a fixed tab wins, opens no page, even with nothing saved");
+        check(MelodixNativeUi.keepScreenOn(true, true) && !MelodixNativeUi.keepScreenOn(true, false) && !MelodixNativeUi.keepScreenOn(false, true), "keep screen on: only with the setting and the full player open");
+        check(MelodixNativeUi.needsConfirm(true) && !MelodixNativeUi.needsConfirm(false), "confirm before clearing follows its pref");
         System.exit(failures == 0 ? 0 : 1);
     }
 }

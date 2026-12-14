@@ -180,8 +180,13 @@ public final class MelodixNativeUi {
     private void saveNav() {
         try { settingsPrefs().edit().putString("nav_state", encodeNav(tab, detailOpen ? detailHref : "", libScroll == null ? 0 : libScroll.getScrollY(), System.currentTimeMillis())).apply(); } catch (Exception e) { android.util.Log.w("MelodixNativeUi", "nav state not saved: " + e.getClass().getSimpleName()); }
     }
+    /** Réglages > Accueil > Onglet au lancement: a fixed tab ("home", "search", "library") wins over the saved one (and opens no page); anything else keeps the restored state. */
+    static String[] startNav(String mode, String[] restored) {
+        if (TAB_HOME.equals(mode) || TAB_SEARCH.equals(mode) || TAB_LIBRARY.equals(mode)) return new String[] { mode, "", "0" };
+        return restored;
+    }
     private void restoreNav() {
-        String[] n = decodeNav(prefStr("nav_state", ""), System.currentTimeMillis(), 6L * 3600 * 1000);
+        String[] n = startNav(prefStr("start_tab", "last"), decodeNav(prefStr("nav_state", ""), System.currentTimeMillis(), 6L * 3600 * 1000));
         if (n == null || (n[0].equals(TAB_HOME) && n[1].isEmpty())) return;
         selectTab(n[0]);
         if (!n[1].isEmpty() && backStack.top(n[0]) == null) { openDetail(n[1]); final int y = Integer.parseInt(n[2]); if (y > 0) libScroll.postDelayed(new Runnable() { @Override public void run() { libScroll.scrollTo(0, y); } }, 600); }
@@ -2148,6 +2153,7 @@ public final class MelodixNativeUi {
         p.addView(settingsSection("Lecteur Melodix"));
         p.addView(switchRow("Pochette réduite en pause", "La pochette du lecteur rétrécit quand la lecture est en pause", "player_shrink", true, null));
         p.addView(switchRow("Retour haptique", "Une vibration légère sur les boutons et les gestes", "haptics", true, null));
+        p.addView(switchRow("Écran allumé dans le lecteur", "L’écran ne s’éteint pas tant que le lecteur plein écran est ouvert", "keep_screen_on", false, new Runnable() { @Override public void run() { applyKeepOn(fullPane.getVisibility() == View.VISIBLE && !fullClosing); } }));
         p.addView(settingsSection("Moteur SpotiDuck"));
         p.addView(settingsRow("Préférences du moteur", "Proxy, bloqueur de publicités, lecture automatique, veille, langue", new View.OnClickListener() {
             @Override public void onClick(View v) { buzz(v); activity.startActivity(new Intent().setClassName(activity, "com.melodix.music.SettingsActivity")); }
@@ -2226,6 +2232,8 @@ public final class MelodixNativeUi {
     }
 
     private void settingsHome(LinearLayout p) {
+        p.addView(settingsSection("Au lancement"));
+        p.addView(choiceRow("Onglet au lancement", new String[] { "Dernier utilisé", "Accueil", "Recherche", "Bibliothèque" }, new String[] { "last", TAB_HOME, TAB_SEARCH, TAB_LIBRARY }, "start_tab", "last", null));
         p.addView(settingsSection("Sections de l’accueil"));
         java.util.List<String> ord = orderKeys(homeKeys(), prefArray("home_order"));
         for (final String k : ord) {
@@ -2318,18 +2326,21 @@ public final class MelodixNativeUi {
         p.addView(actionRow("Vider les copies enregistrées", "Les pages seront relues sur Spotify à la prochaine ouverture", false, new Runnable() { @Override public void run() {
             detailCache.clear(); saveCache("details", "[]"); toast("Copies enregistrées vidées"); refreshSizes();
         } }));
+        p.addView(switchRow("Confirmer avant d’effacer", "Demande une confirmation avant d’effacer les historiques", "confirm_clear", true, null));
         p.addView(actionRow("Effacer l’historique de recherche", "Recherches récentes et leurs résultats enregistrés", false, new Runnable() { @Override public void run() {
-            recents = new JSONArray(); searchCache = new JSONObject(); persistSearch(); showSearchHome(); toast("Historique de recherche effacé"); renderSettings();
+            confirmClear("Effacer l’historique de recherche ?", "Les recherches récentes seront supprimées.", new Runnable() { @Override public void run() {
+                recents = new JSONArray(); searchCache = new JSONObject(); persistSearch(); showSearchHome(); toast("Historique de recherche effacé"); renderSettings(); } });
         } }));
         p.addView(actionRow("Effacer les historiques d’écoute et de consultation", "Vide les sections de l’accueil", false, new Runnable() { @Override public void run() {
-            saveCache("played", "[]"); saveCache("viewed", "[]"); rerenderHome(); toast("Historiques effacés"); renderSettings();
+            confirmClear("Effacer les historiques ?", "Les sections d’écoute et de consultation de l’accueil seront vidées.", new Runnable() { @Override public void run() {
+                saveCache("played", "[]"); saveCache("viewed", "[]"); rerenderHome(); toast("Historiques effacés"); renderSettings(); } });
         } }));
         TextView danger = settingsSection("Zone sensible");
         danger.setTextColor(0xffe8736b);
         p.addView(danger);
         p.addView(actionRow("Réinitialiser les réglages Melodix", "Rend leurs valeurs d’origine aux réglages de ces pages (le moteur n’est pas touché)", true, new Runnable() { @Override public void run() {
             settingsPrefs().edit().clear().apply();
-            libSort = "recent"; libGrid = false; libFilter = ""; animations = true; dataSaver = false; GREEN = 0xff1ed760; rerenderHome(); toast("Réglages réinitialisés"); renderSettings();
+            libSort = "recent"; libGrid = false; libFilter = ""; animations = true; dataSaver = false; GREEN = 0xff1ed760; applyKeepOn(false); rerenderHome(); toast("Réglages réinitialisés"); renderSettings();
         } }));
     }
 
@@ -2774,7 +2785,13 @@ public final class MelodixNativeUi {
     }
 
     // The full player slides up from the mini-player and back down, as in Spotify Android.
+    /** Réglages > Lecture > Écran allumé: the screen stays on only while the full player is open (and the setting is on). */
+    static boolean keepScreenOn(boolean pref, boolean fullShown) { return pref && fullShown; }
+    private void applyKeepOn(boolean fullShown) {
+        try { if (keepScreenOn(pref("keep_screen_on", false), fullShown)) activity.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); else activity.getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); } catch (Exception e) { android.util.Log.w("MelodixNativeUi", "keep-on not applied"); }
+    }
     private void showFull(boolean show) {
+        applyKeepOn(show);
         float h = root.getHeight() > 0 ? root.getHeight() : dp(800);
         fullPane.animate().cancel();
         fullClosing = false;
@@ -4559,6 +4576,11 @@ public final class MelodixNativeUi {
         } }, 250);
     }
 
+    /** Whether a history clear asks first: the `confirm_clear` pref (default on). */
+    static boolean needsConfirm(boolean pref) { return pref; }
+    private void confirmClear(String title, String message, Runnable action) {
+        if (needsConfirm(pref("confirm_clear", true))) confirm(title, message, "Effacer", action); else action.run();
+    }
     private void confirm(String title, String message, String yes, final Runnable action) {
         android.app.AlertDialog d = new android.app.AlertDialog.Builder(activity).setTitle(title).setMessage(message)
                 .setPositiveButton(yes, new android.content.DialogInterface.OnClickListener() { @Override public void onClick(android.content.DialogInterface d, int w) { action.run(); } })

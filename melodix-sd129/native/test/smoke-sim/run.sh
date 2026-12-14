@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Exercises scripts/smoke_checks.sh on synthetic dumps (no adb, no emulator). Usage: bash run.sh   (wired into nothing)
 here=$(cd "$(dirname "$0")" && pwd); root=$(cd "$here/../../../.." && pwd)
-out=$(mktemp -d); export out; . "$root/scripts/smoke_checks.sh"
+out=$(mktemp -d); export out; . "$root/scripts/smoke_checks.sh"; . "$root/scripts/smoke_checks_settings.sh"
 fails=0
 expect() { # $1 = expected prefix (OK|FAIL|NOT VERIFIED), rest = command
   local want="$1"; shift; : > "$out/result.txt"; "$@" >/dev/null 2>&1
@@ -35,4 +35,25 @@ P='<map><boolean name="data_saver" value="true" /></map>'
 expect OK nc_persist ds false true true "$(nc_pref "$P" data_saver)"; expect OK nc_persist ds false true true ""
 expect FAIL nc_persist ds false true false ""; expect FAIL nc_persist ds false true true false; expect NOT\ VERIFIED nc_persist ds false true ""; expect NOT\ VERIFIED nc_persist ds false false false; expect NOT\ VERIFIED nc_persist ds "" "" ""
 d '<node content-desc="Économiseur de données" checkable="true" checked="true"/>' g1; [ "$(nc_tog "$out/g1" 'Économiseur de données')" = true ] && echo "pass  nc_tog" || { echo "WRONG nc_tog"; fails=$((fails+1)); }
+# ---- smoke_checks_settings.sh
+sw() { printf '<n content-desc="%s" checkable="true" checked="%s"/>' "$1" "$2"; }
+d "$(sw 'Animations' true)$(sw 'Afficher Reprendre la lecture' true)$(sw 'Afficher Trending songs' true)$(sw 'Afficher New releases' false)" w1
+[ "$(nc_sw_list "$out/w1" | wc -l | tr -d ' ')" = 4 ] && [ "$(nc_sw_get "$out/w1" 'Afficher New releases')" = false ] && [ "$(nc_first_shelf "$out/w1")" = "Trending songs" ] && echo "pass  nc_sw_list/get/first_shelf" || { echo "WRONG nc_sw_list/get/first_shelf"; fails=$((fails+1)); }
+[ "$(nc_flip true)" = false ] && [ "$(nc_flip false)" = true ] && [ -z "$(nc_flip '')" ] && echo "pass  nc_flip" || { echo "WRONG nc_flip"; fails=$((fails+1)); }
+d '<n text="Trending songs"/><n text="Autre"/>' h1; d '<n text="Autre"/>' h2; : > "$out/h3"
+expect OK nc_shelf_effect "Trending songs" "$out/h1" "$out/h2" false; expect FAIL nc_shelf_effect "Trending songs" "$out/h1" "$out/h1" false
+expect NOT\ VERIFIED nc_shelf_effect "Trending songs" "$out/h2" "$out/h2" false; expect NOT\ VERIFIED nc_shelf_effect "Trending songs" "$out/h1" "$out/h2" true
+expect NOT\ VERIFIED nc_shelf_effect "" "$out/h1" "$out/h2" false; expect NOT\ VERIFIED nc_shelf_effect "Trending songs" "$out/h1" "$out/h3" false
+CARD() { printf '<n clickable="true" bounds="[%s,%s][%s,%s]"/>' "$1" "$2" "$3" "$4"; }
+d "$SCR$(CARD 0 300 1080 500)$(CARD 0 500 1080 700)" ly; d "$SCR$(CARD 20 300 520 700)$(CARD 560 300 1060 700)" gr; d "$SCR" em
+expect OK nc_layout_effect "$out/ly" "$out/gr"; expect NOT\ VERIFIED nc_layout_effect "$out/ly" "$out/ly"; expect NOT\ VERIFIED nc_layout_effect "$out/em" "$out/em"
+d "$SCR"'<n text="Paramètres et confidentialité" bounds="[0,100][900,200]"/>'"$(printf '<n content-desc="Row %s" bounds="[0,%s][1000,%s]"/>' 1 300 400 2 400 500 3 500 600 4 600 700 5 700 800 6 800 900)" f1
+d "$SCR"'<n text="Paramètres et confidentialité" bounds="[0,100][900,200]"/>'"$(printf '<n content-desc="Row %s" bounds="[0,%s][1000,%s]"/>' 1 300 400 2 400 500 3 500 600 4 600 700 5 700 800)"'<n text="Lecture" bounds="[10,900][10,900]"/>' f2
+d "$SCR"'<n content-desc="Row 1" bounds="[0,300][1000,400]"/>' f3
+expect OK nc_rows_sane "$out/f1"; expect FAIL nc_rows_sane "$out/f2"; expect NOT\ VERIFIED nc_rows_sane "$out/f3"
+expect OK nc_defaults_back ds false false true false; expect FAIL nc_defaults_back ds false false true true; expect NOT\ VERIFIED nc_defaults_back ds false true true false
+expect NOT\ VERIFIED nc_defaults_back ds false false true ""; expect NOT\ VERIFIED nc_defaults_back ds false false false false
+expect OK nc_focus intent "mCurrentFocus=Window{1 u0 com.android.settings/.Settings}" com.melodix.music.preview; expect OK nc_focus intent "mCurrentFocus=Window{1 u0 com.melodix.music.preview/.Main}" com.melodix.music.preview
+expect FAIL nc_focus intent "mCurrentFocus=Window{1 u0 Application Error: com.melodix.music.preview}" com.melodix.music.preview; expect NOT\ VERIFIED nc_focus intent "" com.melodix.music.preview
+expect NOT\ VERIFIED nc_focus intent "mCurrentFocus=Window{1 u0 com.google.android.apps.nexuslauncher/.Launcher}" com.melodix.music.preview
 echo "failures: $fails"; exit "$fails"

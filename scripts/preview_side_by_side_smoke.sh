@@ -18,6 +18,7 @@ settings_failed=0 # set before the settings checks below; reset nowhere else, so
 # This does not hide the Preview's own failures: crashes and ANRs of $pkg are still read from the crash buffer and logcat below.
 adb shell settings put global hide_error_dialogs 1 >/dev/null 2>&1 || true
 . "$(dirname "$0")/smoke_checks.sh" 2>/dev/null || true # new defensive checks (smoke_checks.sh); every call below goes through nc_run in a subshell
+. "$(dirname "$0")/smoke_checks_settings.sh" 2>/dev/null || true # settings checks (persistence walk, effects, accessibility, intents)
 nc_run() { ( "$@" ) >/dev/null 2>&1 || true; }
 vc() { adb shell dumpsys package "$1" | grep -m1 -oE 'versionCode=[0-9]+' | cut -d= -f2; }
 # --- liveness:begin ---
@@ -798,6 +799,7 @@ nc_settings_block() {
   native_tap "Retour"; sleep 2
 }
 nc_run nc_settings_block
+nc_run nc_settings_extra
 native_tap "Retour"; sleep 2
 echo "legacy web listener removed: $(grep -c 'now-playing-widget' melodix-sd129/native/src/com/melodix/nativeui/MelodixNativeUi.java)" >> "$out/result.txt"
 if native_tap "Bibliothèque"; then sleep 8; adb exec-out screencap -p > "$out/native-library.png"; echo "native tab Bibliothèque: url $(tour state | grep -oE '"url":"[^"]*"')" >> "$out/result.txt"; fi
