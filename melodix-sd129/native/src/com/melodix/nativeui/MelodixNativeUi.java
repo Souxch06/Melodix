@@ -331,6 +331,8 @@ public final class MelodixNativeUi {
         /** Home card side in dp: the same 150 on every shelf (the width only matters on very narrow screens). */
         static int card(int widthDp) { return widthDp < 340 ? 140 : 150; }
         /** Decode side in px of a picture slot: Économiseur de données = 60 % of what the view asks (never above it, never under 16 px). */
+        /** Motion from the Spotify 9.2.4 APK: bottom_sheet_slide_duration 150 ms, loading_track_row_shimmer_duration 1200 ms. */
+        static final int SHEET_MS = 150, SHIMMER_MS = 1200;
         static int imageSize(int requested, boolean dataSaver) { return !dataSaver || requested <= 0 ? requested : Math.min(requested, Math.max(16, requested * 6 / 10)); }
         /** A background refresh delay: three times longer with the data saver. */
         static long refreshMs(long base, boolean dataSaver) { return dataSaver ? base * 3 : base; }
@@ -2776,7 +2778,7 @@ public final class MelodixNativeUi {
         sheetScrim.setAlpha(0f);
         sheetScrim.animate().alpha(1f).setDuration(150).start();
         sheetPanel.setTranslationY(dp(400));
-        sheetPanel.animate().translationY(0f).setDuration(220).setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
+        sheetPanel.animate().translationY(0f).setDuration(Look.SHEET_MS).setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
     }
 
     private java.io.File imageDir() { return new java.io.File(activity.getCacheDir(), "melodix-img"); }
@@ -4595,7 +4597,7 @@ public final class MelodixNativeUi {
         sheetClosing = true;
         sheetPanel.animate().cancel();
         sheetScrim.animate().alpha(0f).setDuration(150).start();
-        sheetPanel.animate().translationY(sheetPanel.getHeight()).setDuration(180).withEndAction(new Runnable() {
+        sheetPanel.animate().translationY(sheetPanel.getHeight()).setDuration(Look.SHEET_MS).withEndAction(new Runnable() {
             @Override public void run() { if (sheetClosing) sheetLayer.setVisibility(View.GONE); sheetClosing = false; }
         }).start();
     }
@@ -4993,7 +4995,7 @@ public final class MelodixNativeUi {
         sheetScrim.setAlpha(0f);
         sheetScrim.animate().alpha(1f).setDuration(150).start();
         sheetPanel.setTranslationY(dp(400));
-        sheetPanel.animate().translationY(0f).setDuration(220).setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
+        sheetPanel.animate().translationY(0f).setDuration(Look.SHEET_MS).setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
         panel("sheet", t0);
     }
 
@@ -5223,7 +5225,7 @@ public final class MelodixNativeUi {
             cp.leftMargin = dp(12);
             row.addView(col, cp);
             android.view.animation.AlphaAnimation pulse = new android.view.animation.AlphaAnimation(1f, 0.4f);
-            pulse.setDuration(700);
+            pulse.setDuration(Look.SHIMMER_MS / 2); // one way of the loop: a full fade out and back takes the APK's shimmer period
             pulse.setRepeatMode(android.view.animation.Animation.REVERSE);
             pulse.setRepeatCount(android.view.animation.Animation.INFINITE);
             row.startAnimation(pulse);
@@ -7040,7 +7042,7 @@ public final class MelodixNativeUi {
         sheetLayer.setVisibility(View.VISIBLE);
         sheetScrim.setAlpha(0f); sheetScrim.animate().alpha(1f).setDuration(150).start();
         sheetPanel.setTranslationY(dp(400));
-        sheetPanel.animate().translationY(0f).setDuration(220).setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
+        sheetPanel.animate().translationY(0f).setDuration(Look.SHEET_MS).setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
     }
 
     // ---------------------------------------------------------------- connectivity
@@ -7300,7 +7302,7 @@ public final class MelodixNativeUi {
             lp.bottomMargin = dp(8);
             tiles.addView(line, lp);
         }
-        if (animations) { android.view.animation.AlphaAnimation tp = new android.view.animation.AlphaAnimation(1f, 0.4f); tp.setDuration(700); tp.setRepeatMode(android.view.animation.Animation.REVERSE); tp.setRepeatCount(android.view.animation.Animation.INFINITE); tiles.startAnimation(tp); }
+        if (animations) { android.view.animation.AlphaAnimation tp = new android.view.animation.AlphaAnimation(1f, 0.4f); tp.setDuration(Look.SHIMMER_MS / 2); tp.setRepeatMode(android.view.animation.Animation.REVERSE); tp.setRepeatCount(android.view.animation.Animation.INFINITE); tiles.startAnimation(tp); }
         if (withTiles) homeContent.addView(tiles); // real tiles already on screen: no second, placeholder grid under them
         for (int k = 0; k < 2; k++) {
             LinearLayout shelf = new LinearLayout(activity);
@@ -7334,7 +7336,7 @@ public final class MelodixNativeUi {
             }
             shelf.addView(row);
             android.view.animation.AlphaAnimation pulse = new android.view.animation.AlphaAnimation(1f, 0.4f);
-            pulse.setDuration(700);
+            pulse.setDuration(Look.SHIMMER_MS / 2); // one way of the loop: a full fade out and back takes the APK's shimmer period
             pulse.setRepeatMode(android.view.animation.Animation.REVERSE);
             pulse.setRepeatCount(android.view.animation.Animation.INFINITE);
             shelf.startAnimation(pulse);
