@@ -1843,7 +1843,7 @@ public final class MelodixNativeUi {
             if (v == null || !v.contains("opened")) { toast("Compte introuvable sur la page Spotify : déconnexion impossible"); return; }
             main.postDelayed(new Runnable() { @Override public void run() {
                 js(LOGOUT_CLICK_JS, new ValueCallback<String>() { @Override public void onReceiveValue(String r) {
-                    if (r != null && r.contains("ok")) { toast("Déconnexion demandée à Spotify"); showSettings(false); }
+                    if (r != null && r.contains("ok")) { toast("Déconnexion demandée à Spotify"); wasIn = false; showSettings(false); }
                     else toast("Entrée « Se déconnecter » introuvable sur la page Spotify");
                 } });
             } }, 700);
@@ -4923,6 +4923,8 @@ public final class MelodixNativeUi {
     /** True when Spotify's home shows its login button and no signed-in widget (the account is not connected). */
     private boolean signedOut() { return sess == 2; }
 
+    private boolean wasIn;       // the user widget was seen in this run (a later login button = expiry, not a first sign-in)
+    private int outStreak;       // consecutive reads showing the login button while connected
     private int sess;            // sessionState of the last real read of Spotify's page
     private boolean pageBroken;  // Spotify's own "Something went wrong" page is showing in the hidden WebView
     private int reloadTries;
@@ -5064,7 +5066,7 @@ public final class MelodixNativeUi {
                     libPull.done();
                     diag("Bibliothèque", "erreur", 0, "page Spotify /collection (WebView)",
                             "aucune ligne lue après 16 s", signedOut() ? "compte non connecté : pas de bibliothèque" : "page non chargée ou structure changée", String.valueOf(v));
-                    if (libItems == null && !signedOut()) { clearBox(libraryRows); libraryRows.addView(errorBlock("Bibliothèque", "Votre biblioth\u00e8que est vide ou n\u2019est pas encore charg\u00e9e. Connectez-vous \u00e0 Spotify (\u00ab Se connecter \u00bb sur l\u2019accueil).")); }
+                    if (libItems == null && !signedOut()) { clearBox(libraryRows); libraryRows.addView(errorBlock("Bibliothèque", "Votre biblioth\u00e8que n\u2019a pas pu \u00eatre lue (page non charg\u00e9e, vide ou structure chang\u00e9e).")); }
                     return;
                 }
                 final int nextStill = o.optBoolean("moved") ? 0 : still + 1;
@@ -6604,7 +6606,9 @@ public final class MelodixNativeUi {
                     JSONObject d = parse(v);
                     if (d == null || !"/".equals(d.optString("path", "/"))) return; // another Spotify page: not the home
                     int ns = pageBroken ? 0 : sessionState(d.optBoolean("user"), d.optBoolean("login"));
-                    if (ns != 0 && ns != sess) {
+                    outStreak = (sess == 1 && ns == 2) ? outStreak + 1 : 0;
+                    if (ns != 0 && ns != sess && confirmOut(sess, ns, outStreak)) {
+                        if (ns == 1) wasIn = true;
                         if (ns == 2 && sess == 0) { libItems = null; libFetchedAt = 0; saveCache("library", null); likedMap.clear(); } // not connected: no library from a cache
                         if (accountChanged(sess, ns)) { // other account state: nothing read for the previous one is kept
                             lastHome = ""; lastHomeRaw = null; homeSeen.clear(); libItems = null; libFetchedAt = 0; likedMap.clear(); saveCache("home", null); saveCache("library", null);
@@ -6777,6 +6781,34 @@ public final class MelodixNativeUi {
      *  and a Réessayer button on diagRetry (the diagnostic's own retry path). */
     /** 0 unknown, 1 connected, 2 not connected: from the page's own widgets only (never from a cache). */
     static int sessionState(boolean user, boolean login) { return user ? 1 : login ? 2 : 0; }
+    // Why a screen has nothing to show. Only what the native layer can really tell apart: connectivity (NetworkCallback), the page's own
+    // login/user widgets, Spotify's error page, and a few literal words of the page. 401 vs 403 vs 404 are NOT told apart by the web page.
+    static final int F_LOADING = 0, F_OFFLINE = 1, F_SESSION_EXPIRED = 2, F_FORBIDDEN = 3, F_UNAVAILABLE = 4, F_UNKNOWN = 5, F_SIGNED_OUT = 6;
+    /** session = sessionState(); loadedBefore = the page showed the user widget earlier in this run. pageText = short text of the page ("" if none).
+     *  Order matters: no network explains everything; the login button decides the account; the page text (UNVERIFIED wording) names one item only. */
+    static int failKind(boolean online, int session, boolean pageBroken, boolean widgetMissing, String pageText, boolean loadedBefore) {
+        if (!online) return F_OFFLINE;
+        if (session == 2) return loadedBefore ? F_SESSION_EXPIRED : F_SIGNED_OUT;
+        String t = pageText == null ? "" : pageText.toLowerCase(java.util.Locale.ROOT);
+        if (t.contains("forbidden") || t.contains("access denied") || t.contains("403")) return F_FORBIDDEN;
+        if (t.contains("page not found") || t.contains("couldn't find") || t.contains("couldn\u2019t find") || t.contains("404")) return F_UNAVAILABLE;
+        if (pageBroken) return F_UNKNOWN; // "Something went wrong": 401, 403, 404 and 5xx look the same
+        if (session == 0 || widgetMissing) return F_LOADING;
+        return F_UNKNOWN;
+    }
+    /** The sentence for a kind, or null when the screen keeps its own wording (loading, unknown). Never says "non connecté" except F_SIGNED_OUT. */
+    static String failMessage(int kind) {
+        switch (kind) {
+            case F_OFFLINE: return "Pas de connexion. Votre compte et vos donn\u00e9es sont inchang\u00e9s : r\u00e9essayez quand le r\u00e9seau revient.";
+            case F_SESSION_EXPIRED: return "Votre session Spotify a expir\u00e9. Touchez \u00ab Se connecter \u00bb pour la renouveler.";
+            case F_SIGNED_OUT: return "Compte non connect\u00e9 : touchez \u00ab Se connecter \u00bb.";
+            case F_FORBIDDEN: return "Spotify refuse l\u2019acc\u00e8s \u00e0 ce contenu (droits insuffisants ou contenu restreint). Le reste de votre compte n\u2019est pas touch\u00e9.";
+            case F_UNAVAILABLE: return "Ce contenu n\u2019est pas disponible sur Spotify. Le reste de votre compte n\u2019est pas touch\u00e9.";
+            default: return null;
+        }
+    }
+    /** The account is shown as left only after two reads in a row (one read during a page transition proves nothing). */
+    static boolean confirmOut(int cur, int ns, int streak) { return !(cur == 1 && ns == 2 && streak < 2); }
     /** Spotify's own error page text (the Web Player without its Platform interface). */
     static boolean pageBroken(String text) { String t = text == null ? "" : text.toLowerCase(java.util.Locale.ROOT); return t.contains("something went wrong") || t.contains("try reloading the page"); }
     /** Wait before the next automatic reload of a broken page: 5 s, 10 s, 20 s, then -1 (stop; only Réessayer goes on). */
@@ -6814,7 +6846,10 @@ public final class MelodixNativeUi {
         boolean bad = r != null && !"ok".equals(r.optString("state"));
         LinearLayout b = new LinearLayout(activity);
         b.setOrientation(LinearLayout.VERTICAL);
-        b.addView(empty(failText(bad ? r.optString("reason") : "", fallback)));
+        int fk = failKind(!offline, sess, pageBroken, false, "", wasIn);
+        String fm = failMessage(fk);
+        b.addView(empty(fm != null ? fm : failText(bad ? r.optString("reason") : "", fallback)));
+        if (fk == F_SESSION_EXPIRED || fk == F_SIGNED_OUT) { LinearLayout.LayoutParams lq = new LinearLayout.LayoutParams(-2, -2); lq.leftMargin = dp(16); lq.topMargin = dp(8); b.addView(loginButton(), lq); }
         TextView again = text("R\u00e9essayer", 15, TEXT, true);
         again.setGravity(Gravity.CENTER);
         again.setBackground(round(SURFACE, 24));
