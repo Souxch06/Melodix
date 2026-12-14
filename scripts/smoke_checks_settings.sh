@@ -115,8 +115,9 @@ nc_collect() { # $1 output file: "name<TAB>state<TAB>page" for the switches of e
 nc_front_pkg() { grep -oE 'package="[^"]+"' "${1:-$out/ui-native.xml}" 2>/dev/null | grep -v 'com.android.systemui' | head -1 | cut -d'"' -f2 || true; }
 nc_recover() { adb shell am force-stop com.android.settings >/dev/null 2>&1; adb shell am force-stop com.melodix.music >/dev/null 2>&1
   adb shell monkey -p "$pkg" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; sleep 10; native_tap "Paramètres" >/dev/null 2>&1; sleep 3; }
-nc_stranded() { # $1 step, $2 dump -> 0 when the Preview is in front; else logs the step, recovers, returns 1
-  local f; f=$(nc_front_pkg "$2"); [ -z "$f" ] || [ "$f" = "$pkg" ] && return 0
+nc_stranded() { # $1 step, $2 dump taken AFTER the action ("" = take a fresh one: row_tap leaves the dump of the screen BEFORE its tap) -> 0 when the Preview is in front; else logs the step, recovers, returns 1
+  local d="$2" f; if [ -z "$d" ]; then d="$out/ui-nc-strand.xml"; nc_sdump "$d"; fi
+  f=$(nc_front_pkg "$d"); [ -z "$f" ] || [ "$f" = "$pkg" ] && return 0
   echo "INFO: settings walk stranded in $f after: $1 (recovered by relaunching the Preview)" >> "$out/result.txt"; nc_recover; return 1; }
 nc_discover() { # block 1: the switches of every page, found once; the page-opening spec of each is kept in the file (4th column)
   local f="$out/nc-sw-before.tsv" n; nc_collect "$f"; n=$(wc -l < "$f" | tr -d ' ')
@@ -127,7 +128,7 @@ nc_toggle() { # block 2: every discovered switch toggled once (pages opened once
   [ -s "$f" ] || { nc_nv "persistence toggle: no discovery file (block 1 did not complete)"; return 0; }
   : > "$out/nc-sw-toggled.tsv"; rm -f "$out/nc-restarted"; mapfile -t rows < "$f"
   for r in "${rows[@]}"; do IFS=$'\t' read -r name st title via <<< "$r"
-    if [ "$title" != "$lastp" ]; then nc_to_root >/dev/null 2>&1 || true; nc_open_page "$via" || { lastp=""; continue; }; nc_stranded "open $title" "$out/ui-native.xml" || { lastp=""; continue; }; lastp="$title"; to_top; fi
+    if [ "$title" != "$lastp" ]; then nc_to_root >/dev/null 2>&1 || true; nc_open_page "$via" || { lastp=""; continue; }; nc_stranded "open $title" "" || { lastp=""; continue; }; lastp="$title"; to_top; fi
     row_tap content-desc "$(nc_esc "$name")" || continue; sleep 1; nc_sdump "$out/ui-nc-walk.xml"
     nc_stranded "tap $name" "$out/ui-nc-walk.xml" || { lastp=""; continue; }
     printf '%s\t%s\t%s\n' "$name" "$(nc_sw_get "$out/ui-nc-walk.xml" "$name")" "$title" >> "$out/nc-sw-toggled.tsv"
@@ -141,7 +142,7 @@ nc_verify() { # block 3: after the restart, every toggled switch is read back (p
   mapfile -t rows < "$f"
   for r in "${rows[@]}"; do IFS=$'\t' read -r name st title via <<< "$r"
     cur=$(grep -F "$name"$'\t' "$out/nc-sw-toggled.tsv" | head -1 | cut -f2); [ -n "$cur" ] || continue
-    if [ "$title" != "$lastp" ]; then nc_to_root >/dev/null 2>&1 || true; nc_open_page "$via" || { nc_nv "persistence $name: page $title not reachable after restart"; lastp=""; continue; }; nc_stranded "reopen $title" "$out/ui-native.xml" || { lastp=""; continue; }; lastp="$title"; to_top; fi
+    if [ "$title" != "$lastp" ]; then nc_to_root >/dev/null 2>&1 || true; nc_open_page "$via" || { nc_nv "persistence $name: page $title not reachable after restart"; lastp=""; continue; }; nc_stranded "reopen $title" "" || { lastp=""; continue; }; lastp="$title"; to_top; fi
     res=""; for k in 1 2 3; do nc_sdump "$out/ui-nc-walk.xml"; res=$(nc_sw_get "$out/ui-nc-walk.xml" "$name"); [ -n "$res" ] && break; adb shell input swipe 540 1700 540 800 400; sleep 1; done
     nc_persist "$name" "$st" "$cur" "$res"
     if [ -n "$res" ] && [ "$res" != "$st" ]; then row_tap content-desc "$(nc_esc "$name")" >/dev/null 2>&1; sleep 1; nc_sdump "$out/ui-nc-walk.xml"
