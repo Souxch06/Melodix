@@ -6,14 +6,14 @@ Source: the 128 `settings_item_*_title` strings and the 17 `settings_page_*_titl
 |---|---|---|---|
 | Account | account overview, username, email, login methods, cancel plan, close account, free plan | Profile read from the page, Plan Premium, Données personnelles | LINK / REAL (profile best effort) |
 | Content and display | Allow explicit content, Canvas, App language, Languages for music, App icon, Reduce animations, Show unplayable songs, Music videos, Larger video in Now Playing Bar, Actions next to play button, Keep Spotify open, Local audio files | explicit (WEB), Canvas (engine), app language (INTENT), animations (REAL), keep screen on in the player (REAL) | partial |
-| | Show unplayable songs | not added: hiding unplayable rows would make the row count disagree with the announced total, which the playlist work keeps honest | NO |
+| | Show unplayable songs | "Afficher les titres indisponibles" (default on, as before): off hides the greyed rows in track lists; they are still counted, so the header keeps the real total | REAL |
 | | Music language, App icon, music videos, larger video, play-button actions, local audio files | no equivalent in the hidden-web-page engine | NO |
 | Playback | Crossfade (slider, seconds), Gapless playback, Automix, Autoplay, Mono audio, Equalizer, Volume normalization, Volume level (Quiet/Normal/Loud), Shuffle algorithm (Standard / Fewer repeats), Smart Shuffle, Volume control for podcasts | crossfade, gapless, automix, autoplay, mono, normalization (WEB switches), equalizer (INTENT when a handler exists) | partial |
 | | Crossfade seconds, Volume level, Shuffle algorithm, Smart Shuffle | need the real web controls (not seen): NOT built rather than guessed | NO until verified |
 | Media quality | Wi-Fi / Cellular streaming quality, Auto-adjust, audio download quality, Audio-only podcasts | stream quality (WEB select) | partial |
 | | download quality, downloads over cellular | no offline storage in the engine | NO |
 | Data-saving and offline | Data saver mode (Automatic / Always on / Always off), Offline mode, Offline access, Cache limit, Clear cache, Remove all downloads, Storage breakdown | data saver switch (REAL: smaller covers, slower reads), cache sizes and Vider (REAL) | partial |
-| | Data saver "Automatic" (follows Android's Data Saver) | feasible (ConnectivityManager) but replaces a switch that two CI checks toggle: needs those checks rewritten with it | PLANNED |
+| | Data saver mode Automatique / Toujours activé / Toujours désactivé | Automatique follows Android's Data Saver (getRestrictBackgroundStatus); the two CI checks were rewritten for the three-way control | REAL |
 | | Offline mode, offline access, cache limit, downloads | engine has no offline store / cache size control | NO |
 | Privacy and social | Private session, listening activity, followers, public playlists, recently played artists, blocked users, ad partners, personalized recommendations, Account Privacy | local history clear (REAL) | NO for the account-side items (need Spotify account APIs the engine does not expose) |
 | Apps and devices | Spotify Connect control, Device broadcast status, Local device visibility, Alexa, Waze, Google Maps, Samsung, All connected apps | Bluetooth (INTENT) | NO (Connect and partner integrations are not in the web player) |

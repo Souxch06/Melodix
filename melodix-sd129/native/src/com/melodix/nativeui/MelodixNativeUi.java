@@ -527,6 +527,8 @@ public final class MelodixNativeUi {
     private FrameLayout fullCoverBox;
     private static int GREEN = 0xff1ed760; // the accent: the user's choice in Réglages, read once at start
     private static boolean animations = true;
+    private static boolean showUnplayable = true; // Spotify 9.2.4 "Show unplayable songs" (pref show_unplayable, default on: they stay visible, greyed)
+    static boolean hidesRow(boolean trackList, boolean showUnplayable, int unavailable) { return trackList && !showUnplayable && unavailable == 1; }
     private static boolean dataSaver; // effective Économiseur de données (pref data_saver_mode): smaller covers, slower refreshes
     static final String[] SAVER_MODES = { "auto", "on", "off" }, SAVER_LABELS = { "Automatique", "Toujours activé", "Toujours désactivé" };
     /** Effective data saver: "on" always, "off" never, "auto" when Android's Data Saver restricts background data. */
@@ -862,7 +864,7 @@ public final class MelodixNativeUi {
         restoreCache();
         libGrid = "grid".equals(prefStr("lib_layout", "list"));
         animations = pref("animations", true);
-        applySaver();
+        applySaver(); showUnplayable = pref("show_unplayable", true);
         try { GREEN = Color.parseColor(prefStr("accent", "#1ed760")); } catch (Exception e) { GREEN = 0xff1ed760; }
         libFilter = prefStr("lib_filter", "");
         libSort = prefStr("lib_sort", "recent");
@@ -2200,6 +2202,7 @@ public final class MelodixNativeUi {
         addIf(p, webSwitchRow("explicit", "Contenu explicite", "Autoriser la lecture de contenu signalé comme explicite"));
         addIf(p, webSelectRow("language", "Langue de Spotify"));
         p.addView(settingsSection("Affichage"));
+        p.addView(switchRow("Afficher les titres indisponibles", "Les titres indisponibles (retirés par l’artiste ou absents dans votre pays) restent visibles, grisés. Désactivé : ils sont masqués ; le nombre de titres de la playlist ne change pas.", "show_unplayable", true, new Runnable() { @Override public void run() { showUnplayable = pref("show_unplayable", true); } }));
         addCanvasRow(p);
         webNote(p);
     }
@@ -2413,7 +2416,7 @@ public final class MelodixNativeUi {
         p.addView(actionRow("Réinitialiser les réglages Melodix", "Rend leurs valeurs d’origine aux réglages de ces pages (le moteur n’est pas touché)", true, new Runnable() { @Override public void run() {
             String keepNav = prefStr("nav_state", ""); // the place the user is, not a setting: Réinitialiser must not lose it
             settingsPrefs().edit().clear().putString("nav_state", keepNav).apply();
-            libSort = "recent"; libGrid = false; libFilter = ""; animations = true; applySaver(); GREEN = 0xff1ed760; applyKeepOn(false); rerenderHome(); toast("Réglages réinitialisés"); renderSettings();
+            libSort = "recent"; libGrid = false; libFilter = ""; animations = true; applySaver(); showUnplayable = true; GREEN = 0xff1ed760; applyKeepOn(false); rerenderHome(); toast("Réglages réinitialisés"); renderSettings();
         } }));
     }
 
@@ -4153,6 +4156,7 @@ public final class MelodixNativeUi {
             JSONObject r = a.optJSONObject(i);
             if (r == null) continue;
             if (box == detailTrackBox) detailBuilt++;
+            if (hidesRow(numbered, showUnplayable, r.optInt("u", 0))) continue; // "Afficher les titres indisponibles" off: counted (the header keeps the real total), not drawn
             final String href = r.optString("h");
             if (numbered && discAt != null && discAt.containsKey(i)) { TextView dh = text(discAt.get(i), 15, TEXT, true); dh.setPadding(0, dp(12), 0, dp(4)); box.addView(dh); }
             LinearLayout row = new LinearLayout(activity);

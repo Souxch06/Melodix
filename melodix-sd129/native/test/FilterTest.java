@@ -817,6 +817,8 @@ public final class FilterTest {
                 && "on".equals(MelodixNativeUi.saverModeOf("", true)) && "auto".equals(MelodixNativeUi.saverModeOf("", false)) && "off".equals(MelodixNativeUi.saverModeOf("off", true))
                 && "auto".equals(MelodixNativeUi.saverModeOf("weird", false)),
                 "data saver: Automatique follows Android, Toujours activé/désactivé are fixed; the old switch on migrates to Toujours activé");
+        check(!MelodixNativeUi.hidesRow(true, true, 1) && MelodixNativeUi.hidesRow(true, false, 1) && !MelodixNativeUi.hidesRow(true, false, 0) && !MelodixNativeUi.hidesRow(false, false, 1),
+                "unplayable songs: hidden only in track lists, only when the setting is off, only for unavailable rows");
         System.exit(failures == 0 ? 0 : 1);
     }
 }
