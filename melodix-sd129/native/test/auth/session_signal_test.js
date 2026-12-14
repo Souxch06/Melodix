@@ -7,7 +7,8 @@ const JAVA = process.env.MELODIX_JAVA || path.join(__dirname, '..', '..', 'src',
 function javaConst(src, name) {
   const i = src.indexOf('String ' + name + ' = '); if (i < 0) throw new Error('constant not found: ' + name);
   const j = src.indexOf(';\n', i);
-  return [...src.slice(i, j).split('=').slice(1).join('=').matchAll(/"((?:[^"\\]|\\.)*)"/g)].map(m => m[1]).join('').replace(/\\(.)/g, '$1');
+  // STATE_JS is built from other constants (FAV_*): resolve them recursively, as the other benches do.
+  return [...src.slice(i, j).split('=').slice(1).join('=').matchAll(/"((?:[^"\\]|\\.)*)"|\b(FAV_[A-Z_]+)\b/g)].map(m => m[2] ? javaConst(src, m[2]) : m[1].replace(/\\(.)/g, '$1')).join('');
 }
 const src = fs.readFileSync(JAVA, 'utf8'), HOME = javaConst(src, 'HOME_JS'), STATE = javaConst(src, 'STATE_JS');
 const P = b => `<!doctype html><html><body>${b}</body></html>`;
