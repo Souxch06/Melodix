@@ -2411,7 +2411,8 @@ public final class MelodixNativeUi {
         danger.setTextColor(0xffe8736b);
         p.addView(danger);
         p.addView(actionRow("Réinitialiser les réglages Melodix", "Rend leurs valeurs d’origine aux réglages de ces pages (le moteur n’est pas touché)", true, new Runnable() { @Override public void run() {
-            settingsPrefs().edit().clear().apply();
+            String keepNav = prefStr("nav_state", ""); // the place the user is, not a setting: Réinitialiser must not lose it
+            settingsPrefs().edit().clear().putString("nav_state", keepNav).apply();
             libSort = "recent"; libGrid = false; libFilter = ""; animations = true; applySaver(); GREEN = 0xff1ed760; applyKeepOn(false); rerenderHome(); toast("Réglages réinitialisés"); renderSettings();
         } }));
     }
