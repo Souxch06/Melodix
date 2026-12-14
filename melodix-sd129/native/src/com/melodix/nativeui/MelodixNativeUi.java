@@ -4983,7 +4983,7 @@ public final class MelodixNativeUi {
     private String playAfterRenderHref; // the page a "Lire" asked for before it was read: only that page plays when it renders
     /** Spotify's track list renders only the rows on screen. Each call keeps the rows on screen (by aria-rowindex), scrolls the list
      *  on by most of a screen, and says whether it reached the end. Nothing is invented: every row comes from the page. */
-    private static final String TRACK_SCROLL_JS = "(function(){var w=window;function IN(r){var m=document.querySelector('main');return(!m||m.contains(r))&&!r.closest('nav,aside,[role=navigation],[data-testid=left-sidebar],#Desktop_LeftSidebar_Id')}function TR(){var a=[].slice.call(document.querySelectorAll('[data-testid=tracklist-row]'));var b=[].slice.call(document.querySelectorAll('[role=row][aria-rowindex]')).filter(function(r){return +r.getAttribute('aria-rowindex')>1&&!r.querySelector('[role=columnheader]')&&!/^(Disque|Disc|CD)\\s*\\d+$/i.test((r.innerText||'').trim())});var c=[].slice.call(document.querySelectorAll('[role=grid] [role=row],[role=treegrid] [role=row]')).filter(function(r){return !r.querySelector('[role=columnheader]')&&!/^(Disque|Disc|CD)\\s*\\d+$/i.test((r.innerText||'').trim())});var m=b.length>a.length?b:a;var best=c.length>m.length?c:m;w.__mlKind=best===c?'grid-row':best===b?'row+rowindex':'testid';return best.filter(IN);}"
+    static final String TRACK_SCROLL_JS = "(function(){var w=window;var EP=''/*P*/;if(EP&&location.pathname.replace(/^\\/intl-[A-Za-z-]+(?=\\/)/,'')!==EP)return null;function IN(r){var m=document.querySelector('main');return(!m||m.contains(r))&&!r.closest('nav,aside,[role=navigation],[data-testid=left-sidebar],#Desktop_LeftSidebar_Id')}function TR(){var a=[].slice.call(document.querySelectorAll('[data-testid=tracklist-row]'));var b=[].slice.call(document.querySelectorAll('[role=row][aria-rowindex]')).filter(function(r){return +r.getAttribute('aria-rowindex')>1&&!r.querySelector('[role=columnheader]')&&!/^(Disque|Disc|CD)\\s*\\d+$/i.test((r.innerText||'').trim())});var c=[].slice.call(document.querySelectorAll('[role=grid] [role=row],[role=treegrid] [role=row]')).filter(function(r){return !r.querySelector('[role=columnheader]')&&!/^(Disque|Disc|CD)\\s*\\d+$/i.test((r.innerText||'').trim())});var m=b.length>a.length?b:a;var best=c.length>m.length?c:m;w.__mlKind=best===c?'grid-row':best===b?'row+rowindex':'testid';return best.filter(IN);}"
             + "var rows=TR();"
             + "var sc=null;if(rows.length){var el=rows[0].parentElement;while(el&&el!==document.body){if(el.scrollHeight>el.clientHeight+20&&/(auto|scroll)/.test(getComputedStyle(el).overflowY)){sc=el;break;}el=el.parentElement;}}"
             + "if(!sc)sc=document.scrollingElement||document.documentElement;"
@@ -5049,12 +5049,15 @@ public final class MelodixNativeUi {
         return b.toString();
     }
 
+    static String scrollReader(String href) { return TRACK_SCROLL_JS.replace("''/*P*/", JSONObject.quote(noLocale(href == null ? "" : href).split("[?#]")[0])); }
     private void collectTracks(final int tok, final String href, final int tries, final int lastN, final int still, final int idle) {
         if (dead()) return; // activity gone: no more work
         if (tries == 0) { detailReadT0 = android.os.SystemClock.uptimeMillis(); detailGap = ""; detailGapHref = href; detailPass = 0; }
         if (tok != libToken || !detailOpen) { android.util.Log.i("MelodixNativeUi", "detail read dropped(before) tries=" + tries + " tokStale=" + (tok != libToken) + " detailOpen=" + detailOpen + " href=" + href); diagPlaylistRead(href, "en cours", detailTotalSeen, Math.max(lastN, 0), "lecture interrompue : page quittée ou jeton périmé (before, essai " + tries + ")"); return; }
         lease.tryAcquire("detail", PageLease.USER, now(), 180000); // still reading: the lease stays
-        js(TRACK_SCROLL_JS, new ValueCallback<String>() { @Override public void onReceiveValue(String v) { try {
+        // The expected path goes into the reader: while the hidden page is briefly elsewhere (a tapped row plays through its track page, then comes back),
+        // the reader returns null (a retry) instead of resetting what it has gathered and scrolling back to the top.
+        js(scrollReader(href), new ValueCallback<String>() { @Override public void onReceiveValue(String v) { try {
             if (tok != libToken || !detailOpen) { android.util.Log.i("MelodixNativeUi", "detail read dropped(after) tries=" + tries + " tokStale=" + (tok != libToken) + " detailOpen=" + detailOpen + " href=" + href); diagPlaylistRead(href, "en cours", detailTotalSeen, Math.max(lastN, 0), "lecture interrompue : page quittée ou jeton périmé (after, essai " + tries + ")"); return; }
             JSONObject c = parse(v);
             JSONObject base = detailCache.get(href);
