@@ -86,9 +86,9 @@ nc_player_states() { # full player open, MOCK engine in its default state, portr
 nc_player_tabs() { # MOCK mini-player persists across tab switches; collapsing the full player returns to the previous screen; then the full player is reopened
   ( local t
     ptap 'content-desc="Réduire le lecteur"'; sleep 3; pdump
-    pl_has "player (MOCK engine) back from the full player: previous screen with the mini-player" "$out/ui-player.xml" 'text="Mock Track"' 'LECTURE EN COURS'
-    for t in Rechercher Bibliothèque Accueil; do native_tap "$t"; sleep 4; pdump; pl_has "player (MOCK engine) mini-player persists on tab $t" "$out/ui-player.xml" 'text="Mock Track"'; done
-    ptap 'text="Mock Track"'; sleep 3 ) || nc_nv "player (MOCK engine) tabs block aborted"
+    pl_has "player (MOCK engine) back from the full player: previous screen with the mini-player" "$out/ui-player.xml" 'text="Mock Track • Mock Artist"' 'LECTURE EN COURS'
+    for t in Rechercher Bibliothèque Accueil; do native_tap "$t"; sleep 4; pdump; pl_has "player (MOCK engine) mini-player persists on tab $t" "$out/ui-player.xml" 'text="Mock Track • Mock Artist"'; done
+    ptap 'text="Mock Track • Mock Artist"'; sleep 3 ) || nc_nv "player (MOCK engine) tabs block aborted"
 }
 nc_nav_real() { # REAL anonymous page; the mock is gone after the navigation that precedes this call. Ends on Accueil.
   ( local top top2 top3 t alb want

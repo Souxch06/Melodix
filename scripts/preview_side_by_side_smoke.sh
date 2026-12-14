@@ -967,13 +967,14 @@ dismiss_anr
 tour eval "$MOCK_PLAYER" > "$out/mock-player-install.txt"; sleep 4
 wait_resumed || echo "info: activity not resumed after 20 s (diagnostic, the checks below still decide)" >> "$out/result.txt"
 adb shell dumpsys activity activities 2>/dev/null | grep -m3 'mResumedActivity\|topResumedActivity' > "$out/resumed-line.txt" || echo "no resumed line in dumpsys" > "$out/resumed-line.txt"
-if pdump_until 'text="Mock Track"' 8 2; then
-  grep -q 'text="Mock Artist"' "$out/ui-player.xml" || pfail "the mini-player does not show the title and artist the engine reports"
+# The mini-player is one line "Titre • Artiste" (as in the real app), so title and artist are read from that single text.
+if pdump_until 'text="Mock Track • Mock Artist"' 8 2; then
+  grep -qF 'text="Mock Track • Mock Artist"' "$out/ui-player.xml" || pfail "the mini-player does not show the title and artist the engine reports"
 else pfail "the mini-player does not show the title and artist the engine reports: $(wait_reason)"; fi
 adb exec-out screencap -p > "$out/native-player-mock-mini.png"
 # The WebView is hidden under the native layer: the engine's state must still reach the native mini-player (new title, MOCK engine).
 tour eval 'window.__mp.track="Titre de contrôle";1' > /dev/null; sleep 3
-if pdump_until 'text="Titre de contrôle"' 6 2; then echo "mini-player follows the engine's track while the WebView is hidden: yes (MOCK)" >> "$out/result.txt"
+if pdump_until 'text="Titre de contrôle •' 6 2; then echo "mini-player follows the engine's track while the WebView is hidden: yes (MOCK)" >> "$out/result.txt"
 else pfail "the native mini-player does not follow the engine's track while the WebView is hidden: $(wait_reason)"; fi
 tour eval 'window.__mp.track="Mock Track";1' > /dev/null; sleep 2
 # Play/pause from the mini-player: the engine command is called, and the button follows the engine's new state.
@@ -992,7 +993,7 @@ if [ "$long_ok" = 1 ] && [ -n "$tb" ] && [ -n "$hb" ]; then read -r t1 t2 t3 t4 
 else [ "$long_ok" = 1 ] && pfail "the long title or the mini heart was not found"; fi
 tour eval 'window.__mp.track="Mock Track";window.__mp.artist="Mock Artist";1' > /dev/null; sleep 3
 # Open the full player from the mini-player, then each control.
-if ptap 'text="Mock Track"'; then sleep 3; pdump; adb exec-out screencap -p > "$out/native-player-mock-full.png"
+if ptap 'text="Mock Track • Mock Artist"'; then sleep 3; pdump; adb exec-out screencap -p > "$out/native-player-mock-full.png"
   for need in 'LECTURE EN COURS' 'content-desc="Progression"' 'content-desc="Aléatoire"' 'content-desc="Répéter"' 'content-desc="File d’attente"'; do
     grep -q "$need" "$out/ui-player.xml" || pfail "full player lacks $need"
   done
