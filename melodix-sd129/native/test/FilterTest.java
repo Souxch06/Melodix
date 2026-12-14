@@ -343,7 +343,7 @@ public final class FilterTest {
         check(MelodixNativeUi.Hero.cover(360, 780) == 187 && MelodixNativeUi.Hero.cover(320, 640) == 166 && MelodixNativeUi.Hero.cover(393, 851) == 204 && MelodixNativeUi.Hero.cover(411, 915) == 213 && MelodixNativeUi.Hero.cover(600, 960) == 232 && MelodixNativeUi.Hero.cover(800, 360) == 160, "hero: cover = clamp(min(52 % width, 26 % height), 160, 232) on six real screens");
             { int[][] sc = { { 360, 780 }, { 393, 851 }, { 411, 915 } }; boolean ok = true;
               for (int[] q : sc) ok &= 24 + MelodixNativeUi.Hero.headerHeightDp(q[0], q[1], true, false) <= q[1] * 0.55; // first track row above 55 % of the height (status bar 24 dp)
-              check(ok && MelodixNativeUi.Hero.headerHeightDp(360, 780, true, false) == 4 + 187 + 16 + 32 + 4 + 18 + 80 + 49, "hero: header height table, first row above 55 % of the screen on three phones (320x640 is 57 %, below the clamp floor)"); }
+              check(ok && MelodixNativeUi.Hero.headerHeightDp(360, 780, true, false) == 4 + 187 + 16 + 32 + 4 + 18 + 72 + 49, "hero: header height table, first row above 55 % of the screen on three phones (320x640 is 57 %, below the clamp floor)"); }
             check(MelodixNativeUi.Look.stickyAlpha(0, 232, 2f) == 0f && MelodixNativeUi.Look.stickyAlpha(2000, 232, 2f) == 1f && MelodixNativeUi.Look.stickyAlpha(400, 232, 2f) > 0f && MelodixNativeUi.Look.stickyAlpha(400, 232, 2f) < 1f, "sticky bar: alpha 0 at rest, 1 once the title is gone, progressive between");
         check(MelodixNativeUi.Look.card(300) == 140 && MelodixNativeUi.Look.card(390) == 150 && MelodixNativeUi.Look.card(900) == 150, "look: home cards are 150 dp (140 on very narrow screens)");
         { try { org.json.JSONArray q = new org.json.JSONArray("[{\"t\":\"A\",\"h\":\"/playlist/1\"}]"), pl = new org.json.JSONArray("[{\"t\":\"A2\",\"h\":\"/playlist/1\"},{\"t\":\"B\",\"h\":\"/album/2\"},{\"t\":\"T\",\"h\":\"/track/3\"},{\"t\":\"\",\"h\":\"/album/9\"}]"), vw = new org.json.JSONArray("[{\"t\":\"C\",\"h\":\"/artist/4\"}]");
@@ -356,7 +356,7 @@ public final class FilterTest {
           for (int c : cs) { float[] f = MelodixNativeUi.hsv(MelodixNativeUi.Look.headerTop(c)); ok &= f[2] >= 0.21f && f[2] <= 0.51f && f[1] <= 0.76f; }
           check(ok, "look: header gradient brightness 0.22..0.5, saturation capped"); }
         check(MelodixNativeUi.Hero.cover(200, 300) == 160 && MelodixNativeUi.Hero.cover(900, 2000) == 232, "hero: cover clamped to 160..232 dp");
-        check(MelodixNativeUi.Hero.AVATAR == 200 && MelodixNativeUi.Hero.PLAY == 56 && MelodixNativeUi.Hero.TARGET >= 48, "hero: avatar 200, play 56, targets >= 48 dp");
+        check(MelodixNativeUi.Hero.AVATAR == 200 && MelodixNativeUi.Hero.PLAY == 48 && MelodixNativeUi.Hero.TARGET >= 48, "hero: avatar 200, play 48, targets >= 48 dp");
         // mini-player and bottom bar sizing
         check(MelodixNativeUi.miniRowPad() * 2 + MelodixNativeUi.MINI_ART_DP + MelodixNativeUi.MINI_LINE_DP == MelodixNativeUi.MINI_CARD_DP, "mini: cover + paddings + progress line = 64 dp card");
         check(MelodixNativeUi.miniTextWidth(360) >= 100 && MelodixNativeUi.miniTextWidth(411) > MelodixNativeUi.miniTextWidth(360), "mini: the title block keeps at least 100 dp at 360 dp and grows with the screen");
@@ -486,7 +486,7 @@ public final class FilterTest {
         check(MelodixNativeUi.Look.shouldAnimate(null, "a", true) && !MelodixNativeUi.Look.shouldAnimate("a", "a", true) && MelodixNativeUi.Look.shouldAnimate("a", "b", true) && !MelodixNativeUi.Look.shouldAnimate("a", "b", false) && !MelodixNativeUi.Look.shouldAnimate("a", null, true), "anim: only first/changed content, never when disabled");
         check(MelodixNativeUi.miniTextWidth(320) >= 80 && MelodixNativeUi.miniTextWidth(360) >= 120 && MelodixNativeUi.miniTextWidth(411) >= 170, "mini: title block width at 320/360/411 dp");
         // list sizing helpers
-        check(MelodixNativeUi.rowCoverDp(false) == 56 && MelodixNativeUi.rowCoverDp(true) == 56, "rows: 56 dp cover in browse and numbered track rows");
+        check(MelodixNativeUi.rowCoverDp(false) == 56 && MelodixNativeUi.rowCoverDp(true) == 48, "rows: 56 dp browse cover, 48 dp numbered track cover (real playlist capture)");
         check(MelodixNativeUi.coverRadiusDp(true, 56) == 28 && MelodixNativeUi.coverRadiusDp(true, 150) == 75 && MelodixNativeUi.coverRadiusDp(false, 150) == 4, "covers: artists round, albums 4 dp");
         check("window.actPlayPause&&window.actPlayPause(true)".equals(MelodixNativeUi.playCall(true)) && MelodixNativeUi.playCall(false).endsWith("(false)"), "play: explicit target, never a blind toggle");
         check(MelodixNativeUi.isDoubleOpen(true, false, "/album/1", "/album/1", 1300, 1000), "nav: a second tap on the page just opened is ignored");
@@ -591,7 +591,7 @@ public final class FilterTest {
         {
             check(MelodixNativeUi.Hero.meta("Playlist", "Zoé", 12, 2700000).equals("Playlist \u2022 Zoé \u2022 12 titres \u2022 45 min"), "playlist meta: kind, owner, count, duration");
             check(MelodixNativeUi.Hero.meta("Album", "", 1, 0).equals("Album \u2022 1 titre") && MelodixNativeUi.Hero.meta("", "", 0, 0).isEmpty(), "playlist meta: unknown parts are left out, never invented");
-            check(MelodixNativeUi.Hero.duration(3900000).equals("1 h 05") && MelodixNativeUi.Hero.duration(0).isEmpty() && MelodixNativeUi.Hero.duration(10000).equals("1 min"), "playlist meta: duration formats");
+            check(MelodixNativeUi.Hero.duration(3900000).equals("1 h 05 min") && MelodixNativeUi.Hero.duration(0).isEmpty() && MelodixNativeUi.Hero.duration(10000).equals("1 min"), "playlist meta: duration formats");
             check(MelodixNativeUi.Hero.actions("/playlist/x", false, true).toString().equals("[share, dots, shuffle]")
                     && MelodixNativeUi.Hero.actions("/playlist/x", true, true).isEmpty() && MelodixNativeUi.Hero.actions("/album/x", false, false).toString().equals("[shuffle]"), "hero actions: share and menu need a link and a finished read");
             check(MelodixNativeUi.Hero.searchSort(8, false) && !MelodixNativeUi.Hero.searchSort(7, false) && !MelodixNativeUi.Hero.searchSort(50, true), "hero: search and sort from 8 rows, never on an artist");

@@ -65,7 +65,7 @@ public final class MelodixNativeUi {
             CHIP = MINI, SKELETON = 0xff242424, ROW_PRESS = 0xff282828, AVATAR_NONE = 0xff303030, BANNER = 0xcc8a1c1c;
     // Shared list dimensions (dp / sp), Spotify Android proportions.
     static final int SIDE_PAD = 16, GUTTER = 12, CHIP_H = 32, CHIP_TAP = 48, CHIP_R = 16, CHIP_SP = 14, SECTION_SP = 22,
-            ROW_COVER = 56, ROW_NUM_COVER = 56, ROW_VPAD = 4, COVER_R = 4, SHEET_ROW = 56, SHEET_R = 16;
+            ROW_COVER = 56, ROW_NUM_COVER = 48, ROW_VPAD = 4, COVER_R = 4, SHEET_ROW = 56, SHEET_R = 16;
     /** Cover side in dp of a list row: a numbered track row is smaller than a browse row. */
     static int rowCoverDp(boolean numbered) { return numbered ? ROW_NUM_COVER : ROW_COVER; }
     /** Corner radius in dp of a cover of the given size: artists are round, the rest 4 dp. */
@@ -246,7 +246,7 @@ public final class MelodixNativeUi {
         static int cover(int widthDp, int heightDp) { return (int) Math.max(160, Math.min(232, Math.min(widthDp * 0.52, heightDp * 0.26))); }
         /** Height in dp of the header above the first track row (status bar excluded): cover, title 16 top + 32, meta 4 + 18, actions 12 + 56 + 12, optional owner row 30 and search row 5 + 44; the back arrow overlaps the cover's row. */
         static int headerHeightDp(int widthDp, int heightDp, boolean searchRow, boolean ownerRow) { return 4 + cover(widthDp, heightDp) + 16 + 32 + 4 + 18 + 12 + PLAY + 12 + (ownerRow ? 30 : 0) + (searchRow ? 49 : 0); }
-        static final int AVATAR = 200, PLAY = 56, GLYPH = 32, TARGET = 48; // 200 dp: the round artist picture kept its size on the real render (120 looked small)
+        static final int AVATAR = 200, PLAY = 48, GLYPH = 32, TARGET = 48; // 200 dp: the round artist picture kept its size on the real render (120 looked small)
         /** Meta line under the title: "Playlist \u2022 owner \u2022 12 titres \u2022 45 min"; every part only when really known. */
         /** What the header says about the size of the list, never a count of rows that are merely on screen as if it were the total.
          *  announced = the total the page's own header states (0 when unknown); complete = the scroll read reached the real end;
@@ -278,7 +278,7 @@ public final class MelodixNativeUi {
         static String duration(long ms) {
             if (ms <= 0) return "";
             long min = (ms + 30000) / 60000;
-            return min < 60 ? Math.max(1, min) + " min" : (min / 60) + " h " + (min % 60 < 10 ? "0" : "") + (min % 60);
+            return min < 60 ? Math.max(1, min) + " min" : (min / 60) + " h " + (min % 60 < 10 ? "0" : "") + (min % 60) + " min";
         }
         /** Which icon buttons the action row shows: share and the page menu need a public link and a finished read; shuffle needs the finished read. */
         static java.util.List<String> actions(String href, boolean provisional, boolean hasLink) {
@@ -4561,6 +4561,13 @@ public final class MelodixNativeUi {
         }).start();
     }
 
+    /** Adds a menu row at its place in Spotify's order: rows arrive asynchronously, so each carries a rank and goes before the first higher-ranked row. */
+    private void addRanked(View row, int rank) {
+        int at = sheetPanel.getChildCount();
+        for (int i = 0; i < sheetPanel.getChildCount(); i++) { Object g = sheetPanel.getChildAt(i).getTag(); if (g instanceof Integer && (Integer) g > rank) { at = i; break; } }
+        row.setTag(rank);
+        sheetPanel.addView(row, at);
+    }
     private View sheetRow(String icon, final String label, final Runnable action) {
         LinearLayout row = new LinearLayout(activity);
         row.setGravity(Gravity.CENTER_VERTICAL);
@@ -4747,7 +4754,7 @@ public final class MelodixNativeUi {
         js(OWNER_JS, new ValueCallback<String>() { @Override public void onReceiveValue(String v) {
             if (!"1".equals(v) || !sheetShown()) return;
             final String plUri = uriOf(pl), uri = uriOf(href);
-            if (track && !rm.isEmpty()) sheetPanel.addView(sheetRow("close", "Supprimer de cette playlist", new Runnable() { @Override public void run() {
+            if (track && !rm.isEmpty()) addRanked(sheetRow("close", "Supprimer de cette playlist", new Runnable() { @Override public void run() {
                 hideSheet();
                 confirm("Retirer de cette playlist", "« " + title + " » sera retiré de cette playlist.", "Retirer", new Runnable() { @Override public void run() {
                     toast("En cours…");
@@ -4756,7 +4763,7 @@ public final class MelodixNativeUi {
                         refreshDetail(pl);
                     } });
                 } });
-            } }));
+            } }), 20);
             if (header && !rn.isEmpty()) sheetPanel.addView(sheetRow("list", "Renommer la playlist", new Runnable() { @Override public void run() {
                 hideSheet(); renamePlaylistDialog(rn, plUri, title, pl);
             } }));
@@ -4799,19 +4806,19 @@ public final class MelodixNativeUi {
             android.util.Log.i("MelodixNativeUi", "caps " + v);
             if (caps == null || !sheetShown()) return;
             if ("titre".equals(kind) && caps.optBoolean("queueAdd")) {
-                sheetPanel.addView(sheetRow("queue", "Ajouter à la file d'attente", new Runnable() { @Override public void run() {
+                addRanked(sheetRow("queue", "Ajouter à la file d'attente", new Runnable() { @Override public void run() {
                     hideSheet(); toast("Ajout à la file…");
                     engineOp("P.PlayerAPI.addToQueue([{uri:" + JSONObject.quote(uri) + "}])", new OpDone() { @Override public void done(boolean ok, JSONObject r) {
                         toast(ok ? "Ajouté à la file d\u2019attente" : "Spotify a refusé : " + r.optString("e"));
                     } });
-                } }));
-                sheetPanel.addView(sheetRow("queue", "Accéder à la file d'attente", new Runnable() { @Override public void run() { hideSheet(); openDetail("/queue"); } }));
+                } }), 30);
+                addRanked(sheetRow("queue", "Accéder à la file d'attente", new Runnable() { @Override public void run() { hideSheet(); openDetail("/queue"); } }), 40);
             }
             if ("titre".equals(kind) && caps.optBoolean("queueGet") && caps.optBoolean("queueInsert") && caps.optBoolean("queueAdd")) {
-                sheetPanel.addView(sheetRow("queue", "Lire ensuite", new Runnable() { @Override public void run() {
+                addRanked(sheetRow("queue", "Lire ensuite", new Runnable() { @Override public void run() {
                     hideSheet(); toast("Ajout en tête de file…");
                     queueOp("next", uri, 0, "Sera lu ensuite");
-                } }));
+                } }), 45);
             }
             if ("titre".equals(kind) && caps.optBoolean("plAdd") && !signedOut()) addToPlaylistRow(title, uri);
             if ("titre".equals(kind)) addTrackLinkRows(href);
@@ -4824,7 +4831,7 @@ public final class MelodixNativeUi {
                     String what = "artiste".equals(kind) ? (saved ? "Ne plus suivre" : "Suivre")
                             : "titre".equals(kind) ? (saved ? "Retirer des titres aim\u00e9s" : "J\u2019aime")
                             : (saved ? "Retirer de la biblioth\u00e8que" : "Ajouter \u00e0 la biblioth\u00e8que");
-                    sheetPanel.addView(sheetRow("heart", what, new Runnable() { @Override public void run() {
+                    addRanked(sheetRow("heart", what, new Runnable() { @Override public void run() {
                         hideSheet();
                         final Runnable go = new Runnable() { @Override public void run() {
                             toast("En cours…");
@@ -4834,7 +4841,7 @@ public final class MelodixNativeUi {
                             } });
                         } };
                         if (saved) confirm(what, "« " + title + " » sera retiré de votre bibliothèque Spotify.", "Retirer", go); else go.run();
-                    } }));
+                    } }), 70);
                 } });
             }
         } });
@@ -4853,16 +4860,16 @@ public final class MelodixNativeUi {
             JSONObject r = parse(v);
             if (r == null || !sheetShown()) return;
             final JSONObject al = r.optJSONObject("album");
-            if (al != null && !al.optString("h").isEmpty()) sheetPanel.addView(sheetRow("open", "Accéder à l'album", new Runnable() { @Override public void run() {
+            if (al != null && !al.optString("h").isEmpty()) addRanked(sheetRow("open", "Accéder à l'album", new Runnable() { @Override public void run() {
                 hideSheet(); openDetail(al.optString("h"));
-            } }));
+            } }), 50);
             JSONArray ar = r.optJSONArray("artists");
             for (int i = 0; ar != null && i < Math.min(ar.length(), 3); i++) {
                 final JSONObject a = ar.optJSONObject(i);
                 if (a == null || a.optString("h").isEmpty()) continue;
-                sheetPanel.addView(sheetRow("user", "Accéder à l'artiste" + (ar.length() > 1 ? " : " + a.optString("t") : ""), new Runnable() { @Override public void run() {
+                addRanked(sheetRow("user", "Accéder à l'artiste" + (ar.length() > 1 ? " : " + a.optString("t") : ""), new Runnable() { @Override public void run() {
                     hideSheet(); openDetail(a.optString("h"));
-                } }));
+                } }), 60);
             }
         } });
     }
@@ -4871,7 +4878,7 @@ public final class MelodixNativeUi {
     private void addToPlaylistRow(final String title, final String trackUri) {
         final JSONArray pls = filterLibraryItems(libItems, "/playlist/");
         if (pls.length() == 0) return;
-        sheetPanel.addView(sheetRow("list", "Ajouter à la playlist", new Runnable() { @Override public void run() {
+        addRanked(sheetRow("list", "Ajouter à la playlist", new Runnable() { @Override public void run() {
             hideSheet();
             final String[] names = new String[pls.length()];
             for (int i = 0; i < names.length; i++) names[i] = pls.optJSONObject(i).optString("t");
@@ -4883,7 +4890,7 @@ public final class MelodixNativeUi {
                     toast(ok ? "Ajouté à " + names[i] : "Spotify a refusé : " + r.optString("e"));
                 } });
             } });
-        } }));
+        } }), 10);
     }
 
     private void showSheet(final String title, String sub, String cover, final String href) {
@@ -4897,15 +4904,15 @@ public final class MelodixNativeUi {
         ImageView art = new ImageView(activity);
         art.setScaleType(ImageView.ScaleType.CENTER_CROP);
         art.setBackground(round(SURFACE, 4));
-        clip(art, "artiste".equals(kind) ? 28 : 4);
-        loadTitled(art, cover, 56, title);
-        head.addView(art, new LinearLayout.LayoutParams(dp(56), dp(56)));
+        clip(art, "artiste".equals(kind) ? 24 : 4);
+        loadTitled(art, cover, 48, title); // 48 dp cover as in the real track menu
+        head.addView(art, new LinearLayout.LayoutParams(dp(48), dp(48)));
         LinearLayout col = new LinearLayout(activity);
         col.setOrientation(LinearLayout.VERTICAL);
         col.setPadding(dp(12), 0, 0, 0);
         col.addView(text(title, 16, TEXT, true));
         String subline = (sub == null || sub.isEmpty()) ? kind : sub;
-        if (!subline.isEmpty()) col.addView(text(subline, 13, SUBDUED, false));
+        if (!subline.isEmpty()) col.addView(text(subline, 14, SUBDUED, false));
         head.addView(col, new LinearLayout.LayoutParams(0, -2, 1f));
         sheetPanel.addView(head, new LinearLayout.LayoutParams(-1, -2));
         View divider = new View(activity);
@@ -4913,27 +4920,28 @@ public final class MelodixNativeUi {
         LinearLayout.LayoutParams dl = new LinearLayout.LayoutParams(-1, dp(1));
         dl.topMargin = dp(12); dl.bottomMargin = dp(4);
         sheetPanel.addView(divider, dl);
-        sheetPanel.addView(sheetRow("open", "Ouvrir", new Runnable() { @Override public void run() {
+        final boolean isTrack = "titre".equals(kind); // a track's menu follows the real app: Partager first, no "Ouvrir"/"Lire"
+        if (!isTrack) sheetPanel.addView(sheetRow("open", "Ouvrir", new Runnable() { @Override public void run() {
             hideSheet();
-            if ("titre".equals(kind)) open(href); else openDetail(href);
+            openDetail(href);
         } }));
-        if ("titre".equals(kind) || "album".equals(kind) || "playlist".equals(kind) || "artiste".equals(kind)) {
+        if ("album".equals(kind) || "playlist".equals(kind) || "artiste".equals(kind)) {
             sheetPanel.addView(sheetRow("play", "Lire", new Runnable() { @Override public void run() {
                 hideSheet();
                 if ("titre".equals(kind)) playTrack(href, false); else { playAfterRenderHref = href; openDetail(href); }
             } }));
         }
-        sheetPanel.addView(sheetRow("link", "Copier le lien", new Runnable() { @Override public void run() {
+        addRanked(sheetRow("link", "Copier le lien", new Runnable() { @Override public void run() {
             hideSheet();
             android.content.ClipboardManager cm = (android.content.ClipboardManager) activity.getSystemService(Context.CLIPBOARD_SERVICE);
             if (cm != null) cm.setPrimaryClip(android.content.ClipData.newPlainText(title, link));
             android.widget.Toast.makeText(activity, "Lien copi\u00e9", android.widget.Toast.LENGTH_SHORT).show();
-        } }));
-        sheetPanel.addView(sheetRow("share", "Partager", new Runnable() { @Override public void run() {
+        } }), 95);
+        addRanked(sheetRow("share", "Partager", new Runnable() { @Override public void run() {
             hideSheet();
             Intent send = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, link).putExtra(Intent.EXTRA_SUBJECT, title);
             activity.startActivity(Intent.createChooser(send, "Partager"));
-        } }));
+        } }), isTrack ? 0 : 90);
         if (sleepRowPending) {
             sleepRowPending = false;
             sheetPanel.addView(sheetRow("history", sleep.active() ? "Minuteur de veille (" + sleep.label(android.os.SystemClock.elapsedRealtime()) + ")" : "Minuteur de veille", new Runnable() { @Override public void run() { showSleepSheet(); } }));
@@ -6540,7 +6548,7 @@ public final class MelodixNativeUi {
                     bar.setGravity(Gravity.CENTER_VERTICAL);
                     String hk = detailHref == null ? "" : detailHref;
                     String countText = detailMetaText(o, a, provisional, artistPage);
-                    TextView metaT = text(countText, 13, SUBDUED, false);
+                    TextView metaT = text(countText, 14, SUBDUED, false);
                     detailMetaView = metaT; detailMetaItems = a;
                     metaT.setPadding(0, dp(4), 0, 0);
                     header.addView(metaT);
@@ -6550,6 +6558,14 @@ public final class MelodixNativeUi {
                     java.util.List<String> acts = Hero.actions(hk, provisional, !pageLink.isEmpty());
                     boolean firstIcon = true;
                     final String saveUri = !provisional && (hk.startsWith("/playlist/") || hk.startsWith("/album/")) ? uriOf(hk) : "";
+                    if (!saveUri.isEmpty() && !head.isEmpty()) { // Spotify's action row starts with a small cover (32 dp); an image, not a control
+                        ImageView mini = new ImageView(activity);
+                        mini.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                        clip(mini, 4);
+                        load(mini, head, 32);
+                        LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(dp(32), dp(32)); mp.rightMargin = dp(4);
+                        bar.addView(mini, mp);
+                    }
                     if (!saveUri.isEmpty()) { // Spotify's heart of a playlist or album page: save it to the library (hidden until the engine says whether it is saved)
                         ToolIcon sv = pageSaveHeart(saveUri, name, hk);
                         LinearLayout.LayoutParams vp = new LinearLayout.LayoutParams(dp(Hero.TARGET), dp(Hero.TARGET));
@@ -6593,7 +6609,7 @@ public final class MelodixNativeUi {
                     // Play the open playlist or album with Spotify's own play button in the hidden page (real playback, same engine).
                     PlayIcon play = new PlayIcon(activity);
                     play.setIconColor(0xff000000);
-                    play.setBackground(round(GREEN, 28));
+                    play.setBackground(round(GREEN, 24));
                     heroPlay = play; play.setPlaying(Hero.ctxPlaying(playCtxHref, detailHref, curPlaying));
                     play.setContentDescription(Hero.ctxPlaying(playCtxHref, detailHref, curPlaying) ? "Pause" : "Lire");
                     play.setClickable(true);
