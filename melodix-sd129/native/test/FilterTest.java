@@ -358,9 +358,9 @@ public final class FilterTest {
         check(MelodixNativeUi.Hero.cover(200, 300) == 160 && MelodixNativeUi.Hero.cover(900, 2000) == 232, "hero: cover clamped to 160..232 dp");
         check(MelodixNativeUi.Hero.AVATAR == 200 && MelodixNativeUi.Hero.PLAY == 48 && MelodixNativeUi.Hero.TARGET >= 48, "hero: avatar 200, play 48, targets >= 48 dp");
         // mini-player and bottom bar sizing
-        check(MelodixNativeUi.miniRowPad() * 2 + MelodixNativeUi.MINI_ART_DP + MelodixNativeUi.MINI_LINE_DP == MelodixNativeUi.MINI_CARD_DP, "mini: cover + paddings + progress line = 64 dp card");
+        check(MelodixNativeUi.miniRowPad() * 2 + MelodixNativeUi.MINI_ART_DP + MelodixNativeUi.MINI_LINE_DP == MelodixNativeUi.MINI_CARD_DP, "mini: cover + paddings + progress line = 58 dp card");
         check(MelodixNativeUi.miniTextWidth(360) >= 100 && MelodixNativeUi.miniTextWidth(411) > MelodixNativeUi.miniTextWidth(360), "mini: the title block keeps at least 100 dp at 360 dp and grows with the screen");
-        check(MelodixNativeUi.navTabWidth(360) == 120 && MelodixNativeUi.navTabWidth(360) >= 80, "nav: three tabs of 120 dp at 360 dp, room for the longest label");
+        check(MelodixNativeUi.navTabWidth(360) == 90 && MelodixNativeUi.navTabWidth(360) >= 80, "nav: four tabs of 90 dp at 360 dp, room for the longest label");
         check(MelodixNativeUi.NAV_BAR_DP == 56 && MelodixNativeUi.clearance(dpFake(64 + 56), 16) > 64 + 56, "nav: 56 dp bar, the list clearance covers mini + bar");
         // full player sizing
         check(MelodixNativeUi.PlayerMetrics.CELL_DP >= 48 && MelodixNativeUi.PlayerMetrics.PLAY_DP == 72 && MelodixNativeUi.PlayerMetrics.ROW_LAND_DP >= MelodixNativeUi.PlayerMetrics.PLAY_DP, "player: touch cells >= 48 dp, play circle 64 dp fits the row in both orientations");
@@ -785,6 +785,7 @@ public final class FilterTest {
             boolean threw = false; try { MelodixNativeUi.detailsParse("not json", new java.util.HashMap<String, org.json.JSONObject>()); } catch (Exception e) { threw = true; }
             check(ok && threw, "saved copies: '[]' and '{}' restore as empty (the clear wrote '[]' and every later start logged unreadable=1), a damaged page is counted alone, garbage still throws");
         }
+        check(MelodixNativeUi.miniTextWidth(320) >= 80 && MelodixNativeUi.navTabWidth(320) * 4 == 320 && MelodixNativeUi.MINI_CARD_DP == 58 && MelodixNativeUi.MINI_ART_DP == 40, "mini/nav: 58 dp card, 40 dp cover, four-tab width (real capture)");
         System.exit(failures == 0 ? 0 : 1);
         check("https://www.spotify.com/legal/cookies-policy/".equals(MelodixNativeUi.spotifyUrl("cookies")) && "https://support.spotify.com/".equals(MelodixNativeUi.spotifyUrl("support")), "settings: cookies and support links");
     }

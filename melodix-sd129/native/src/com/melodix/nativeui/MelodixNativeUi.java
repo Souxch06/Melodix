@@ -76,7 +76,7 @@ public final class MelodixNativeUi {
         c.setBackground(pill(on ? GREEN : CHIP, CHIP_R)); // the selected chip is the accent green with black text, as on Spotify Android
         c.setTextColor(on ? 0xff000000 : TEXT);
     }
-    private static final String TAB_HOME = "home", TAB_SEARCH = "search", TAB_LIBRARY = "library";
+    private static final String TAB_HOME = "home", TAB_SEARCH = "search", TAB_LIBRARY = "library", TAB_CREATE = "create"; // create is an action (new playlist), never a page
 
     private final Activity activity;
     // Single choke point of every Runnable posted to the main looper: an exception is recorded (Diagnostic "Interne") instead of killing the app and its music.
@@ -686,7 +686,7 @@ public final class MelodixNativeUi {
     private String curAlbumHref = "", curArtistHref = "", curTrackHref = ""; // links of the playing track, read from Spotify's now-playing widget
     private LinearLayout mini;
     private ImageView miniArt;
-    private TextView miniTitle, miniArtist;
+    private TextView miniTitle;
     private PlayIcon miniPlay;
     private FillBar miniProgress;
     private LinearLayout nav;
@@ -1136,15 +1136,15 @@ public final class MelodixNativeUi {
     }
 
     // ---------------------------------------------------------------- mini-player
-    static final int MINI_CARD_DP = 64, MINI_ART_DP = 48, MINI_LINE_DP = 2, NAV_BAR_DP = 56, NAV_ICON_DP = 24, NAV_LABEL_SP = 11;
+    static final int MINI_CARD_DP = 58, MINI_ART_DP = 40, MINI_LINE_DP = 2, NAV_BAR_DP = 56, NAV_ICON_DP = 24, NAV_LABEL_SP = 11;
     /** Vertical padding of the mini row so that row + progress line is exactly the card height around the cover. */
     static int miniRowPad() { return (MINI_CARD_DP - MINI_LINE_DP - MINI_ART_DP) / 2; }
     /** Width left to the title block of the mini row: screen minus card margins, cover, paddings and the three 48 dp controls. */
-    static int miniTextWidth(int screenDp) { return screenDp - 16 - (8 + MINI_ART_DP + 12 + 8 + 4) - 3 * 48; }
-    /** Width of one bottom-bar tab: the screen shared by three. */
-    static int navTabWidth(int screenDp) { return screenDp / 3; }
+    static int miniTextWidth(int screenDp) { return screenDp - 16 - (8 + MINI_ART_DP + 8 + 8 + 4) - 2 * 48; }
+    /** Width of one bottom-bar tab: the screen shared by four (Accueil, Rechercher, Bibliothèque, Créer), the narrowest case. */
+    static int navTabWidth(int screenDp) { return screenDp / 4; }
     /** Longest tab label ("Bibliothèque") and bold glyph width as a fraction of the text size (generous). */
-    static final int NAV_LONGEST_CHARS = 12; static final float NAV_CHAR_EM = 0.6f;
+    static final int NAV_LONGEST_CHARS = 12; static final float NAV_CHAR_EM = 0.52f;
     /** Label size in dp: 11 sp scaled by the user's font scale, but never so large that the longest label overflows its tab (320 dp, 1.3x stay unclipped). */
     static float navLabelDp(float screenDp, float fontScale) {
         float fit = (navTabWidth((int) screenDp) - 4) / (NAV_LONGEST_CHARS * NAV_CHAR_EM);
@@ -1164,18 +1164,13 @@ public final class MelodixNativeUi {
         miniArt.setBackground(round(SURFACE, 4));
         miniArt.setContentDescription("Pochette du titre");
         clip(miniArt, 4);
-        row.addView(miniArt, new LinearLayout.LayoutParams(dp(48), dp(48))); // 48 dp: the 64 dp row keeps 8 dp around it
+        row.addView(miniArt, new LinearLayout.LayoutParams(dp(MINI_ART_DP), dp(MINI_ART_DP))); // 40 dp cover, 8 dp around it (real capture: 111 px at 2.75)
         LinearLayout info = new LinearLayout(activity);
         info.setOrientation(LinearLayout.VERTICAL);
-        info.setPadding(dp(12), 0, dp(8), 0);
-        miniTitle = text("", 14, TEXT, true);
+        info.setPadding(dp(8), 0, dp(8), 0); // spacer_8 [res nowplayingmini_default]
+        miniTitle = text("", 14, TEXT, false); // one line "Titre • Artiste", title bold, artist 70 % (real capture)
         marquee(miniTitle);
-        miniArtist = text("", 12, (0xb3 << 24) | (TEXT & 0xffffff), false);
-        marquee(miniArtist);
         info.addView(miniTitle);
-        LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(-2, -2);
-        ap.topMargin = dp(3);
-        info.addView(miniArtist, ap);
         row.addView(info, new LinearLayout.LayoutParams(0, -2, 1f));
         miniHeart = new ToolIcon(activity, "heart");
         miniHeart.setScale(0.6f);
@@ -1183,21 +1178,14 @@ public final class MelodixNativeUi {
         miniHeart.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { toggleFav(v); } });
         row.addView(miniHeart, new LinearLayout.LayoutParams(dp(48), dp(48))); // 48 dp touch target, as the other mini controls
         miniPlay = new PlayIcon(activity);
-        miniPlay.setGlyphFactor(4f / 3f); // the full player's 64 dp-disc glyph size in the 48 dp view
+        miniPlay.setGlyphFactor(0.855f); // bare white triangle 16 dp tall, 14.5 dp wide (real capture: 44 x 40 px at 2.75)
         miniPlay.setContentDescription("Lecture");
         miniPlay.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { togglePlay(v); }
         });
         // Touch target 48dp around a 40dp play glyph (mini_primary_button_size 40dp [res]).
         row.addView(miniPlay, new LinearLayout.LayoutParams(dp(48), dp(48)));
-        // Next track: the real SpotiDuck command (window.actSkipForward), 24dp glyph (mini_secondary_button_size [res]).
-        NextIcon next = new NextIcon(activity);
-        next.setGlyph(IconGeom.SKIP_BOX_DP / (float) PlayerMetrics.CELL_DP); // 24 dp of ink, like the full player
-        next.setContentDescription("Suivant");
-        next.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { act("window.actSkipForward&&window.actSkipForward()"); }
-        });
-        row.addView(next, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        // No next button: the real capture's mini-player has none; the swipe below does next/previous.
         mini.addView(row, new LinearLayout.LayoutParams(-1, -2));
         // Swipe the card like Spotify's carousel: left = next track, right = previous (the real SpotiDuck commands).
         mini.setOnTouchListener(new View.OnTouchListener() {
@@ -1228,11 +1216,12 @@ public final class MelodixNativeUi {
             }
         });
         FrameLayout track = new FrameLayout(activity);
-        track.setBackgroundColor(0x4dffffff);
+        track.setBackgroundColor(0x1affffff); // white 10 % over the card colour: (92,30,16) -> (108,52,38) on the capture
         miniProgress = new FillBar(activity);
         track.addView(miniProgress, new FrameLayout.LayoutParams(-1, -1));
-        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(-1, dp(2));
-        clip(mini, 8); // full-width hairline: the card's rounded outline clips its ends instead of the line being inset
+        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(-1, dp(MINI_LINE_DP));
+        tp.leftMargin = tp.rightMargin = dp(8); // the capture's line starts 8 dp inside the card and sits on its bottom edge
+        clip(mini, 8);
         mini.addView(track, tp);
         FrameLayout wrap = new FrameLayout(activity);
         wrap.setPadding(dp(8), 0, dp(8), 0);
@@ -1355,6 +1344,7 @@ public final class MelodixNativeUi {
     }
 
     private void updateMini(JSONObject s) {
+        probeCreate(); // throttled: decides whether the bottom bar's Créer tab can work
         String title = s.optString("track", "");
         if (title.isEmpty() && !layoutCheck.isEmpty()) {
             // Layout check (test launch only): the player panes stay on screen in their honest empty state, with no track and no
@@ -1378,8 +1368,8 @@ public final class MelodixNativeUi {
             mini.setTranslationY(dp(24)); mini.setAlpha(0f);
             mini.animate().translationY(0f).alpha(1f).setDuration(220).start();
         }
-        setIfChanged(miniTitle, title);
-        setIfChanged(miniArtist, s.optString("artist", ""));
+        miniTitleOnly = title;
+        setMiniLine(title, s.optString("artist", ""));
         if (!title.equals(lastLoggedTrack)) { lastLoggedTrack = title; holdFav = 0; android.util.Log.i("MelodixNativeUi", "state " + s); refreshQueue(); } // what the engine reported for this track; an open queue is read again
         if (s.optBoolean("playing", false)) recordPlayed(title, s.optString("artist", ""), s.optString("cover", ""));
         long now = android.os.SystemClock.uptimeMillis();
@@ -1482,6 +1472,17 @@ public final class MelodixNativeUi {
     }
 
     /** A text rewritten 10 times a second must not be re-set when it did not change: each set is an accessibility event. */
+    private String miniTitleOnly = "";
+    /** "Titre • Artiste": title and bullet bold white, artist regular at 70 % (the capture's mini-player line). */
+    private void setMiniLine(String title, String artist) {
+        String line = artist.isEmpty() ? title : title + " \u2022 " + artist;
+        if (line.contentEquals(miniTitle.getText())) return;
+        android.text.SpannableString ss = new android.text.SpannableString(line);
+        int b = artist.isEmpty() ? title.length() : title.length() + 2;
+        ss.setSpan(new android.text.style.StyleSpan(Typeface.BOLD), 0, b, 0);
+        if (b < line.length()) ss.setSpan(new android.text.style.ForegroundColorSpan(0xb3ffffff), b + 1, line.length(), 0);
+        miniTitle.setText(ss);
+    }
     private static void setIfChanged(TextView t, String s) { if (!s.contentEquals(t.getText())) t.setText(s); }
 
     private void paintProgress(double pos, double dur) {
@@ -1511,7 +1512,7 @@ public final class MelodixNativeUi {
             }
         });
         nav.setPadding(0, 0, 0, 0);
-        String[][] tabs = {{TAB_HOME, "Accueil"}, {TAB_SEARCH, "Rechercher"}, {TAB_LIBRARY, "Bibliothèque"}};
+        String[][] tabs = {{TAB_HOME, "Accueil"}, {TAB_SEARCH, "Rechercher"}, {TAB_LIBRARY, "Bibliothèque"}, {TAB_CREATE, "Créer"}};
         for (final String[] t : tabs) {
             LinearLayout b = new LinearLayout(activity);
             b.setOrientation(LinearLayout.VERTICAL);
@@ -1526,16 +1527,19 @@ public final class MelodixNativeUi {
             l.setGravity(Gravity.CENTER);
             l.setSingleLine(true); l.setEllipsize(TextUtils.TruncateAt.END); // never wraps or clips on 360 dp
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
-            lp.topMargin = dp(2);
+            lp.topMargin = dp(5); // capture: icon box to label line box ~5.5 dp
             b.addView(l, lp);
             b.setPadding(dp(2), 0, dp(2), 0);
-            b.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { buzz(v); selectTab(t[0]); } });
+            final boolean create = TAB_CREATE.equals(t[0]);
+            if (create) { createTab = b; b.setVisibility(View.GONE); } // shown only once the engine reports it can create playlists
+            b.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { buzz(v); if (create) createPlaylistDialog(); else selectTab(t[0]); } });
             nav.addView(b, new LinearLayout.LayoutParams(0, -2, 1f));
         }
         paintNav();
         return nav;
     }
 
+    private View createTab;
     private void paintNav() {
         for (int i = 0; i < nav.getChildCount(); i++) {
             LinearLayout b = (LinearLayout) nav.getChildAt(i);
@@ -2993,7 +2997,7 @@ public final class MelodixNativeUi {
                 if (a == MotionEvent.ACTION_DOWN) { seeking = true; fullElapsed.setTextColor(TEXT); v.getParent().requestDisallowInterceptTouchEvent(true); growThumb(true); }
                 if (seeking) paintProgress(f * fullDur, fullDur);
                 if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) { fullElapsed.setTextColor(0xffb3b3b3); growThumb(false); }
-                if (a == MotionEvent.ACTION_UP) { seeking = false; seekTarget = f * fullDur; seekAt = android.os.SystemClock.uptimeMillis(); seekUntil = seekAt + 3000; realAt = seekAt; stalled = false; advanceAt = seekAt; seekTrack = String.valueOf(miniTitle.getText()); basePos = seekTarget; baseAt = seekAt; act("window.actSeek&&window.actSeek(" + (f * fullDur) + ")"); }
+                if (a == MotionEvent.ACTION_UP) { seeking = false; seekTarget = f * fullDur; seekAt = android.os.SystemClock.uptimeMillis(); seekUntil = seekAt + 3000; realAt = seekAt; stalled = false; advanceAt = seekAt; seekTrack = miniTitleOnly; basePos = seekTarget; baseAt = seekAt; act("window.actSeek&&window.actSeek(" + (f * fullDur) + ")"); }
                 if (a == MotionEvent.ACTION_CANCEL) { seeking = false; paintProgress(lastPos, fullDur); } // nothing was sought: the bar goes back to the real position
                 return true;
             }
@@ -5399,6 +5403,7 @@ public final class MelodixNativeUi {
         js(CAPS_JS, new ValueCallback<String>() { @Override public void onReceiveValue(String v) {
             JSONObject c = parse(v);
             newPlaylistChip.setVisibility(c != null && c.optBoolean("plCreate") && !signedOut() ? View.VISIBLE : View.GONE);
+            if (createTab != null) createTab.setVisibility(newPlaylistChip.getVisibility());
         } });
     }
 
@@ -6179,7 +6184,14 @@ public final class MelodixNativeUi {
                 } });
             }
         }
-        if (box.getChildCount() == 0) box.addView(empty("La file d’attente est vide"));
+        if (box.getChildCount() == 0) { // APK queue_empty_state_title / _description (French)
+            LinearLayout e = new LinearLayout(activity);
+            e.setOrientation(LinearLayout.VERTICAL); e.setGravity(Gravity.CENTER_HORIZONTAL); e.setPadding(dp(32), dp(48), dp(32), dp(16));
+            TextView et = text("Ajoutez à votre file d’attente", 20, TEXT, true); et.setGravity(Gravity.CENTER); et.setSingleLine(false);
+            TextView ed = text("Appuyez sur « Ajouter à la file d’attente » dans le menu d’un titre pour l’afficher ici", 14, SUBDUED, false); ed.setGravity(Gravity.CENTER); ed.setSingleLine(false);
+            e.addView(et); e.addView(ed);
+            box.addView(e);
+        }
         shown("queue");
     }
 
@@ -8419,6 +8431,11 @@ public final class MelodixNativeUi {
                 p.setStrokeWidth(s * ICON_STROKE); // the active state is the colour and the filled shape, not a heavier line
                 c.drawCircle(s * 0.44f, s * 0.44f, s * 0.3f, p);
                 c.drawLine(s * 0.66f, s * 0.66f, s * 0.9f, s * 0.9f, p);
+            } else if (TAB_CREATE.equals(kind)) {
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(s * ICON_STROKE);
+                c.drawLine(s * 0.5f, s * 0.1f, s * 0.5f, s * 0.9f, p);
+                c.drawLine(s * 0.1f, s * 0.5f, s * 0.9f, s * 0.5f, p);
             } else {
                 // library: two standing books and one leaning, on a shelf line
                 p.setStyle(Paint.Style.STROKE);
