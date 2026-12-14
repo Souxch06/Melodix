@@ -809,6 +809,10 @@ public final class FilterTest {
           boolean blocked = !l.tryAcquire("home", MelodixNativeUi.PageLease.BACKGROUND, 2000, 6000); l.release("lib");
           check(blocked && l.tryAcquire("home", MelodixNativeUi.PageLease.BACKGROUND, 3000, 6000),
                   "lease: the 300 s library lease keeps the Home scan out until it is released (selectTab and the end of a library read now release it)"); }
+        check(MelodixNativeUi.Hero.keepQuery("/playlist/a", "/playlist/a", false, "lo") && MelodixNativeUi.Hero.keepQuery("/playlist/a", "/playlist/a", true, "")
+                && !MelodixNativeUi.Hero.keepQuery("/playlist/a", "/playlist/b", true, "lo") && !MelodixNativeUi.Hero.keepQuery("/playlist/a", "/playlist/a", false, "")
+                && !MelodixNativeUi.Hero.keepQuery("", null, true, "x"),
+                "in-page search: kept across re-renders of the same page while reading, never carried to another page");
         System.exit(failures == 0 ? 0 : 1);
     }
 }

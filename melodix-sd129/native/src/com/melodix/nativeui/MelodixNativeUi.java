@@ -312,6 +312,8 @@ public final class MelodixNativeUi {
         static boolean ctxPlaying(String ctx, String page, boolean playing) {
             return playing && ctx != null && page != null && !ctx.isEmpty() && ctx.split("[?#]")[0].equals(page.split("[?#]")[0]);
         }
+        /** The in-page search is restored after a re-render only on the page it was typed on, and only when it was open or held text. */
+        static boolean keepQuery(String forHref, String href, boolean open, String q) { return href != null && href.equals(forHref) && (open || (q != null && !q.isEmpty())); }
         static boolean nowPlaying(String rowHref, String cur) {
             if (rowHref == null || cur == null || !rowHref.startsWith("/track/") || !cur.startsWith("/track/")) return false;
             return rowHref.split("[?#]")[0].equals(cur.split("[?#]")[0]);
@@ -6392,6 +6394,7 @@ public final class MelodixNativeUi {
             android.util.Log.i("MelodixNativeUi", "detail header tot=" + base.optInt("total", 0) + " cmp=" + (base.optBoolean("complete") ? 1 : 0) + " rows=" + detailMetaItems.length() + " hdr=" + t.replace(' ', '_') + " href=" + detailHref);
         }
     }
+    private String detailQ = "", detailQFor = ""; private boolean detailQOpen; // in-page search of the open page, kept across its re-renders
     private void renderDetail(final JSONObject o, JSONArray a) {
         if (isShow(detailHref)) { renderShow(o); return; }
         if (isBrowse(detailHref)) { renderBrowse(o); return; }
@@ -6734,7 +6737,7 @@ public final class MelodixNativeUi {
                             @Override public void beforeTextChanged(CharSequence c, int x, int y, int z) { }
                             @Override public void onTextChanged(CharSequence c, int x, int y, int z) { }
                             @Override public void afterTextChanged(android.text.Editable e) {
-                                curQ[0] = e.toString();
+                                curQ[0] = e.toString(); detailQ = curQ[0]; detailQFor = String.valueOf(detailHref);
                                 renderTrackView(trackBox, o, allTracks, curQ[0]);
                                 boolean hasQ = !curQ[0].trim().isEmpty();
                                 countTv.setText(Hero.filterCount(hasQ ? searchLibraryItems(allTracks, curQ[0]).length() : 0, allTracks.length(), hasQ, o.optBoolean("complete") && !detailReading));
@@ -6744,7 +6747,7 @@ public final class MelodixNativeUi {
                         mag.setClickable(true);
                         mag.setContentDescription("Rechercher dans cette page");
                         mag.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
-                            boolean open = inner.getVisibility() != View.VISIBLE;
+                            boolean open = inner.getVisibility() != View.VISIBLE; detailQOpen = open; detailQFor = String.valueOf(detailHref);
                             inner.setVisibility(open ? View.VISIBLE : View.GONE);
                             gap.setVisibility(open ? View.GONE : View.VISIBLE);
                             mag.setTint(open ? GREEN : SUBDUED);
@@ -6752,6 +6755,13 @@ public final class MelodixNativeUi {
                             else if (!curQ[0].isEmpty()) inner.setText(""); // closing the field clears the filter (afterTextChanged redraws)
                         } });
                         pressFx(mag);
+                        // The page is drawn again each time the read brings more rows: the field, its text and its focus were rebuilt empty, so a search typed
+                        // while a long playlist was still loading vanished. They are put back for the same page.
+                        if (Hero.keepQuery(detailQFor, detailHref, detailQOpen, detailQ)) {
+                            inner.setVisibility(View.VISIBLE); gap.setVisibility(View.GONE); mag.setTint(GREEN);
+                            if (!detailQ.isEmpty()) { inner.setText(detailQ); inner.setSelection(detailQ.length()); }
+                            if (detailQOpen) inner.requestFocus();
+                        }
                         LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(dp(Hero.TARGET), dp(Hero.TARGET));
                         mp.leftMargin = dp(-12);
                         innerRow.addView(mag, mp);
