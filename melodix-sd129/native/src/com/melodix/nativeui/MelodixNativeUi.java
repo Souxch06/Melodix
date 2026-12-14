@@ -1658,8 +1658,8 @@ public final class MelodixNativeUi {
     }
 
     // Local listening/viewing history is stored per device, not per account: it stays on disk but is not SHOWN to a signed-out view.
-    private JSONArray playedHistory() { return sess == 2 ? new JSONArray() : history("played"); }
-    private JSONArray viewedHistory() { return sess == 2 ? new JSONArray() : history("viewed"); }
+    private JSONArray playedHistory() { return history("played"); } // local to the device: not account data, shown whatever the account state
+    private JSONArray viewedHistory() { return history("viewed"); }
 
     /** The profile row's second line: only what is true. Unknown (home not read yet, page broken) = nothing. */
     static String accountStatus(boolean in, boolean out) { return in ? "Afficher le profil" : out ? "Non connect\u00e9" : ""; }

@@ -26,6 +26,8 @@ nc_cert() { # $1 about dump, $2 expected SHA-256 (may be empty)
   if [ "$shown" = "$exp" ]; then nc_ok "about certificate matches PREVIEW_CERT"; else nc_fail "about certificate $shown differs from PREVIEW_CERT $exp"; fi; }
 nc_version() { # $1 about dump, $2 = versionName installed, $3 = versionCode installed (info only)
   local shown; shown=$(grep -oE 'content-desc="Version, [^"]*"' "$1" 2>/dev/null | head -1 | sed 's/^content-desc="Version, //; s/"$//' || true)
+  # The About page lists "Version" and its value as two text nodes (the value follows the label): read that form when there is no "Version, X" content-desc.
+  [ -n "$shown" ] || shown=$(grep -oE 'text="[^"]*"' "$1" 2>/dev/null | sed 's/^text="//; s/"$//' | awk 'f&&NF{print;exit} $0=="Version"{f=1}' || true)
   if [ -z "${2:-}" ]; then nc_nv "about version: installed versionName unreadable"; return; fi
   if [ -z "$shown" ]; then nc_nv "about version: row value not in the dump (installed $2 code ${3:-?})"; return; fi
   if [ "$shown" = "$2" ]; then nc_ok "about version $shown = installed versionName (code ${3:-?})"; else nc_fail "about version '$shown' differs from installed versionName '$2'"; fi; }
