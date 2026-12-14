@@ -3338,7 +3338,7 @@ public final class MelodixNativeUi {
         p.addView(text("Rechercher", 24, TEXT, true), new LinearLayout.LayoutParams(-1, -2));
         LinearLayout field = new LinearLayout(activity);
         field.setGravity(Gravity.CENTER_VERTICAL);
-        field.setBackground(round(0xffffffff, 8));
+        field.setBackground(round(0xffffffff, 4)); // pronoun_searchbar_radius 4 dp
         field.setPadding(dp(12), 0, dp(4), 0);
         NavIcon glass = new NavIcon(activity, TAB_SEARCH);
         glass.setColor(0xff121212);
@@ -3365,7 +3365,7 @@ public final class MelodixNativeUi {
             }
         });
         LinearLayout.LayoutParams fl = new LinearLayout.LayoutParams(-1, dp(48));
-        fl.topMargin = dp(16);
+        fl.topMargin = dp(8); fl.bottomMargin = dp(8); // browse_search_bar_container: spacer_8 above and below
         p.addView(field, fl);
         searchStatus = text("", 14, SUBDUED, false);
         searchStatus.setSingleLine(false);
@@ -3823,6 +3823,8 @@ public final class MelodixNativeUi {
         return 1.05 / (0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2] + 0.05);
     }
     /** Category card artwork: a CAT_ART dp square rotated CAT_ART_ROT degrees, CAT_ART_M dp from the bottom-right corner. */
+    /** Grid gaps: browse_grid_horizontal_spacing 16 dp, browse_grid_vertical_spacing 8 dp (APK 9.2.4). */
+    static final int CAT_H = 16, CAT_V = 8;
     static final int CAT_ART = 52, CAT_ART_M = 10; static final float CAT_ART_ROT = 25f;
     /** Half the side of the rotated square's bounding box, in dp: the artwork stays inside the card when it is <= CAT_ART_M + CAT_ART / 2. */
     static double catArtHalfExtent() { double a = Math.toRadians(CAT_ART_ROT); return CAT_ART * (Math.cos(a) + Math.sin(a)) / 2; }
@@ -3892,7 +3894,7 @@ public final class MelodixNativeUi {
         LinearLayout line = null;
         for (int i = 0; i < SHORTCUTS.length; i++) {
             final String term = SHORTCUTS[i];
-            if (i % cols == 0) { line = new LinearLayout(activity); LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(100)); lp.bottomMargin = dp(12); box.addView(line, lp); }
+            if (i % cols == 0) { line = new LinearLayout(activity); LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(100)); lp.bottomMargin = dp(CAT_V); box.addView(line, lp); }
             FrameLayout tile = new FrameLayout(activity);
             tile.setBackground(round(tileColor(term), 8));
             clip(tile, 8);
@@ -3908,7 +3910,7 @@ public final class MelodixNativeUi {
             } });
             pressFx(tile);
             LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(0, -1, 1f);
-            if (i % cols != cols - 1) tp.rightMargin = dp(12);
+            if (i % cols != cols - 1) tp.rightMargin = dp(CAT_H);
             line.addView(tile, tp);
         }
         for (int pad = SHORTCUTS.length % cols; pad != 0 && pad < cols && line != null; pad++) line.addView(new View(activity), new LinearLayout.LayoutParams(0, 1, 1f));
@@ -3953,7 +3955,7 @@ public final class MelodixNativeUi {
             if (k % cols == 0) {
                 line = new LinearLayout(activity);
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(100));
-                lp.bottomMargin = dp(12);
+                lp.bottomMargin = dp(CAT_V);
                 box.addView(line, lp);
             }
             JSONArray c = r.optJSONArray("c");
@@ -3982,7 +3984,7 @@ public final class MelodixNativeUi {
             } });
             pressFx(tile);
             LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(0, -1, 1f);
-            if (k % cols != cols - 1) tp.rightMargin = dp(12);
+            if (k % cols != cols - 1) tp.rightMargin = dp(CAT_H);
             line.addView(tile, tp);
             k++;
         }
