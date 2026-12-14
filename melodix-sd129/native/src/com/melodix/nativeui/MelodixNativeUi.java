@@ -1954,7 +1954,7 @@ public final class MelodixNativeUi {
     static String spotifyUrl(String key) {
         String b = "https://www.spotify.com/";
         return "premium".equals(key) ? b + "account/subscription/" : "data".equals(key) ? b + "account/privacy/" : "privacy".equals(key) ? b + "legal/privacy-policy/"
-                : "terms".equals(key) ? b + "legal/end-user-agreement/" : "overview".equals(key) ? b + "account/overview/" : b;
+                : "terms".equals(key) ? b + "legal/end-user-agreement/" : "cookies".equals(key) ? b + "legal/cookies-policy/" : "support".equals(key) ? "https://support.spotify.com/" : "overview".equals(key) ? b + "account/overview/" : b;
     }
 
     /** The Android settings screen of a row. */
@@ -2167,6 +2167,7 @@ public final class MelodixNativeUi {
         addIf(p, webSwitchRow("explicit", "Contenu explicite", "Autoriser la lecture de contenu signalé comme explicite"));
         addIf(p, webSelectRow("language", "Langue de Spotify"));
         p.addView(settingsSection("Affichage"));
+        p.addView(valueRow("Langue de l’appli", "Le choix de langue d’Android pour Melodix", languageName(java.util.Locale.getDefault()), systemClick("applocale")));
         addCanvasRow(p);
         webNote(p);
     }
@@ -2595,6 +2596,9 @@ public final class MelodixNativeUi {
         p.addView(settingsSection("Juridique"));
         p.addView(settingsRow("Conditions d’utilisation", "Le contrat d’utilisation de Spotify, sur son site", linkClick("terms")));
         p.addView(settingsRow("Politique de confidentialité", "La politique de confidentialité de Spotify, sur son site", linkClick("privacy")));
+        p.addView(settingsRow("Politique relative aux cookies", "La politique de cookies de Spotify, sur son site", linkClick("cookies")));
+        p.addView(settingsSection("Assistance"));
+        p.addView(settingsRow("Assistance", "Le centre d’aide de Spotify, sur son site", linkClick("support")));
     }
 
     /** A pill button: primary = filled accent with black text, otherwise an outlined pill. 48 dp tall; the text is `label`. */

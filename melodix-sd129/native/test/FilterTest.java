@@ -786,5 +786,6 @@ public final class FilterTest {
             check(ok && threw, "saved copies: '[]' and '{}' restore as empty (the clear wrote '[]' and every later start logged unreadable=1), a damaged page is counted alone, garbage still throws");
         }
         System.exit(failures == 0 ? 0 : 1);
+        check("https://www.spotify.com/legal/cookies-policy/".equals(MelodixNativeUi.spotifyUrl("cookies")) && "https://support.spotify.com/".equals(MelodixNativeUi.spotifyUrl("support")), "settings: cookies and support links");
     }
 }
