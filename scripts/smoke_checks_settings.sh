@@ -149,21 +149,28 @@ nc_reset() { # last: toggle two switches of Données et stockage away from their
   nc_sdump "$out/ui-nc-reset2.xml"; a2=$(nc_sw_get "$out/ui-nc-reset2.xml" 'Économiseur de données'); b2=$(nc_sw_get "$out/ui-nc-reset2.xml" 'Confirmer avant d’effacer')
   nc_defaults_back 'data saver' false "$a0" "$a1" "$a2"; nc_defaults_back 'confirm before clearing' true "$b0" "$b1" "$b2"
   nc_to_root >/dev/null 2>&1 || true; }
-nc_settings_extra() { # called once, LAST in the smoke; each block is its own guard and the whole thing has a 15 min time budget (the CI job is capped)
+nc_fg() { nc_focus_line | grep -q "$pkg"; }
+nc_ensure_fg() { nc_fg && return 0; adb shell monkey -p "$pkg" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; sleep 10; nc_fg; }
+nc_timed() { # $1 = seconds, then a command: it runs in a subshell that is killed after $1 s (a stuck block must never use the job's time)
+  local lim="$1" p w rc; shift
+  ( "$@" ) & p=$!
+  ( sleep "$lim"; kill -9 "$p" 2>/dev/null ) >/dev/null 2>&1 & w=$!
+  wait "$p" 2>/dev/null; rc=$?
+  kill "$w" 2>/dev/null; wait "$w" 2>/dev/null
+  return $rc; }
+nc_settings_extra() { # called once, LAST in the smoke. Each block: foreground check, own time limit; the whole thing has a 12 min budget (the CI job is capped at 60 min)
   type row_tap >/dev/null 2>&1 && type native_tap >/dev/null 2>&1 || { nc_nv "settings extra checks: smoke helpers missing"; return 0; }
-  local t0 b n; t0=$(date +%s)
-  # The app must be in the foreground: every helper below taps and dumps, and on the launcher each attempt costs tens of seconds (API 34 once spent the whole job timeout there).
-  if ! nc_focus_line | grep -q "$pkg"; then
-    echo "settings extra checks: app not in the foreground at start ($(nc_focus_line | cut -c1-120)): relaunching" >> "$out/result.txt"
-    adb shell monkey -p "$pkg" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; sleep 12
-    nc_focus_line | grep -q "$pkg" || { nc_nv "settings extra checks: app could not be brought to the foreground: skipped"; return 0; }
-  fi
+  local t0 spec b lim n rc; t0=$(date +%s)
   # System intents (Notifications, Bluetooth, Accessibilité) are NOT exercised in CI: they leave the app for system screens and, on API 34, stranded the
   # run on the launcher until the job timeout. nc_intents stays in this file for a manual run; the gap is stated, not hidden.
   nc_nv "system intents (Notifications, Bluetooth, Accessibilité): not exercised in CI (they left the app and exhausted the job time)"
-  for b in nc_persistence nc_reset nc_hide_shelf nc_layout nc_fontscale; do
-    n=$(( $(date +%s) - t0 ))
-    if [ "$n" -ge 900 ]; then nc_nv "$b skipped: the heavy settings checks used their 15 min time budget"; continue; fi
-    ( "$b" ) || nc_nv "$b block aborted"
+  # On the launcher, tapping "Paramètres" opens ANDROID's Settings app (same label): so the Preview must be in front before every block.
+  for spec in "nc_persistence 300" "nc_reset 100" "nc_hide_shelf 120" "nc_layout 120" "nc_fontscale 80"; do
+    b="${spec% *}"; lim="${spec#* }"; n=$(( $(date +%s) - t0 ))
+    if [ "$n" -ge 720 ]; then nc_nv "$b skipped: the heavy settings checks used their 12 min time budget"; continue; fi
+    nc_ensure_fg || { nc_nv "$b skipped: the Preview is not in the foreground and could not be brought back"; continue; }
+    nc_timed "$lim" "$b"; rc=$?
+    [ "$rc" -eq 0 ] || nc_nv "$b did not complete (exit $rc, limit ${lim}s): see the partial results above"
   done
+  nc_ensure_fg >/dev/null 2>&1 || true
   nc_to_root >/dev/null 2>&1 || true; }

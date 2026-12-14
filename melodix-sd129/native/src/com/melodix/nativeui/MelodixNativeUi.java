@@ -798,7 +798,7 @@ public final class MelodixNativeUi {
             @Override public void onActivityStopped(Activity a) { if (a == activity) { stopped = true; flushDetails(); } }
             @Override public void onActivityCreated(Activity a, android.os.Bundle b) { }
             @Override public void onActivityResumed(Activity a) { }
-            @Override public void onActivityPaused(Activity a) { if (a == activity) flushDetails(); }
+            @Override public void onActivityPaused(Activity a) { if (a == activity) { flushDetails(); saveNav(); } }
             @Override public void onActivitySaveInstanceState(Activity a, android.os.Bundle b) { }
             @Override public void onActivityDestroyed(Activity a) { }
         };
@@ -2340,7 +2340,7 @@ public final class MelodixNativeUi {
             deleteTree(imageDir()); images.evictAll(); toast("Cache d’images vidé"); refreshSizes();
         } }));
         p.addView(actionRow("Vider les copies enregistrées", "Les pages seront relues sur Spotify à la prochaine ouverture", false, new Runnable() { @Override public void run() {
-            detailCache.clear(); saveCache("details", "[]"); toast("Copies enregistrées vidées"); refreshSizes();
+            clearSavedCopies(); toast("Copies enregistrées vidées"); refreshSizes();
         } }));
         p.addView(switchRow("Confirmer avant d’effacer", "Demande une confirmation avant d’effacer les historiques", "confirm_clear", true, null));
         p.addView(actionRow("Effacer l’historique de recherche", "Recherches récentes et leurs résultats enregistrés", false, new Runnable() { @Override public void run() {
@@ -3449,6 +3449,8 @@ public final class MelodixNativeUi {
     }
     /** Fills `into` with every page that is a JSON object; returns how many entries were skipped (damaged), which never cost the others. */
     static int detailsParse(String json, java.util.Map<String, JSONObject> into) throws org.json.JSONException {
+        String t = json == null ? "" : json.trim();
+        if (t.isEmpty() || t.startsWith("[")) return 0; // an empty or legacy "[]" marker (older versions wrote it when clearing): no pages, nothing damaged
         JSONObject all = new JSONObject(json);
         java.util.Iterator<String> it = all.keys();
         int bad = 0;
@@ -5473,6 +5475,7 @@ public final class MelodixNativeUi {
             if (prev != null) { scrollRestoreKey = prev; openDetail(prev); return true; } // one level up, swapped in place (no fade), from detailCache when read
             if (detailReading) diagPlaylistRead(detailHref, "en cours", detailTotalSeen, 0, "page quittée par l’utilisateur pendant la lecture"); detailOpen = false; detailReading = false; // leaving a page mid-read abandons that read: its state must not stay "reading"
             lease.release("detail");
+            saveNav(); // the page was closed: a relaunch must not reopen it
             playAfterRenderHref = null; // a play asked before the page was read does not follow the user to another screen
             // The root is put back opaque UNDER the page and the page peels away over it: never both semi-transparent at once.
             if (TAB_SEARCH.equals(tab)) { // back to the results the user came from
@@ -5511,9 +5514,9 @@ public final class MelodixNativeUi {
         backStack.open(tab, href, !detailOpen);
         if (!href.equals(playAfterRenderHref)) playAfterRenderHref = null; // another page: a pending play does not follow it
         detailOpen = true;
+        detailHref = href; // BEFORE saveNav: it saved the previous page (or none in a fresh process), so a relaunch restored the wrong page
         saveNav();
         android.util.Log.i("MelodixNativeUi", "openDetail set true href=" + href);
-        detailHref = href;
         String dscreen = diagScreenOf(href);
         if (!dscreen.isEmpty()) { diagStart(dscreen); diagHrefs.put(dscreen, href); diag(dscreen, "en cours", 0, "page Spotify " + href.split("\\?")[0] + " (WebView)", "", "chargement en cours : 0 s", ""); }
         setWebPrerender(true);
@@ -7010,10 +7013,17 @@ public final class MelodixNativeUi {
     }
 
     /** Everything read from Spotify for an account (home, library, liked marks, saved playlist/album pages) leaves memory and disk. */
+    /** Empties the saved playlist/album pages in memory and on disk. "{}" is the format restore() reads (it wrote "[]", which detailsParse could not parse: every later start logged
+     *  unreadable=1); the write goes through the ordered writer, so a snapshot queued earlier cannot bring the old pages back after a sign-out. */
+    private void clearSavedCopies() {
+        detailCache.clear(); detailText.clear(); detailFull.clear(); detailDirty.clear();
+        main.removeCallbacks(saveDetailsRun); saveDetailsQueued = false;
+        detailWriter.write(++saveSeq, "{}", detailSink);
+    }
     private void dropAccountData() {
         lastHome = ""; lastHomeRaw = null; homeSeen.clear(); libItems = null; libFetchedAt = 0; likedMap.clear();
-        detailCache.clear(); detailText.clear(); detailFull.clear(); detailDirty.clear();
-        saveCache("home", null); saveCache("library", null); saveCache("details", "[]");
+        clearSavedCopies();
+        saveCache("home", null); saveCache("library", null);
     }
 
     private boolean homeScanStarted;

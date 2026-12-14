@@ -46,12 +46,13 @@ pl_top() { grep -oE 'content-desc="Ouvrir playlist [^"]*"' "$1" 2>/dev/null | he
 pl_same() { # $1 message, $2 value before, $3 value after
   { [ -n "$2" ] && [ -n "$3" ]; } || { nc_nv "$1: not readable (before=${2:-none} after=${3:-none})"; return; }
   if [ "$2" = "$3" ]; then nc_ok "$1: $3"; else nc_fail "$1: was $2, now $3"; fi; }
-pl_restored() { # $1 card desc ("Ouvrir playlist NAME"), $2 dump after force-stop + relaunch
-  local n; n=$(echo "$1" | sed 's/^content-desc="Ouvrir playlist //; s/"$//')
+pl_restored() { # $1 card desc ("Ouvrir playlist NAME" or "Ouvrir l’album NAME"), $2 dump after force-stop + relaunch
+  local n; n=$(echo "$1" | sed -e 's/^content-desc="Ouvrir playlist //' -e 's/^content-desc="Ouvrir l’album //' -e 's/"$//')
   { [ -n "$n" ] && grep -q '</hierarchy>' "$2" 2>/dev/null; } || { nc_nv "nav restore (REAL page): no card name or unreadable dump"; return; }
-  if grep -q 'content-desc="Retour"' "$2" && grep -qF "text=\"$n\"" "$2"; then nc_ok "nav restore (REAL page): relaunch reopened the playlist '$n'"
-  elif grep -qF "content-desc=\"Ouvrir playlist $n\"" "$2"; then nc_fail "nav restore (REAL page): relaunch landed on Accueil, not on the playlist '$n'"
-  else nc_nv "nav restore (REAL page): neither the playlist page nor Accueil recognised after relaunch"; fi; }
+  if grep -q 'content-desc="Retour"' "$2" && grep -qF "text=\"$n\"" "$2"; then nc_ok "nav restore (REAL page): relaunch reopened the page '$n'"
+  elif grep -qE 'content-desc="Ouvrir (playlist|l’album) ' "$2"; then nc_fail "nav restore (REAL page): relaunch landed on Accueil, not on the page '$n'"
+  else nc_nv "nav restore (REAL page): neither the saved page nor Accueil recognised after relaunch"; fi; }
+pl_album() { grep -oE 'content-desc="Ouvrir l’album [^"]*"' "$1" 2>/dev/null | head -1 || true; } # first album card of Accueil
 
 # ---- runners (emulator). Each block is its own subshell: a surprise ends the block, never the smoke.
 pl_count() { pcalls | grep -o "\"$1\"" | wc -l | tr -d ' '; }
@@ -90,7 +91,7 @@ nc_player_tabs() { # MOCK mini-player persists across tab switches; collapsing t
     ptap 'text="Mock Track"'; sleep 3 ) || nc_nv "player (MOCK engine) tabs block aborted"
 }
 nc_nav_real() { # REAL anonymous page; the mock is gone after the navigation that precedes this call. Ends on Accueil.
-  ( local top top2 top3 t
+  ( local top top2 top3 t alb want
     native_tap "Accueil"; sleep 4; pdump; top=$(pl_top "$out/ui-player.xml")
     [ -n "$top" ] || { nc_nv "nav (REAL page): no playlist card on Accueil"; return; }
     cp "$out/ui-player.xml" "$out/ui-nav-home.xml"
@@ -100,9 +101,15 @@ nc_nav_real() { # REAL anonymous page; the mock is gone after the navigation tha
     for t in Rechercher Bibliothèque Accueil; do native_tap "$t"; sleep 4; done
     pdump; top3=$(pl_top "$out/ui-player.xml"); pl_same "nav tabs (REAL page): Accueil top card after Rechercher/Bibliothèque/Accueil" "$top" "$top3"
     native_tap "Rechercher"; sleep 4; pdump; pl_has "nav tabs (REAL page): Rechercher shows its page again" "$out/ui-player.xml" 'text="Parcourir tout"'
-    native_tap "Accueil"; sleep 4; pdump; tapbox "$top"; sleep 6
-    adb shell am force-stop "$pkg"; sleep 2; adb shell am start -W -n "$pkg/com.melodix.music.MainActivity" > /dev/null 2>&1; sleep 20; pdump
-    pl_restored "$top" "$out/ui-player.xml"
+    native_tap "Accueil"; sleep 4; pdump
+    # Reopen a page DIFFERENT from the one opened above (an album when Accueil has one): the saved page must be the one opened last, not the previous one.
+    alb=$(pl_album "$out/ui-player.xml"); want="${alb:-$top}"
+    tapbox "$want"; sleep 6
+    adb shell am force-stop "$pkg"; sleep 2; adb shell am start -W -n "$pkg/com.melodix.music.MainActivity" > /dev/null 2>&1
+    # Spotify can be slow to answer: look again for up to 40 s before judging; the last screen is kept for the artifacts either way.
+    for t in 1 2 3 4; do sleep 10; pdump; grep -q 'content-desc="Retour"' "$out/ui-player.xml" && break; done
+    cp "$out/ui-player.xml" "$out/ui-nav-restore.xml" 2>/dev/null; adb exec-out screencap -p > "$out/nav-restore.png" 2>/dev/null || true
+    pl_restored "$want" "$out/ui-player.xml"
     echo "nav restore log (informational): $(adb logcat -d -s MelodixNativeUi:I 2>/dev/null | grep -o 'nav restore .*' | tail -2 | tr '\n' ';' | cut -c1-260)" >> "$out/result.txt"
     native_tap "Retour"; sleep 3 ) || nc_nv "nav (REAL page) block aborted"
 }

@@ -768,6 +768,16 @@ public final class FilterTest {
         check(stn[0].equals("search") && stn[1].isEmpty() && stn[2].equals("0") && MelodixNativeUi.startNav("home", null)[0].equals("home") && MelodixNativeUi.startNav("library", rsn)[0].equals("library"), "start tab: a fixed tab wins, opens no page, even with nothing saved");
         check(MelodixNativeUi.keepScreenOn(true, true) && !MelodixNativeUi.keepScreenOn(true, false) && !MelodixNativeUi.keepScreenOn(false, true), "keep screen on: only with the setting and the full player open");
         check(MelodixNativeUi.needsConfirm(true) && !MelodixNativeUi.needsConfirm(false), "confirm before clearing follows its pref");
+        {
+            java.util.Map<String, org.json.JSONObject> into = new java.util.HashMap<String, org.json.JSONObject>(); boolean ok = true;
+            try {
+                ok = MelodixNativeUi.detailsParse("[]", into) == 0 && into.isEmpty()                      // the legacy empty marker is not damage
+                    && MelodixNativeUi.detailsParse("{}", into) == 0 && MelodixNativeUi.detailsParse("", into) == 0
+                    && MelodixNativeUi.detailsParse("{\"/playlist/a\":{\"items\":[]},\"/playlist/b\":5}", into) == 1 && into.size() == 1;   // a damaged page is counted, the others are kept
+            } catch (Exception e) { ok = false; }
+            boolean threw = false; try { MelodixNativeUi.detailsParse("not json", new java.util.HashMap<String, org.json.JSONObject>()); } catch (Exception e) { threw = true; }
+            check(ok && threw, "saved copies: '[]' and '{}' restore as empty (the clear wrote '[]' and every later start logged unreadable=1), a damaged page is counted alone, garbage still throws");
+        }
         System.exit(failures == 0 ? 0 : 1);
     }
 }
