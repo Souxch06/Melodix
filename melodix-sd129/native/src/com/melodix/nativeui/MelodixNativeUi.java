@@ -1591,7 +1591,8 @@ public final class MelodixNativeUi {
         android.util.Log.i("MelodixNativeUi", "selectTab resets detailOpen t=" + t);
         detailOpen = false; detailReading = false; webPrerender = false; // the root is shown first; a tab switched to reopens its own last page below
         lease.release("detail");
-        if (!TAB_LIBRARY.equals(t) && libReadingTok == -1) lease.release("lib"); // its 300 s lease otherwise kept the Home scan out for minutes after a visit to the library
+        if (!TAB_LIBRARY.equals(t) && libReadingTok == -1) lease.release("lib");
+        if (!TAB_SEARCH.equals(t)) lease.release("search"); // a search left for another tab: its 60 s lease kept the Home scan out for a minute // its 300 s lease otherwise kept the Home scan out for minutes after a visit to the library
         playAfterRenderHref = null;
         if (retap) backStack.clear(t); // re-tapping the current tab returns to its root, as on Spotify
         paintNav();
