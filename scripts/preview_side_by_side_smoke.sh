@@ -17,6 +17,8 @@ settings_failed=0 # set before the settings checks below; reset nowhere else, so
 # 6d46c38c, 3a89407e and 103b1172 on search). They are an emulator-image issue, not the Preview's: hide system error dialogs.
 # This does not hide the Preview's own failures: crashes and ANRs of $pkg are still read from the crash buffer and logcat below.
 adb shell settings put global hide_error_dialogs 1 >/dev/null 2>&1 || true
+. "$(dirname "$0")/smoke_checks.sh" 2>/dev/null || true # new defensive checks (smoke_checks.sh); every call below goes through nc_run in a subshell
+nc_run() { ( "$@" ) >/dev/null 2>&1 || true; }
 vc() { adb shell dumpsys package "$1" | grep -m1 -oE 'versionCode=[0-9]+' | cut -d= -f2; }
 # --- liveness:begin ---
 # alive PKG LABEL: the process and its MainActivity must both be present; prints the pid.
@@ -318,6 +320,7 @@ rec_panel tab-search
 # The search page without a query shows the hint (no history yet on a fresh install) or the user's own history.
 adb exec-out uiautomator dump /dev/tty > "$out/ui-native-search-home.xml" 2>>"$out/uiautomator-stderr.txt" || true
 if grep -q 'Recherchez un titre\|Recherches récentes\|Parcourir tout\|Raccourcis de recherche\|Que voulez-vous écouter' "$out/ui-native-search-home.xml"; then echo "search home: hint, history or categories shown" >> "$out/result.txt"; else search_home_failed=1; echo "FAIL: search page shows neither the hint nor the history" >> "$out/result.txt"; fi
+nc_run nc_cats "$out/ui-native-search-home.xml" "$(adb shell wm density 2>/dev/null | grep -oE '[0-9]+$' | tail -1 | awk '{ if ($1 > 0) printf "%.3f", $1 / 160; else print "2.6" }')"
 # Native search: type a real query into the native field; results must come from Spotify's own search page.
 dismiss_anr
 field_tap; sleep 3; field_tap; sleep 2  # second tap: focus the field if the first one only opened the layout
@@ -692,6 +695,7 @@ echo "native home after restart: accueil tab=${restart_home:-0}" >> "$out/result
 rec_panel home-cache home-cache-restart; rec_panel home-live home-live-restart
 # Counts only (no content) of what the restarted app read back from its own files; informational, a fresh smoke profile may legitimately hold little.
 echo "state restored after restart: $(adb logcat -d -s MelodixNativeUi:I 2>/dev/null | grep -o 'cache restored .*' | tail -1 || true)" >> "$out/result.txt"
+nc_run nc_restore "$(adb logcat -d -s MelodixNativeUi:I 2>/dev/null | grep -o 'cache restored .*' | tail -1 || true)"
 if [ "${restart_home:-0}" -lt 1 ]; then restart_failed=1; echo "FAIL: native home not visible after an app restart" >> "$out/result.txt"; fi
 # The persisted engine flag is the proof: read it as root after the relaunch (the switch screen may not be reachable yet).
 restart_pref=$(adb shell "cat /data/data/com.melodix.music.preview/shared_prefs/*.xml 2>/dev/null" | tr -d '\r' | grep -o 'name="DisableCanvas"[^/]*' | head -1)
@@ -765,6 +769,35 @@ fi
 adb exec-out uiautomator dump /dev/tty > "$out/ui-settings-root-again.xml" 2>>"$out/uiautomator-stderr.txt" || true
 echo "settings back to root after sub-pages: $(grep -c 'text="Paramètres et confidentialité"' "$out/ui-settings-root-again.xml")" >> "$out/result.txt"
 [ "$(grep -c 'text="Paramètres et confidentialité"' "$out/ui-settings-root-again.xml")" -ge 1 ] || { settings_failed=1; echo "FAIL: not on the Paramètres root after the sub-pages" >> "$out/result.txt"; }
+# New checks (smoke_checks.sh): About certificate/version, storage sizes, settings persistence across a restart. Own subshell: a surprise gives NOT VERIFIED, never a crash.
+nc_settings_block() {
+  local exp vn vcode s0 s1 s2 s3 pf t i pr
+  exp="${PREVIEW_CERT:-}"; [ -n "$exp" ] || exp=$(grep -oE 'PREVIEW_CERT: [0-9A-Fa-f]{64}' .github/workflows/melodix-sd129-m0.yml 2>/dev/null | head -1 | cut -d' ' -f2 || true)
+  vn=$(adb shell dumpsys package "$pkg" 2>/dev/null | tr -d '\r' | grep -m1 -oE 'versionName=[^ ]+' | cut -d= -f2 || true); vcode=$(vc "$pkg" 2>/dev/null || true)
+  if row_tap content-desc 'À propos, [^"]*'; then sleep 2; adb exec-out uiautomator dump /dev/tty > "$out/ui-nc-about.xml" 2>>"$out/uiautomator-stderr.txt" || true
+    nc_cert "$out/ui-nc-about.xml" "$exp"; nc_version "$out/ui-nc-about.xml" "$vn" "$vcode"; native_tap "Retour"; sleep 2
+  else nc_nv "about page not reachable"; fi
+  row_tap content-desc 'Données et stockage' || { nc_nv "Données et stockage page not reachable"; return 0; }
+  sleep 5; for i in 1 2 3; do adb exec-out uiautomator dump /dev/tty > "$out/ui-nc-storage.xml" 2>>"$out/uiautomator-stderr.txt" || true; grep -q 'Calcul…' "$out/ui-nc-storage.xml" || break; sleep 3; done
+  nc_storage "$out/ui-nc-storage.xml"
+  s0=$(nc_tog "$out/ui-nc-storage.xml" 'Économiseur de données')
+  if [ -z "$s0" ]; then nc_nv "persistence data saver: switch not in the dump"; native_tap "Retour"; sleep 2; return 0; fi
+  native_tap 'Économiseur de données' || true; sleep 2; adb exec-out uiautomator dump /dev/tty > "$out/ui-nc-toggle.xml" 2>>"$out/uiautomator-stderr.txt" || true; s1=$(nc_tog "$out/ui-nc-toggle.xml" 'Économiseur de données')
+  adb shell log -t melodix-smoke "EXPECTED_STOP $pkg"; adb shell am force-stop "$pkg"; sleep 2
+  adb shell monkey -p "$pkg" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; sleep 20
+  s2=""; for t in 1 2 3; do
+    if native_tap "Paramètres"; then sleep 4; row_tap content-desc 'Données et stockage' && { sleep 3; adb exec-out uiautomator dump /dev/tty > "$out/ui-nc-after.xml" 2>>"$out/uiautomator-stderr.txt" || true; s2=$(nc_tog "$out/ui-nc-after.xml" 'Économiseur de données'); }; break; fi; sleep 10
+  done
+  adb root >/dev/null 2>&1 || true; adb wait-for-device
+  pr=$(adb shell "cat /data/data/com.melodix.music.preview/shared_prefs/melodix_native_settings.xml 2>/dev/null" | tr -d '\r' || true); pf=$(nc_pref "$pr" data_saver)
+  [ -z "$pf" ] && [ -n "$pr" ] && [ "$s2" = false ] && pf=false # absent boolean = default false; no root/no file: screen only
+  nc_persist "data saver" "$s0" "$s1" "$s2" "$pf"
+  # leave the profile as found: toggle back whenever the switch is not at its original state
+  if [ -n "$s2" ] && [ "$s2" != "$s0" ]; then native_tap 'Économiseur de données' || true; sleep 2; adb exec-out uiautomator dump /dev/tty > "$out/ui-nc-toggle.xml" 2>>"$out/uiautomator-stderr.txt" || true; s3=$(nc_tog "$out/ui-nc-toggle.xml" 'Économiseur de données')
+    [ "$s3" = "$s0" ] || echo "NOT VERIFIED: smoke-check data saver could not be restored to $s0 (now ${s3:-unknown})" >> "$out/result.txt"; fi
+  native_tap "Retour"; sleep 2
+}
+nc_run nc_settings_block
 native_tap "Retour"; sleep 2
 echo "legacy web listener removed: $(grep -c 'now-playing-widget' melodix-sd129/native/src/com/melodix/nativeui/MelodixNativeUi.java)" >> "$out/result.txt"
 if native_tap "Bibliothèque"; then sleep 8; adb exec-out screencap -p > "$out/native-library.png"; echo "native tab Bibliothèque: url $(tour state | grep -oE '"url":"[^"]*"')" >> "$out/result.txt"; fi
@@ -961,6 +994,7 @@ if ptap 'text="Mock Track"'; then sleep 3; pdump; adb exec-out screencap -p > "$
   for need in 'LECTURE EN COURS' 'content-desc="Progression"' 'content-desc="Aléatoire"' 'content-desc="Répéter"' 'content-desc="File d’attente"'; do
     grep -q "$need" "$out/ui-player.xml" || pfail "full player lacks $need"
   done
+  nc_run nc_toggles "$out/ui-player.xml"
   # the engine reports milliseconds: the mock's 60 000 ms of 200 000 ms is 1:00 elapsed (1:00-1:09 as the bar advances), 2:2x left (read as seconds it would be 1000:00; an earlier build showed "1463:01" for a 2:27 track on a real phone)
   grep -qE 'text="1:0[0-9]"' "$out/ui-player.xml" || pfail "elapsed time is not shown in minutes from the engine's milliseconds (expected 1:0x for the mock's 60000 ms)"
   grep -qE 'text="-2:[12][0-9]"' "$out/ui-player.xml" || pfail "remaining time is not shown from the engine's milliseconds (expected -2:1x/-2:2x for the mock)"
@@ -1409,4 +1443,5 @@ done
 [ "$commands_failed" = 0 ] || fail "a native player command is missing from SpotiDuck's page"
 # Gate at the very end, so every other check still runs and records its evidence first.
 [ "$back_failed" = 0 ] || fail "Android back from a detail did not leave it"
+! grep -q '^FAIL: smoke-check' "$out/result.txt" 2>/dev/null || fail "a new smoke-check reported a defect (see FAIL: smoke-check lines)"
 [ "$restart_failed" = 0 ] || fail "Canvas state not kept across an app restart"
