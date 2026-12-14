@@ -4,7 +4,7 @@ Method: `ecc:leanrea` (local CLI, bounded slices). Target: the APK the user uplo
 
 ## Provenance (observed)
 - Package `com.spotify.music`, versionName `9.2.4.2659`, versionCode `148916405`, 14 dex files, 4043 entries, 101,669,884 bytes.
-- No v1 (JAR) signature. The APK Signing Block holds two signers: v2 cert SHA-256 `58a89cb5b09d20a1f028df5653d8fc1350070bd086dc1fb8305264661399ad48`, v3 cert SHA-256 `b8589487766b41b83ce563732ad86e9221362ddeaa23286c6a51fb6c5da5c8f3`. These are NOT checked against a published Spotify certificate (none available here): the file's authenticity rests on the user saying it is the official app.
+- No v1 (JAR) signature. The v2 and v3 blocks carry the same signer certificate, SHA-256 `6505b181933344f93893d586e399b94616183f04349cb572a9e81a3335e28ffd`. (An earlier version of this note gave two other values: they came from a parser that read the wrong slice of the signing block; the fixed parser gives, on Melodix's own APK, exactly the certificate apksigner reports, e3ceb66f…802f.) The value is NOT checked against a published Spotify certificate (none available here): the file's authenticity rests on the user saying it is the official app.
 - It is a base APK: `res/values` (English, 11,674 strings) only, **no French** (`values-fr` absent). French wording needs the language split (`split_config.fr.apk`).
 
 ## Settings structure (strings seen; the item-to-section mapping is inferred, the code is not decoded)
