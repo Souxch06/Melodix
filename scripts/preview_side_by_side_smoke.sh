@@ -1071,7 +1071,7 @@ if ptap 'text="Mock Track • Mock Artist"'; then sleep 3; pdump; adb exec-out s
     qstate=""
     for i in $(seq 1 20); do pdump
       if grep -qE 'text="[^"]+ · [^"]+"' "$out/ui-player.xml" || grep -qE 'content-desc="Ouvrir (titre|album|playlist|artiste) ' "$out/ui-player.xml"; then qstate="rows"; break; fi
-      if grep -qE 'Contenu non lu depuis Spotify|Aucun titre lisible|Aucun élément|La file d.attente est vide' "$out/ui-player.xml"; then qstate="state"; break; fi
+      if grep -qE 'Contenu non lu depuis Spotify|Aucun titre lisible|Aucun élément|La file d.attente est vide|Ajoutez à votre file d.attente' "$out/ui-player.xml"; then qstate="state"; break; fi
       sleep 3
     done
     adb exec-out screencap -p > "$out/native-queue.png"
