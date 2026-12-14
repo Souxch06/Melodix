@@ -4349,9 +4349,11 @@ public final class MelodixNativeUi {
         for (ToolIcon h : l) { h.setKind(b ? "heart_on" : "heart"); h.setTint(b ? GREEN : SUBDUED); h.setVisibility(View.VISIBLE);
             h.setContentDescription(b ? "Retirer des titres aim\u00e9s" : "J\u2019aime"); }
     }
-    private void queryHearts(final List<String> uris, final List<ToolIcon> hs) {
-        final int gen = ++heartGen;
-        heartViews.clear();
+    private void queryHearts(final List<String> uris, final List<ToolIcon> hs) { queryHearts(uris, hs, false); }
+    /** append=true: rows added below the ones already shown; their hearts join the current set instead of replacing it. */
+    private void queryHearts(final List<String> uris, final List<ToolIcon> hs, boolean append) {
+        final int gen = append ? heartGen : ++heartGen;
+        if (!append) heartViews.clear();
         for (int i = 0; i < uris.size(); i++) {
             List<ToolIcon> l = heartViews.get(uris.get(i));
             if (l == null) heartViews.put(uris.get(i), l = new ArrayList<ToolIcon>());
@@ -6455,11 +6457,41 @@ public final class MelodixNativeUi {
             android.util.Log.i("MelodixNativeUi", "detail header tot=" + base.optInt("total", 0) + " cmp=" + (base.optBoolean("complete") ? 1 : 0) + " rows=" + detailMetaItems.length() + " hdr=" + t.replace(' ', '_') + " href=" + detailHref);
         }
     }
+    private JSONArray drawnItems; private String drawnFor;
+    /** True when b starts with the n first rows of a (same title, artist, link, cover). */
+    static boolean extendsRows(JSONArray a, JSONArray b, int n) {
+        if (a == null || b == null || a.length() < n || b.length() <= n) return false;
+        for (int i = 0; i < n; i++) {
+            JSONObject x = a.optJSONObject(i), y = b.optJSONObject(i);
+            if (x == null || y == null) return false;
+            for (String f : new String[] { "t", "s", "h", "i", "u" }) if (!x.optString(f).equals(y.optString(f))) return false;
+        }
+        return true;
+    }
+    /** While a long list is read, each new batch used to redraw the whole page (header and every row): O(n²) views for a 2500-row list, and the
+     *  list jumped. When the new rows only extend the ones on screen (same page, no search, original order, no pending batch, not an album with
+     *  disc headings), only the new rows are added and the header text is updated. Anything else takes the full render. */
+    private boolean appendRows(JSONObject o, JSONArray a) {
+        LinearLayout box = detailTrackBox;
+        if (box == null || box.getParent() == null || drawnItems == null || detailHref == null || !detailHref.equals(drawnFor)) return false;
+        if (detailSort != 0 || !detailQ.isEmpty() || rowsPending != 0 || detailHref.startsWith("/album/") || o.optBoolean("provisional")) return false;
+        int n = drawnItems.length();
+        if (n < 8 || !extendsRows(drawnItems, a, n)) return false; // under 8 rows the header has no search/sort yet: a full render adds them
+        List<String> hu = new ArrayList<String>(); List<ToolIcon> hs = new ArrayList<ToolIcon>();
+        addRows(box, a, n, a.length(), false, true, false, hu, hs, null);
+        if (!hs.isEmpty()) queryHearts(hu, hs, true);
+        drawnItems = a; detailRenderedSig = detailHref + "#" + listSig(a); detailMetaItems = a;
+        updateDetailMeta(o);
+        if (detailProgressTv != null) { String pn = progressNote(detailReading, a.length(), detailTotalSeen); detailProgressTv.setText(pn); detailProgressTv.setVisibility(pn.isEmpty() ? View.GONE : View.VISIBLE); }
+        android.util.Log.i("MelodixNativeUi", "detail rows appended " + n + " -> " + a.length());
+        return true;
+    }
     private String detailQ = "", detailQFor = ""; private boolean detailQOpen; // in-page search of the open page, kept across its re-renders
     private void renderDetail(final JSONObject o, JSONArray a) {
         if (isShow(detailHref)) { renderShow(o); return; }
         if (isBrowse(detailHref)) { renderBrowse(o); return; }
         if (isQueue(detailHref)) { renderQueue(o); return; }
+        if (appendRows(o, a)) return;
         detailRenderedSig = detailHref + "#" + listSig(a);
         if (detailHref != null && !detailHref.equals(detailSortFor)) { detailSortFor = detailHref; detailSort = 0; }
         int withCover = 0;
@@ -6487,6 +6519,7 @@ public final class MelodixNativeUi {
                     final boolean provisional = o.optBoolean("provisional");
                     detailTrackBox = trackBox;
                     renderTrackView(trackBox, o, a, "");
+                    drawnItems = a; drawnFor = detailHref; // what an append may extend (see appendRows)
                     android.util.Log.i("MelodixNativeUi", "detail rendered built=" + detailBuilt + " items=" + a.length() + " final=" + (detailBuilt >= a.length() ? 1 : 0));
                     detailProgressTv = null;
                     if (!provisional && detailReading) { String pn = progressNote(true, a.length(), detailTotalSeen); if (!pn.isEmpty()) { detailProgressTv = text(pn, 12, SUBDUED, false); detailProgressTv.setPadding(dp(12), dp(8), 0, dp(8)); trackBox.addView(detailProgressTv); } }

@@ -822,6 +822,13 @@ public final class FilterTest {
         { java.util.List<Integer> ev = MelodixNativeUi.evictOrder(new long[] { 40, 30, 50, 20 }, new long[] { 300, 100, 400, 200 }, 100);
           check(MelodixNativeUi.evictOrder(new long[] { 40, 30 }, new long[] { 1, 2 }, 100).isEmpty() && ev.equals(java.util.Arrays.asList(1, 3)),
                   "image cache limit: nothing removed under the limit; over it, the oldest go first until at most 90 % (140 -> 90, oldest two)"); }
+        try { org.json.JSONArray a1 = new org.json.JSONArray("[{\"t\":\"A\",\"h\":\"/track/1\"},{\"t\":\"B\",\"h\":\"/track/2\"}]");
+              org.json.JSONArray b1 = new org.json.JSONArray("[{\"t\":\"A\",\"h\":\"/track/1\"},{\"t\":\"B\",\"h\":\"/track/2\"},{\"t\":\"C\",\"h\":\"/track/3\"}]");
+              org.json.JSONArray c1 = new org.json.JSONArray("[{\"t\":\"A\",\"h\":\"/track/1\"},{\"t\":\"X\",\"h\":\"/track/9\"},{\"t\":\"C\",\"h\":\"/track/3\"}]");
+              org.json.JSONArray d1 = new org.json.JSONArray("[{\"t\":\"A\",\"h\":\"/track/1\",\"i\":\"https://i/c\"},{\"t\":\"B\",\"h\":\"/track/2\"},{\"t\":\"C\"}]");
+              check(MelodixNativeUi.extendsRows(a1, b1, 2) && !MelodixNativeUi.extendsRows(a1, c1, 2) && !MelodixNativeUi.extendsRows(a1, a1, 2) && !MelodixNativeUi.extendsRows(a1, d1, 2),
+                      "playlist append: only a list that keeps the shown rows unchanged (title, link, cover) and adds rows is appended; anything else is redrawn");
+        } catch (Exception e) { check(false, "playlist append test: " + e); }
         System.exit(failures == 0 ? 0 : 1);
     }
 }
