@@ -4794,6 +4794,7 @@ public final class MelodixNativeUi {
                         toast(ok ? "Ajouté à la file d\u2019attente" : "Spotify a refusé : " + r.optString("e"));
                     } });
                 } }));
+                sheetPanel.addView(sheetRow("queue", "Accéder à la file d'attente", new Runnable() { @Override public void run() { hideSheet(); openDetail("/queue"); } }));
             }
             if ("titre".equals(kind) && caps.optBoolean("queueGet") && caps.optBoolean("queueInsert") && caps.optBoolean("queueAdd")) {
                 sheetPanel.addView(sheetRow("queue", "Lire ensuite", new Runnable() { @Override public void run() {
@@ -6420,9 +6421,14 @@ public final class MelodixNativeUi {
                     ToolIcon back = new ToolIcon(activity, "s_back");
                     back.setContentDescription("Retour");
                     back.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View x) { handleBack(); } });
-                    LinearLayout.LayoutParams backLp = new LinearLayout.LayoutParams(dp(48), dp(48));
+                    back.setBackground(round(0x66000000, 24)); // Spotify draws its top buttons on a dark translucent disc
+                    final LinearLayout topRow = new LinearLayout(activity); // back on the left, the page menu on the right, both over the cover's sides
+                    topRow.setGravity(Gravity.CENTER_VERTICAL);
+                    topRow.addView(back, new LinearLayout.LayoutParams(dp(48), dp(48)));
+                    topRow.addView(new View(activity), new LinearLayout.LayoutParams(0, 1, 1f));
+                    LinearLayout.LayoutParams backLp = new LinearLayout.LayoutParams(-1, dp(48));
                     backLp.bottomMargin = -dp(48); // the cover (>= 24 % of the width from each edge) sits beside the arrow: no 48 dp row of its own
-                    header.addView(back, backLp);
+                    header.addView(topRow, backLp);
                     final boolean artistPage = detailHref != null && detailHref.startsWith("/artist/");
                     String head = artistPage ? artistImage(o, hints.get(detailHref)) : o.optString("image", ""); // never an album cover as an artist's picture
                     android.util.Log.i("MelodixNativeUi", "detail hero href=" + detailHref + " image=" + head);
@@ -6553,10 +6559,9 @@ public final class MelodixNativeUi {
                         bar.addView(sh, sp); firstIcon = false;
                     }
                     ToolIcon pageDots = acts.contains("dots") ? dotsButton(name, detailKindLabel(hk), head, hk) : null;
-                    if (pageDots != null) {
-                        LinearLayout.LayoutParams dl = new LinearLayout.LayoutParams(dp(Hero.TARGET), dp(Hero.TARGET));
-                        if (firstIcon) dl.leftMargin = dp(-12);
-                        bar.addView(pageDots, dl);
+                    if (pageDots != null) { // top right, on a dark disc, as in Spotify
+                        pageDots.setBackground(round(0x66000000, 24));
+                        topRow.addView(pageDots, new LinearLayout.LayoutParams(dp(48), dp(48)));
                     }
                     bar.addView(new View(activity), new LinearLayout.LayoutParams(0, 1, 1f));
                     if (acts.contains("shuffle")) { // the player's own shuffle toggle (same engine call as the full player)
@@ -8094,7 +8099,7 @@ public final class MelodixNativeUi {
             if ("close".equals(k)) return ink(-0.45f, -0.45f, 0.45f, 0.45f, z);
             if ("grid".equals(k)) return ink(-0.5f, -0.5f, 0.5f, 0.5f, z);
             if ("list".equals(k)) return ink(-0.6f, -0.45f, 0.6f, 0.45f, z);
-            if ("dots".equals(k)) return ink(-0.36f, 0f, 0.36f, 0f, z);
+            if ("dots".equals(k)) return ink(0f, -0.36f, 0f, 0.36f, z);
             if ("back".equals(k)) return ink(-0.55f, -0.45f, 0.55f, 0.45f, z);
             if ("history".equals(k)) return ink(-0.6f, -0.6f, 0.6f, 0.6f, z);
             if ("refresh".equals(k)) return ink(-0.525f, -0.525f, 0.525f, 0.525f, z);
@@ -8335,9 +8340,9 @@ public final class MelodixNativeUi {
                 }
             } else if ("list".equals(kind)) {
                 for (int i = -1; i <= 1; i++) c.drawLine(cx - s * 0.6f, cy + i * s * 0.45f, cx + s * 0.6f, cy + i * s * 0.45f, p);
-            } else if ("dots".equals(kind)) { // ⋯: three filled dots, about 20 dp wide in a 48 dp view
+            } else if ("dots".equals(kind)) { // ⋮: three filled dots stacked, as Spotify Android draws its menu button (about 20 dp tall in a 48 dp view)
                 Paint.Style old = p.getStyle(); p.setStyle(Paint.Style.FILL);
-                for (int i = -1; i <= 1; i++) c.drawCircle(cx + i * s * 0.36f, cy, s * 0.085f, p);
+                for (int i = -1; i <= 1; i++) c.drawCircle(cx, cy + i * s * 0.36f, s * 0.085f, p);
                 p.setStyle(old);
             } else if ("back".equals(kind)) {
                 c.drawLine(cx - s * 0.55f, cy, cx + s * 0.55f, cy, p);

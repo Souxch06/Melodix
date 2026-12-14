@@ -20,3 +20,7 @@ Reference: **from memory of the official app, NOT verified**. No copy of the off
 | Collaborators, invite | no | missing, needs engine support |
 
 Needs from the user to go further: screenshots of the real Spotify playlist page (own playlist, followed playlist, album) on the same phone, top and bottom, so each row can be compared instead of guessed.
+
+## Update (batch 2, from the user's screenshots of the real app and the 9.2.4 APK strings)
+- Done: vertical ⋮ menu button (rows and page); back and ⋮ on dark translucent discs at the top corners; menu row "Accéder à la file d'attente" ("Go to Queue" in the APK).
+- Still different: the action row (Spotify: small cover, download, share; ⋮ moved to the top), "+" owner chip, own-playlist chips (Ajouter, Modifier, Nom et informations), the 5-tab bar, saves count, "Exclure du profil d'écoute", "Afficher les crédits", "Afficher le code Spotify". No emulator or phone check of this batch.

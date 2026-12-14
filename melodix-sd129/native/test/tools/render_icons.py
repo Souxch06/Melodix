@@ -133,7 +133,7 @@ def close(c, C, s):
     sw = s * C['ICON_STROKE'] * 2; k = .45 * s
     c.stroke([(-k, -k), (k, k)], sw); c.stroke([(-k, k), (k, -k)], sw)
 def dots(c, C, s):
-    for i in (-1, 0, 1): c.disc((i * s * .36, 0), s * .085)
+    for i in (-1, 0, 1): c.disc((0, i * s * .36), s * .085)
 def gear(c, C, s):
     u = s / 12; sw = s * C['ICON_STROKE'] * 2
     pts = []
