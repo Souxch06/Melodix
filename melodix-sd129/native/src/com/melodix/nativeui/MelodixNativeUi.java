@@ -280,6 +280,11 @@ public final class MelodixNativeUi {
         }
         /** In-page search and sort: playlists, albums and liked songs only (not an artist's short fixed list), from 8 rows. */
         static boolean searchSort(int rows, boolean artist) { return !artist && rows >= 8; }
+        /** Count line of a filtered list: "X sur N", plus an honest note while the read is not finished. "" without a query. */
+        static String filterCount(int shown, int held, boolean query, boolean complete) {
+            if (!query) return "";
+            return shown + " sur " + held + (complete ? "" : " \u2022 recherche dans les " + held + " titres lus");
+        }
         static String sortLabel(int mode) { return mode == 1 ? "Titre A-Z" : mode == 2 ? "Artiste A-Z" : "Ordre"; }
         /** A row is the playing one when its track link equals the player's (query strings ignored). */
         static boolean nowPlaying(String rowHref, String cur) {
@@ -6252,12 +6257,17 @@ public final class MelodixNativeUi {
                         inner.setTextSize(14);
                         inner.setPadding(dp(12), 0, dp(12), 0);
                         inner.setBackground(pill(CHIP, CHIP_R));
+                        final TextView countTv = text("", 12, SUBDUED, false);
+                        countTv.setVisibility(View.GONE);
                         inner.addTextChangedListener(new android.text.TextWatcher() {
                             @Override public void beforeTextChanged(CharSequence c, int x, int y, int z) { }
                             @Override public void onTextChanged(CharSequence c, int x, int y, int z) { }
                             @Override public void afterTextChanged(android.text.Editable e) {
                                 curQ[0] = e.toString();
                                 renderTrackView(trackBox, o, allTracks, curQ[0]);
+                                boolean hasQ = !curQ[0].trim().isEmpty();
+                                countTv.setText(Hero.filterCount(hasQ ? searchLibraryItems(allTracks, curQ[0]).length() : 0, allTracks.length(), hasQ, o.optBoolean("complete") && !detailReading));
+                                countTv.setVisibility(hasQ ? View.VISIBLE : View.GONE);
                             }
                         });
                         mag.setClickable(true);
@@ -6288,10 +6298,17 @@ public final class MelodixNativeUi {
                         final LinearLayout sortRef = sortBtn;
                         sortBtn.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
                             buzz(v);
-                            detailSort = (detailSort + 1) % SORT_NAMES.length;
-                            sortChip.setText(Hero.sortLabel(detailSort));
-                            sortRef.setContentDescription("Trier : " + SORT_NAMES[detailSort]);
-                            renderTrackView(trackBox, o, allTracks, curQ[0]);
+                            android.widget.PopupMenu pm = new android.widget.PopupMenu(activity, v);
+                            for (int k = 0; k < SORT_NAMES.length; k++) pm.getMenu().add(0, k, k, SORT_NAMES[k]).setCheckable(true).setChecked(k == detailSort);
+                            pm.getMenu().setGroupCheckable(0, true, true);
+                            pm.setOnMenuItemClickListener(new android.widget.PopupMenu.OnMenuItemClickListener() { @Override public boolean onMenuItemClick(android.view.MenuItem it) {
+                                detailSort = it.getItemId(); // only keys the rows can support: title and artist (rows carry no duration, album or date)
+                                sortChip.setText(Hero.sortLabel(detailSort));
+                                sortRef.setContentDescription("Trier : " + SORT_NAMES[detailSort]);
+                                renderTrackView(trackBox, o, allTracks, curQ[0]);
+                                return true;
+                            } });
+                            pm.show();
                         } });
                         pressFx(sortBtn);
                         innerRow.addView(sortBtn, new LinearLayout.LayoutParams(-2, dp(CHIP_TAP)));
@@ -6301,6 +6318,7 @@ public final class MelodixNativeUi {
                         sl.topMargin = dp(4);
                         header.addView(sep, sl);
                         header.addView(innerRow, new LinearLayout.LayoutParams(-1, -2));
+                        header.addView(countTv, new LinearLayout.LayoutParams(-1, -2));
                     }
                     libraryRows.addView(header, 0);
                     root.requestFocus(); // rows added after the tap take no focus: the Android back key needs the root to hold it

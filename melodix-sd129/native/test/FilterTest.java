@@ -246,6 +246,9 @@ public final class FilterTest {
         check(byT.getJSONObject(0).getString("t").equals("Apple") && byT.getJSONObject(1).getString("t").equals("\u00e9clair") && byT.getJSONObject(3).getString("t").equals("Zebra"), "sort: title A-Z ignores case and accents");
         check(byA.getJSONObject(0).getString("t").equals("\u00e9clair") && byA.getJSONObject(1).getString("t").equals("Mango") && byA.getJSONObject(2).getString("t").equals("Apple"), "sort: artist A-Z, same artist by title");
         check(MelodixNativeUi.sortTracks(tr, 0) == tr && tr.getJSONObject(0).getString("t").equals("Zebra"), "sort: page order is the input itself, never altered");
+        check(MelodixNativeUi.sortTracks(tr, 1).getJSONObject(0).getInt("r") == 4 && MelodixNativeUi.sortTracks(tr, 2).getJSONObject(0).getInt("r") == 3, "sort keeps each row's aria-rowindex: playing a sorted row maps to its engine row");
+        check(MelodixNativeUi.searchLibraryItems(tr, "ECLAIR").getJSONObject(0).getInt("r") == 3 && MelodixNativeUi.searchLibraryItems(tr, "zzz").length() == 0 && MelodixNativeUi.searchLibraryItems(tr, " ") == tr, "filter: accents/case, no match, empty query; rows keep their rowindex");
+        check(MelodixNativeUi.Hero.filterCount(2, 9, true, true).equals("2 sur 9") && MelodixNativeUi.Hero.filterCount(2, 9, true, false).equals("2 sur 9 \u2022 recherche dans les 9 titres lus") && MelodixNativeUi.Hero.filterCount(0, 9, false, true).isEmpty(), "filter count line");
         check(MelodixNativeUi.sortTracks(null, 1).length() == 0, "sort: no list gives an empty list");
         JSONArray discs = new JSONArray().put(new JSONObject().put("t", "Disque 1").put("r", 2)).put(new JSONObject().put("t", "Disque 2").put("r", 5));
         java.util.Map<Integer, String> dp = MelodixNativeUi.discPositions(tr, discs);
