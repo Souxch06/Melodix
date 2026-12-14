@@ -4732,7 +4732,7 @@ public final class MelodixNativeUi {
         js(OWNER_JS, new ValueCallback<String>() { @Override public void onReceiveValue(String v) {
             if (!"1".equals(v) || !sheetShown()) return;
             final String plUri = uriOf(pl), uri = uriOf(href);
-            if (track && !rm.isEmpty()) sheetPanel.addView(sheetRow("close", "Retirer de cette playlist", new Runnable() { @Override public void run() {
+            if (track && !rm.isEmpty()) sheetPanel.addView(sheetRow("close", "Supprimer de cette playlist", new Runnable() { @Override public void run() {
                 hideSheet();
                 confirm("Retirer de cette playlist", "« " + title + " » sera retiré de cette playlist.", "Retirer", new Runnable() { @Override public void run() {
                     toast("En cours…");
@@ -4784,7 +4784,7 @@ public final class MelodixNativeUi {
             android.util.Log.i("MelodixNativeUi", "caps " + v);
             if (caps == null || !sheetShown()) return;
             if ("titre".equals(kind) && caps.optBoolean("queueAdd")) {
-                sheetPanel.addView(sheetRow("queue", "Ajouter à la file d\u2019attente", new Runnable() { @Override public void run() {
+                sheetPanel.addView(sheetRow("queue", "Ajouter à la file d'attente", new Runnable() { @Override public void run() {
                     hideSheet(); toast("Ajout à la file…");
                     engineOp("P.PlayerAPI.addToQueue([{uri:" + JSONObject.quote(uri) + "}])", new OpDone() { @Override public void done(boolean ok, JSONObject r) {
                         toast(ok ? "Ajouté à la file d\u2019attente" : "Spotify a refusé : " + r.optString("e"));
@@ -4837,14 +4837,14 @@ public final class MelodixNativeUi {
             JSONObject r = parse(v);
             if (r == null || !sheetShown()) return;
             final JSONObject al = r.optJSONObject("album");
-            if (al != null && !al.optString("h").isEmpty()) sheetPanel.addView(sheetRow("open", "Aller à l’album", new Runnable() { @Override public void run() {
+            if (al != null && !al.optString("h").isEmpty()) sheetPanel.addView(sheetRow("open", "Accéder à l'album", new Runnable() { @Override public void run() {
                 hideSheet(); openDetail(al.optString("h"));
             } }));
             JSONArray ar = r.optJSONArray("artists");
             for (int i = 0; ar != null && i < Math.min(ar.length(), 3); i++) {
                 final JSONObject a = ar.optJSONObject(i);
                 if (a == null || a.optString("h").isEmpty()) continue;
-                sheetPanel.addView(sheetRow("user", "Aller à l’artiste" + (ar.length() > 1 ? " : " + a.optString("t") : ""), new Runnable() { @Override public void run() {
+                sheetPanel.addView(sheetRow("user", "Accéder à l'artiste" + (ar.length() > 1 ? " : " + a.optString("t") : ""), new Runnable() { @Override public void run() {
                     hideSheet(); openDetail(a.optString("h"));
                 } }));
             }
@@ -4855,7 +4855,7 @@ public final class MelodixNativeUi {
     private void addToPlaylistRow(final String title, final String trackUri) {
         final JSONArray pls = filterLibraryItems(libItems, "/playlist/");
         if (pls.length() == 0) return;
-        sheetPanel.addView(sheetRow("list", "Ajouter à une playlist", new Runnable() { @Override public void run() {
+        sheetPanel.addView(sheetRow("list", "Ajouter à la playlist", new Runnable() { @Override public void run() {
             hideSheet();
             final String[] names = new String[pls.length()];
             for (int i = 0; i < names.length; i++) names[i] = pls.optJSONObject(i).optString("t");

@@ -829,7 +829,7 @@ echo "home viewed shelf: $viewed_hits" >> "$out/result.txt"
 #                     refusal shown as a refusal, confirmation before a removal, timeout). It proves nothing about Spotify's real API.
 #   C. REAL API     : its signatures and behaviour need a signed-in account: NOT TESTABLE here, reported as such.
 mgmt_rows() { adb exec-out uiautomator dump /dev/tty > "$out/ui-mgmt.xml" 2>>"$out/uiautomator-stderr.txt" || true
-  grep -oE 'content-desc="(Ajouter à la bibliothèque|Retirer de la bibliothèque|Suivre|Ne plus suivre|Retirer des titres aimés|Ajouter à la file d’attente|Ajouter à une playlist)"' "$out/ui-mgmt.xml" | wc -l | tr -d ' '; }
+  grep -oE 'content-desc="(Ajouter à la bibliothèque|Retirer de la bibliothèque|Suivre|Ne plus suivre|Retirer des titres aimés|Ajouter à la file d.attente|Ajouter à la playlist)"' "$out/ui-mgmt.xml" | wc -l | tr -d ' '; }
 press_card() { native_tap "Accueil"; sleep 3; adb exec-out uiautomator dump /dev/tty > "$out/ui-native.xml" 2>>"$out/uiautomator-stderr.txt" || true
   local cb; cb=$(grep -oE 'content-desc="Ouvrir (album|playlist|artiste) [^"]*"[^>]*bounds="\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' "$out/ui-native.xml" \
     | grep -oE '\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' | tr '][,' '  ' | awk '{ cy = ($2 + $4) / 2; if (cy > 300 && cy < 1900) { print; exit } }')
