@@ -563,6 +563,10 @@ public final class FilterTest {
                 && MelodixNativeUi.systemAction("battery").contains("BATTERY"), "settings: real https Spotify pages and Android settings actions");
         check(MelodixNativeUi.SUB_PAGES.containsAll(MelodixNativeUi.WEB_PAGES) && MelodixNativeUi.SUB_PAGES.contains("radio"), "settings: web pages are sub-pages");
         check(MelodixNativeUi.tapOk(1000, 900, 150) == false && MelodixNativeUi.tapOk(1000, 850, 150) && MelodixNativeUi.tapOk(5, 0, 150) && MelodixNativeUi.tapOk(10, 900, 150), "tap: within 150 ms ignored, first/later/clock-back taken");
+        check(MelodixNativeUi.interpFresh(1000, 15999) && !MelodixNativeUi.interpFresh(1000, 16000) && !MelodixNativeUi.interpFresh(0, 60000), "interpolation: bounded to 15 s after the last real read");
+        check(MelodixNativeUi.interpPos(5000, 6000, 0, 20000, true) == 6000 && MelodixNativeUi.interpPos(5000, 6000, 0, 20000, false) == 5000, "interpolation: never past the duration; frozen when not allowed");
+        check(MelodixNativeUi.playStalled(10001, 1, true, true, true) && !MelodixNativeUi.playStalled(9999, 1, true, true, true) && !MelodixNativeUi.playStalled(20000, 1, false, true, true)
+            && !MelodixNativeUi.playStalled(20000, 1, true, false, true) && !MelodixNativeUi.playStalled(20000, 1, true, true, false) && !MelodixNativeUi.playStalled(20000, 0, true, true, true), "stall: only playing + bar present + online + 10 s without advance");
         check(!MelodixNativeUi.hideDue(5000, 0, 2000) && !MelodixNativeUi.hideDue(5000, 4000, 2000) && MelodixNativeUi.hideDue(6000, 4000, 2000), "empty track: hidden only after the 2 s grace");
         check(MelodixNativeUi.toastDue(100, 0, 4000) && !MelodixNativeUi.toastDue(3000, 100, 4000) && MelodixNativeUi.toastDue(4100, 100, 4000), "failure toast rate-limited");
         MelodixNativeUi.FailLog fl = new MelodixNativeUi.FailLog();

@@ -362,6 +362,7 @@ public final class MelodixNativeUi {
     private double fullDur;
     private boolean seeking;
     private double basePos, baseDur;
+    private long realAt, advanceAt; private double rawPos = -1; private boolean stalled;
     private long baseAt;
     private boolean basePlaying;
     private TextView fullCaption;
@@ -369,7 +370,8 @@ public final class MelodixNativeUi {
     private final Runnable progressTick = new Runnable() { @Override public void run() {
         if (!basePlaying || stopped || activity.isFinishing() || activity.isDestroyed()) return; // also ends with the activity; stopped: no painting, the return's state read restarts it
         // Without a known duration the position is shown as the engine reported it: it is not advanced on a guess.
-        double pos = interpPos(basePos, baseDur, baseAt, android.os.SystemClock.uptimeMillis(), true); // milliseconds, as the engine reports them
+        long nt = android.os.SystemClock.uptimeMillis();
+        double pos = interpPos(basePos, baseDur, baseAt, nt, interpFresh(realAt, nt) && !stalled); // milliseconds, as the engine reports them
         paintMini(pos, baseDur);
         if (!seeking && fullPane.getVisibility() == View.VISIBLE) paintProgress(pos, baseDur);
         main.postDelayed(this, 100);
@@ -412,6 +414,10 @@ public final class MelodixNativeUi {
         if (!playing || !(baseDur > 0)) return basePos;
         return Math.min(basePos + Math.max(0, now - baseAt), baseDur);
     }
+    /** The bar is moved on a guess for at most 15 s after the last real read of the engine's progress bar (or a seek): a bar absent for long stops, never runs on. */
+    static boolean interpFresh(long realAt, long now) { return now - realAt < 15000; }
+    /** Playing, bar present, page online, and the position has not advanced for 10 s: shown frozen (stalled or buffering), never as a moving bar. */
+    static boolean playStalled(long now, long advanceAt, boolean playing, boolean posRead, boolean online) { return playing && posRead && online && advanceAt != 0 && now - advanceAt >= 10000; }
     /** A reported position kept inside 0..dur (dur unknown: only the negative/NaN guard). */
     static double clampPos(double pos, double dur) {
         if (Double.isNaN(pos) || pos < 0) return 0;
@@ -1288,8 +1294,16 @@ public final class MelodixNativeUi {
         act("window.actAddToFav&&window.actAddToFav()");
     }
 
+    /** Optimistic holds and the running bar end with the session (player gone, page reloaded): the next read is taken as it is. */
+    private void clearPlayerState() {
+        holdPlay = holdShuffle = holdRepeat = holdFav = 0; seekUntil = 0;
+        curPlaying = false; basePlaying = false; stalled = false; advanceAt = 0; rawPos = -1;
+        main.removeCallbacks(progressTick);
+    }
+
     private void updateMini(JSONObject s) {
         String title = s.optString("track", "");
+        if (signedOut() && layoutCheck.isEmpty()) title = ""; // logged out: the engine's last track is stale
         if (title.isEmpty() && !layoutCheck.isEmpty()) {
             // Layout check (test launch only): the player panes stay on screen in their honest empty state, with no track and no
             // data, so their geometry and controls can be captured. Nothing is played or simulated.
@@ -1304,6 +1318,7 @@ public final class MelodixNativeUi {
         if (title.isEmpty()) { // nothing playing for 2 s: no mini-player, and no full player showing a track that is gone
             mini.setVisibility(View.GONE);
             if (fullPane.getVisibility() == View.VISIBLE) showFull(false);
+            clearPlayerState(); // the session ended: no optimistic hold or running bar outlives the track
             return;
         }
         if (mini.getVisibility() != View.VISIBLE) {
@@ -1329,18 +1344,28 @@ public final class MelodixNativeUi {
             paintSleep();
         }
         double pos = s.optDouble("pos", 0), dur = s.optDouble("dur", 0);
-        if (posKept(s.optBoolean("posRead", true), title.equals(baseTitle))) { pos = interpPos(basePos, baseDur, baseAt, now, playing); dur = baseDur; } // bar absent mid-change: not a real 0:00
+        if (posKept(s.optBoolean("posRead", true), title.equals(baseTitle))) { pos = interpPos(basePos, baseDur, baseAt, now, playing && interpFresh(realAt, now) && !stalled); dur = baseDur; } // bar absent mid-change: not a real 0:00
+        boolean sameT = title.equals(baseTitle);
         baseTitle = title;
+        double rp = s.optDouble("pos", 0);
+        if (s.optBoolean("posRead", true)) { // a real read: the guess window restarts; the stall clock restarts when the position moved, paused, or a new track
+            realAt = now;
+            if (!playing || !sameT || seekUntil != 0 || Math.abs(rp - rawPos) >= 250) advanceAt = now;
+            rawPos = rp;
+        } else if (!sameT) { advanceAt = 0; rawPos = -1; realAt = now; }
+        boolean st = playStalled(now, advanceAt, playing, s.optBoolean("posRead", true), !offline);
+        if (st != stalled) android.util.Log.i("MelodixNativeUi", "player stalled=" + st + " pos=" + rp);
+        stalled = st;
         if (seekUntil != 0) { // after a seek the bar stays at the asked point until the engine reports it (or the hold expires, or the track changes)
             double exp = seekExpected(seekTarget, seekAt, now, playing);
             if (title.equals(seekTrack) && seekHeld(now, seekUntil, pos, exp, 2500)) pos = exp; else seekUntil = 0;
         }
         fullDur = dur;
         lastPos = pos;
-        basePos = pos; baseDur = dur; baseAt = android.os.SystemClock.uptimeMillis(); basePlaying = playing;
+        basePos = pos; baseDur = dur; baseAt = android.os.SystemClock.uptimeMillis(); basePlaying = playing && !stalled;
         main.removeCallbacks(progressTick);
         paintMini(pos, dur);
-        if (playing) main.postDelayed(progressTick, 100);
+        if (basePlaying) main.postDelayed(progressTick, 100);
         final String cover = s.optString("cover", "");
         if (!cover.equals(lastMiniCover)) {
             lastMiniCover = cover;
@@ -2804,7 +2829,7 @@ public final class MelodixNativeUi {
                 if (a == MotionEvent.ACTION_DOWN) { seeking = true; fullElapsed.setTextColor(TEXT); v.getParent().requestDisallowInterceptTouchEvent(true); growThumb(true); }
                 if (seeking) paintProgress(f * fullDur, fullDur);
                 if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) { fullElapsed.setTextColor(0xffd0d0d0); growThumb(false); }
-                if (a == MotionEvent.ACTION_UP) { seeking = false; seekTarget = f * fullDur; seekAt = android.os.SystemClock.uptimeMillis(); seekUntil = seekAt + 3000; seekTrack = String.valueOf(miniTitle.getText()); basePos = seekTarget; baseAt = seekAt; act("window.actSeek&&window.actSeek(" + (f * fullDur) + ")"); }
+                if (a == MotionEvent.ACTION_UP) { seeking = false; seekTarget = f * fullDur; seekAt = android.os.SystemClock.uptimeMillis(); seekUntil = seekAt + 3000; realAt = seekAt; stalled = false; advanceAt = seekAt; seekTrack = String.valueOf(miniTitle.getText()); basePos = seekTarget; baseAt = seekAt; act("window.actSeek&&window.actSeek(" + (f * fullDur) + ")"); }
                 if (a == MotionEvent.ACTION_CANCEL) { seeking = false; paintProgress(lastPos, fullDur); } // nothing was sought: the bar goes back to the real position
                 return true;
             }
@@ -4952,7 +4977,7 @@ public final class MelodixNativeUi {
         if (wait >= 0 && now >= nextReloadAt) { reloadTries++; nextReloadAt = now + reloadBackoffMs(reloadTries); reloadPage(); }
     }
 
-    private void reloadPage() { WebView w = web(); if (w != null) w.reload(); }
+    private void reloadPage() { holdPlay = holdShuffle = holdRepeat = holdFav = 0; seekUntil = 0; WebView w = web(); if (w != null) w.reload(); } // a press made before the reload cannot hold a state after it
 
     private void probeCreate() {
         if (newPlaylistChip == null || android.os.SystemClock.uptimeMillis() - capsProbedAt < 30000) return;
@@ -6562,6 +6587,7 @@ public final class MelodixNativeUi {
                 if (s == null) { // no answer from the page: a dead page or render process shows after 10 s online, never while offline
                     if (nullSince == 0) nullSince = nowT;
                     if (deadPage(nullSince, nowT, !offline, root != null && root.isShown())) { brokenMsg = DEAD_MSG; pageHealth(true); }
+                    if (nowT - nullSince >= 10000) updateMini(new JSONObject()); // no engine answer for 10 s: the player is not shown as playing on a dead page
                 } else nullSince = 0;
                 if (s != null) {
                     if (pageBroken && DEAD_MSG.equals(brokenMsg)) brokenMsg = BROKEN_MSG;
