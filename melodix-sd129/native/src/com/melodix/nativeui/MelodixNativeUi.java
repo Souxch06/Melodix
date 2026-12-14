@@ -2171,7 +2171,6 @@ public final class MelodixNativeUi {
         addIf(p, webSwitchRow("explicit", "Contenu explicite", "Autoriser la lecture de contenu signalé comme explicite"));
         addIf(p, webSelectRow("language", "Langue de Spotify"));
         p.addView(settingsSection("Affichage"));
-        p.addView(valueRow("Langue de l’appli", "Le choix de langue d’Android pour Melodix", languageName(java.util.Locale.getDefault()), systemClick("applocale")));
         addCanvasRow(p);
         webNote(p);
     }
@@ -6570,14 +6569,6 @@ public final class MelodixNativeUi {
                     java.util.List<String> acts = Hero.actions(hk, provisional, !pageLink.isEmpty());
                     boolean firstIcon = true;
                     final String saveUri = !provisional && (hk.startsWith("/playlist/") || hk.startsWith("/album/")) ? uriOf(hk) : "";
-                    if (!saveUri.isEmpty() && !head.isEmpty()) { // Spotify's action row starts with a small cover (32 dp); an image, not a control
-                        ImageView mini = new ImageView(activity);
-                        mini.setScaleType(ImageView.ScaleType.CENTER_CROP);
-                        clip(mini, 4);
-                        load(mini, head, 32);
-                        LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(dp(32), dp(32)); mp.rightMargin = dp(4);
-                        bar.addView(mini, mp);
-                    }
                     if (!saveUri.isEmpty()) { // Spotify's heart of a playlist or album page: save it to the library (hidden until the engine says whether it is saved)
                         ToolIcon sv = pageSaveHeart(saveUri, name, hk);
                         LinearLayout.LayoutParams vp = new LinearLayout.LayoutParams(dp(Hero.TARGET), dp(Hero.TARGET));

@@ -1305,7 +1305,8 @@ layout_pass() { # $1 = label of the screen configuration
   mplay=$(bounds_of "$lm" 'content-desc="Lecture"'); mnext=$(bounds_of "$lm" 'content-desc="Suivant"'); mart=$(bounds_of "$lm" 'content-desc="Pochette du titre"'); nav=$(bounds_of "$lm" 'text="Accueil"')
   local mheart; mheart=$(bounds_of "$lm" 'content-desc="J’aime"')
   echo "layout $lab mini: cover=${mart:-none} heart=${mheart:-none} play=${mplay:-none} next=${mnext:-none} nav tab=${nav:-none}" >> "$out/result.txt"
-  if [ -z "$mplay" ] || [ -z "$mnext" ] || [ -z "$mart" ] || [ -z "$nav" ] || [ -z "$mheart" ]; then layout_mini_failed=1; echo "FAIL: mini player ($lab) is missing a control" >> "$out/result.txt"
+  # The mini player has no Next button, as on Spotify (it swipes to skip): its controls are the cover, the heart and Play.
+  if [ -z "$mplay" ] || [ -z "$mart" ] || [ -z "$nav" ] || [ -z "$mheart" ]; then layout_mini_failed=1; echo "FAIL: mini player ($lab) is missing a control" >> "$out/result.txt"
   elif [ "${mplay##* }" -gt "${nav%% *}" ]; then layout_mini_failed=1; echo "FAIL: mini player ($lab) overlaps the bottom bar" >> "$out/result.txt"; fi
 }
 # Landscape: the portrait rules (times under the cover...) do not apply, so it has its own geometry checks: every control present, the five
