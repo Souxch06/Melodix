@@ -4541,6 +4541,43 @@ public final class MelodixNativeUi {
             + "plRemove:g(['PlaylistAPI.remove','PlaylistAPI.removeTracks']),plRename:g(['PlaylistAPI.rename','RootlistAPI.rename']),"
             + "plDesc:g(['PlaylistAPI.updateDescription','PlaylistAPI.setDescription']),plDelete:g(['RootlistAPI.removePlaylist','RootlistAPI.remove','LibraryAPI.remove'])});})()";
 
+    /** Read-only probe, once per session: names (never values) of the function keys of Platform objects whose name or keys look playlist-related.
+     *  Nothing is called. It tells the next iteration whether a playlist read function exists; no API reader is built on a guess. */
+    private static final String PLAYLIST_API_PROBE_JS = "(function(){try{var P=window.Melodix&&window.Melodix.Platform;if(!P)return JSON.stringify({platform:false});"
+            + "var re=/playlist|library|content|rootlist|metadata/i,out=[],seen=[];"
+            + "function keys(o){var k=[],p=o,i=0;try{while(p&&p!==Object.prototype&&p!==Function.prototype&&i++<4){Object.getOwnPropertyNames(p).forEach(function(n){if(n!=='constructor'&&k.indexOf(n)<0)k.push(n);});p=Object.getPrototypeOf(p);}}catch(e){}return k;}"
+            + "function walk(o,path,d){if(!o||(typeof o!=='object'&&typeof o!=='function')||seen.indexOf(o)>=0||out.length>=60)return;seen.push(o);var ks=keys(o);"
+            + "if(d>0&&(re.test(path)||ks.some(function(k){return re.test(k);})))ks.forEach(function(k){var v;try{v=o[k];}catch(e){return;}if(typeof v==='function'&&out.length<60)out.push(path+'.'+k);});"
+            + "if(d<2)ks.forEach(function(k){var v;try{v=o[k];}catch(e){return;}if(v&&typeof v==='object')walk(v,path+'.'+k,d+1);});}"
+            + "walk(P,'P',0);return JSON.stringify({platform:true,n:out.length,fns:out});}catch(e){return JSON.stringify({err:String(e&&e.name)});}})()";
+    private boolean apiProbed;
+
+    private void probePlaylistApi() {
+        if (apiProbed) return;
+        apiProbed = true;
+        try {
+            js(PLAYLIST_API_PROBE_JS, new ValueCallback<String>() { @Override public void onReceiveValue(String v) { try {
+                JSONObject o = parse(v);
+                String line = o == null ? "réponse illisible" : o.toString();
+                android.util.Log.i("MelodixNativeUi", "playlist-api probe " + redact(line));
+                diag("Sonde API", o != null && o.optBoolean("platform") ? "ok" : "vide", o == null ? 0 : o.optInt("n"), "Platform (WebView), noms de fonctions seulement", "", line.length() > 3500 ? line.substring(0, 3500) : line, "");
+            } catch (Exception e) { android.util.Log.w("MelodixNativeUi", "playlist-api probe failed " + e.getClass().getSimpleName()); } } });
+        } catch (Exception e) { android.util.Log.w("MelodixNativeUi", "playlist-api probe not run " + e.getClass().getSimpleName()); }
+    }
+
+    private long detailReadT0;
+    private TextView detailProgressTv;
+    /** Muted line under the last row while the read is running and incomplete (real counts); empty otherwise. */
+    static String progressNote(boolean reading, int n, int total) { return reading && total > 0 && n < total ? "Chargement des titres suivants\u2026 (" + n + " sur " + total + ")" : ""; }
+
+    /** One Diagnostic line per write (state en cours / ok / abandon): announced total, rows read, rows rendered, reader, elapsed ms since the read began, reason. */
+    private void diagPlaylistRead(String href, String state, int total, int read, String reason) {
+        if (href == null || !href.startsWith("/playlist/")) return;
+        long ms = android.os.SystemClock.uptimeMillis() - detailReadT0;
+        diag("Lecture playlist", state, read, "lecteur : défilement (scroll)", "", "annoncés " + total + " · lus " + read + " · affichés " + detailBuilt + " · lecteur scroll · à " + ms + " ms · état : " + reason, "");
+        if (!"en cours".equals(state)) android.util.Log.i("MelodixNativeUi", "detail read summary announced=" + total + " read=" + read + " rendered=" + detailBuilt + " reader=scroll ms=" + ms + " state=" + reason);
+    }
+
     /** engineOp's page side: runs the Platform expression (__E__) and leaves its answer or error in window.__melRes. */
     private static final String ENGINE_OP_JS = "(function(){window.__melRes=null;try{var P=window.Melodix.Platform;Promise.resolve(__E__).then(function(v){window.__melRes=JSON.stringify({ok:1,v:v===undefined?null:v});},"
             + "function(e){window.__melRes=JSON.stringify({ok:0,e:String(e&&e.message||e)});});}catch(e){window.__melRes=JSON.stringify({ok:0,e:String(e)});}return 'started';})()";
@@ -4865,7 +4902,7 @@ public final class MelodixNativeUi {
     /** Tapping a track plays it through Spotify's own page (same engine as every play button); the list stays on screen. */
     /** Scrolls a playlist's track list and shows its rows as they appear, until the end of the list (or a bounded number of steps). */
     /** Set when a read ended with fewer titles than the page announces: renderDetail then says so instead of showing a silent partial list. */
-    private String detailGap = "", detailGapHref = "";
+    private String detailGap = "", detailGapHref = ""; private int detailTotalSeen;
     static String gapNote(int n, int total) { return total > 0 && n < total ? "Liste incompl\u00e8te : " + n + " titres lus sur " + total + " annonc\u00e9s par Spotify" : ""; }
 
     private int detailPass; // repair passes already run for the list being read
@@ -4904,17 +4941,17 @@ public final class MelodixNativeUi {
 
     private void collectTracks(final int tok, final String href, final int tries, final int lastN, final int still, final int idle) {
         if (dead()) return; // activity gone: no more work
-        if (tries == 0) { detailGap = ""; detailGapHref = href; detailPass = 0; }
-        if (tok != libToken || !detailOpen) { android.util.Log.i("MelodixNativeUi", "detail read dropped(before) tries=" + tries + " tokStale=" + (tok != libToken) + " detailOpen=" + detailOpen + " href=" + href); return; }
+        if (tries == 0) { detailReadT0 = android.os.SystemClock.uptimeMillis(); detailGap = ""; detailGapHref = href; detailPass = 0; }
+        if (tok != libToken || !detailOpen) { android.util.Log.i("MelodixNativeUi", "detail read dropped(before) tries=" + tries + " tokStale=" + (tok != libToken) + " detailOpen=" + detailOpen + " href=" + href); diagPlaylistRead(href, "en cours", detailTotalSeen, Math.max(lastN, 0), "lecture interrompue : page quittée ou jeton périmé (before, essai " + tries + ")"); return; }
         lease.tryAcquire("detail", PageLease.USER, now(), 180000); // still reading: the lease stays
         js(TRACK_SCROLL_JS, new ValueCallback<String>() { @Override public void onReceiveValue(String v) { try {
-            if (tok != libToken || !detailOpen) { android.util.Log.i("MelodixNativeUi", "detail read dropped(after) tries=" + tries + " tokStale=" + (tok != libToken) + " detailOpen=" + detailOpen + " href=" + href); return; }
+            if (tok != libToken || !detailOpen) { android.util.Log.i("MelodixNativeUi", "detail read dropped(after) tries=" + tries + " tokStale=" + (tok != libToken) + " detailOpen=" + detailOpen + " href=" + href); diagPlaylistRead(href, "en cours", detailTotalSeen, Math.max(lastN, 0), "lecture interrompue : page quittée ou jeton périmé (after, essai " + tries + ")"); return; }
             JSONObject c = parse(v);
             JSONObject base = detailCache.get(href);
             if (base != null) detailDirty.add(href); // this step may change the saved copy in place: its text is made again at the next save (also the pause/stop flush)
             if (c == null || base == null) {
                 if (tries < 120) main.postDelayed(new Runnable() { @Override public void run() { collectTracks(tok, href, tries + 1, lastN, still, idle); } }, 400);
-                else { detailReading = false; lease.release("detail"); diag(diagScreenOf(href), "erreur", lastN < 0 ? 0 : lastN, "page Spotify " + href.split("\\?")[0] + " (WebView)", "", "lecture par défilement abandonnée : détail introuvable après 120 essais", ""); readPageErr(href); } // was silent
+                else { detailReading = false; lease.release("detail"); diag(diagScreenOf(href), "erreur", lastN < 0 ? 0 : lastN, "page Spotify " + href.split("\\?")[0] + " (WebView)", "", "lecture par défilement abandonnée : détail introuvable après 120 essais", ""); diagPlaylistRead(href, "erreur", 0, lastN < 0 ? 0 : lastN, "abandon : détail introuvable"); readPageErr(href); } // was silent
                 return;
             }
             JSONArray items = c.optJSONArray("items");
@@ -4956,6 +4993,8 @@ public final class MelodixNativeUi {
                 renderDetail(base, items);
                 try { base.put("items", items); } catch (Exception e) { android.util.Log.w("MelodixNativeUi", "saved copy not corrected: " + e.getClass().getSimpleName()); }
             }
+            if (atEnd || stuck) { if (detailProgressTv != null) detailProgressTv.setVisibility(View.GONE); }
+            if (atEnd || stuck) diagPlaylistRead(href, "ok", total, n, atEnd ? "fin de liste atteinte" : "plus de nouveaux titres (bloqué)");
             if (atEnd || stuck) android.util.Log.i("MelodixNativeUi", "detail read end atEnd=" + atEnd + " stuck=" + stuck + " n=" + n + " total=" + total + " idle=" + nextIdle + " still=" + nextStill + " href=" + href);
             if (atEnd || stuck) {
                 JSONArray keptRows = base.optJSONArray("items");
@@ -4967,6 +5006,7 @@ public final class MelodixNativeUi {
                         + " · " + trackReadReport(c, detailPass) + " · lignes à l’écran " + c.optInt("rowsOn"), "");
                 return;
             }
+            detailTotalSeen = total; diagPlaylistRead(href, "en cours", total, n, "lecture en cours, dernier pas " + tries); if (detailProgressTv != null) detailProgressTv.setText(progressNote(true, n, total));
             diag(diagScreenOf(href), "en cours", n, "page Spotify " + href.split("\\?")[0] + " (WebView)", "", "lecture par défilement : " + n + " titres lus, défilement en cours", "");
             main.postDelayed(new Runnable() { @Override public void run() { collectTracks(tok, href, tries + 1, n, nextStill, nextIdle); } }, 400);
         } catch (Throwable t) { // an error inside a read step must not leave the page "reading" or the hidden page held; it is reported, not hidden
@@ -5427,7 +5467,7 @@ public final class MelodixNativeUi {
             saveScroll(); // the page being left keeps its scroll for a later Back to it
             String prev = backStack.pop(tab);
             if (prev != null) { scrollRestoreKey = prev; openDetail(prev); return true; } // one level up, swapped in place (no fade), from detailCache when read
-            detailOpen = false; detailReading = false; // leaving a page mid-read abandons that read: its state must not stay "reading"
+            if (detailReading) diagPlaylistRead(detailHref, "en cours", detailTotalSeen, 0, "page quittée par l’utilisateur pendant la lecture"); detailOpen = false; detailReading = false; // leaving a page mid-read abandons that read: its state must not stay "reading"
             lease.release("detail");
             playAfterRenderHref = null; // a play asked before the page was read does not follow the user to another screen
             // The root is put back opaque UNDER the page and the page peels away over it: never both semi-transparent at once.
@@ -5651,6 +5691,7 @@ public final class MelodixNativeUi {
                     // Shown from the cache already and unchanged: no second render (no flicker).
                     if (before == null || !before.toString().equals(o.toString()) || libraryRows.getChildCount() == 0) renderDetail(o, a);
                     }
+                    if (href.startsWith("/playlist/")) probePlaylistApi();
                     if (fullTrackRead(href, a))
                         main.postDelayed(new Runnable() { @Override public void run() { collectTracks(tok, href, 0, -1, 0, 0); } }, 500);
                     if (href.startsWith("/show/")) { final int got0 = a.length(); final long t0 = android.os.SystemClock.uptimeMillis(); main.postDelayed(new Runnable() { @Override public void run() { collectShow(tok, href, got0, 0, 0, t0); } }, 400); }
@@ -6097,7 +6138,7 @@ public final class MelodixNativeUi {
         });
     }
     // ---------------------------------------------------------------- Diagnostic (temporary, read-only): what each screen really received, from where, how long, and why it may be empty.
-    static final String[] DIAG_SCREENS = { "Accueil", "Recherche", "Bibliothèque", "Titres likés", "Playlist", "Album", "Artiste", "File d’attente", "Transitions", "Interne" };
+    static final String[] DIAG_SCREENS = { "Accueil", "Recherche", "Bibliothèque", "Titres likés", "Playlist", "Album", "Artiste", "File d’attente", "Transitions", "Interne", "Lecture playlist", "Sonde API" };
     private final java.util.HashMap<String, JSONObject> diagRecords = new java.util.HashMap<String, JSONObject>();
     private final java.util.HashMap<String, Long> diagStarts = new java.util.HashMap<String, Long>();
     private final java.util.HashMap<String, String> diagHrefs = new java.util.HashMap<String, String>();
@@ -6247,6 +6288,8 @@ public final class MelodixNativeUi {
                     detailTrackBox = trackBox;
                     renderTrackView(trackBox, o, a, "");
                     android.util.Log.i("MelodixNativeUi", "detail rendered built=" + detailBuilt + " items=" + a.length() + " final=" + (detailBuilt >= a.length() ? 1 : 0));
+                    detailProgressTv = null;
+                    if (!provisional && detailReading) { String pn = progressNote(true, a.length(), detailTotalSeen); if (!pn.isEmpty()) { detailProgressTv = text(pn, 12, SUBDUED, false); detailProgressTv.setPadding(dp(12), dp(8), 0, dp(8)); trackBox.addView(detailProgressTv); } }
                     if (provisional) skeleton(trackBox);
                     else if (!detailGap.isEmpty() && detailHref != null && detailHref.equals(detailGapHref)) { // subtle banner with a reload that re-runs the read
                         LinearLayout gb = new LinearLayout(activity);
