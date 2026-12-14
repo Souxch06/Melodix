@@ -3106,6 +3106,14 @@ public final class MelodixNativeUi {
         if (on) root.bringToFront(); // the native layer stays on top, so the hidden page never takes a touch
     }
 
+    /** Which native pane shows {pageArea (home root), libraryPane, searchPane}. An open page (album, playlist) lives in libraryPane whatever the tab:
+     *  a late showWeb(false) (the engine reporting Spotify's "/" after a relaunch) used to hide it and reveal the home root while detailOpen stayed true. */
+    static boolean[] panes(boolean web, String tab, boolean detailOpen) {
+        if (web) return new boolean[] { false, false, false };
+        boolean lib = TAB_LIBRARY.equals(tab) || detailOpen;
+        return new boolean[] { TAB_HOME.equals(tab) && !detailOpen, lib, TAB_SEARCH.equals(tab) && !detailOpen };
+    }
+
     private void showWeb(boolean show) {
         if (show) webPrerender = false;
         // The native root lives INSIDE webViewContainer: hiding the container would hide the native layer too (0x0 layout).
@@ -3121,14 +3129,15 @@ public final class MelodixNativeUi {
             }
             wv.setVisibility(View.VISIBLE);
         }
-        pageArea.setVisibility(show || !TAB_HOME.equals(tab) ? View.GONE : View.VISIBLE);
+        final boolean[] pv = panes(show, tab, detailOpen);
+        pageArea.setVisibility(pv[0] ? View.VISIBLE : View.GONE);
         // SpotiDuck's own top-right button (btnSettings) sits outside the WebView container: hide it under the native layer.
         View bs = activity.findViewById(activity.getResources().getIdentifier("btnSettings", "id", activity.getPackageName()));
         if (bs != null) bs.setVisibility(show ? View.VISIBLE : View.GONE);
-        if (libraryPane != null) libraryPane.setVisibility(!show && TAB_LIBRARY.equals(tab) ? View.VISIBLE : View.GONE);
+        if (libraryPane != null) libraryPane.setVisibility(pv[1] ? View.VISIBLE : View.GONE);
         if (detailBar != null && (show || !TAB_LIBRARY.equals(tab))) { detailBar.setVisibility(View.GONE); detailBarAlpha = 0f; }
         if (searchPane != null) {
-            searchPane.setVisibility(!show && TAB_SEARCH.equals(tab) ? View.VISIBLE : View.GONE);
+            searchPane.setVisibility(pv[2] ? View.VISIBLE : View.GONE);
             searchPane.requestLayout(); // a pane that was GONE measures 0x0 until a layout pass runs
         }
         root.setVisibility(show ? View.GONE : View.VISIBLE);

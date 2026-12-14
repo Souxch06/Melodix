@@ -515,6 +515,10 @@ public final class FilterTest {
         org.json.JSONArray sb = new org.json.JSONArray().put(new org.json.JSONObject().put("t", "A").put("h", "/track/1")).put(new org.json.JSONObject().put("t", "B").put("h", "/track/2"));
         org.json.JSONArray sc = new org.json.JSONArray().put(new org.json.JSONObject().put("t", "A").put("h", "/track/1")).put(new org.json.JSONObject().put("t", "B2").put("h", "/track/2"));
         check(MelodixNativeUi.listSig(sa).equals(MelodixNativeUi.listSig(sb)) && !MelodixNativeUi.listSig(sa).equals(MelodixNativeUi.listSig(sc)) && "0".equals(MelodixNativeUi.listSig(null)), "render: list signature equal for same rows, differs on a changed title");
+        { boolean[] pa = MelodixNativeUi.panes(false, "home", true), pb = MelodixNativeUi.panes(false, "home", false),
+                  pc = MelodixNativeUi.panes(false, "search", true), pd = MelodixNativeUi.panes(true, "home", true);
+          check(!pa[0] && pa[1] && !pa[2] && pb[0] && !pb[1] && !pc[2] && pc[1] && !pd[0] && !pd[1] && !pd[2],
+                "panes: a late showWeb(false) keeps an open page shown on the Home tab (no home root over a detailOpen page)"); }
         check(MelodixNativeUi.backLayer(true, false, true, false, true, true, false) == MelodixNativeUi.BACK_SHEET
                 && MelodixNativeUi.backLayer(true, true, true, false, false, false, true) == MelodixNativeUi.BACK_FULL
                 && MelodixNativeUi.backLayer(false, false, true, true, true, true, false) == MelodixNativeUi.BACK_SETTINGS
