@@ -800,7 +800,6 @@ nc_settings_block() {
   native_tap "Retour"; sleep 2
 }
 nc_run nc_settings_block
-nc_run nc_settings_extra
 native_tap "Retour"; sleep 2
 echo "legacy web listener removed: $(grep -c 'now-playing-widget' melodix-sd129/native/src/com/melodix/nativeui/MelodixNativeUi.java)" >> "$out/result.txt"
 if native_tap "Bibliothèque"; then sleep 8; adb exec-out screencap -p > "$out/native-library.png"; echo "native tab Bibliothèque: url $(tour state | grep -oE '"url":"[^"]*"')" >> "$out/result.txt"; fi
@@ -1449,5 +1448,7 @@ done
 [ "$commands_failed" = 0 ] || fail "a native player command is missing from SpotiDuck's page"
 # Gate at the very end, so every other check still runs and records its evidence first.
 [ "$back_failed" = 0 ] || fail "Android back from a detail did not leave it"
+# Heavy settings checks (persistence walk with a restart, font scale, system intents) run LAST so a surprise in them cannot disturb the core checks above.
+nc_run nc_settings_extra
 ! grep -q '^FAIL: smoke-check' "$out/result.txt" 2>/dev/null || fail "a new smoke-check reported a defect (see FAIL: smoke-check lines)"
 [ "$restart_failed" = 0 ] || fail "Canvas state not kept across an app restart"
