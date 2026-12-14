@@ -71,7 +71,10 @@ adb install -r -g "$normal" > "$out/install-normal.txt" 2>&1 || fail "normal app
 adb install -r -g "$previous" > "$out/install-previous.txt" 2>&1 || fail "previous Preview install: $(cat "$out/install-previous.txt")"
 before=$(vc $pkg)
 # A marker in the Preview's private storage: an in-place update must keep it (an uninstall/reinstall would not).
-adb shell "run-as $pkg sh -c 'mkdir -p files && echo kept > files/smoke-marker'" > "$out/run-as.txt" 2>&1 || true
+# The Preview is release-signed, not debuggable: run-as is always denied, so the google_apis emulator image's root adbd is used (as for the prefs read below).
+adb root >/dev/null 2>&1 || true; adb wait-for-device
+marker_dir=/data/data/$pkg/files
+adb shell "mkdir -p $marker_dir && echo kept > $marker_dir/smoke-marker" > "$out/marker-write.txt" 2>&1 || true
 adb install -r -g "$new" > "$out/install-update.txt" 2>&1 || fail "update over the previous Preview refused: $(cat "$out/install-update.txt")"
 after=$(vc $pkg)
 adb shell pm list packages | tr -d '\r' | grep -E 'com\.melodix\.' | sort > "$out/packages.txt"
@@ -80,8 +83,10 @@ grep -qx "package:$pkg" "$out/packages.txt" || fail "Preview missing"
 ok "side by side: $(tr '\n' ' ' < "$out/packages.txt")"
 { [ -n "$before" ] && [ -n "$after" ] && [ "$after" -gt "$before" ]; } || fail "versionCode $before -> $after"
 ok "update in place: versionCode $before -> $after"
-marker=$(adb shell run-as $pkg cat files/smoke-marker 2>/dev/null | tr -d '\r')
-if [ "$marker" = kept ]; then ok "app data kept across the update"; else echo "NOT VERIFIED: app data kept across the update (marker not readable, run-as: $marker)" | tee -a "$out/result.txt"; fi
+marker=$(adb shell "cat $marker_dir/smoke-marker 2>/dev/null" | tr -d '\r')
+if [ "$marker" = kept ]; then ok "app data kept across the update (marker read as root)"
+elif [ "$(adb shell id -u | tr -d '\r')" = 0 ] && [ -z "$(cat "$out/marker-write.txt")" ]; then fail "app data lost across the update: marker written as root before it, gone after"
+else echo "NOT VERIFIED: app data kept across the update (no root adbd on this image or marker not written: $(cat "$out/marker-write.txt" | head -1))" | tee -a "$out/result.txt"; fi
 adb shell dumpsys package $pkg | grep -E 'versionCode|versionName|firstInstallTime|lastUpdateTime' > "$out/preview-package.txt"
 
 probe() { # WebView page state through DevTools (read-only), or a note that DevTools is unavailable.
@@ -685,6 +690,8 @@ adb exec-out uiautomator dump /dev/tty > "$out/ui-after-restart-home.xml" 2>>"$o
 restart_home=$(grep -c 'text="Accueil"' "$out/ui-after-restart-home.xml" 2>/dev/null)
 echo "native home after restart: accueil tab=${restart_home:-0}" >> "$out/result.txt"
 rec_panel home-cache home-cache-restart; rec_panel home-live home-live-restart
+# Counts only (no content) of what the restarted app read back from its own files; informational, a fresh smoke profile may legitimately hold little.
+echo "state restored after restart: $(adb logcat -d -s MelodixNativeUi:I 2>/dev/null | grep -o 'cache restored .*' | tail -1 || true)" >> "$out/result.txt"
 if [ "${restart_home:-0}" -lt 1 ]; then restart_failed=1; echo "FAIL: native home not visible after an app restart" >> "$out/result.txt"; fi
 # The persisted engine flag is the proof: read it as root after the relaunch (the switch screen may not be reachable yet).
 restart_pref=$(adb shell "cat /data/data/com.melodix.music.preview/shared_prefs/*.xml 2>/dev/null" | tr -d '\r' | grep -o 'name="DisableCanvas"[^/]*' | head -1)

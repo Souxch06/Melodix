@@ -662,6 +662,8 @@ public final class MelodixNativeUi {
     // shortcut: whole JSON strings in one small prefs file of the native layer (not SpotiDuck's prefs); fine for a few
     // hundred kB, move to files if a cached page grows beyond that.
     private android.content.SharedPreferences uiCache() { return activity.getSharedPreferences("melodix_native_ui_cache", Context.MODE_PRIVATE); }
+    /** A value of another type under the key (a format changed between versions) reads as absent instead of crashing. */
+    private String cacheStr(String key) { try { return uiCache().getString(key, null); } catch (ClassCastException e) { return null; } }
     private void saveCache(String key, String value) { uiCache().edit().putString(key, value).apply(); }
     private String lastPath = "";
     private String lastMiniCover = "";
@@ -905,7 +907,7 @@ public final class MelodixNativeUi {
                 return handleBack();
             }
         });
-        String home = uiCache().getString("home", null);
+        String home = cacheStr("home");
         renderHome(home == null ? null : parse(home)); // last home at once; Spotify's live home replaces it on the next tick
         panel(home == null ? "home-skeleton" : "home-cache", attachAt);
         main.postDelayed(new Runnable() { @Override public void run() { if (!dead()) restoreNav(); } }, 1500); // the tab and page left at the last exit, if recent
@@ -1509,10 +1511,10 @@ public final class MelodixNativeUi {
      */
     private TextView accountSub, accountBtn;
 
-    private void rerenderHome() { renderHome(parse(lastHome.isEmpty() ? uiCache().getString("home", null) : lastHome)); }
+    private void rerenderHome() { renderHome(parse(lastHome.isEmpty() ? cacheStr("home") : lastHome)); }
 
     private JSONArray history(String key) {
-        try { String v = uiCache().getString(key, null); return v == null ? new JSONArray() : new JSONArray(v); } catch (Exception e) { return new JSONArray(); }
+        try { String v = cacheStr(key); return v == null ? new JSONArray() : new JSONArray(v); } catch (Exception e) { return new JSONArray(); }
     }
     private void record(String key, JSONObject item) {
         saveCache(key, pushHistory(history(key), item, 20).toString());
@@ -1563,7 +1565,7 @@ public final class MelodixNativeUi {
     private java.util.List<String> homeKeys() {
         java.util.ArrayList<String> k = new java.util.ArrayList<String>();
         for (String[] f : HOME_FIXED) k.add(f[0]);
-        JSONObject d = parse(lastHome.isEmpty() ? uiCache().getString("home", "") : lastHome);
+        JSONObject d = parse(lastHome.isEmpty() ? cacheStr("home") : lastHome);
         JSONArray sh = d == null ? null : d.optJSONArray("shelves");
         k.addAll(shelfKeys(sh));
         return k;
@@ -1639,8 +1641,8 @@ public final class MelodixNativeUi {
     private String libSort = "recent";
 
     private android.content.SharedPreferences settingsPrefs() { return activity.getSharedPreferences("melodix_native_settings", Context.MODE_PRIVATE); }
-    private boolean pref(String key, boolean def) { return settingsPrefs().getBoolean(key, def); }
-    private String prefStr(String key, String def) { return settingsPrefs().getString(key, def); }
+    private boolean pref(String key, boolean def) { try { return settingsPrefs().getBoolean(key, def); } catch (ClassCastException e) { return def; } }
+    private String prefStr(String key, String def) { try { return settingsPrefs().getString(key, def); } catch (ClassCastException e) { return def; } }
 
     /** A tap's haptic feedback, unless the user turned it off in Réglages > Lecteur. */
     private void buzz(View v) { buzz(v, android.view.HapticFeedbackConstants.VIRTUAL_KEY); }
@@ -3200,10 +3202,13 @@ public final class MelodixNativeUi {
         }
         return all.toString();
     }
-    static void detailsParse(String json, java.util.Map<String, JSONObject> into) throws org.json.JSONException {
+    /** Fills `into` with every page that is a JSON object; returns how many entries were skipped (damaged), which never cost the others. */
+    static int detailsParse(String json, java.util.Map<String, JSONObject> into) throws org.json.JSONException {
         JSONObject all = new JSONObject(json);
         java.util.Iterator<String> it = all.keys();
-        while (it.hasNext()) { String k = it.next(); into.put(k, all.getJSONObject(k)); }
+        int bad = 0;
+        while (it.hasNext()) { String k = it.next(); JSONObject d = all.optJSONObject(k); if (d == null) bad++; else into.put(k, d); }
+        return bad;
     }
     static final int ROWS_FIRST = 80, ROWS_CHUNK = 120; // 2000 rows built in one frame (~16000 views) froze the UI: the rest is added in later messages
     /** End (exclusive) of the first batch of rows built at once. */
@@ -3587,7 +3592,7 @@ public final class MelodixNativeUi {
     /** "Parcourir tout": the last categories read at once (else honest shortcuts); Spotify's /search page is read while the tab shows it. */
     private void categories() {
         JSONArray cached = null;
-        try { cached = new JSONArray(uiCache().getString("browse", "[]")); } catch (Exception ignored) { }
+        try { cached = new JSONArray(cacheStr("browse")); } catch (Exception ignored) { }
         boolean read = cached != null && cached.length() > 0;
         TextView h = text(read ? "Parcourir tout" : "Raccourcis de recherche", 18, TEXT, true);
         h.setPadding(0, dp(20), 0, dp(8));
@@ -4774,19 +4779,39 @@ public final class MelodixNativeUi {
         }
     }
 
+    /** What the native cache file held, each key read on its own: one damaged value costs only itself. */
+    static final class Restored {
+        JSONArray library, recent; JSONObject sres; final java.util.LinkedHashMap<String, JSONObject> details = new java.util.LinkedHashMap<String, JSONObject>();
+        int bad; // keys present but unreadable (left untouched in the file until that data is next saved)
+    }
+    static Restored restore(java.util.Map<String, ?> c) {
+        Restored r = new Restored();
+        Object o;
+        if ((o = c.get("library")) instanceof String) try { r.library = new JSONArray((String) o); } catch (Exception e) { r.bad++; }
+        if ((o = c.get("recent")) instanceof String) try { r.recent = new JSONArray((String) o); } catch (Exception e) { r.bad++; }
+        if ((o = c.get("sres")) instanceof String) try { r.sres = new JSONObject((String) o); } catch (Exception e) { r.bad++; }
+        if ((o = c.get("details")) instanceof String) try { r.bad += detailsParse((String) o, r.details); } catch (Exception e) { r.bad++; }
+        return r;
+    }
+    /** Version of the formats of the two native pref files. Bump it with a step in migrate(); formats only gain optional fields so far (v0 = files written before the stamp existed). */
+    static final int SCHEMA = 1;
+    /** Schema to stamp after reading `from`: never lowers a newer one (a downgrade keeps the newer data as is), never deletes. v0 -> v1 needs no conversion: every reader uses opt*() defaults. */
+    static int migrate(int from) { return Math.max(from, SCHEMA); }
+
     private void restoreCache() {
         try {
-            String lib = uiCache().getString("library", null);
-            if (lib != null) libItems = new JSONArray(lib);
-            String rc = uiCache().getString("recent", null);
-            if (rc != null) recents = new JSONArray(rc);
-            String sc = uiCache().getString("sres", null);
-            if (sc != null) searchCache = new JSONObject(sc);
-            String det = uiCache().getString("details", null);
-            if (det != null) {
-                detailsParse(det, detailCache);
-            }
-        } catch (Exception e) { android.util.Log.w("MelodixNativeUi", "cache unreadable, ignored: " + e.getClass().getSimpleName()); }
+            int from = uiCache().getInt("schema", 0);
+            if (from < SCHEMA) uiCache().edit().putInt("schema", migrate(from)).apply();
+        } catch (Exception e) { android.util.Log.w("MelodixNativeUi", "schema stamp skipped: " + e.getClass().getSimpleName()); }
+        Restored r;
+        try { r = restore(uiCache().getAll()); } catch (Exception e) { android.util.Log.w("MelodixNativeUi", "cache unreadable, ignored: " + e.getClass().getSimpleName()); return; }
+        if (r.library != null) libItems = r.library;
+        if (r.recent != null) recents = r.recent;
+        if (r.sres != null) searchCache = r.sres;
+        detailCache.putAll(r.details);
+        // counts only, no content: the smoke reads this line after an update to prove the previous version's data was read back
+        android.util.Log.i("MelodixNativeUi", "cache restored details=" + r.details.size() + " library=" + (r.library == null ? 0 : r.library.length()) + " recent=" + (r.recent == null ? 0 : r.recent.length())
+                + " home=" + (cacheStr("home") == null ? 0 : 1) + " played=" + history("played").length() + " viewed=" + history("viewed").length() + " unreadable=" + r.bad);
     }
 
     private boolean saveDetailsQueued;
@@ -6597,7 +6622,7 @@ public final class MelodixNativeUi {
                         if (!homeLiveLogged) { homeLiveLogged = true; android.util.Log.i("MelodixNativeUi", "panel home-live ms=" + (android.os.SystemClock.uptimeMillis() - attachAt)); }
                     }
                     // A read without sections does not replace the home already shown while a cache exists.
-                    if (live || uiCache().getString("home", null) == null) { lastHome = m; renderHome(parse(m)); }
+                    if (live || cacheStr("home") == null) { lastHome = m; renderHome(parse(m)); }
                     if (live && !homeScanStarted) { homeScanStarted = true; homeScanTok++; scanHome(homeScanTok, 0, 0); }
                 }
             });
@@ -6964,7 +6989,7 @@ public final class MelodixNativeUi {
             chip.setContentDescription("Filtre accueil " + c[0]);
             chip.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
                 homeFilter = c[1];
-                renderHome(parse(lastHome.isEmpty() ? uiCache().getString("home", null) : lastHome));
+                renderHome(parse(lastHome.isEmpty() ? cacheStr("home") : lastHome));
             } });
             LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(-2, dp(CHIP_TAP));
             cl.rightMargin = dp(8);
