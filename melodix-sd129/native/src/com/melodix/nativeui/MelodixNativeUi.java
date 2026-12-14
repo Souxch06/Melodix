@@ -1990,7 +1990,7 @@ public final class MelodixNativeUi {
     // BEST EFFORT, selectors UNVERIFIED: controls are found by their visible/aria label text (FR and EN), switches by input[type=checkbox] / role=switch,
     // choices by <select>. A control the page does not have is "absent" (its row is omitted); a page that cannot be read is "unread" (row shows "Non lu").
     static final String WEBPREFS_JS = "function(op,key,val){"
-            + "var K={explicit:/contenu explicite|explicit content/i,autoplay:/lecture automatique|autoplay/i,crossfade:/fondu|crossfade/i,"
+            + "var K={explicit:/contenu explicite|explicit content/i,autoplay:/lecture automatique|autoplay/i,crossfade:/fondu|crossfade/i,automix:/automix/i,"
             + "gapless:/sans blanc|gapless|sans interruption/i,normalize:/normalis|normalize/i,mono:/\\bmono\\b/i,"
             + "quality:/qualit[eé] (du flux|audio|de streaming)|streaming quality|audio quality/i,language:/^(langue|language)/i};"
             + "var SW='input[type=checkbox],[role=switch],[role=checkbox]';"
@@ -2172,12 +2172,16 @@ public final class MelodixNativeUi {
     }
 
     private void settingsPlayback(LinearLayout p) {
-        p.addView(settingsSection("Lecture"));
-        addIf(p, webSwitchRow("autoplay", "Lecture automatique", "Continuer avec des titres similaires à la fin de la musique"));
-        addIf(p, webSwitchRow("crossfade", "Fondu enchaîné", "Enchaîner les titres en fondu"));
-        addIf(p, webSwitchRow("gapless", "Lecture sans blanc", "Aucune pause entre les titres d’un album"));
-        addIf(p, webSwitchRow("normalize", "Normalisation du volume", "Même niveau sonore pour tous les titres"));
-        addIf(p, webSwitchRow("mono", "Audio mono", "Même son à gauche et à droite"));
+        // Sections and descriptions follow Spotify 9.2.4 (strings of its settings; the French wording is ours, not Spotify's).
+        p.addView(settingsSection("Transitions entre les titres"));
+        addIf(p, webSwitchRow("crossfade", "Fondu enchaîné", "Règle la durée du fondu et du chevauchement entre les titres."));
+        addIf(p, webSwitchRow("gapless", "Lecture sans blanc", "Supprime les blancs ou les pauses entre les titres."));
+        addIf(p, webSwitchRow("automix", "Automix", "Enchaîne les titres sans coupure dans certaines playlists."));
+        p.addView(settingsSection("Contrôles d’écoute"));
+        addIf(p, webSwitchRow("autoplay", "Lecture automatique", "Un contenu similaire est lu quand celui que vous écoutez se termine."));
+        addIf(p, webSwitchRow("mono", "Audio mono", "Les enceintes gauche et droite jouent le même son."));
+        p.addView(settingsSection("Volume"));
+        addIf(p, webSwitchRow("normalize", "Normalisation du volume", "Règle le même niveau sonore pour tous les titres."));
         p.addView(settingsSection("Lecteur Melodix"));
         p.addView(switchRow("Pochette réduite en pause", "La pochette du lecteur rétrécit quand la lecture est en pause", "player_shrink", true, null));
         p.addView(switchRow("Retour haptique", "Une vibration légère sur les boutons et les gestes", "haptics", true, null));
