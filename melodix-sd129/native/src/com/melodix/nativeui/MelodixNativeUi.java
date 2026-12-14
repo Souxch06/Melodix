@@ -1658,8 +1658,9 @@ public final class MelodixNativeUi {
         return out;
     }
 
-    private JSONArray playedHistory() { return history("played"); }
-    private JSONArray viewedHistory() { return history("viewed"); }
+    // Local listening/viewing history is stored per device, not per account: it stays on disk but is not SHOWN to a signed-out view.
+    private JSONArray playedHistory() { return sess == 2 ? new JSONArray() : history("played"); }
+    private JSONArray viewedHistory() { return sess == 2 ? new JSONArray() : history("viewed"); }
 
     /** The profile row's second line: only what is true. Unknown (home not read yet, page broken) = nothing. */
     static String accountStatus(boolean in, boolean out) { return in ? "Afficher le profil" : out ? "Non connect\u00e9" : ""; }
@@ -3115,6 +3116,25 @@ public final class MelodixNativeUi {
     }
 
     // ---------------------------------------------------------------- data from Spotify's page and SpotiDuck
+    /** Short visible error text of the hidden page: an error container, else a bare <main> with no track rows; '' on a normal page. */
+    static final String PAGE_ERR_JS = "(function(){var e=document.querySelector('[data-testid*=\"error\"],[role=\"alert\"]');"
+        + "if(!e){var m=document.querySelector('main');if(!m||m.querySelector('a[href*=\"/track/\"],a[href*=\"/episode/\"],[role=\"row\"]'))return '';e=m;}"
+        + "return (e.innerText||'').trim().slice(0,300);})()";
+    /** A js() string result (JSON-quoted) -> redacted text, at most 300 chars; null/empty/'null' -> "". */
+    static String pageErrText(String v) {
+        if (v == null || v.length() < 2 || v.charAt(0) != '"') return "";
+        try { String t = String.valueOf(new org.json.JSONTokener(v).nextValue()); return redact(t.length() > 300 ? t.substring(0, 300) : t); } catch (Exception e) { return ""; }
+    }
+    /** Empty read of one item: Spotify's own wording says forbidden / unavailable for THIS item only; the account state is never touched. */
+    private void readPageErr(final String href) {
+        js(PAGE_ERR_JS, new ValueCallback<String>() { @Override public void onReceiveValue(String v) {
+            int k = failKind(!offline, sess, pageBroken, false, pageErrText(v), wasIn);
+            if (k != F_FORBIDDEN && k != F_UNAVAILABLE) return;
+            diag(diagScreenOf(href), "erreur", 0, "page Spotify " + href.split("\\?")[0] + " (WebView)", "", failMessage(k), "");
+            if (detailOpen && href.equals(detailHref) && (libraryRows.getChildCount() == 0 || !detailCache.containsKey(href))) detailNote(href, failMessage(k), true);
+        } });
+    }
+
     private static final String STATE_JS = "(function(){window.__melNativeUi=1;"
             + "var r=document.querySelector('div[data-testid=playback-progressbar] input[type=range]');"
             + "var sh=document.querySelector('button[data-testid=\"control-button-shuffle\"]'),rp=document.querySelector('button[data-testid=\"control-button-repeat\"]'),"
@@ -4800,7 +4820,7 @@ public final class MelodixNativeUi {
             if (base != null) detailDirty.add(href); // this step may change the saved copy in place: its text is made again at the next save (also the pause/stop flush)
             if (c == null || base == null) {
                 if (tries < 120) main.postDelayed(new Runnable() { @Override public void run() { collectTracks(tok, href, tries + 1, lastN, still, idle); } }, 400);
-                else { detailReading = false; lease.release("detail"); diag(diagScreenOf(href), "erreur", lastN < 0 ? 0 : lastN, "page Spotify " + href.split("\\?")[0] + " (WebView)", "", "lecture par défilement abandonnée : détail introuvable après 120 essais", ""); } // was silent
+                else { detailReading = false; lease.release("detail"); diag(diagScreenOf(href), "erreur", lastN < 0 ? 0 : lastN, "page Spotify " + href.split("\\?")[0] + " (WebView)", "", "lecture par défilement abandonnée : détail introuvable après 120 essais", ""); readPageErr(href); } // was silent
                 return;
             }
             JSONArray items = c.optJSONArray("items");
@@ -5557,7 +5577,7 @@ public final class MelodixNativeUi {
                     diag(diagScreenOf(href), "en cours", 0, "page Spotify " + href.split("\\?")[0] + " (WebView)", "", "chargement en cours : " + (n / 4) + " s", String.valueOf(v));
                 if (expired && (a == null || a.length() == 0)) diag(diagScreenOf(href), "erreur", 0, "page Spotify " + href.split("\\?")[0] + " (WebView)",
                         "aucun titre lu après " + (DETAIL_BUDGET_MS / 1000) + " s", signedOut() ? "compte non connecté : Spotify ne livre les titres de cette page qu’après connexion (bouton Se connecter)" : "la page n'a pas livré de titres : réseau, session ou page différente", String.valueOf(v));
-                if (expired && (a == null || a.length() == 0)) setWebPrerender(false);
+                if (expired && (a == null || a.length() == 0)) { setWebPrerender(false); readPageErr(href); }
                 // About 15 s with no rows: say what is happening; the read goes on for minutes (DETAIL_TRIES) and replaces this when rows arrive.
                 if (!waitNoteShown && android.os.SystemClock.uptimeMillis() - openedAt >= 15000 && (a == null || a.length() == 0) && detailOpen && (libraryRows.getChildCount() == 0 || !detailCache.containsKey(href))) {
                     waitNoteShown = true;
@@ -6818,10 +6838,7 @@ public final class MelodixNativeUi {
                     outStreak = (sess == 1 && ns == 2) ? outStreak + 1 : 0;
                     if (ns != 0 && ns != sess && confirmOut(sess, ns, outStreak)) {
                         if (ns == 1) wasIn = true;
-                        if (ns == 2 && sess == 0) { libItems = null; libFetchedAt = 0; saveCache("library", null); likedMap.clear(); } // not connected: no library from a cache
-                        if (accountChanged(sess, ns)) { // other account state: nothing read for the previous one is kept
-                            lastHome = ""; lastHomeRaw = null; homeSeen.clear(); libItems = null; libFetchedAt = 0; likedMap.clear(); saveCache("home", null); saveCache("library", null);
-                        }
+                        if (ns == 2 || accountChanged(sess, ns)) dropAccountData(); // not connected (from unknown too) or another account state: nothing read for the previous one is kept
                         sess = ns; refreshAccount();
                     }
                     boolean live = d.optJSONArray("shelves") != null && d.optJSONArray("shelves").length() > 0;
@@ -6840,6 +6857,13 @@ public final class MelodixNativeUi {
                 }
             });
         }
+    }
+
+    /** Everything read from Spotify for an account (home, library, liked marks, saved playlist/album pages) leaves memory and disk. */
+    private void dropAccountData() {
+        lastHome = ""; lastHomeRaw = null; homeSeen.clear(); libItems = null; libFetchedAt = 0; likedMap.clear();
+        detailCache.clear(); detailText.clear(); detailFull.clear(); detailDirty.clear();
+        saveCache("home", null); saveCache("library", null); saveCache("details", "[]");
     }
 
     private boolean homeScanStarted;
@@ -6999,8 +7023,8 @@ public final class MelodixNativeUi {
         if (!online) return F_OFFLINE;
         if (session == 2) return loadedBefore ? F_SESSION_EXPIRED : F_SIGNED_OUT;
         String t = pageText == null ? "" : pageText.toLowerCase(java.util.Locale.ROOT);
-        if (t.contains("forbidden") || t.contains("access denied") || t.contains("403")) return F_FORBIDDEN;
-        if (t.contains("page not found") || t.contains("couldn't find") || t.contains("couldn\u2019t find") || t.contains("404")) return F_UNAVAILABLE;
+        if (t.contains("forbidden") || t.contains("access denied") || t.contains("403") || t.contains("acc\u00e8s refus\u00e9") || t.contains("acces refuse") || t.contains("interdit")) return F_FORBIDDEN;
+        if (t.contains("page not found") || t.contains("not available in your country") || t.contains("introuvable") || t.contains("n'est pas disponible") || t.contains("n\u2019est pas disponible") || t.contains("couldn't find") || t.contains("couldn\u2019t find") || t.contains("404")) return F_UNAVAILABLE;
         if (pageBroken) return F_UNKNOWN; // "Something went wrong": 401, 403, 404 and 5xx look the same
         if (session == 0 || widgetMissing) return F_LOADING;
         return F_UNKNOWN;
