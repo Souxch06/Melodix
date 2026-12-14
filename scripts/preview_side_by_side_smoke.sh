@@ -19,6 +19,7 @@ settings_failed=0 # set before the settings checks below; reset nowhere else, so
 adb shell settings put global hide_error_dialogs 1 >/dev/null 2>&1 || true
 . "$(dirname "$0")/smoke_checks.sh" 2>/dev/null || true # new defensive checks (smoke_checks.sh); every call below goes through nc_run in a subshell
 . "$(dirname "$0")/smoke_checks_settings.sh" 2>/dev/null || true # settings checks (persistence walk, effects, accessibility, intents)
+. "$(dirname "$0")/smoke_checks_player.sh" 2>/dev/null || true # player/navigation checks (smoke_checks_player.sh), always through nc_run
 nc_run() { ( "$@" ) >/dev/null 2>&1 || true; }
 vc() { adb shell dumpsys package "$1" | grep -m1 -oE 'versionCode=[0-9]+' | cut -d= -f2; }
 # --- liveness:begin ---
@@ -1044,6 +1045,7 @@ if ptap 'text="Mock Track"'; then sleep 3; pdump; adb exec-out screencap -p > "$
   adb exec-out screencap -p > "$out/native-player-mock-full-landscape.png"
   adb shell settings put system user_rotation 0; sleep 4
   echo "player mock: calls seen by the mock engine: $(pcalls)" >> "$out/result.txt"
+  nc_run nc_player_states; nc_run nc_player_tabs # accessible state of the toggles, repeat cycle, play/pause, next, seek, heart, tabs (MOCK engine)
   # a press is shown at once; the engine's answer then settles it. Slow engine: the answer confirms; refusing engine: the control goes back.
   adb logcat -c
   tour eval 'window.actShuffle=()=>{window.__mp.calls.push("shuffle-slow");setTimeout(()=>{const b=document.querySelector("[data-testid=control-button-shuffle]");b.setAttribute("aria-checked",b.getAttribute("aria-checked")==="true"?"false":"true")},700)};1' > /dev/null
@@ -1080,6 +1082,7 @@ if ptap 'text="Mock Track"'; then sleep 3; pdump; adb exec-out screencap -p > "$
 elif ! grep -q '</hierarchy>' "$out/ui-player.xml" 2>/dev/null; then pfail "NOT VERIFIED, aucun relevé exploitable pour toucher le mini-lecteur (activité au premier plan : $(resumed_state))"
 else pfail "tapping the mini-player did not open the full player (the title was on a readable screen but the tap did not open the full player)"; fi
 tour navigate https://open.spotify.com/ > /dev/null; sleep 12
+nc_run nc_nav_real # back / tabs / relaunch restore on the REAL anonymous page
 echo "player (MOCK engine) interactions: $([ "$player_failed" = 0 ] && echo passed || echo FAILED). Real audio and real engine state: NOT TESTABLE here." >> "$out/result.txt"
 # "Titres likés" is a real entry only for a connected account: signed out there must be none (no invented row).
 liked_signed_out=$(grep -c 'text="Titres likés"' "$out/ui-native-library-state.xml" 2>/dev/null); liked_signed_out=${liked_signed_out:-0}

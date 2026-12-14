@@ -284,6 +284,10 @@ public final class FilterTest {
         check(MelodixNativeUi.shuffleShown(9000, 0, true, false, false) && !MelodixNativeUi.shuffleShown(9000, 1500, true, true, false), "fav: same no-read rule (shuffleShown is the generic boolean rule), an expired hold reverts to the engine");
         check(MelodixNativeUi.posKept(false, true) && !MelodixNativeUi.posKept(true, true) && !MelodixNativeUi.posKept(false, false), "position: no progress bar on the same track keeps the last position; a new track or a real read is accepted");
         check(MelodixNativeUi.shuffleRetry(true, false, true, 3, 3) && !MelodixNativeUi.shuffleRetry(true, true, true, 3, 3) && !MelodixNativeUi.shuffleRetry(true, false, true, 3, 4) && !MelodixNativeUi.shuffleRetry(false, false, true, 3, 3), "shuffle: retry only on a present, disagreeing engine and the latest press");
+        check("Activ\u00e9".equals(MelodixNativeUi.stateText("shuffle", 1)) && "D\u00e9sactiv\u00e9".equals(MelodixNativeUi.stateText("shuffle", 0))
+            && "D\u00e9sactiv\u00e9e".equals(MelodixNativeUi.stateText("repeat", 0)) && "Tout".equals(MelodixNativeUi.stateText("repeat", 1)) && "Un titre".equals(MelodixNativeUi.stateText("repeat", 2))
+            && "Aim\u00e9".equals(MelodixNativeUi.stateText("fav", 1)) && "Non aim\u00e9".equals(MelodixNativeUi.stateText("fav", 0))
+            && MelodixNativeUi.stateText("repeat", 3).isEmpty() && MelodixNativeUi.stateText("zzz", 0).isEmpty(), "stateText: toggle states announced, unknown kind or state is empty");
         check(MelodixNativeUi.shuffleCall(true).contains("!==true") && MelodixNativeUi.shuffleCall(false).contains("!==false") && MelodixNativeUi.shuffleCall(true).contains("window.actShuffle()"), "shuffle: command is conditional on the real state with an explicit target");
         check(MelodixNativeUi.seekExpected(60000, 1000, 1500, true) == 60500 && MelodixNativeUi.seekExpected(60000, 1000, 1500, false) == 60000, "sync: expected seek position moves on only while playing");
         check(MelodixNativeUi.seekHeld(1100, 4000, 10000, 60100, 2500), "sync: engine still on the old position after a seek: held, no snap back");

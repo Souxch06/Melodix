@@ -1244,11 +1244,23 @@ public final class MelodixNativeUi {
         fullPlay.setPlaying(playing);
         fullPlay.setContentDescription(playing ? "Pause" : "Lecture");
     }
-    private void paintShuffle(boolean on) { fullShuffle.setTint(on ? GREEN : TEXT); setOn(fullShuffle, on); }
+    /** The state a toggle announces (TalkBack, uiautomator): kind shuffle/fav 0|1, repeat 0 off, 1 all, 2 one. Empty for an unknown kind or state. */
+    static String stateText(String kind, int state) {
+        if ("shuffle".equals(kind)) return state == 0 ? "D\u00e9sactiv\u00e9" : state == 1 ? "Activ\u00e9" : "";
+        if ("repeat".equals(kind)) return state == 0 ? "D\u00e9sactiv\u00e9e" : state == 1 ? "Tout" : state == 2 ? "Un titre" : "";
+        if ("fav".equals(kind)) return state == 0 ? "Non aim\u00e9" : state == 1 ? "Aim\u00e9" : "";
+        return "";
+    }
+    /** setStateDescription exists from API 30 only (the dex is compiled against API 25): called by reflection, a failure is silent. */
+    private static void setStateText(View v, String t) {
+        if (android.os.Build.VERSION.SDK_INT < 30 || t.isEmpty()) return;
+        try { View.class.getMethod("setStateDescription", CharSequence.class).invoke(v, t); } catch (Throwable ignore) { }
+    }
+    private void paintShuffle(boolean on) { fullShuffle.setTint(on ? GREEN : TEXT); setOn(fullShuffle, on); setStateText(fullShuffle, stateText("shuffle", on ? 1 : 0)); }
     private void paintRepeat(int rp) {
         fullRepeat.setKind(rp == 2 ? "repeat_one" : "repeat");
         fullRepeat.setTint(rp > 0 ? GREEN : TEXT);
-        setOn(fullRepeat, rp > 0);
+        setOn(fullRepeat, rp > 0); setStateText(fullRepeat, stateText("repeat", rp));
     }
     private void paintFav(boolean fav) {
         if (lastFavSeen != null && lastFavSeen != fav) { likedMap.clear(); dropLikedPage(); } // the like state changed elsewhere: the rows' answers are stale
@@ -1256,6 +1268,7 @@ public final class MelodixNativeUi {
         fullHeart.setKind(fav ? "heart_on" : "heart");
         fullHeart.setTint(fav ? GREEN : TEXT);
         setOn(fullHeart, fav); setOn(miniHeart, fav);
+        setStateText(fullHeart, stateText("fav", fav ? 1 : 0)); setStateText(miniHeart, stateText("fav", fav ? 1 : 0));
         fullHeart.setContentDescription(fav ? "Retirer des titres aim\u00e9s" : "J\u2019aime");
         miniHeart.setKind(fav ? "heart_on" : "heart");
         miniHeart.setTint(fav ? GREEN : TEXT);
