@@ -147,6 +147,11 @@ public final class FilterTest {
 
         // larger cover copies
         String base = "https://i.scdn.co/image/ab67616d0000";
+        check(MelodixNativeUi.Look.imageSize(300, true) == 180 && MelodixNativeUi.Look.imageSize(300, false) == 300, "data saver: covers decode at 60 percent, off = as asked");
+        check(MelodixNativeUi.Look.imageSize(20, true) == 16 && MelodixNativeUi.Look.imageSize(10, true) == 10 && MelodixNativeUi.Look.imageSize(0, true) == 0, "data saver: never under 16 px, never above the request");
+        check(MelodixNativeUi.Look.refreshMs(45000, true) == 135000 && MelodixNativeUi.Look.refreshMs(45000, false) == 45000 && MelodixNativeUi.Look.homeReadGapMs(true) == 5000 && MelodixNativeUi.Look.homeReadGapMs(false) == 0, "data saver: refresh intervals lengthened");
+        check(MelodixNativeUi.certSha256(new byte[0]).equals("E3:B0:C4:42:98:FC:1C:14:9A:FB:F4:C8:99:6F:B9:24:27:AE:41:E4:64:9B:93:4C:A4:95:99:1B:78:52:B8:55"), "certificate fingerprint is the colon-separated SHA-256");
+        check(MelodixNativeUi.utf8Len("é") == 2 && "Accessibilité".equals(MelodixNativeUi.settingsTitle("access")) && MelodixNativeUi.SUB_PAGES.contains("access") && "android.settings.ACCESSIBILITY_SETTINGS".equals(MelodixNativeUi.systemAction("accessibility")), "access page registered, utf8 size, system action");
         check(MelodixNativeUi.sharperCover(base + "4851abcdef", 600).equals(base + "b273abcdef"), "a 64 px cover asked at 600 px becomes the 640 px copy");
         check(MelodixNativeUi.sharperCover(base + "4851abcdef", 200).equals(base + "1e02abcdef"), "a 64 px cover asked at 200 px becomes the 300 px copy");
         check(MelodixNativeUi.sharperCover(base + "1e02abcdef", 600).equals(base + "b273abcdef"), "a 300 px cover asked at 600 px becomes the 640 px copy");

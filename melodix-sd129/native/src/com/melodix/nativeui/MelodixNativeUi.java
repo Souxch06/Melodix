@@ -303,6 +303,12 @@ public final class MelodixNativeUi {
     static final class Look {
         /** Home card side in dp: the same 150 on every shelf (the width only matters on very narrow screens). */
         static int card(int widthDp) { return widthDp < 340 ? 140 : 150; }
+        /** Decode side in px of a picture slot: Économiseur de données = 60 % of what the view asks (never above it, never under 16 px). */
+        static int imageSize(int requested, boolean dataSaver) { return !dataSaver || requested <= 0 ? requested : Math.min(requested, Math.max(16, requested * 6 / 10)); }
+        /** A background refresh delay: three times longer with the data saver. */
+        static long refreshMs(long base, boolean dataSaver) { return dataSaver ? base * 3 : base; }
+        /** Minimum gap between two reads of Spotify's home page: every poll tick normally, 5 s with the data saver. */
+        static long homeReadGapMs(boolean dataSaver) { return dataSaver ? 5000 : 0; }
         /** Quick tiles: Spotify's own first, then recently played / viewed pages (real history, no duplicates by link), at most `max`. */
         static JSONArray quickItems(JSONArray quick, JSONArray played, JSONArray viewed, int max) {
             JSONArray out = new JSONArray();
@@ -492,6 +498,7 @@ public final class MelodixNativeUi {
     private FrameLayout fullCoverBox;
     private static int GREEN = 0xff1ed760; // the accent: the user's choice in Réglages, read once at start
     private static boolean animations = true;
+    private static boolean dataSaver; // Économiseur de données (pref data_saver): smaller covers, slower refreshes
 
     /** Long titles scroll (Spotify does the same) instead of being cut. */
     private static void marquee(TextView t) {
@@ -814,6 +821,7 @@ public final class MelodixNativeUi {
         restoreCache();
         libGrid = "grid".equals(prefStr("lib_layout", "list"));
         animations = pref("animations", true);
+        dataSaver = pref("data_saver", false);
         try { GREEN = Color.parseColor(prefStr("accent", "#1ed760")); } catch (Exception e) { GREEN = 0xff1ed760; }
         libFilter = prefStr("lib_filter", "");
         libSort = prefStr("lib_sort", "recent");
@@ -1665,7 +1673,7 @@ public final class MelodixNativeUi {
 
     private void showSettings(boolean show) {
         long t0 = android.os.SystemClock.uptimeMillis();
-        if (show) { settingsPage = "root"; renderSettings(); settingsScroll.scrollTo(0, 0); }
+        if (show) { settingsPage = "root"; refreshSizes(); renderSettings(); settingsScroll.scrollTo(0, 0); }
         settingsScroll.setVisibility(show ? View.VISIBLE : View.GONE);
         if (show) enter(settingsScroll, dp(40)); else rest(settingsScroll);
         if (show) panel("settings", t0);
@@ -1707,6 +1715,7 @@ public final class MelodixNativeUi {
         // Forward to a different page: it slides in (opacity untouched). Back, or the same page again: no replay at all.
         if (settingsScroll.getVisibility() == View.VISIBLE) { if (slide) slideIn(settingsScroll, dp(40)); else rest(settingsScroll); }
         if (forward && WEB_PAGES.contains(page)) ensureWebPrefs(false);
+        if (forward && "data".equals(page)) refreshSizes();
     }
 
     /** A radio page: the choices are drawn as radio rows; a tap runs the action, then goes back to the page that opened it. */
@@ -1734,7 +1743,7 @@ public final class MelodixNativeUi {
     static String settingsTitle(String page) {
         return "home".equals(page) ? "Accueil" : "library".equals(page) ? "Bibliothèque" : "appearance".equals(page) ? "Thème et accent"
                 : "content".equals(page) ? "Contenu et affichage" : "playback".equals(page) ? "Lecture" : "quality".equals(page) ? "Qualité audio"
-                : "data".equals(page) ? "Données et stockage" : "about".equals(page) ? "À propos" : "diagnostic".equals(page) ? "Diagnostic" : "Paramètres et confidentialité";
+                : "data".equals(page) ? "Données et stockage" : "access".equals(page) ? "Accessibilité" : "about".equals(page) ? "À propos" : "diagnostic".equals(page) ? "Diagnostic" : "Paramètres et confidentialité";
     }
 
     private void renderSettings() {
@@ -1762,11 +1771,12 @@ public final class MelodixNativeUi {
         else if ("data".equals(settingsPage)) settingsData(p);
         else if ("appearance".equals(settingsPage)) settingsAppearance(p);
         else if ("about".equals(settingsPage)) settingsAbout(p);
+        else if ("access".equals(settingsPage)) settingsAccess(p);
         else if ("radio".equals(settingsPage)) settingsRadio(p);
         else settingsDiagnostic(p);
     }
 
-    static final java.util.List<String> SUB_PAGES = java.util.Arrays.asList("home", "library", "content", "playback", "quality", "data", "appearance", "about", "diagnostic", "radio");
+    static final java.util.List<String> SUB_PAGES = java.util.Arrays.asList("home", "library", "content", "playback", "quality", "data", "appearance", "about", "diagnostic", "radio", "access");
     static final java.util.List<String> WEB_PAGES = java.util.Arrays.asList("content", "playback", "quality"); // the pages whose rows come from Spotify's preferences page
 
     // Root = Spotify Android's "Paramètres et confidentialité": profile row, then bold group headers over 64 dp rows.
@@ -1784,6 +1794,7 @@ public final class MelodixNativeUi {
         p.addView(iconRow("library", settingsRow("Bibliothèque", "Tri et affichage par défaut", pageClick("library"))));
         p.addView(settingsSection("Lecture"));
         p.addView(iconRow("play", settingsRow("Lecture", "Lecture automatique, fondu enchaîné, volume, pochette, retour haptique", pageClick("playback"))));
+        if (equalizerAvailable()) p.addView(iconRow("speaker", settingsRow("Égaliseur", "L’égaliseur du système Android (réglage de l’appareil, pas du moteur)", new View.OnClickListener() { @Override public void onClick(View v) { buzz(v); openEqualizer(); } })));
         p.addView(settingsSection("Qualité audio"));
         String q = webPrefState(webPrefs, "quality");
         p.addView(iconRow("quality", valueRow("Qualité du flux", "", "select".equals(q) ? selectLabel(webPrefs, "quality") : "", pageClick("quality"))));
@@ -1792,7 +1803,11 @@ public final class MelodixNativeUi {
         p.addView(settingsSection("Notifications"));
         p.addView(iconRow("bell", settingsRow("Notifications", "Les réglages de notification de Melodix dans Android", systemClick("notifications"))));
         p.addView(settingsSection("Données et stockage"));
-        p.addView(iconRow("storage", settingsRow("Données et stockage", "Cache d’images : " + formatBytes(dirSize(imageDir())) + ", historiques, économiseur", pageClick("data"))));
+        p.addView(iconRow("storage", settingsRow("Données et stockage", "Cache d’images : " + (imgBytes < 0 ? "…" : formatBytes(imgBytes)) + ", historiques, économiseur", pageClick("data"))));
+        p.addView(settingsSection("Accessibilité"));
+        LinearLayout acc = settingsRow("Accessibilité", "Taille du texte, réduction des animations, retour haptique", pageClick("access"));
+        acc.setPadding(acc.getPaddingLeft() + dp(40), acc.getPaddingTop(), acc.getPaddingRight(), acc.getPaddingBottom()); // no icon fits: aligned with the rows that have one
+        p.addView(acc);
         p.addView(settingsSection("À propos"));
         p.addView(iconRow("info", valueRow("À propos", "", versionName(), pageClick("about"))));
         if (pref("diagnostic", true)) {
@@ -1912,7 +1927,7 @@ public final class MelodixNativeUi {
     static String systemAction(String key) {
         return "applocale".equals(key) ? "android.settings.APP_LOCALE_SETTINGS" : "notifications".equals(key) ? "android.settings.APP_NOTIFICATION_SETTINGS"
                 : "bluetooth".equals(key) ? "android.settings.BLUETOOTH_SETTINGS" : "battery".equals(key) ? "android.settings.IGNORE_BATTERY_OPTIMIZATION_SETTINGS"
-                : "datasaver".equals(key) ? "android.settings.IGNORE_BACKGROUND_DATA_RESTRICTIONS_SETTINGS" : "storage".equals(key) ? "android.settings.APPLICATION_DETAILS_SETTINGS" : "android.settings.SETTINGS";
+                : "accessibility".equals(key) ? "android.settings.ACCESSIBILITY_SETTINGS" : "datasaver".equals(key) ? "android.settings.IGNORE_BACKGROUND_DATA_RESTRICTIONS_SETTINGS" : "storage".equals(key) ? "android.settings.APPLICATION_DETAILS_SETTINGS" : "android.settings.SETTINGS";
     }
 
     private void openSystem(String key) {
@@ -2281,18 +2296,26 @@ public final class MelodixNativeUi {
     }
 
     private void settingsData(final LinearLayout p) {
+        p.addView(settingsSection("Économiseur de données"));
+        p.addView(switchRow("Économiseur de données", "Pochettes téléchargées et décodées à 60 % de leur taille, lectures de l’accueil et de la bibliothèque 3 à 5 fois moins fréquentes. Ne touche pas au flux audio du moteur.", "data_saver", false, new Runnable() { @Override public void run() {
+            dataSaver = pref("data_saver", false);
+        } }));
         p.addView(settingsSection("Diagnostic"));
-        p.addView(switchRow("Diagnostic temporaire", "Affiche l’écran Diagnostic dans Réglages ; à retirer après résolution", "diagnostic", true, null));
+        p.addView(switchRow("Diagnostic temporaire", "Affiche ou masque la ligne Diagnostic de Paramètres (chargements, données et erreurs lus sur l’appareil, rien n’est envoyé)", "diagnostic", true, null));
         p.addView(settingsSection("Android"));
-        p.addView(settingsRow("Économiseur de données", "Restrictions de données en arrière-plan de Melodix, dans Android", systemClick("datasaver")));
+        p.addView(settingsRow("Économiseur de données d’Android", "Restrictions de données en arrière-plan de Melodix, dans Android", systemClick("datasaver")));
         p.addView(settingsRow("Batterie", "Optimisation de la batterie pour Melodix, dans Android", systemClick("battery")));
         p.addView(settingsRow("Stockage de l’appli", "Espace utilisé par Melodix, dans Android", systemClick("storage")));
         p.addView(settingsSection("Utilisation"));
-        p.addView(settingsRow("Cache d’images", formatBytes(dirSize(imageDir())) + " sur cet appareil", null));
+        p.addView(settingsRow("Cache d’images", imgBytes < 0 ? "Calcul…" : formatBytes(imgBytes) + " sur cet appareil", null));
+        p.addView(settingsRow("Copies enregistrées", savedBytes < 0 ? "Calcul…" : formatBytes(savedBytes) + " de pages (albums, playlists, artistes) gardées pour un affichage immédiat", null));
         p.addView(settingsRow("Historiques", recents.length() + " recherches, " + playedHistory().length() + " écoutes, " + viewedHistory().length() + " pages consultées", null));
         p.addView(settingsSection("Stockage"));
         p.addView(actionRow("Vider le cache d’images", "Les pochettes seront téléchargées à nouveau", false, new Runnable() { @Override public void run() {
-            deleteTree(imageDir()); images.evictAll(); toast("Cache d’images vidé"); renderSettings();
+            deleteTree(imageDir()); images.evictAll(); toast("Cache d’images vidé"); refreshSizes();
+        } }));
+        p.addView(actionRow("Vider les copies enregistrées", "Les pages seront relues sur Spotify à la prochaine ouverture", false, new Runnable() { @Override public void run() {
+            detailCache.clear(); saveCache("details", "[]"); toast("Copies enregistrées vidées"); refreshSizes();
         } }));
         p.addView(actionRow("Effacer l’historique de recherche", "Recherches récentes et leurs résultats enregistrés", false, new Runnable() { @Override public void run() {
             recents = new JSONArray(); searchCache = new JSONObject(); persistSearch(); showSearchHome(); toast("Historique de recherche effacé"); renderSettings();
@@ -2305,7 +2328,7 @@ public final class MelodixNativeUi {
         p.addView(danger);
         p.addView(actionRow("Réinitialiser les réglages Melodix", "Rend leurs valeurs d’origine aux réglages de ces pages (le moteur n’est pas touché)", true, new Runnable() { @Override public void run() {
             settingsPrefs().edit().clear().apply();
-            libSort = "recent"; libGrid = false; libFilter = ""; animations = true; GREEN = 0xff1ed760; rerenderHome(); toast("Réglages réinitialisés"); renderSettings();
+            libSort = "recent"; libGrid = false; libFilter = ""; animations = true; dataSaver = false; GREEN = 0xff1ed760; rerenderHome(); toast("Réglages réinitialisés"); renderSettings();
         } }));
     }
 
@@ -2444,10 +2467,85 @@ public final class MelodixNativeUi {
         } }, 2800);
     }
 
+    private long imgBytes = -1, savedBytes = -1; // sizes on disk / in the saved copies, -1 = not computed yet (computed off the main thread)
+
+    /** Reads the two sizes on the io pool, then redraws Réglages if it is open: never called from a render, so it cannot loop. */
+    private void refreshSizes() {
+        if (io.isShutdown()) return;
+        io.execute(new Runnable() { @Override public void run() {
+            final long a = dirSize(imageDir());
+            String d = cacheStr("details");
+            final long b = d == null ? 0 : utf8Len(d);
+            main.post(new Runnable() { @Override public void run() {
+                imgBytes = a; savedBytes = b;
+                if (settingsScroll != null && settingsScroll.getVisibility() == View.VISIBLE && ("data".equals(settingsPage) || "root".equals(settingsPage))) renderSettings();
+            } });
+        } });
+    }
+
+    static long utf8Len(String s) { try { return s.getBytes("UTF-8").length; } catch (java.io.UnsupportedEncodingException e) { return s.length(); } }
+
+    /** The system equalizer panel, only when a handler exists (Android 11+ package visibility may hide it: then the row is simply absent). */
+    private Intent equalizerIntent() {
+        return new Intent(android.media.audiofx.AudioEffect.ACTION_DISPLAY_AUDIO_EFFECT_CONTROL_PANEL)
+                .putExtra(android.media.audiofx.AudioEffect.EXTRA_PACKAGE_NAME, activity.getPackageName())
+                .putExtra(android.media.audiofx.AudioEffect.EXTRA_CONTENT_TYPE, android.media.audiofx.AudioEffect.CONTENT_TYPE_MUSIC);
+    }
+    private boolean equalizerAvailable() { try { return equalizerIntent().resolveActivity(activity.getPackageManager()) != null; } catch (Exception e) { return false; } }
+    private void openEqualizer() { try { activity.startActivity(equalizerIntent()); } catch (Exception e) { toast("Égaliseur indisponible sur cet appareil"); } }
+
+    /** Accessibilité: the text follows Android's font size (every size is in sp), the animation and haptic prefs are the same ones as elsewhere. */
+    private void settingsAccess(LinearLayout p) {
+        p.addView(settingsSection("Texte"));
+        int pct = Math.round(activity.getResources().getConfiguration().fontScale * 100);
+        p.addView(settingsRow("Taille du texte", "Suit la taille de police d’Android : " + pct + " %. Se règle dans les réglages d’accessibilité d’Android", systemClick("accessibility")));
+        p.addView(settingsSection("Mouvement"));
+        final LinearLayout line = new LinearLayout(activity);
+        line.setGravity(Gravity.CENTER_VERTICAL);
+        line.setMinimumHeight(dp(64));
+        line.addView(settingsRow("Réduire les animations", "Transitions d’écrans et apparition des listes supprimées (le réglage Animations de Thème et accent, inversé)", null), new LinearLayout.LayoutParams(0, -2, 1f));
+        final SettingsToggle sw = styledSwitch(!animations);
+        sw.setContentDescription("Réduire les animations");
+        line.addView(sw);
+        line.setClickable(true);
+        line.setContentDescription("Réduire les animations");
+        line.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
+            boolean reduce = !animations; // the switch shows the opposite of the stored `animations`
+            settingsPrefs().edit().putBoolean("animations", !reduce).apply();
+            animations = !reduce;
+            sw.setChecked(reduce, false);
+            buzz(v);
+        } });
+        p.addView(line);
+        p.addView(settingsSection("Retour"));
+        p.addView(switchRow("Retour haptique", "Une vibration légère sur les boutons et les gestes", "haptics", true, null));
+        p.addView(note("Contraste élevé : non proposé. Melodix ne peut pas le fournir pour l’écran caché de Spotify, et ses propres couleurs ne sont pas commutables."));
+    }
+
+    /** Colon-separated upper-case hex of a SHA-256 over `cert` (the signing certificate's fingerprint). */
+    static String certSha256(byte[] cert) {
+        try {
+            byte[] d = java.security.MessageDigest.getInstance("SHA-256").digest(cert);
+            StringBuilder b = new StringBuilder();
+            for (int i = 0; i < d.length; i++) { if (i > 0) b.append(':'); b.append(String.format("%02X", d[i] & 255)); }
+            return b.toString();
+        } catch (java.security.NoSuchAlgorithmException e) { return ""; }
+    }
+
+    @SuppressWarnings("deprecation")
+    private String signingFingerprint() {
+        try {
+            android.content.pm.Signature[] sg = activity.getPackageManager().getPackageInfo(activity.getPackageName(), android.content.pm.PackageManager.GET_SIGNATURES).signatures;
+            return sg == null || sg.length == 0 ? "" : certSha256(sg[0].toByteArray());
+        } catch (Exception e) { return ""; }
+    }
+
     private void settingsAbout(LinearLayout p) {
         p.addView(settingsSection("Application"));
         p.addView(settingsRow("Version", versionName(), null));
         p.addView(settingsRow("Application", activity.getPackageName(), null));
+        String fp = signingFingerprint();
+        if (!fp.isEmpty()) p.addView(settingsRow("Certificat de signature", "SHA-256 " + fp, null));
         p.addView(settingsRow("Moteur", "SpotiDuck 1.2.9, conservé tel quel (lecture, session, MediaSession)", null));
         p.addView(settingsSection("Juridique"));
         p.addView(settingsRow("Conditions d’utilisation", "Le contrat d’utilisation de Spotify, sur son site", linkClick("terms")));
@@ -5056,7 +5154,7 @@ public final class MelodixNativeUi {
         libraryStatus.setText(libraryEmptyMsg(shown.length(), libQuery, libFilter));
     }
 
-    private long libFetchedAt;
+    private long libFetchedAt, homeReadAt;
 
     private void loadLibrary() { loadLibrary(false); }
 
@@ -5084,7 +5182,7 @@ public final class MelodixNativeUi {
             libraryRows.addView(loginButton(), lp);
         }
         else skeleton(libraryRows);
-        boolean fresh = !force && libItems != null && android.os.SystemClock.uptimeMillis() - libFetchedAt < 45000;
+        boolean fresh = !force && libItems != null && android.os.SystemClock.uptimeMillis() - libFetchedAt < Look.refreshMs(45000, dataSaver);
         if (!fresh) { diagStart("Bibliothèque"); navigate("/collection"); pollLibrary(tok); }
     }
 
@@ -6610,7 +6708,7 @@ public final class MelodixNativeUi {
         if (activity.isFinishing() || activity.isDestroyed()) { cleanup(); return; }
         final boolean bg = stopped; // background: only the state read stays (playing, sleep timer); no home or library reads
         if (!bg && libraryPane != null && libraryPane.getVisibility() == View.VISIBLE && TAB_LIBRARY.equals(tab) && !detailOpen && libItems != null
-                && !signedOut() && libReadingTok != libToken && android.os.SystemClock.uptimeMillis() - libFetchedAt > 60000) {
+                && !signedOut() && libReadingTok != libToken && android.os.SystemClock.uptimeMillis() - libFetchedAt > Look.refreshMs(60000, dataSaver)) {
             libFetchedAt = android.os.SystemClock.uptimeMillis();
             pollLibrary(libToken);
         }
@@ -6659,8 +6757,9 @@ public final class MelodixNativeUi {
             View bs = activity.findViewById(activity.getResources().getIdentifier("btnSettings", "id", activity.getPackageName()));
             if (bs != null) bs.setVisibility(View.GONE);
         }
-        if (!bg && pageArea != null && pageArea.getVisibility() == View.VISIBLE && busyFree(homeBusy, android.os.SystemClock.uptimeMillis())) {
-            homeBusy = android.os.SystemClock.uptimeMillis();
+        if (!bg && pageArea != null && pageArea.getVisibility() == View.VISIBLE && busyFree(homeBusy, android.os.SystemClock.uptimeMillis())
+                && android.os.SystemClock.uptimeMillis() - homeReadAt >= Look.homeReadGapMs(dataSaver)) {
+            homeBusy = android.os.SystemClock.uptimeMillis(); homeReadAt = homeBusy;
             js(HOME_JS, new ValueCallback<String>() {
                 @Override public void onReceiveValue(String v) {
                     homeBusy = 0;
@@ -7269,7 +7368,7 @@ public final class MelodixNativeUi {
         if (!keep) view.setImageDrawable(null);
         view.setTag(url);
         if (url == null || !url.startsWith("https://")) return;
-        final int px = dp(sizeDp);
+        final int px = Look.imageSize(dp(sizeDp), dataSaver);
         final String src = sharperCover(url, px);
         final String key = src + "@" + px;
         Bitmap cached = images.get(key);
