@@ -4793,11 +4793,31 @@ public final class MelodixNativeUi {
     private void confirmClear(String title, String message, Runnable action) {
         if (needsConfirm(pref("confirm_clear", true))) confirm(title, message, "Effacer", action); else action.run();
     }
+    /** Confirmation in Melodix's own dark style (the system AlertDialog drew grey Holo boxes with teal uppercase buttons): #282828 card,
+     *  8 dp corners, white title, grey message, "Annuler" and the destructive action as 48 dp text buttons. */
     private void confirm(String title, String message, String yes, final Runnable action) {
-        android.app.AlertDialog d = new android.app.AlertDialog.Builder(activity).setTitle(title).setMessage(message)
-                .setPositiveButton(yes, new android.content.DialogInterface.OnClickListener() { @Override public void onClick(android.content.DialogInterface d, int w) { action.run(); } })
-                .setNegativeButton("Annuler", null).show();
-        d.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setTextColor(0xffe8736b); // shortcut: every caller removes something; a non-destructive confirm needs a flag
+        final android.app.Dialog d = new android.app.Dialog(activity);
+        d.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+        LinearLayout box = new LinearLayout(activity);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(24), dp(24), dp(16), dp(8));
+        box.setBackground(round(0xff282828, 8));
+        TextView t = text(title, 20, TEXT, true); t.setSingleLine(false); t.setPadding(0, 0, dp(8), 0); box.addView(t);
+        TextView m = text(message, 14, SUBDUED, false); m.setSingleLine(false); m.setPadding(0, dp(8), dp(8), dp(16)); box.addView(m);
+        LinearLayout row = new LinearLayout(activity);
+        row.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        TextView no = text("Annuler", 15, TEXT, true); no.setGravity(Gravity.CENTER); no.setPadding(dp(16), 0, dp(16), 0);
+        no.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { d.dismiss(); } });
+        TextView ok = text(yes, 15, 0xffe8736b, true); ok.setGravity(Gravity.CENTER); ok.setPadding(dp(16), 0, dp(16), 0); // shortcut: every caller removes something; a non-destructive confirm needs a flag
+        ok.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { d.dismiss(); action.run(); } });
+        pressFx(no); pressFx(ok);
+        row.addView(no, new LinearLayout.LayoutParams(-2, dp(48)));
+        row.addView(ok, new LinearLayout.LayoutParams(-2, dp(48)));
+        box.addView(row, new LinearLayout.LayoutParams(-1, -2));
+        d.setContentView(box);
+        android.view.Window w = d.getWindow();
+        if (w != null) { w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0)); w.setLayout(Math.min(dp(400), (int) (activity.getResources().getDisplayMetrics().widthPixels * 0.88f)), -2); }
+        d.show();
     }
 
     /** An item with no https picture shows its initial on a grey tile, as the search rows do. */
