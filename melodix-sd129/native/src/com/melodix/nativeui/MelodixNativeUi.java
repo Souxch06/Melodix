@@ -1560,6 +1560,7 @@ public final class MelodixNativeUi {
         android.util.Log.i("MelodixNativeUi", "selectTab resets detailOpen t=" + t);
         detailOpen = false; detailReading = false; // the root is shown first; a tab switched to reopens its own last page below
         lease.release("detail");
+        if (!TAB_LIBRARY.equals(t) && libReadingTok == -1) lease.release("lib"); // its 300 s lease otherwise kept the Home scan out for minutes after a visit to the library
         playAfterRenderHref = null;
         if (retap) backStack.clear(t); // re-tapping the current tab returns to its root, as on Spotify
         paintNav();
@@ -5525,7 +5526,7 @@ public final class MelodixNativeUi {
                 final boolean found = a != null && (n > 0 || o.optBoolean("lib"));
                 if (!found) {
                     if (spent < 16000) { main.postDelayed(new Runnable() { @Override public void run() { pollLibrary(tok, rid, t0, lastN, still, idle); } }, 250); return; }
-                    if (libReadingTok == tok) libReadingTok = -1;
+                    if (libReadingTok == tok) { libReadingTok = -1; if (!TAB_LIBRARY.equals(tab)) lease.release("lib"); }
                     libPull.done();
                     diag("Bibliothèque", "erreur", 0, "page Spotify /collection (WebView)",
                             "aucune ligne lue après 16 s", signedOut() ? "compte non connecté : pas de bibliothèque" : "page non chargée ou structure changée", String.valueOf(v));
@@ -5548,7 +5549,7 @@ public final class MelodixNativeUi {
                     main.postDelayed(new Runnable() { @Override public void run() { pollLibrary(tok, rid, t0, n, nextStill, nextIdle); } }, 400);
                     return;
                 }
-                if (libReadingTok == tok) libReadingTok = -1;
+                if (libReadingTok == tok) { libReadingTok = -1; if (!TAB_LIBRARY.equals(tab)) lease.release("lib"); }
                 libPull.done();
                 libFetchedAt = android.os.SystemClock.uptimeMillis();
                 if (libItems != null) saveCache("library", libItems.toString());

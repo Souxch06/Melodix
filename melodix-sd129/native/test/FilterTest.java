@@ -805,6 +805,10 @@ public final class FilterTest {
           check(MelodixNativeUi.savedExtras(cached, text, 30).equals(java.util.Arrays.asList("/p/a", "/p/b")) && MelodixNativeUi.savedExtras(many, text, 30).isEmpty()
                   && MelodixNativeUi.savedExtras(new java.util.LinkedHashSet<String>(), text, 2).size() == 2,
                   "saved copies: pages dropped from the memory cache by a trim stay in the next save (cap 30 counts cached pages first)"); }
+        { MelodixNativeUi.PageLease l = new MelodixNativeUi.PageLease(); l.tryAcquire("lib", MelodixNativeUi.PageLease.USER, 1000, 300000);
+          boolean blocked = !l.tryAcquire("home", MelodixNativeUi.PageLease.BACKGROUND, 2000, 6000); l.release("lib");
+          check(blocked && l.tryAcquire("home", MelodixNativeUi.PageLease.BACKGROUND, 3000, 6000),
+                  "lease: the 300 s library lease keeps the Home scan out until it is released (selectTab and the end of a library read now release it)"); }
         System.exit(failures == 0 ? 0 : 1);
     }
 }
