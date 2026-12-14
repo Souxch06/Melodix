@@ -3136,6 +3136,8 @@ public final class MelodixNativeUi {
 
     /** Which native pane shows {pageArea (home root), libraryPane, searchPane}. An open page (album, playlist) lives in libraryPane whatever the tab:
      *  a late showWeb(false) (the engine reporting Spotify's "/" after a relaunch) used to hide it and reveal the home root while detailOpen stayed true. */
+    /** The sticky bar of an open page stays whatever the tab (the page lives in libraryPane); it goes with the web layer or when a tab without a page is shown. */
+    static boolean hideDetailBar(boolean web, String tab, boolean detailOpen) { return web || (!TAB_LIBRARY.equals(tab) && !detailOpen); }
     static boolean[] panes(boolean web, String tab, boolean detailOpen) {
         if (web) return new boolean[] { false, false, false };
         boolean lib = TAB_LIBRARY.equals(tab) || detailOpen;
@@ -3163,7 +3165,7 @@ public final class MelodixNativeUi {
         View bs = activity.findViewById(activity.getResources().getIdentifier("btnSettings", "id", activity.getPackageName()));
         if (bs != null) bs.setVisibility(show ? View.VISIBLE : View.GONE);
         if (libraryPane != null) libraryPane.setVisibility(pv[1] ? View.VISIBLE : View.GONE);
-        if (detailBar != null && (show || !TAB_LIBRARY.equals(tab))) { detailBar.setVisibility(View.GONE); detailBarAlpha = 0f; }
+        if (detailBar != null && hideDetailBar(show, tab, detailOpen)) { detailBar.setVisibility(View.GONE); detailBarAlpha = 0f; }
         if (searchPane != null) {
             searchPane.setVisibility(pv[2] ? View.VISIBLE : View.GONE);
             searchPane.requestLayout(); // a pane that was GONE measures 0x0 until a layout pass runs

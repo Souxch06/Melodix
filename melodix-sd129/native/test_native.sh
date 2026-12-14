@@ -8,3 +8,4 @@ javac --release 8 -Xlint:-options -encoding UTF-8 -cp "$tools/android-all.jar" -
 java -cp "$work:$tools/android-all.jar" com.melodix.nativeui.FilterTest
 java -cp "$work:$tools/android-all.jar" com.melodix.nativeui.DetailDataTest
 java -cp "$work:$tools/android-all.jar" com.melodix.nativeui.PersistenceTest
+bash "$here/test/mutation/panes_mutation.sh" "$tools"

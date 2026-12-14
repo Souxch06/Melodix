@@ -518,6 +518,16 @@ public final class FilterTest {
         check(MelodixNativeUi.Hero.ctxPlaying("/playlist/p1?si=x", "/playlist/p1", true) && !MelodixNativeUi.Hero.ctxPlaying("/playlist/p1", "/playlist/p1", false)
                 && !MelodixNativeUi.Hero.ctxPlaying("/playlist/p2", "/playlist/p1", true) && !MelodixNativeUi.Hero.ctxPlaying("", "/playlist/p1", true) && !MelodixNativeUi.Hero.ctxPlaying(null, null, true),
                 "hero button: Pause only when this page started the playback and audio plays; another page, paused or unknown context shows Lire");
+        { String[] tabs = { "home", "search", "library" }; boolean ok = true;
+          for (String tb : tabs) for (int d = 0; d < 2; d++) {
+              boolean det = d == 1; boolean[] w = MelodixNativeUi.panes(true, tb, det), n = MelodixNativeUi.panes(false, tb, det);
+              ok &= !w[0] && !w[1] && !w[2];                                   // web layer shown: no native pane, whatever the tab or page
+              ok &= n[1] == ("library".equals(tb) || det);                     // the page / the library live in libraryPane
+              ok &= n[0] == ("home".equals(tb) && !det) && n[2] == ("search".equals(tb) && !det); // roots hidden under an open page
+              ok &= MelodixNativeUi.hideDetailBar(true, tb, det);              // with the web layer: always hidden
+              ok &= MelodixNativeUi.hideDetailBar(false, tb, det) == (!"library".equals(tb) && !det); // else only a tab with no page open hides it
+          }
+          check(ok, "panes/hideDetailBar: all 3 tabs x page open/closed x web on/off (Library included; an open page keeps its sticky bar on any tab)"); }
         { boolean[] pa = MelodixNativeUi.panes(false, "home", true), pb = MelodixNativeUi.panes(false, "home", false),
                   pc = MelodixNativeUi.panes(false, "search", true), pd = MelodixNativeUi.panes(true, "home", true);
           check(!pa[0] && pa[1] && !pa[2] && pb[0] && !pb[1] && !pc[2] && pc[1] && !pd[0] && !pd[1] && !pd[2],
@@ -786,7 +796,7 @@ public final class FilterTest {
             check(ok && threw, "saved copies: '[]' and '{}' restore as empty (the clear wrote '[]' and every later start logged unreadable=1), a damaged page is counted alone, garbage still throws");
         }
         check(MelodixNativeUi.miniTextWidth(320) >= 80 && MelodixNativeUi.navTabWidth(320) * 4 == 320 && MelodixNativeUi.MINI_CARD_DP == 58 && MelodixNativeUi.MINI_ART_DP == 40, "mini/nav: 58 dp card, 40 dp cover, four-tab width (real capture)");
-        System.exit(failures == 0 ? 0 : 1);
         check("https://www.spotify.com/legal/cookies-policy/".equals(MelodixNativeUi.spotifyUrl("cookies")) && "https://support.spotify.com/".equals(MelodixNativeUi.spotifyUrl("support")), "settings: cookies and support links");
+        System.exit(failures == 0 ? 0 : 1);
     }
 }
