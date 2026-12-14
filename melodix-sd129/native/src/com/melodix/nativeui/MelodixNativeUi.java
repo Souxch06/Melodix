@@ -3109,6 +3109,8 @@ public final class MelodixNativeUi {
             @Override public boolean onEditorAction(TextView v, int actionId, KeyEvent e) {
                 if (actionId != EditorInfo.IME_ACTION_SEARCH) return false;
                 String q = v.getText().toString().trim();
+                InputMethodManager im = (InputMethodManager) activity.getSystemService(Context.INPUT_METHOD_SERVICE);
+                if (im != null) im.hideSoftInputFromWindow(v.getWindowToken(), 0); // the results are not hidden behind the keyboard
                 if (!q.isEmpty() && (!q.equals(lastQuery) || searchFailed)) runSearch(q);
                 return true;
             }
@@ -3116,7 +3118,7 @@ public final class MelodixNativeUi {
         p.addView(text("Rechercher", 24, TEXT, true), new LinearLayout.LayoutParams(-1, -2));
         LinearLayout field = new LinearLayout(activity);
         field.setGravity(Gravity.CENTER_VERTICAL);
-        field.setBackground(round(0xffffffff, 6));
+        field.setBackground(round(0xffffffff, 8));
         field.setPadding(dp(12), 0, dp(4), 0);
         NavIcon glass = new NavIcon(activity, TAB_SEARCH);
         glass.setColor(0xff121212);
@@ -3323,7 +3325,9 @@ public final class MelodixNativeUi {
                     main.postDelayed(new Runnable() { @Override public void run() { pollSearch(tok, q, 0); } }, 300);
                 } else if (n < 30) {
                     main.postDelayed(new Runnable() { @Override public void run() { fillSearch(tok, q, n + 1); } }, 200);
-                } else searchStatus.setText("Recherche Spotify indisponible (champ introuvable).");
+                } else { searchFailed = true; clearBox(searchResults); searchStatus.setText("Recherche Spotify indisponible (champ introuvable).");
+                    diag("Recherche", "erreur", 0, "page Spotify /search (WebView)", "champ de recherche introuvable", "la page Spotify n\u2019a pas affich\u00e9 son champ", "");
+                    searchResults.addView(errorBlock("Recherche", "")); }
             }
         });
     }
@@ -3368,11 +3372,14 @@ public final class MelodixNativeUi {
                 else if (!searchFromCache) { searchFailed = true;
                     clearBox(searchResults); // the skeleton rows must not pulse under the end message
                     diag("Recherche", "erreur", 0, "page Spotify /search (WebView)", "aucun résultat à l’attente maximale",
-                            "la page de recherche n’a pas répondu : réseau ou session", o == null ? "" : o.toString()); searchStatus.setText("Aucun r\u00e9sultat Spotify pour \u00ab " + q + " \u00bb (d\u00e9lai d\u00e9pass\u00e9).");
+                            "la page de recherche n’a pas répondu : réseau ou session", o == null ? "" : o.toString()); searchStatus.setText(noResultText(q));
                     searchResults.addView(errorBlock("Recherche", "")); }
             }
         });
     }
+
+    /** Empty/stalled result message: the query, then a suggestion line. */
+    static String noResultText(String q) { return "Aucun r\u00e9sultat pour \u00ab " + q + " \u00bb\nV\u00e9rifiez l\u2019orthographe ou essayez d\u2019autres mots-cl\u00e9s."; }
 
     private static JSONArray parseArray(String v) {
         try {
@@ -3407,13 +3414,13 @@ public final class MelodixNativeUi {
             if (!groups.containsKey(g)) groups.put(g, new JSONArray());
             groups.get(g).put(r);
         }
-        if (groups.isEmpty()) { searchStatus.setText("Aucun résultat de ce type sur la page Spotify."); return; }
+        if (groups.isEmpty()) { searchStatus.setText("Aucun résultat de ce type pour « " + lastQuery + " ». Essayez « Tout » ou un autre terme."); return; }
         searchStatus.setText("");
         for (java.util.Map.Entry<String, JSONArray> g : groups.entrySet()) {
             if (kind.isEmpty()) {
                 String k = g.getKey();
                 TextView h = text(k.equals("/track/") ? "Titres" : k.equals("/artist/") ? "Artistes" : k.equals("/album/") ? "Albums"
-                        : k.equals("/playlist/") ? "Playlists" : k.equals("/show/") ? "Podcasts" : "Autres", 18, TEXT, true);
+                        : k.equals("/playlist/") ? "Playlists" : k.equals("/show/") ? "Podcasts" : "Autres", SECTION_SP, TEXT, true);
                 h.setPadding(0, dp(12), 0, dp(4));
                 searchResults.addView(h);
             }
@@ -3470,7 +3477,7 @@ public final class MelodixNativeUi {
         if (searchChipBar != null) searchChipBar.setVisibility(View.GONE);
         if (recents.length() == 0) { searchStatus.setText(""); playedShelf(); categories(); return; } // the field's own hint says what to type
         searchStatus.setText("");
-        TextView h = text("Recherches r\u00e9centes", 18, TEXT, true);
+        TextView h = text("Recherches r\u00e9centes", SECTION_SP, TEXT, true);
         h.setPadding(0, dp(8), 0, dp(8));
         searchResults.addView(h);
         for (int i = 0; i < recents.length(); i++) {
@@ -3504,7 +3511,7 @@ public final class MelodixNativeUi {
         }
         JSONArray played = playedHistory();
         if (played.length() > 0) {
-            TextView ph = text("\u00c9cout\u00e9s r\u00e9cemment", 18, TEXT, true);
+            TextView ph = text("\u00c9cout\u00e9s r\u00e9cemment", SECTION_SP, TEXT, true);
             ph.setPadding(0, dp(20), 0, dp(8));
             searchResults.addView(ph);
             for (int i = 0; i < played.length() && i < 6; i++) {
@@ -3575,6 +3582,10 @@ public final class MelodixNativeUi {
         for (int i = 0; i < 3; i++) ch[i] = ch[i] <= 0.03928 ? ch[i] / 12.92 : Math.pow((ch[i] + 0.055) / 1.055, 2.4);
         return 1.05 / (0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2] + 0.05);
     }
+    /** Category card artwork: a CAT_ART dp square rotated CAT_ART_ROT degrees, CAT_ART_M dp from the bottom-right corner. */
+    static final int CAT_ART = 52, CAT_ART_M = 10; static final float CAT_ART_ROT = 25f;
+    /** Half the side of the rotated square's bounding box, in dp: the artwork stays inside the card when it is <= CAT_ART_M + CAT_ART / 2. */
+    static double catArtHalfExtent() { double a = Math.toRadians(CAT_ART_ROT); return CAT_ART * (Math.cos(a) + Math.sin(a)) / 2; }
     /** Delay before the next read of the categories: quick at first, then backing off; the whole wait is CATEGORIES_BUDGET_MS. */
     static long categoriesDelay(int attempt) { return attempt < 8 ? 250 : attempt < 16 ? 1000 : 2500; }
     static final long CATEGORIES_BUDGET_MS = 45000;
@@ -3584,7 +3595,7 @@ public final class MelodixNativeUi {
     private void playedShelf() {
         final JSONArray h = playedHistory();
         if (h.length() == 0) return;
-        TextView t = text("\u00c9cout\u00e9s r\u00e9cemment", 18, TEXT, true);
+        TextView t = text("\u00c9cout\u00e9s r\u00e9cemment", SECTION_SP, TEXT, true);
         t.setPadding(0, dp(16), 0, dp(8));
         searchResults.addView(t);
         LinearLayout row = new LinearLayout(activity);
@@ -3624,7 +3635,7 @@ public final class MelodixNativeUi {
         JSONArray cached = null;
         try { cached = new JSONArray(cacheStr("browse")); } catch (Exception ignored) { }
         boolean read = cached != null && cached.length() > 0;
-        TextView h = text(read ? "Parcourir tout" : "Raccourcis de recherche", 18, TEXT, true);
+        TextView h = text(read ? "Parcourir tout" : "Raccourcis de recherche", SECTION_SP, TEXT, true);
         h.setPadding(0, dp(20), 0, dp(8));
         searchResults.addView(h);
         LinearLayout box = new LinearLayout(activity);
@@ -3711,12 +3722,12 @@ public final class MelodixNativeUi {
             clip(tile, 8);
             if (r.optString("i").startsWith("https://")) {
                 ImageView art = new ImageView(activity);
-                art.setScaleType(ImageView.ScaleType.CENTER_CROP);
-                art.setRotation(25f);
-                FrameLayout.LayoutParams ap = new FrameLayout.LayoutParams(dp(64), dp(64), Gravity.BOTTOM | Gravity.RIGHT);
-                ap.rightMargin = -dp(10); ap.bottomMargin = -dp(4);
+                art.setScaleType(ImageView.ScaleType.FIT_CENTER); // the whole illustration, never cropped or squashed
+                art.setRotation(CAT_ART_ROT);
+                FrameLayout.LayoutParams ap = new FrameLayout.LayoutParams(dp(CAT_ART), dp(CAT_ART), Gravity.BOTTOM | Gravity.RIGHT);
+                ap.rightMargin = dp(CAT_ART_M); ap.bottomMargin = dp(CAT_ART_M);
                 tile.addView(art, ap);
-                load(art, r.optString("i"), 64);
+                load(art, r.optString("i"), CAT_ART);
             }
             TextView t = text(r.optString("t"), 16, TEXT, true);
             t.setSingleLine(false);

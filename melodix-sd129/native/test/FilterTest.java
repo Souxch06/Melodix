@@ -93,6 +93,10 @@ public final class FilterTest {
         check(MelodixNativeUi.gridColumns(360) == 2 && MelodixNativeUi.gridColumns(411) == 2, "grid: two columns on a phone");
         check(MelodixNativeUi.gridColumns(600) == 3 && MelodixNativeUi.gridColumns(840) == 4, "grid: more columns as the screen widens");
         check(MelodixNativeUi.gridColumns(1600) == 5 && MelodixNativeUi.gridColumns(100) == 2, "grid: bounded between 2 and 5 columns");
+        for (int w : new int[] { 320, 360, 411 }) { double card = (w - 2 * MelodixNativeUi.SIDE_PAD - MelodixNativeUi.GUTTER) / 2.0;
+            check(card >= 130 && MelodixNativeUi.CAT_ART + MelodixNativeUi.CAT_ART_M <= card, "category card " + w + " dp: " + card + " dp wide holds the artwork"); }
+        check(MelodixNativeUi.catArtHalfExtent() <= MelodixNativeUi.CAT_ART_M + MelodixNativeUi.CAT_ART / 2.0 && MelodixNativeUi.CAT_ART_M + MelodixNativeUi.CAT_ART <= 100, "category artwork: rotated bounds stay inside the 100 dp card");
+        check(MelodixNativeUi.noResultText("zzq").startsWith("Aucun r\u00e9sultat pour \u00ab zzq \u00bb\n"), "empty search message names the query and suggests");
         check(MelodixNativeUi.creatorOf("Playlist \u00b7 Alice").equals("Alice") && MelodixNativeUi.creatorOf("Album \u00b7 Bob").equals("Bob"), "creator: the name after the kind");
         check(MelodixNativeUi.creatorOf("Artiste").equals("Artiste") && MelodixNativeUi.creatorOf(null).isEmpty(), "creator: whole text when there is no separator");
         JSONArray kinds = new JSONArray().put(new JSONObject().put("t", "Z").put("s", "Playlist \u00b7 Alice")).put(new JSONObject().put("t", "A").put("s", "Album \u00b7 Bob"));
