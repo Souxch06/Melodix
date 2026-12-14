@@ -138,6 +138,10 @@ public final class FilterTest {
         check(MelodixNativeUi.shareLink("/track/abc123?si=zz").equals("https://open.spotify.com/track/abc123"), "the query string is dropped from a shared link");
         check(MelodixNativeUi.shareLink("/search/queen").isEmpty() && MelodixNativeUi.shareLink("/collection/tracks").isEmpty() && MelodixNativeUi.shareLink(null).isEmpty(), "pages that are not an item give no link");
         check(MelodixNativeUi.shareLink("/album/x\"><script>").isEmpty(), "a malformed path gives no link");
+        for (String t : new String[] { "track", "album", "playlist", "artist", "show", "episode", "user" })
+            check(MelodixNativeUi.shareLink("/intl-fr/" + t + "/abc123?si=zz#x").equals("https://open.spotify.com/" + t + "/abc123"), "share link: " + t + " with locale prefix and si param");
+        check(MelodixNativeUi.shareLink("/intl-pt-br/track/abc").equals("https://open.spotify.com/track/abc") && MelodixNativeUi.uriOf("/intl-fr/album/abc").equals("spotify:album:abc") && MelodixNativeUi.kindOf("/intl-fr/album/abc").equals("album"), "locale prefix: uri and kind agree");
+        check(MelodixNativeUi.shareLink("").isEmpty() && MelodixNativeUi.shareLink("/intl-fr/").isEmpty() && MelodixNativeUi.shareLink("https://evil/track/a").isEmpty(), "share link: invalid input gives no link");
         check(MelodixNativeUi.kindOf("/playlist/1").equals("playlist") && MelodixNativeUi.kindOf("/artist/1").equals("artiste") && MelodixNativeUi.kindOf("/track/1").equals("titre")
                 && MelodixNativeUi.kindOf("/show/1").equals("podcast") && MelodixNativeUi.kindOf("/x/1").isEmpty(), "kinds come from the Spotify path");
 

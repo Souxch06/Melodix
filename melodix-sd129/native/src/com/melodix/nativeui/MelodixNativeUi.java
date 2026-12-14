@@ -626,20 +626,24 @@ public final class MelodixNativeUi {
     /** The Spotify URI of an item from its page path ("/album/ID" gives "spotify:album:ID"); empty when the path is not an item page. */
     static String uriOf(String href) {
         if (href == null) return "";
-        java.util.regex.Matcher m = java.util.regex.Pattern.compile("^/(track|album|artist|playlist)/([A-Za-z0-9]+)").matcher(href.split("\\?")[0]);
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("^/(track|album|artist|playlist)/([A-Za-z0-9]+)").matcher(noLocale(href).split("[?#]")[0]);
         return m.find() ? "spotify:" + m.group(1) + ":" + m.group(2) : "";
     }
+
+    /** "/intl-fr/track/ID" -> "/track/ID": Spotify's locale prefix is not part of an item's address. */
+    static String noLocale(String href) { return href.replaceFirst("^/intl-[A-Za-z]{2}(-[A-Za-z]{2,4})?(?=/)", ""); }
 
     /** The public Spotify link of an item, from its page path; empty when the path is not an item page. */
     static String shareLink(String href) {
         if (href == null) return "";
-        String path = href.split("\\?")[0];
-        return path.matches("/(track|album|artist|playlist|show|episode)/[A-Za-z0-9]+") ? "https://open.spotify.com" + path : "";
+        String path = noLocale(href).split("[?#]")[0];
+        return path.matches("/(track|album|artist|playlist|show|episode|user)/[A-Za-z0-9._~%-]+") ? "https://open.spotify.com" + path : "";
     }
 
     /** What an item page is, from its path: album, playlist, artiste, titre, podcast; empty when unknown. */
     static String kindOf(String href) {
         if (href == null) return "";
+        href = noLocale(href);
         return href.startsWith("/album/") ? "album" : href.startsWith("/playlist/") ? "playlist" : href.startsWith("/artist/") ? "artiste"
                 : href.startsWith("/track/") ? "titre" : (href.startsWith("/show/") || href.startsWith("/episode/")) ? "podcast" : "";
     }
@@ -1233,7 +1237,7 @@ public final class MelodixNativeUi {
         setOn(fullRepeat, rp > 0);
     }
     private void paintFav(boolean fav) {
-        if (lastFavSeen != null && lastFavSeen != fav) likedMap.clear(); // the like state changed elsewhere: the rows' answers are stale
+        if (lastFavSeen != null && lastFavSeen != fav) { likedMap.clear(); dropLikedPage(); } // the like state changed elsewhere: the rows' answers are stale
         lastFavSeen = fav;
         fullHeart.setKind(fav ? "heart_on" : "heart");
         fullHeart.setTint(fav ? GREEN : TEXT);
@@ -1290,9 +1294,11 @@ public final class MelodixNativeUi {
         paintRepeat(curRepeat); pop(v);
         act("window.actRepeat&&window.actRepeat()");
     }
+    /** A like/unlike changes Titres likés: its saved copy is dropped so a reopen never shows the old list. */
+    private void dropLikedPage() { detailCache.remove("/collection/tracks"); detailFull.remove("/collection/tracks"); saveDetails(); }
     private void toggleFav(View v) {
         if (!tap("fav")) return; // a double tap is one command: the display and the engine would otherwise run two steps apart
-        buzz(v);
+        buzz(v); dropLikedPage();
         curFav = !curFav; holdFav = android.os.SystemClock.uptimeMillis() + 1500;
         android.util.Log.i("MelodixNativeUi", "press fav shown=" + curFav);
         paintFav(curFav); pop(v);
@@ -3973,7 +3979,7 @@ public final class MelodixNativeUi {
             heartBusy = true;
             engineOp("P.LibraryAPI." + (was ? "remove" : "add") + "({uris:[" + JSONObject.quote(uri) + "]})", new OpDone() { @Override public void done(boolean ok, JSONObject r) {
                 heartBusy = false;
-                if (ok) { likedMap.put(uri, !was); paintHearts(uri); libFetchedAt = 0; }
+                if (ok) { likedMap.put(uri, !was); paintHearts(uri); libFetchedAt = 0; dropLikedPage(); }
                 else toast("Spotify a refus\u00e9 : " + (r == null ? "" : r.optString("e")));
             } });
         } });
@@ -4473,7 +4479,7 @@ public final class MelodixNativeUi {
                         final Runnable go = new Runnable() { @Override public void run() {
                             toast("En cours…");
                             engineOp("P.LibraryAPI." + (saved ? "remove" : "add") + "({uris:[" + JSONObject.quote(uri) + "]})", new OpDone() { @Override public void done(boolean ok2, JSONObject r2) {
-                                if (ok2) { toast(saved ? "Retiré" : "Ajouté"); libFetchedAt = 0; if (libraryPane.getVisibility() == View.VISIBLE && !detailOpen) loadLibrary(true); }
+                                if (ok2) { toast(saved ? "Retiré" : "Ajouté"); libFetchedAt = 0; if ("titre".equals(kind)) { likedMap.put(uri, !saved); paintHearts(uri); dropLikedPage(); } if (libraryPane.getVisibility() == View.VISIBLE && !detailOpen) loadLibrary(true); }
                                 else toast("Spotify a refusé : " + r2.optString("e"));
                             } });
                         } };
