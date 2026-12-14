@@ -40,7 +40,9 @@ nc_focus() { # $1 what, $2 focus text (dumpsys window mCurrentFocus / top activi
 
 # ---- device part: uses the main smoke's helpers (native_tap, row_tap, tap_text, to_top, root_shown). Each block ends back on the settings root, or says NOT VERIFIED.
 nc_sdump() { adb exec-out uiautomator dump /dev/tty > "$1" 2>>"${out:-.}/uiautomator-stderr.txt" || true; }
-nc_to_root() { local i; for i in 1 2 3 4; do root_shown && return 0; native_tap "Retour" >/dev/null 2>&1 || native_tap "Paramètres" >/dev/null 2>&1; sleep 2; done; root_shown; }
+# The root is recognised by its title; a root scrolled down (CI 49407647134: its rows on screen, the title above) is scrolled back up first,
+# otherwise every block took it for a sub-page, found no "Retour" and gave up ("settings root not reachable") or spent its time limit.
+nc_to_root() { local i; for i in 1 2 3 4; do root_shown && return 0; to_top; root_shown && return 0; native_tap "Retour" >/dev/null 2>&1 || native_tap "Paramètres" >/dev/null 2>&1; sleep 2; done; root_shown; }
 nc_open_page() { row_tap "${1%%:*}" "${1#*:}" && sleep 2; } # "kind:regex"
 nc_focus_line() { adb shell dumpsys window 2>/dev/null | tr -d '\r' | grep -m1 'mCurrentFocus' | sed 's/^ *//' || true; }
 nc_intents() { # the three system rows: the action the row fires has a handler on this image, the tap opens a system screen (read from a dump), then the Preview is relaunched
