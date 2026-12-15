@@ -959,6 +959,11 @@ public final class FilterTest {
                       && MelodixNativeUi.memberResultText("Mix", 403, false, true, false).contains("ne pouvez pas modifier") && MelodixNativeUi.memberResultText("Mix", 0, true, true, false).contains("ouvrez une page"),
                     "add panel messages: added / removed (playlist or liked songs), each refusal explained");
         } catch (Exception e) { check(false, "cachedMembership: " + e); }
+        { JSONObject lk = new JSONObject("{\"items\":[{\"t\":\"Bad Habits\",\"s\":\"Ed Sheeran\",\"h\":\"\"}],\"complete\":false}");
+          check(com.melodix.nativeui.MelodixNativeUi.likedCopyHas(lk, "/track/X", "bad habits", "Ed Sheeran \u00b7 Album")
+              && !com.melodix.nativeui.MelodixNativeUi.likedCopyHas(lk, "/track/X", "Bad Habits", "Someone Else")
+              && !com.melodix.nativeui.MelodixNativeUi.likedCopyHas(null, "/track/X", "Bad Habits", "Ed Sheeran"),
+              "add panel: the liked copy (rows without track links) is matched by title and first artist"); }
         System.exit(failures == 0 ? 0 : 1);
     }
 }

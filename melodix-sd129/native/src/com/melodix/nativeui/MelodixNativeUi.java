@@ -5586,6 +5586,18 @@ public final class MelodixNativeUi {
         if (listHas(saved.optJSONArray("items"), trackHref, "")) return 1;
         return saved.optBoolean("complete") ? 2 : 0;
     }
+    /** The saved liked-songs copy holds the song: by link, or (its rows come without track links) by title and first artist. */
+    static boolean likedCopyHas(JSONObject saved, String trackHref, String title, String sub) {
+        if (saved == null) return false;
+        JSONArray a = saved.optJSONArray("items");
+        if (listHas(a, trackHref, "")) return true;
+        String art = sub == null ? "" : sub.split("\\s*[,\u00b7\u2022]\\s*")[0].trim().toLowerCase();
+        for (int i = 0; a != null && title != null && !title.isEmpty() && i < a.length(); i++) {
+            JSONObject o = a.optJSONObject(i);
+            if (o != null && title.equalsIgnoreCase(o.optString("t")) && (art.isEmpty() || o.optString("s").toLowerCase().contains(art))) return true;
+        }
+        return false;
+    }
     private void showAddPanel(final String title, final String sub, final String cover, final String trackUri) {
         final long t0 = android.os.SystemClock.uptimeMillis();
         final String trackHref = "/track/" + trackUri.substring(trackUri.lastIndexOf(':') + 1);
@@ -5615,7 +5627,7 @@ public final class MelodixNativeUi {
         sv.addView(rows);
         sheetPanel.addView(sv, new LinearLayout.LayoutParams(-1, -2));
         final java.util.List<AddItem> items = new java.util.ArrayList<AddItem>();
-        AddItem lk = new AddItem(); lk.liked = true; lk.href = "/collection/tracks"; lk.name = "Titres lik\u00e9s"; lk.sub = "Playlist"; Boolean lkm = likedMap.get(trackUri); lk.state = lkm == null ? (cachedMembership(detailCache.get("/collection/tracks"), trackHref) == 1 ? 1 : 0) : (lkm ? 1 : 0); items.add(lk);
+        AddItem lk = new AddItem(); lk.liked = true; lk.href = "/collection/tracks"; lk.name = "Titres lik\u00e9s"; lk.sub = "Playlist"; Boolean lkm = likedMap.get(trackUri); lk.state = lkm == null ? (likedCopyHas(detailCache.get("/collection/tracks"), trackHref, title, sub) ? 1 : 0) : (lkm ? 1 : 0); items.add(lk);
         JSONArray pls = filterLibraryItems(libItems, "/playlist/");
         for (int i = 0; i < pls.length(); i++) {
             JSONObject o = pls.optJSONObject(i); if (o == null || playlistIdOf(o.optString("h")).isEmpty()) continue;
@@ -5655,6 +5667,8 @@ public final class MelodixNativeUi {
         StringBuilder ids = new StringBuilder("[");
         for (AddItem it : items) if (!it.liked) { if (ids.length() > 1) ids.append(','); ids.append(JSONObject.quote(playlistIdOf(it.href))); }
         ids.append(']');
+        String firstArtist = sub == null ? "" : sub.split("\\s*[,\u00b7\u2022]\\s*")[0].trim();
+        try { js("window.__mlMemQ=" + new JSONObject().put("n", title).put("s", firstArtist).toString(), null); } catch (Exception e) { }
         js(NET_PLMEM_JS.replace("__I__", ids.toString()).replace("__T__", JSONObject.quote(trackUri)), null);
         pollMem(gen, items, System.currentTimeMillis());
     }
@@ -5911,6 +5925,8 @@ public final class MelodixNativeUi {
             + "var h=A?{authorization:A.a}:null,tid=T.split(':')[2];"
             + "function J(u){return N.f.call(window,u,{headers:h,credentials:'omit'}).then(function(y){if(!y.ok)throw new Error('HTTP '+y.status);return y.json()})}"
             + "function has(o,d){if(!o||typeof o!=='object'||d>14)return false;if(o.uri===T)return true;if(Array.isArray(o)){for(var i=0;i<o.length;i++)if(has(o[i],d+1))return true;return false}for(var k in o)if(has(o[k],d+1))return true;return false}"
+            + "var QQ=window.__mlMemQ||{},QN=String(QQ.n||'').toLowerCase(),QS=String(QQ.s||'').toLowerCase();"
+            + "function hasL(o,d){if(!o||typeof o!=='object'||d>14)return false;if(o.uri===T)return true;if(typeof o.uri==='string'&&o.uri.indexOf('spotify:track:')===0&&typeof o.name==='string'&&QN&&o.name.toLowerCase()===QN){var ar=((o.artists&&o.artists.items)||o.artists||[]).map(function(a){return String(a&&(a.name||a.profile&&a.profile.name)||'').toLowerCase()}).join(' ');if(QS&&ar&&ar.indexOf(QS)>=0)return true}if(Array.isArray(o)){for(var i=0;i<o.length;i++)if(hasL(o[i],d+1))return true;return false}for(var k in o)if(hasL(o[k],d+1))return true;return false}"
             + "function cnt(o,d){if(!o||typeof o!=='object'||d>14)return 0;if(typeof o.uri==='string'&&o.uri.indexOf('spotify:track:')===0&&o.name)return 1;var n=0;if(Array.isArray(o)){for(var i=0;i<o.length;i++)n+=cnt(o[i],d+1);return n}for(var k in o)n+=cnt(o[k],d+1);return n}"
             + "var b=null;if(Q){try{b=JSON.parse(Q.body)}catch(e){Q=null}}"
             + "function viaPage(id,r){var off=0,k=0;function P(){var c=JSON.parse(JSON.stringify(b));c.variables=c.variables||{};c.variables.uri='spotify:playlist:'+id;c.variables.offset=off;c.variables.limit=100;"
@@ -5922,7 +5938,7 @@ public final class MelodixNativeUi {
             + "return first(id,r).catch(function(e){if(!second)throw e;r.has=false;delete r.partial;return second(id,r)}).catch(function(e){r.e=String(e.message);r.done=true})}"
             + "function likedPage(){var R=(N.byPath&&N.byPath['/collection/tracks'])||(N.reqs&&N.reqs.lk);if(!R)return Promise.resolve();var bb;try{bb=JSON.parse(R.body)}catch(e){return Promise.resolve()}var off=0,k=0;"
             + "function P(){var c=JSON.parse(JSON.stringify(bb));c.variables=c.variables||{};c.variables.offset=off;c.variables.limit=100;"
-            + "return N.f.call(window,R.url,{method:R.method,headers:R.headers,body:JSON.stringify(c),credentials:'include'}).then(function(x){if(!x.ok)throw new Error('HTTP '+x.status);return x.json()}).then(function(j){if(has(j,0)){M.likes=true;return}var n=cnt(j,0);if(!n){M.likes=false;return}off+=n;if(++k>100)return;return P()})}return P().catch(function(){})}"
+            + "return N.f.call(window,R.url,{method:R.method,headers:R.headers,body:JSON.stringify(c),credentials:'include'}).then(function(x){if(!x.ok)throw new Error('HTTP '+x.status);return x.json()}).then(function(j){if(hasL(j,0)){M.likes=true;return}var n=cnt(j,0);if(!n){M.likes=false;return}off+=n;if(++k>100)return;return P()})}return P().catch(function(){})}"
             + "var a1=A?J('https://api.spotify.com/v1/me').then(function(m){M.me=m.id}).catch(function(e){M.meE=String(e.message)}):Promise.resolve();"
             + "var a2=(A?J('https://api.spotify.com/v1/me/tracks/contains?ids='+encodeURIComponent(tid)).then(function(a){M.likes=!!a[0]}).catch(function(){}):Promise.resolve()).then(function(){if(M.likes===undefined)return likedPage()});"
             + "var i=0;function worker(){if(i>=IDS.length)return Promise.resolve();return pl(IDS[i++]).then(worker)}"
