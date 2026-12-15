@@ -2959,7 +2959,7 @@ public final class MelodixNativeUi {
             + "if(!ls.length)return JSON.stringify({n:0});var cur=-1;for(var i=0;i<ls.length;i++)if(ls[i].getAttribute('aria-current')==='true'||ls[i].getAttribute('data-active')==='true')cur=i;"
             + "if(cur<0){var looks=ls.map(function(n){var c=getComputedStyle(n);return c.color+'|'+c.opacity});var f=looks[looks.length-1],k=looks.length-1;while(k>=0&&looks[k]===f)k--;cur=k;}"
             + "return JSON.stringify({n:ls.length,cur:cur,l:ls.map(T)});}catch(e){return JSON.stringify({n:0,e:1})}})()";
-    private TextView lyricsBtn; private FrameLayout lyricsPane; private LinearLayout lyricsBox; private ScrollView lyricsScroll; private TextView lyricsNote;
+    private ToolIcon lyricsBtn; private FrameLayout lyricsPane; private LinearLayout lyricsBox; private ScrollView lyricsScroll; private TextView lyricsNote;
     private int lyricsColor = 0xff121212; // the cover colour, darkened, as Spotify paints its lyrics
     private boolean lyricsOpenedWeb; private int lyricsTok; private String lyricsSig = ""; private int lyricsCur = -2;
     private void probeLyrics() {
@@ -3003,9 +3003,9 @@ public final class MelodixNativeUi {
             if (tok != lyricsTok) return;
             JSONObject o = parse(v); JSONArray l = o == null ? null : o.optJSONArray("l");
             if (l == null || l.length() == 0) {
-                if (n >= 16 && lyricsNote != null) lyricsNote.setText("Paroles indisponibles pour ce titre (Spotify n\u2019en affiche pas ici).");
+                if (n >= 40 && lyricsNote != null) lyricsNote.setText("Paroles indisponibles pour ce titre (Spotify n\u2019en affiche pas ici).");
             } else renderLyrics(l, o.optInt("cur", -1));
-            main.postDelayed(new Runnable() { @Override public void run() { pollLyrics(tok, n + 1); } }, 600);
+            main.postDelayed(new Runnable() { @Override public void run() { pollLyrics(tok, n + 1); } }, 250);
         } });
     }
     private void renderLyrics(JSONArray l, int cur) {
@@ -3269,13 +3269,11 @@ public final class MelodixNativeUi {
         timer.setContentDescription("Minuteur de veille");
         timer.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { buzz(v); showSleepSheet(); } });
         // Spotify's lyrics, read from the web player's own lyrics view; the button exists only while the page offers its lyrics button.
-        lyricsBtn = text("Paroles", 13, TEXT, true);
-        lyricsBtn.setGravity(Gravity.CENTER); lyricsBtn.setPadding(dp(14), 0, dp(14), 0);
-        lyricsBtn.setBackground(pill(CHIP, 16)); lyricsBtn.setContentDescription("Paroles");
+        lyricsBtn = new ToolIcon(activity, "lyrics"); lyricsBtn.setContentDescription("Paroles");
         lyricsBtn.setVisibility(View.GONE);
         lyricsBtn.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { buzz(v); openLyrics(); } });
         pressFx(lyricsBtn);
-        LinearLayout.LayoutParams lyp = new LinearLayout.LayoutParams(-2, dp(32)); lyp.rightMargin = dp(8);
+        LinearLayout.LayoutParams lyp = new LinearLayout.LayoutParams(dp(48), dp(48));
         bottom.addView(lyricsBtn, lyp);
         pressFx(share); pressFx(queue); pressFx(timer);
         bottom.addView(timer, new LinearLayout.LayoutParams(dp(48), dp(48)));
@@ -3593,7 +3591,7 @@ public final class MelodixNativeUi {
         field.setPadding(dp(12), 0, dp(4), 0);
         NavIcon glass = new NavIcon(activity, TAB_SEARCH);
         glass.setColor(0xff121212);
-        field.addView(glass, new LinearLayout.LayoutParams(dp(22), dp(22)));
+        field.addView(glass, new LinearLayout.LayoutParams(dp(24), dp(24)));
         searchInput.setBackground(null);
         searchInput.setPadding(dp(10), 0, dp(4), 0);
         field.addView(searchInput, new LinearLayout.LayoutParams(0, -1, 1f));
@@ -8775,6 +8773,15 @@ public final class MelodixNativeUi {
                     for (int n = 0; n < st.length; n += 2) { float x = cx + st[n] / 24f * s, y = cy + st[n + 1] / 24f * s; if (n == 0) q.moveTo(x, y); else q.lineTo(x, y); }
                     c.drawPath(q, p);
                 }
+            } else if ("lyrics".equals(kind)) { // own drawing: a speech bubble with its tail at the lower left, two sung lines inside
+                float u = s / 12f;
+                Path b = new Path();
+                b.addRoundRect(new RectF(cx - 9f * u, cy - 8f * u, cx + 9f * u, cy + 5f * u), 3.5f * u, 3.5f * u, Path.Direction.CW);
+                c.drawPath(b, p);
+                Path tail = new Path(); tail.moveTo(cx - 5f * u, cy + 5f * u); tail.lineTo(cx - 5f * u, cy + 9f * u); tail.lineTo(cx - 1f * u, cy + 5f * u);
+                c.drawPath(tail, p);
+                c.drawLine(cx - 5f * u, cy - 3f * u, cx + 5f * u, cy - 3f * u, p);
+                c.drawLine(cx - 5f * u, cy + 0.5f * u, cx + 1.5f * u, cy + 0.5f * u, p);
             } else if (kind != null && kind.startsWith("g_")) { // 24-unit grid sheet glyphs, symmetric about the centre, <= 22 units wide
                 float u = s / 12f;
                 if ("g_open".equals(kind)) {
