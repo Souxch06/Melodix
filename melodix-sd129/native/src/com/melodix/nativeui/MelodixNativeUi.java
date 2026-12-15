@@ -1142,6 +1142,17 @@ public final class MelodixNativeUi {
         row.startAnimation(a);
     }
 
+    /** Rows of a sheet rise and fade in one after the other (first twelve), once the sheet slides up. */
+    private static void riseRows(ViewGroup g, int from) {
+        if (!animations || g == null) return;
+        float dy = g.getResources().getDisplayMetrics().density * 14f;
+        for (int i = from, k = 0; i < g.getChildCount() && k < 12; i++, k++) {
+            View v = g.getChildAt(i);
+            v.setAlpha(0f); v.setTranslationY(dy);
+            v.animate().alpha(1f).translationY(0f).setDuration(220).setStartDelay(60L + k * 30L).setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
+        }
+    }
+
     private static void pressFx(View v) {
         v.setOnTouchListener(new View.OnTouchListener() {
             @Override public boolean onTouch(View t, MotionEvent e) {
@@ -2901,6 +2912,7 @@ public final class MelodixNativeUi {
         sheetScrim.animate().alpha(1f).setDuration(150).start();
         sheetPanel.setTranslationY(dp(400));
         sheetPanel.animate().translationY(0f).setDuration(Look.SHEET_MS).setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
+        riseRows(sheetPanel, 1);
     }
 
     private java.io.File imageDir() { return new java.io.File(activity.getCacheDir(), "melodix-img"); }
@@ -5549,7 +5561,7 @@ public final class MelodixNativeUi {
     static final class AddDot extends View {
         int state; private final android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG); private final android.graphics.Path chk = new android.graphics.Path();
         AddDot(Context c) { super(c); }
-        void set(int s) { state = s; invalidate(); }
+        void set(int s) { boolean ch = s != state; state = s; invalidate(); if (ch && s == 1 && animations) { setScaleX(0.6f); setScaleY(0.6f); animate().scaleX(1f).scaleY(1f).setDuration(220).setInterpolator(new android.view.animation.OvershootInterpolator(2.5f)).start(); } }
         @Override protected void onDraw(android.graphics.Canvas c) {
             float d = getResources().getDisplayMetrics().density, w = getWidth(), h = getHeight(), r = Math.min(w, h) / 2f - 2f * d, cx = w / 2f, cy = h / 2f;
             if (state == 1) {
@@ -5603,7 +5615,7 @@ public final class MelodixNativeUi {
         sv.addView(rows);
         sheetPanel.addView(sv, new LinearLayout.LayoutParams(-1, -2));
         final java.util.List<AddItem> items = new java.util.ArrayList<AddItem>();
-        AddItem lk = new AddItem(); lk.liked = true; lk.href = "/collection/tracks"; lk.name = "Titres lik\u00e9s"; lk.sub = "Playlist"; Boolean lkm = likedMap.get(trackUri); lk.state = lkm == null ? cachedMembership(detailCache.get("/collection/tracks"), trackHref) : (lkm ? 1 : 2); items.add(lk);
+        AddItem lk = new AddItem(); lk.liked = true; lk.href = "/collection/tracks"; lk.name = "Titres lik\u00e9s"; lk.sub = "Playlist"; Boolean lkm = likedMap.get(trackUri); lk.state = lkm == null ? (cachedMembership(detailCache.get("/collection/tracks"), trackHref) == 1 ? 1 : 0) : (lkm ? 1 : 0); items.add(lk);
         JSONArray pls = filterLibraryItems(libItems, "/playlist/");
         for (int i = 0; i < pls.length(); i++) {
             JSONObject o = pls.optJSONObject(i); if (o == null || playlistIdOf(o.optString("h")).isEmpty()) continue;
@@ -5612,7 +5624,7 @@ public final class MelodixNativeUi {
         for (final AddItem it : items) {
             LinearLayout row = new LinearLayout(activity); row.setGravity(Gravity.CENTER_VERTICAL); row.setMinimumHeight(dp(64)); row.setClickable(true); row.setContentDescription("Ajouter \u00e0 " + it.name);
             if (it.liked) {
-                TextView tile = text("\\u2665", 22, 0xffffffff, true); tile.setGravity(Gravity.CENTER);
+                TextView tile = text("\u2665", 22, 0xffffffff, true); tile.setGravity(Gravity.CENTER);
                 tile.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[] { 0xff450af5, 0xffc4efd9 })); clip(tile, 4);
                 row.addView(tile, new LinearLayout.LayoutParams(dp(48), dp(48)));
             } else {
@@ -5637,6 +5649,7 @@ public final class MelodixNativeUi {
             @Override public void afterTextChanged(android.text.Editable e) { String q = e.toString().trim().toLowerCase(); for (AddItem it : items) it.row.setVisibility(it.hidden || (!q.isEmpty() && !it.name.toLowerCase().contains(q)) ? View.GONE : View.VISIBLE); }
         });
         presentSheet();
+        riseRows(rows, 0);
         panel("sheet", t0);
         // the state of the other playlists: asked to Spotify's Web API with the page's token, shown as each answer comes
         StringBuilder ids = new StringBuilder("[");
@@ -5652,7 +5665,7 @@ public final class MelodixNativeUi {
                 if (gen != memGen) return;
                 JSONObject m = parse(v);
                 if (m == null) { if (System.currentTimeMillis() - t0 < 4000) pollMem(gen, items, t0); return; }
-                if (m.optInt("absent") == 1) { directLast = "panneau d\\u2019ajout : aucun jeton vu (l\\u2019\u00e9tat des playlists reste inconnu)"; diagPlayCmd(); return; }
+                if (m.optInt("absent") == 1) { directLast = "panneau d\u2019ajout : aucun jeton vu (l\u2019\u00e9tat des playlists reste inconnu)"; diagPlayCmd(); return; }
                 String me = m.optString("me"); JSONObject res = m.optJSONObject("res");
                 for (AddItem it : items) {
                     if (it.touched) continue;
@@ -5664,7 +5677,7 @@ public final class MelodixNativeUi {
                     it.state = r.optBoolean("has") ? 1 : (r.optBoolean("partial") ? 0 : 2); it.dot.set(it.state);
                 }
                 if (!m.optBoolean("done") && System.currentTimeMillis() - t0 < 60000) pollMem(gen, items, t0);
-                else { directLast = "panneau d\\u2019ajout : " + (res == null ? 0 : res.length()) + " playlists lues"; diagPlayCmd(); }
+                else { directLast = "panneau d\u2019ajout : " + (res == null ? 0 : res.length()) + " playlists lues"; diagPlayCmd(); }
             } });
         } }, 500);
     }
@@ -5678,7 +5691,7 @@ public final class MelodixNativeUi {
             int st = v == null ? 0 : v.optInt("st"); boolean noToken = v != null && v.optInt("absent") > 0;
             boolean success = v != null && !noToken && st >= 200 && st < 300;
             directLast = (toAdd ? "ajout" : "retrait") + " (" + (it.liked ? "titres lik\u00e9s" : "playlist") + ") : " + (v == null ? "\u00e9chec" : noToken ? "aucun jeton vu" : "HTTP " + st); diagPlayCmd();
-            if (!success) { it.state = old; it.dot.set(old); toast(v == null ? "Spotify n\\u2019a pas r\u00e9pondu : r\u00e9essayez" : addResultText(it.name, st, noToken)); return; }
+            if (!success) { it.state = old; it.dot.set(old); toast(v == null ? "Spotify n\u2019a pas r\u00e9pondu : r\u00e9essayez" : addResultText(it.name, st, noToken)); return; }
             toast(memberResultText(it.name, st, false, toAdd, it.liked));
             if (it.liked) dropLikedPage(); else forgetList(it.href);
         } });
@@ -5755,6 +5768,7 @@ public final class MelodixNativeUi {
         sheetScrim.animate().alpha(1f).setDuration(150).start();
         sheetPanel.setTranslationY(dp(400));
         sheetPanel.animate().translationY(0f).setDuration(Look.SHEET_MS).setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
+        riseRows(sheetPanel, 1);
         panel("sheet", t0);
     }
 
@@ -5893,14 +5907,24 @@ public final class MelodixNativeUi {
     static final String NET_LIKE_JS = "(function(T,ON){var N=window.__mlNet;if(!N||!N.auth)return Promise.resolve({absent:1});"
             + "return N.f.call(window,'https://api.spotify.com/v1/me/tracks?ids='+encodeURIComponent(T.split(':')[2]),{method:ON?'PUT':'DELETE',headers:{authorization:N.auth.a},credentials:'omit'}).then(function(y){return {st:y.status,ok:y.ok}})})(__T__,__O__)";
     /** Starts reading, for each playlist id, who owns it and whether the track is in it (the first 1000 tracks), plus the liked state: results appear in window.__mlMem as they arrive. */
-    static final String NET_PLMEM_JS = "(function(IDS,T){var N=window.__mlNet;var M=window.__mlMem={done:false,res:{}};if(!N||!N.auth){M.absent=1;M.done=true;return 'noauth';}"
-            + "var h={authorization:N.auth.a},tid=T.split(':')[2];"
+    static final String NET_PLMEM_JS = "(function(IDS,T){var N=window.__mlNet;var M=window.__mlMem={done:false,res:{}};var A=N&&N.auth,Q=N&&N.reqs&&N.reqs.pl;if(!A&&!Q){M.absent=1;M.done=true;return 'noauth';}"
+            + "var h=A?{authorization:A.a}:null,tid=T.split(':')[2];"
             + "function J(u){return N.f.call(window,u,{headers:h,credentials:'omit'}).then(function(y){if(!y.ok)throw new Error('HTTP '+y.status);return y.json()})}"
-            + "var a1=J('https://api.spotify.com/v1/me').then(function(m){M.me=m.id}).catch(function(e){M.meE=String(e.message)});"
-            + "var a2=J('https://api.spotify.com/v1/me/tracks/contains?ids='+encodeURIComponent(tid)).then(function(a){M.likes=!!a[0]}).catch(function(){});"
-            + "function pl(id){var r={has:false,t:0};M.res[id]=r;return J('https://api.spotify.com/v1/playlists/'+encodeURIComponent(id)+'?fields=owner(id),collaborative,tracks(items(track(uri)),total,next)').then(function(p){r.o=p.owner&&p.owner.id;r.c=!!p.collaborative;r.t=(p.tracks&&p.tracks.total)||0;var nx=null;"
-            + "function scan(pg){var it=(pg&&pg.items)||[];for(var i=0;i<it.length;i++)if(it[i]&&it[i].track&&it[i].track.uri===T)r.has=true;return pg&&pg.next}"
-            + "nx=scan(p.tracks);var k=0;function more(){if(!nx||r.has){r.done=true;return}if(++k>9){r.partial=true;r.done=true;return}return J(nx).then(function(pg){nx=scan(pg);return more()})}return more()}).catch(function(e){r.e=String(e.message);r.done=true})}"
+            + "function has(o,d){if(!o||typeof o!=='object'||d>14)return false;if(o.uri===T)return true;if(Array.isArray(o)){for(var i=0;i<o.length;i++)if(has(o[i],d+1))return true;return false}for(var k in o)if(has(o[k],d+1))return true;return false}"
+            + "function cnt(o,d){if(!o||typeof o!=='object'||d>14)return 0;if(typeof o.uri==='string'&&o.uri.indexOf('spotify:track:')===0&&o.name)return 1;var n=0;if(Array.isArray(o)){for(var i=0;i<o.length;i++)n+=cnt(o[i],d+1);return n}for(var k in o)n+=cnt(o[k],d+1);return n}"
+            + "var b=null;if(Q){try{b=JSON.parse(Q.body)}catch(e){Q=null}}"
+            + "function viaPage(id,r){var off=0,k=0;function P(){var c=JSON.parse(JSON.stringify(b));c.variables=c.variables||{};c.variables.uri='spotify:playlist:'+id;c.variables.offset=off;c.variables.limit=100;"
+            + "return N.f.call(window,Q.url,{method:Q.method,headers:Q.headers,body:JSON.stringify(c),credentials:'include'}).then(function(x){if(!x.ok)throw new Error('HTTP '+x.status);return x.json()}).then(function(j){if(has(j,0)){r.has=true;r.done=true;return}var n=cnt(j,0);if(!n){r.done=true;return}off+=n;if(++k>30){r.partial=true;r.done=true;return}return P()})}return P()}"
+            + "function viaApi(id,r){return J('https://api.spotify.com/v1/playlists/'+encodeURIComponent(id)+'?fields=owner(id),collaborative,tracks(items(track(uri)),total,next)').then(function(p){r.o=p.owner&&p.owner.id;r.c=!!p.collaborative;var nx=null;"
+            + "function scan(pg){if(has(pg&&pg.items,0))r.has=true;return pg&&pg.next}"
+            + "nx=scan(p.tracks);var k=0;function more(){if(!nx||r.has){r.done=true;return}if(++k>9){r.partial=true;r.done=true;return}return J(nx).then(function(pg){nx=scan(pg);return more()})}return more()})}"
+            + "function pl(id){var r={has:false};M.res[id]=r;var first=Q?viaPage:viaApi,second=Q&&A?viaApi:null;"
+            + "return first(id,r).catch(function(e){if(!second)throw e;r.has=false;delete r.partial;return second(id,r)}).catch(function(e){r.e=String(e.message);r.done=true})}"
+            + "function likedPage(){var R=(N.byPath&&N.byPath['/collection/tracks'])||(N.reqs&&N.reqs.lk);if(!R)return Promise.resolve();var bb;try{bb=JSON.parse(R.body)}catch(e){return Promise.resolve()}var off=0,k=0;"
+            + "function P(){var c=JSON.parse(JSON.stringify(bb));c.variables=c.variables||{};c.variables.offset=off;c.variables.limit=100;"
+            + "return N.f.call(window,R.url,{method:R.method,headers:R.headers,body:JSON.stringify(c),credentials:'include'}).then(function(x){if(!x.ok)throw new Error('HTTP '+x.status);return x.json()}).then(function(j){if(has(j,0)){M.likes=true;return}var n=cnt(j,0);if(!n){M.likes=false;return}off+=n;if(++k>100)return;return P()})}return P().catch(function(){})}"
+            + "var a1=A?J('https://api.spotify.com/v1/me').then(function(m){M.me=m.id}).catch(function(e){M.meE=String(e.message)}):Promise.resolve();"
+            + "var a2=(A?J('https://api.spotify.com/v1/me/tracks/contains?ids='+encodeURIComponent(tid)).then(function(a){M.likes=!!a[0]}).catch(function(){}):Promise.resolve()).then(function(){if(M.likes===undefined)return likedPage()});"
             + "var i=0;function worker(){if(i>=IDS.length)return Promise.resolve();return pl(IDS[i++]).then(worker)}"
             + "Promise.all([a1,a2]).then(function(){var w=[];for(var k=0;k<4;k++)w.push(worker());return Promise.all(w)}).then(function(){M.done=true},function(){M.done=true});return 'started'})(__I__,__T__)";
     /** The web page's own search request (persisted query, kept by the hook when its search box fired it) replayed with this text: the typed results of Spotify's server, in its own order, top result first. Also used for the suggestion operation when the page was seen to send one. Only HTTP status and the entities come back. */
@@ -7327,7 +7351,7 @@ public final class MelodixNativeUi {
             if (n > 0 && n != lastN) { renderQueue(mergeQueue(o, queueFallbackObj(), !curShuffle && curRepeat != 2)); setWebPrerender(false); shownN = n; }
             else if (n == 0 && lastN < 0 && el >= 7000 && queueFallbackObj() != null) { renderQueue(queueFallbackObj()); shownN = 0; diag("File d’attente", "ok", 0, "page Spotify /queue (WebView)", "", "la page n’a donné aucune ligne après 7 s : affichage du titre en cours et de la suite de la liste jouée" + (o == null ? "" : " · page " + o.optString("path") + " · titres de section vus " + o.optJSONArray("hs") + " · lignes " + o.optInt("rc")), ""); }
             else if (n == 0 && lastN < 0 && el >= 10000 && o != null && isQueue(o.optString("path"))) { renderQueue(o); shownN = 0; } // 10 s on the queue page without a row: it is empty (rows still replace this if they come)
-            else if (n == 0 && lastN < 0 && o != null && o.optInt("wait") == 1 && el >= 2500 && !queueBtn) { queueBtn = true; js("(function(){var b=document.querySelector('button[data-testid=control-button-queue],button[aria-label*=\"ile d\\u2019attente\" i],button[aria-label*=\"ile d\'attente\" i],button[aria-label*=Queue i]');if(b){b.click();return 'clicked'}return 'nobutton'})()", new ValueCallback<String>() { @Override public void onReceiveValue(String bv) { directLast = "file : bouton du lecteur " + bv; diagPlayCmd(); } }); } // the address is /queue but the page still shows another page: its own queue button
+            else if (n == 0 && lastN < 0 && o != null && o.optInt("wait") == 1 && el >= 2500 && !queueBtn) { queueBtn = true; js("(function(){var b=document.querySelector('button[data-testid=control-button-queue],button[aria-label*=\"ile d\u2019attente\" i],button[aria-label*=\"ile d\'attente\" i],button[aria-label*=Queue i]');if(b){b.click();return 'clicked'}return 'nobutton'})()", new ValueCallback<String>() { @Override public void onReceiveValue(String bv) { directLast = "file : bouton du lecteur " + bv; diagPlayCmd(); } }); } // the address is /queue but the page still shows another page: its own queue button
             else if (n == 0 && lastN < 0 && o != null && !isQueue(o.optString("path")) && queueNav < 3 && el >= 6000L * (queueNav + 1)) { queueNav++; navigate(detailHref); } // the hidden page is not on the queue: go there again (3 times)
             else if (n == 0 && lastN < 0 && el >= 25000) { renderQueue(new JSONObject()); shownN = 0; } // never a skeleton for ever: the honest empty state
             int nextStill = o != null && o.optBoolean("moved") ? 0 : still + 1;
@@ -8357,6 +8381,7 @@ public final class MelodixNativeUi {
         sheetScrim.setAlpha(0f); sheetScrim.animate().alpha(1f).setDuration(150).start();
         sheetPanel.setTranslationY(dp(400));
         sheetPanel.animate().translationY(0f).setDuration(Look.SHEET_MS).setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
+        riseRows(sheetPanel, 1);
     }
 
     // ---------------------------------------------------------------- connectivity

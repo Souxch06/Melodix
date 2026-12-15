@@ -98,6 +98,19 @@ const SECRET = 'BQDsecretTOKEN1234567890abcdefSECRET', DEV = 'a1b2c3d4e5f6071829
   const mm = win.__mlMem;
   check(started === 'started' && mm.done === true && mm.me === ME && mm.likes === true && mm.res.A.has === true && mm.res.B.has === false && mm.res.B.partial !== true && mm.res.C.o === 'someone' && mm.res.C.c === false && /404/.test(mm.res.D.e), 'add panel scan: the track found on a later page, absent from a short playlist, the owner reported (someone else\'s: not editable), a refused playlist reported, the liked state read');
   win.__mlNet.f = origF; delete win.__mlNet.auth; vm.runInContext(MEM.replace('__I__', '[]').replace('__T__', JSON.stringify(T)), ctx); check(win.__mlMem.absent === 1 && win.__mlMem.done === true, 'add panel scan: no token seen: reported at once (the circles stay unknown)');
+  { // no token: the page's own list request answers (playlists and liked songs), as proven for the fill
+    const keep = JSON.stringify({ reqs: win.__mlNet.reqs, byPath: win.__mlNet.byPath });
+    win.__mlNet.reqs = { pl: { url: 'https://x/pl', method: 'POST', headers: {}, body: JSON.stringify({ variables: { uri: 'u', offset: 0, limit: 50 } }) } };
+    win.__mlNet.byPath = { '/collection/tracks': { url: 'https://x/lk', method: 'POST', headers: {}, body: JSON.stringify({ variables: { offset: 0, limit: 50 } }) } };
+    const tr = (u) => ({ uri: u, name: 'n' + u });
+    win.__mlNet.f = (u, o) => { const b = JSON.parse(o.body); const v = b.variables; const list = u.endsWith('/lk') ? [tr('spotify:track:a')].concat(v.offset >= 100 ? [tr('spotify:track:TT')] : Array.from({ length: 100 }, (_, i) => tr('spotify:track:q' + i))) : (v.uri.endsWith(':P1') ? [tr('spotify:track:TT')] : [tr('spotify:track:b')]);
+      return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ data: { items: list } }) }); };
+    vm.runInContext(MEM.replace('__I__', JSON.stringify(['P1', 'P2'])).replace('__T__', JSON.stringify('spotify:track:TT')), ctx);
+    for (let k = 0; k < 60 && !win.__mlMem.done; k++) await new Promise(r => setTimeout(r, 5));
+    const m2 = win.__mlMem;
+    check(m2.done && m2.res.P1.has === true && m2.res.P2.has === false && m2.likes === true, 'add panel scan without a token: playlists and liked songs read through the page\'s own request');
+    win.__mlNet.f = origF; const k0 = JSON.parse(keep); win.__mlNet.reqs = k0.reqs; win.__mlNet.byPath = k0.byPath;
+  }
   await cap(U, base()); status = 403; const bad = await vm.runInContext(PLAY.replace('__C__', '"spotify:playlist:NEW"').replace('__T__', '"spotify:track:TT"').replace('__S__', 'false').replace('__R__', '0'), ctx);
   check(bad.ok === false && bad.st === 403, 'a refusal is reported (HTTP 403): the Java side falls back to the row click');
   console.log(failed ? failed + ' FAILED' : 'all ok (MOCK fetch, not Spotify)'); process.exit(failed ? 1 : 0);
