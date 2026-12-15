@@ -1,24 +1,32 @@
-// PLAYLIST_API_JS against a MOCK Platform.PlaylistAPI (shapes guessed from Spotify's web player: items with name/artists/album.images/duration; a variant with
-// duration_ms and a nested track). The real reply of the engine is NOT known: the Java side uses nothing unless it holds more rows than the scroll read.
+// NET_HOOK_JS + NET_FILL_JS against a MOCK page fetch: the hook keeps the page's own playlist request, the fill replays it with the playlist uri / offset / limit 100
+// and reads tracks from any reply shape. The real Spotify reply is NOT known here: this checks the mechanics and the defensive reading only.
 const fs = require('fs'), path = require('path'), vm = require('vm');
 const src = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'com', 'melodix', 'nativeui', 'MelodixNativeUi.java'), 'utf8');
-const i = src.indexOf('String PLAYLIST_API_JS = '), j = src.indexOf(';\n', i);
-const JS = [...src.slice(i, j).split('=').slice(1).join('=').matchAll(/"((?:[^"\\]|\\.)*)"/g)].map(m => m[1]).join('').replace(/\\(.)/g, '$1');
+function lit(name) { const i = src.indexOf('static final String ' + name + ' = '), j = src.indexOf(';\n', i);
+  return [...src.slice(i, j).split('=').slice(1).join('=').matchAll(/"((?:[^"\\]|\\.)*)"/g)].map(m => JSON.parse('"' + m[1] + '"')).join('\n'); }
+const HOOK = lit('NET_HOOK_JS'), FILL = lit('NET_FILL_JS');
 let failed = 0; const check = (ok, l) => { if (!ok) failed++; console.log(`${ok ? 'PASS' : 'FAIL'} ${l}`); };
-async function run(P, n) {
-  const code = JS.replace('__U__', JSON.stringify('spotify:playlist:abc')).replace('__N__', String(n));
-  return vm.runInNewContext(code, { window: { Melodix: { Platform: P } }, Promise });
-}
+const track = k => ({ uri: 'spotify:track:t' + k, name: 'Song ' + k, artists: { items: [{ profile: { name: 'A' + k } }, { profile: { name: 'B' } }] }, albumOfTrack: { coverArt: { sources: [{ url: 'https://i/' + k }] } }, trackDuration: { totalMilliseconds: 180000 + k }, contentRating: { label: k % 2 ? 'EXPLICIT' : 'NONE' }, playability: { playable: k !== 3 } });
 (async () => {
-  const mk = k => ({ uri: 'spotify:track:t' + k, name: 'Song ' + k, artists: [{ name: 'A' + k }, { name: 'B' }], album: { images: [{ url: 'https://i/' + k }] }, duration: { milliseconds: 180000 + k }, isExplicit: k % 2 === 0 });
-  let args;
-  const a = await run({ PlaylistAPI: { getContents: (u, o) => { args = [u, o]; return Promise.resolve({ items: Array.from({ length: 51 }, (_, k) => mk(k)), totalLength: 51 }); } } }, 60);
-  check(a.n === 51 && a.tl === 51 && a.items[0].t === 'Song 0' && a.items[0].s === 'A0, B' && a.items[0].i === 'https://i/0' && a.items[0].ms === 180000 && a.items[0].x === true && a.items[1].x === false, 'standard shape reduced to 51 rows with artists, cover, duration, explicit');
-  check(args[0] === 'spotify:playlist:abc' && args[1].offset === 0 && args[1].limit === 60, 'called with the playlist uri and offset 0 / limit');
-  const b = await run({ PlaylistAPI: { getContents: () => ({ items: [{ track: { uri: 'spotify:track:z', name: 'Nested', artists: [{ profile: { name: 'P' } }], duration_ms: 1000 } }], total: 1 }) } }, 60);
-  check(b.n === 1 && b.items[0].t === 'Nested' && b.items[0].s === 'P' && b.items[0].ms === 1000, 'nested track / duration_ms / profile.name variants');
-  check((await run({}, 60)).absent === 1 && (await run({ PlaylistAPI: {} }, 60)).absent === 1, 'no PlaylistAPI.getContents: reported absent (nothing called)');
-  let rejected = false; try { await run({ PlaylistAPI: { getContents: () => Promise.reject(new Error('nope')) } }, 60); } catch (e) { rejected = true; }
-  check(rejected, 'a rejected call rejects (the engine op reports ok:0 and the Java side carries on without it)');
-  console.log(failed ? failed + ' FAILED' : 'all ok (MOCK Platform, not Spotify)'); process.exit(failed ? 1 : 0);
+  const calls = [];
+  const win = { fetch: (u, o) => { calls.push([u, o]); const v = (o && o.body ? JSON.parse(o.body).variables : null) || {}; const off = v.offset || 0, lim = v.limit || 25;
+    const items = []; for (let k = off; k < Math.min(51, off + Math.min(lim, 40)); k++) items.push({ itemV2: { data: track(k) } }); // the mock serves at most 40 per call
+    return Promise.resolve({ ok: true, json: () => Promise.resolve({ data: { playlistV2: { content: { items, totalCount: 51 } } } }) }); } };
+  const ctx = vm.createContext({ window: win, Promise, JSON, Array }); win.window = win;
+  check(vm.runInContext(HOOK, ctx) === 'on' && vm.runInContext(HOOK, ctx) === 'on', 'hook installs once (second call is a no-op)');
+  const none = await vm.runInContext(FILL.replace('__U__', '"spotify:playlist:abc"').replace('__T__', '51'), ctx);
+  check(none.absent === 1, 'no page request seen yet: nothing replayed');
+  const body = JSON.stringify({ operationName: 'fetchPlaylistContents', variables: { uri: 'spotify:playlist:other', offset: 0, limit: 25 }, extensions: { persistedQuery: { sha256Hash: 'H' } } });
+  await win.fetch('https://api-partner.spotify.com/pathfinder/v2/query', { method: 'POST', headers: { authorization: 'Bearer T', 'client-token': 'C' }, body });
+  await win.fetch('https://x/other', { method: 'POST', body: '{"a":1}' });
+  const r = await vm.runInContext(FILL.replace('__U__', '"spotify:playlist:abc"').replace('__T__', '51'), ctx);
+  const last = calls[calls.length - 1], v = JSON.parse(last[1].body).variables;
+  check(r.n === 51 && r.tl === 51 && r.items.length === 51, 'replay pages (40 per call) until the announced 51 titles: ' + r.n);
+  check(r.items[0].t === 'Song 0' && r.items[0].s === 'A0, B' && r.items[0].i === 'https://i/0' && r.items[0].ms === 180000 && r.items[1].x === true && r.items[0].x === false && r.items[3].p === 1 && r.items[50].t === 'Song 50', 'rows: title, artists, cover, duration, explicit, unplayable, order');
+  check(JSON.parse(last[1].body).extensions.persistedQuery.sha256Hash === 'H' && last[1].headers.authorization === 'Bearer T' && last[1].credentials === 'include' && v.uri === 'spotify:playlist:abc' && v.limit === 100, 'the page\'s own hash and token are reused; uri, offset and limit replaced');
+  const urisSeen = calls.filter(c => c[1] && c[1].body && c[1].body.includes('spotify:playlist:abc')).map(c => JSON.parse(c[1].body).variables.offset);
+  check(JSON.stringify(urisSeen) === '[0,40]', 'offsets advance by what was returned: ' + urisSeen);
+  win.__mlNet.f = () => Promise.resolve({ ok: false, status: 429 }); let rej = false; try { await vm.runInContext(FILL.replace('__U__', '"spotify:playlist:abc"').replace('__T__', '51'), ctx); } catch (e) { rej = /429/.test(String(e)); }
+  check(rej, 'an HTTP error rejects (reported by the engine op, the scroll reader carries on)');
+  console.log(failed ? failed + ' FAILED' : 'all ok (MOCK fetch, not Spotify)'); process.exit(failed ? 1 : 0);
 })();
