@@ -1527,6 +1527,7 @@ public final class MelodixNativeUi {
         fullThumb.setFraction((float) f);
         setIfChanged(fullElapsed, clockMs(at));
         setIfChanged(fullRemaining, known ? "-" + clockMs(dur - at) : "--:--");
+        if (!seeking && fullThumb.getParent() instanceof View) setStateText((View) fullThumb.getParent(), known ? clockMs(at) + " sur " + clockMs(dur) : ""); // TalkBack reads the position, not only "Progression" (set only between drags: it would speak at every move)
     }
 
     // ---------------------------------------------------------------- bottom bar
