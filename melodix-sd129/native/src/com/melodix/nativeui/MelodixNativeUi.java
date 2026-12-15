@@ -5353,8 +5353,12 @@ public final class MelodixNativeUi {
             + "var rows=TR();"
             + "var sc=null;if(rows.length){var el=rows[0].parentElement;while(el&&el!==document.body){if(el.scrollHeight>el.clientHeight+20&&/(auto|scroll)/.test(getComputedStyle(el).overflowY)){sc=el;break;}el=el.parentElement;}}"
             + "if(!sc)sc=document.scrollingElement||document.documentElement;"
-            + "if(w.__mlPath!==location.pathname||!w.__mlStarted){w.__mlPath=location.pathname;w.__mlStarted=1;w.__mlOrder=[];w.__mlMap={};w.__mlObj={};w.__mlSteps=0;w.__mlResets=0;w.__mlStepF=0.8;w.__mlRewind=0;sc.scrollTop=0;}w.__mlSteps=(w.__mlSteps||0)+1;"
+            + "if(w.__mlPath!==location.pathname||!w.__mlStarted){w.__mlPrevSig=w.__mlSig||'';w.__mlStale=0;w.__mlPath=location.pathname;w.__mlStarted=1;w.__mlOrder=[];w.__mlMap={};w.__mlObj={};w.__mlSteps=0;w.__mlResets=0;w.__mlStepF=0.8;w.__mlRewind=0;sc.scrollTop=0;}w.__mlSteps=(w.__mlSteps||0)+1;"
             + "rows=TR();"
+            // a page just opened still shows the previous playlist's rows for a moment (the address changes first): rows that are the previous page's first rows are not this page's, for up to 12 steps
+            + "var SG=rows.slice(0,3).map(function(r){return (r.innerText||'').split('\\n')[0].trim()}).join('|');"
+            + "if(w.__mlPrevSig&&SG===w.__mlPrevSig&&(w.__mlStale=(w.__mlStale||0)+1)<=12){w.__mlOrder=[];w.__mlMap={};w.__mlObj={};return null;}"
+            + "if(SG!==w.__mlPrevSig)w.__mlPrevSig='';w.__mlSig=SG;"
             + "var alt0=document.scrollingElement||document.documentElement;for(var i=0;i<rows.length;i++){var ri=rows[i].getAttribute('aria-rowindex'),dg=0;var L=(rows[i].innerText||'').split('\\n').map(function(x){return x.trim()}).filter(function(x){if(!x||x==='E'||/^\\d+:\\d\\d$/.test(x))return false;if(/^\\d+$/.test(x)){if(ri&&dg++>0)return true;return false;}return true;});"
             + "if(!L.length)continue;var t=L[0],u=L[1]||'';var D=(rows[i].innerText||'').split('\\n').map(function(x){return x.trim()}).filter(function(x){return /^\\d+:\\d\\d$/.test(x)})[0]||'';var key=ri?'r'+ri:t+'|'+u+'|'+D;if(!ri){var rh=Math.max(20,rows[i].offsetHeight||56),py=rows[i].getBoundingClientRect().top+sc.scrollTop-(sc===alt0?0:sc.getBoundingClientRect().top);key+='@'+Math.round(py/rh);}"
             + "var sig=t+'|'+u;if(ri&&w.__mlMap[key]&&w.__mlMap[key]!==1&&w.__mlMap[key]!==sig&&(w.__mlResets||0)<3){w.__mlResets=(w.__mlResets||0)+1;w.__mlOrder=[];w.__mlMap={};w.__mlObj={};w.__mlRewind=1;break;}"
