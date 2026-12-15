@@ -2029,7 +2029,7 @@ public final class MelodixNativeUi {
     static final String WEBPREFS_JS = "function(op,key,val){"
             + "var K={explicit:/contenu explicite|explicit content/i,autoplay:/lecture automatique|autoplay/i,crossfade:/fondu|crossfade/i,automix:/automix/i,"
             + "gapless:/sans blanc|gapless|sans interruption/i,normalize:/normalis|normalize/i,mono:/\\bmono\\b/i,"
-            + "quality:/qualit[eé] (du flux|audio|de streaming)|streaming quality|audio quality/i,language:/^(langue|language)/i};"
+            + "quality:/qualit[eé] (du flux|audio|de streaming)|streaming quality|audio quality/i,language:/^(langue|language)/i,volume:/niveau (du|de) volume|volume level/i,xfade:/fondu|crossfade/i};"
             + "var SW='input[type=checkbox],[role=switch],[role=checkbox]';"
             + "function tx(e){return String((e&&(e.innerText||e.textContent))||'').replace(/\\s+/g,' ').trim();}"
             + "function lab(c){var s=c.getAttribute('aria-label');if(s)return s;"
@@ -2039,13 +2039,15 @@ public final class MelodixNativeUi {
             + "function find(re,sel){var l=[].slice.call(document.querySelectorAll(sel));for(var i=0;i<l.length;i++){if(re.test(lab(l[i])))return l[i];}return null;}"
             + "function on(c){if(c.tagName==='INPUT')return !!c.checked;return c.getAttribute('aria-checked')==='true';}"
             + "if(op==='set'){var re=K[key];if(!re)return JSON.stringify({ok:0,e:'key'});"
-            + "if(key==='quality'||key==='language'){var s=find(re,'select');if(!s)return JSON.stringify({ok:0,e:'absent'});"
+            + "if(key==='xfade'){var r=find(re,'input[type=range]');if(!r)return JSON.stringify({ok:0,e:'absent'});var dr=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value');if(dr&&dr.set)dr.set.call(r,val);else r.value=val;"
+            + "r.dispatchEvent(new Event('input',{bubbles:true}));r.dispatchEvent(new Event('change',{bubbles:true}));return JSON.stringify({ok:1});}"
+            + "if(key==='quality'||key==='language'||key==='volume'){var s=find(re,'select');if(!s)return JSON.stringify({ok:0,e:'absent'});"
             + "var d=Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value');if(d&&d.set)d.set.call(s,val);else s.value=val;"
             + "s.dispatchEvent(new Event('input',{bubbles:true}));s.dispatchEvent(new Event('change',{bubbles:true}));return JSON.stringify({ok:1});}"
             + "var c=find(re,SW);if(!c)return JSON.stringify({ok:0,e:'absent'});if(on(c)!==(val==='on'))c.click();return JSON.stringify({ok:1});}"
             + "var ready=/preferences/.test(location.pathname)&&document.querySelectorAll(SW+',select').length>0;var out={ready:ready,v:{}};"
             + "if(!ready)return JSON.stringify(out);"
-            + "for(var k in K){if(k==='quality'||k==='language'){var s2=find(K[k],'select');if(s2)out.v[k]={t:'select',cur:s2.value,o:[].map.call(s2.options,function(x){return {v:x.value,t:tx(x)};})};}"
+            + "for(var k in K){if(k==='xfade'){var r2=find(K[k],'input[type=range]');if(r2)out.v[k]={t:'range',cur:+r2.value,min:+(r2.min||0),max:+(r2.max||12)};continue;}if(k==='quality'||k==='language'||k==='volume'){var s2=find(K[k],'select');if(s2)out.v[k]={t:'select',cur:s2.value,o:[].map.call(s2.options,function(x){return {v:x.value,t:tx(x)};})};}"
             + "else{var c2=find(K[k],SW);if(c2)out.v[k]={t:'switch',on:on(c2)};}}"
             + "return JSON.stringify(out);}";
 
@@ -2059,7 +2061,7 @@ public final class MelodixNativeUi {
         if (prefs == null || !prefs.optBoolean("ready")) return "unread";
         JSONObject v = prefs.optJSONObject("v"), c = v == null ? null : v.optJSONObject(key);
         if (c == null) return "absent";
-        return "select".equals(c.optString("t")) ? "select" : c.optBoolean("on") ? "on" : "off";
+        return "select".equals(c.optString("t")) ? "select" : "range".equals(c.optString("t")) ? "range" : c.optBoolean("on") ? "on" : "off";
     }
 
     /** The option labels (values = false) or values (values = true) of a web <select>, as the page lists them. */
@@ -2193,6 +2195,27 @@ public final class MelodixNativeUi {
         } });
     }
 
+    /** Seconds offered for a web range (the crossfade length): the usual steps that fall inside the page's own min..max. */
+    static int[] rangeSteps(int min, int max) {
+        int[] all = { 0, 1, 2, 3, 4, 5, 6, 8, 10, 12 }; int n = 0;
+        for (int v : all) if (v >= min && v <= max) n++;
+        int[] r = new int[n]; n = 0; for (int v : all) if (v >= min && v <= max) r[n++] = v; return r;
+    }
+    /** A range control of Spotify's preferences page (crossfade length), as a choice of seconds; absent from the page = no row. */
+    private View webRangeRow(final String key, final String title, String sub) {
+        final String st = webPrefState(webPrefs, key);
+        if (!"range".equals(st)) return null;
+        JSONObject c = webPrefs.optJSONObject("v").optJSONObject(key);
+        final int[] steps = rangeSteps(c.optInt("min", 0), c.optInt("max", 12));
+        if (steps.length == 0) return null;
+        final String[] labels = new String[steps.length]; int cur = 0;
+        for (int i = 0; i < steps.length; i++) { labels[i] = steps[i] + " s"; if (steps[i] <= c.optInt("cur")) cur = i; }
+        final int curI = cur;
+        return valueRow(title, sub, c.optInt("cur") + " s", new View.OnClickListener() { @Override public void onClick(View v) {
+            buzz(v); openRadio(title, labels, curI, new IntAction() { @Override public void run(int i) { webPrefsRun("set", key, String.valueOf(steps[i]), webRefresh); } });
+        } });
+    }
+
     private void webNote(LinearLayout p) {
         if (webPrefs == null || !webPrefs.optBoolean("ready")) p.addView(note(sess == 2 ? "Non lu : connectez-vous à Spotify pour lire ces réglages."
                 : webPrefsBusy ? "Lecture de la page des préférences de Spotify…" : "Non lu : la page des préférences de Spotify n’a pas pu être lue. Touchez une ligne pour réessayer."));
@@ -2213,6 +2236,7 @@ public final class MelodixNativeUi {
         // Sections and descriptions follow Spotify 9.2.4 (strings of its settings; the French wording is ours, not Spotify's).
         p.addView(settingsSection("Transitions entre les titres"));
         addIf(p, webSwitchRow("crossfade", "Fondu enchaîné", "Règle la durée du fondu et du chevauchement entre les titres."));
+        addIf(p, webRangeRow("xfade", "Durée du fondu", "Durée du fondu et du chevauchement entre deux titres"));
         addIf(p, webSwitchRow("gapless", "Lecture sans blanc", "Supprime les blancs ou les pauses entre les titres."));
         addIf(p, webSwitchRow("automix", "Automix", "Enchaîne les titres sans coupure dans certaines playlists."));
         p.addView(settingsSection("Contrôles d’écoute"));
@@ -2220,6 +2244,7 @@ public final class MelodixNativeUi {
         addIf(p, webSwitchRow("mono", "Audio mono", "Les enceintes gauche et droite jouent le même son."));
         p.addView(settingsSection("Volume"));
         addIf(p, webSwitchRow("normalize", "Normalisation du volume", "Règle le même niveau sonore pour tous les titres."));
+        addIf(p, webSelectRow("volume", "Niveau du volume"));
         p.addView(settingsSection("Lecteur Melodix"));
         p.addView(switchRow("Pochette réduite en pause", "La pochette du lecteur rétrécit quand la lecture est en pause", "player_shrink", true, null));
         p.addView(switchRow("Retour haptique", "Une vibration légère sur les boutons et les gestes", "haptics", true, null));

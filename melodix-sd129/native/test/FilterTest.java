@@ -829,6 +829,8 @@ public final class FilterTest {
               check(MelodixNativeUi.extendsRows(a1, b1, 2) && !MelodixNativeUi.extendsRows(a1, c1, 2) && !MelodixNativeUi.extendsRows(a1, a1, 2) && !MelodixNativeUi.extendsRows(a1, d1, 2),
                       "playlist append: only a list that keeps the shown rows unchanged (title, link, cover) and adds rows is appended; anything else is redrawn");
         } catch (Exception e) { check(false, "playlist append test: " + e); }
+        check(java.util.Arrays.equals(MelodixNativeUi.rangeSteps(0, 12), new int[] { 0, 1, 2, 3, 4, 5, 6, 8, 10, 12 }) && java.util.Arrays.equals(MelodixNativeUi.rangeSteps(1, 5), new int[] { 1, 2, 3, 4, 5 })
+                && MelodixNativeUi.rangeSteps(20, 30).length == 0, "crossfade length: only the steps inside the page's own range are offered");
         System.exit(failures == 0 ? 0 : 1);
     }
 }
