@@ -6790,8 +6790,10 @@ public final class MelodixNativeUi {
      *  Nothing is read until a queue heading is on the page (the previous page's rows are not taken for the queue).
      *  Each row keeps the scroll position it was seen at (y), so a tap can bring it back on screen before playing it. */
     private static final String QUEUE_JS = "(function(){var w=window,P=location.pathname;if(P.indexOf('/queue')!==0)return JSON.stringify({path:P,n:0,sections:[]});"
-            + "var M=document.querySelector('main')||document.body,S='[data-testid=tracklist-row],[role=row]',HS='h1,h2,h3,h4,[role=heading]',RX=/en cours|now playing|ensuite|next/i;"
-            + "if(![].some.call(M.querySelectorAll(HS),function(h){return RX.test(h.textContent||'')}))return JSON.stringify({path:P,n:0,sections:[],wait:1});"
+            + "var M=document.querySelector('main')||document.body,S='[data-testid=tracklist-row],[role=row]',HS='h1,h2,h3,h4,[role=heading]',RX=/en cours|now playing|ensuite|next|suivant|à suivre|file d.attente|queue/i;"
+            // rows are read only once a known heading shows (the previous page's rows must never be read as the queue); what the page showed is reported (headings, row count) so a queue that stays empty can be explained
+            + "var HT=[].slice.call(M.querySelectorAll(HS)).map(function(h){return (h.textContent||'').trim().slice(0,28)}).filter(Boolean).slice(0,6),RC=M.querySelectorAll(S).length;"
+            + "if(!HT.some(function(t){return RX.test(t)}))return JSON.stringify({path:P,n:0,sections:[],wait:1,hs:HT,rc:RC});"
             + "function RW(){return [].slice.call(M.querySelectorAll(S)).filter(function(r){return !(r.parentElement&&r.parentElement.closest(S))&&!r.querySelector('[role=columnheader]')})}"
             // the heading of a list: the nearest heading before it, remembered on the list element (it can leave the DOM when scrolled away)
             + "function HD(e){if(e.__mqT)return e.__mqT;var g=e;while(g&&g!==M){var p=g.previousElementSibling;while(p){var h=p.matches(HS)?p:null;if(!h){var q=p.querySelectorAll(HS);h=q.length?q[q.length-1]:null}"
@@ -6809,7 +6811,7 @@ public final class MelodixNativeUi {
             + "sec.items.push({t:L[0],s:L[1]||'',i:img?img.src:'',h:a?a.getAttribute('href').replace(/^https?:\\/\\/[^\\/]+/,''):'',ri:ri,y:Math.round(sc.scrollTop)})}"
             + "var before=sc.scrollTop;sc.scrollTop=before+Math.max(200,Math.floor(sc.clientHeight*0.8));var moved=sc.scrollTop>before,bottom=sc.scrollTop+sc.clientHeight>=sc.scrollHeight-4;"
             + "var n=0,out=Q.secs.map(function(s){var it=s.items.slice();if(it.every(function(x){return x.ri}))it.sort(function(a,b){return a.ri-b.ri});n+=it.length;return {t:s.t,np:s.np,items:it}});"
-            + "return JSON.stringify({path:P,n:n,sections:out,bottom:bottom,moved:moved})})()";
+            + "return JSON.stringify({path:P,n:n,sections:out,bottom:bottom,moved:moved,hs:HT,rc:RC})})()";
 
     /** 400 ms between steps (the page renders its rows after a scroll); a read stops at the bottom or after 3 minutes (safety only). */
     static final long QUEUE_READ_MS = 180000;
@@ -6841,7 +6843,7 @@ public final class MelodixNativeUi {
                 diag("File d’attente", n > 0 ? "ok" : "vide", n, "page Spotify /queue (WebView)", "", done ? "file lue jusqu’au bout : " + n + " titres" : "lecture arrêtée après " + (el / 1000) + " s : " + n + " titres", "");
                 return;
             }
-            diag("File d’attente", "en cours", n, "page Spotify /queue (WebView)", "", "lecture par défilement : " + n + " titres lus", "");
+            diag("File d’attente", "en cours", n, "page Spotify /queue (WebView)", "", "lecture par défilement : " + n + " titres lus" + (o == null ? " · pas de réponse de la page" : " · page " + o.optString("path") + " · titres de section vus " + o.optJSONArray("hs") + " · lignes " + o.optInt("rc") + (o.optInt("wait") == 1 ? " · en attente d’un titre de section" : "")), "");
             readQueueLater(tok, t0, shownN, nextStill, nextIdle);
         } });
     }
