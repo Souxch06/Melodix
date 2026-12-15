@@ -5423,7 +5423,7 @@ public final class MelodixNativeUi {
             + "return N.f.call(window,r.url,{method:r.method,headers:r.headers,body:JSON.stringify(c),credentials:'include'}).then(function(x){if(!x.ok)throw new Error('HTTP '+x.status);return x.json()}).then(function(j){var g=[];W(j,g,0);"
             + "g.forEach(function(t){all.push(R(t))});if(g.length&&(!T||all.length<T)&&k<6)return P(off+g.length,k+1);});}"
             + "return P(0,0).then(function(){if(T&&all.length>T)all=all.slice(0,T);return {n:all.length,tl:T,items:all};});})(__U__,__T__)";
-    private final java.util.HashSet<String> apiTried = new java.util.HashSet<String>();
+    private final java.util.HashSet<String> apiTried = new java.util.HashSet<String>(), apiDone = new java.util.HashSet<String>(); private boolean apiChecking;
     /** Rows (the page's own shape) from the reduced API reply; the row index is the page's aria-rowindex (first track = 2) so a tap plays it in context. */
     static JSONArray rowsFromApi(JSONArray items) {
         JSONArray out = new JSONArray();
@@ -5468,7 +5468,7 @@ public final class MelodixNativeUi {
                     if (apiExtends(read, rows)) {
                         base.put("items", rows); base.put("complete", true); base.put("total", rows.length());
                         detailCache.put(href, base); detailFull.add(href); detailDirty.add(href);
-                        detailGap = ""; renderDetail(base, rows); saveDetails(href); used = true;
+                        detailGap = ""; apiDone.add(href); renderDetail(base, rows); saveDetails(href); used = true;
                         detailReading = false; setWebPrerender(false); lease.release("detail"); if (detailProgressTv != null) detailProgressTv.setVisibility(View.GONE); updateDetailMeta(base); // the read is over
                         diag(diagScreenOf(href), "ok", rows.length(), "page Spotify " + href.split("\\?")[0] + " (API)", "", "liste complète lue par l’API de Spotify : " + rows.length() + " titres (la lecture par défilement en avait " + read.length() + ")", "");
                         why = "utilisée : " + rows.length() + " titres";
@@ -5483,7 +5483,8 @@ public final class MelodixNativeUi {
 
     private void collectTracks(final int tok, final String href, final int tries, final int lastN, final int still, final int idle) {
         if (dead()) return; // activity gone: no more work
-        if (tries == 0) js(NET_HOOK_JS, null);
+        if (tries == 0) { js(NET_HOOK_JS, null); apiTried.remove(href); apiDone.remove(href); }
+        if (tries > 0 && apiDone.contains(href)) return; // the whole list came from the page's own request: the scroll read has nothing left to do
         if (tries == 0) { detailReadT0 = android.os.SystemClock.uptimeMillis(); detailGap = ""; detailGapHref = href; detailPass = 0; }
         if (tok != libToken || !detailOpen) { android.util.Log.i("MelodixNativeUi", "detail read dropped(before) tries=" + tries + " tokStale=" + (tok != libToken) + " detailOpen=" + detailOpen + " href=" + href); diagPlaylistRead(href, "en cours", detailTotalSeen, Math.max(lastN, 0), "lecture interrompue : page quittée ou jeton périmé (before, essai " + tries + ")"); return; }
         lease.tryAcquire("detail", PageLease.USER, now(), 180000); // still reading: the lease stays
@@ -5517,6 +5518,13 @@ public final class MelodixNativeUi {
             if (total > 0 && base.optInt("total", 0) != total) { try { base.put("total", total); } catch (Exception e) { android.util.Log.w("MelodixNativeUi", "total not kept: " + e.getClass().getSimpleName()); } updateDetailMeta(base); }
             JSONArray ms = c.optJSONArray("miss");
             int act = readStep(c.optBoolean("bottom"), nextStill, nextIdle, n, total, ms != null && ms.length() > 0, detailPass);
+            if (total > n && n > 0 && href.startsWith("/playlist/") && items != null && !apiTried.contains(href) && !apiChecking) { // titles are missing: as soon as the page's own request is known, replay it (no waiting for the scroll)
+                apiChecking = true; final JSONObject b2 = base; final JSONArray it2 = items; final int tot2 = total;
+                js("!!(window.__mlNet&&window.__mlNet.req)", new ValueCallback<String>() { @Override public void onReceiveValue(String cv) {
+                    apiChecking = false;
+                    if (cv != null && cv.contains("true") && tok == libToken && detailOpen && apiTried.add(href)) apiRescue(tok, href, b2, tot2, it2, new Runnable() { @Override public void run() { } });
+                } });
+            }
             final boolean atEnd = act == 2, stuck = act == 3;
             if (act == 1) {
                 detailPass++;
@@ -5585,13 +5593,24 @@ public final class MelodixNativeUi {
     private void playRowAt(final int ri, final String title, final String artist, final String href, final int n) {
         holdReader(7000);
         js(ROW_AT_JS.replace("__R__", String.valueOf(ri)).replace("__T__", JSONObject.quote(title)), new ValueCallback<String>() { @Override public void onReceiveValue(String v) {
-            if (v != null && v.contains("\"ok\"")) return;
+            if (v != null && v.contains("\"ok\"")) { verifyTap(href); return; }
             if (v != null && v.contains("\"seek\"") && n < 8) { main.postDelayed(new Runnable() { @Override public void run() { playRowAt(ri, title, artist, href, n + 1); } }, 250); return; }
-            if (href.startsWith("/track/")) playTrack(href, true); else playRowByTitle(title, artist);
+            if (href.startsWith("/track/")) { playTrack(href, true); verifyTap(href); } else playRowByTitle(title, artist);
         } });
     }
 
     /** A track row with no link (Spotify's current markup): play the page's own row with the same title and artist. */
+    /** A double click on a hidden-page row is not proof of playback: 3 s later, if that track is not the one playing, play it from its own page (the same path as a search result). */
+    private int tapToken;
+    private void verifyTap(final String href) {
+        if (!href.startsWith("/track/")) return;
+        final int t = ++tapToken;
+        main.postDelayed(new Runnable() { @Override public void run() {
+            if (dead() || t != tapToken || Hero.nowPlaying(href, curTrackHref)) return;
+            android.util.Log.i("MelodixNativeUi", "row tap did not start " + href + ": playing it from its own page");
+            playTrack(href, false);
+        } }, 3000);
+    }
     private void playRowByTitle(final String title, final String artist) {
         holdReader(5000);
         js("(function(t,u){var rows=(function(){function IN(r){var m=document.querySelector('main');return(!m||m.contains(r))&&!r.closest('nav,aside,[role=navigation],[data-testid=left-sidebar],#Desktop_LeftSidebar_Id')}var a=[].slice.call(document.querySelectorAll('[data-testid=tracklist-row]'));"
