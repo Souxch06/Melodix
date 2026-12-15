@@ -5716,7 +5716,7 @@ public final class MelodixNativeUi {
             + "try{var pj=JSON.parse(body).command||{};if(pj.options&&pj.options.license)NET.lic=pj.options.license;if(pj.play_origin&&pj.play_origin.feature_version)NET.fv=pj.play_origin.feature_version;}catch(e){}"
             + "try{var pu=new URL(url,location.href);NET.shape=pu.host+pu.pathname.replace(/[A-Za-z0-9_\\-]{16,}/g,'*')+' '+Sh(JSON.parse(body),0);}catch(e){NET.shape='illisible';}}"
             + "if(body&&/\"offset\"/.test(body)){var kind=/spotify:playlist:/.test(body)?'pl':(/\"operationName\":\"[^\"]*(Library|Collection|Liked|SavedTrack)/i.test(body)&&!/spotify:(album|artist|show)/.test(body)?'lk':'');"
-            + "if(kind)NET.reqs[kind]={url:url,method:o.method||'POST',headers:hs||{},body:body};}}catch(e){}"
+            + "if(kind)NET.reqs[kind]={url:url,method:o.method||'POST',headers:hs||{},body:body};if(/^\\/collection/.test(location.pathname)){NET.byPath=NET.byPath||{};NET.byPath[location.pathname]={url:url,method:o.method||'POST',headers:hs||{},body:body,t:Date.now(),op:(/\"operationName\"\\s*:\\s*\"([^\"]+)\"/.exec(body)||[])[1]||''};}}}catch(e){}"
             + "return f.apply(this,arguments);};return 'on';})()";
     /** Replays the web player's own last play command (kept in the page only, never logged) with this context, this track and the current shuffle/repeat; reports the HTTP status only. */
     static final String NET_PLAY_JS = "(function(C,T,SH,RP){var N=window.__mlNet,r=N&&N.play;"
@@ -5727,7 +5727,7 @@ public final class MelodixNativeUi {
             + "var b;try{b=JSON.parse(r.body)}catch(e){return Promise.resolve({absent:2})}"
             + "var c=b&&b.command;if(!c||typeof c!=='object'||c.endpoint!=='play')return Promise.resolve({absent:3});"
             + "c.context={uri:C,url:'context://'+C,metadata:{}};"
-            + "var ty=/^spotify:([a-z]+):/.exec(C);if(c.play_origin&&ty)c.play_origin.feature_identifier=ty[1];"
+            + "var ty=/^spotify:([a-z]+):/.exec(C);if(c.play_origin&&ty)c.play_origin.feature_identifier=/:collection$/.test(C)?'collection':ty[1];"
             + "var op=c.options=c.options||{};delete op.seek_to;delete op.initially_paused;op.skip_to={track_uri:T};"
             + "var po=op.player_options_override=op.player_options_override||{};po.shuffling_context=!!SH;po.repeating_context=RP===1;po.repeating_track=RP===2;"
             + "if(c.logging_params&&typeof c.logging_params==='object'&&('command_id' in c.logging_params)){var x='';for(var i=0;i<32;i++)x+='0123456789abcdef'[Math.floor(Math.random()*16)];c.logging_params.command_id=x;}"
@@ -5775,7 +5775,7 @@ public final class MelodixNativeUi {
             + "if(!sugg&&Array.isArray(first.sectionFilters))first.sectionFilters=[]; /* the page's own request may come from a filtered view (Playlists only): \"Tout\" asks without the filter, then with the page's if that gives nothing */"
             + "var changed=JSON.stringify(first)!==JSON.stringify(orig);"
             + "return send(first).then(function(a){var f=fin(a);if(f.ok&&f.secs.length)return f;if(!changed)return f;return send(orig).then(function(b){var g=fin(b);g.retried=1;return g})});})(__K__,__Q__,__L__)";
-    static final String NET_FILL_JS = "(function(U,T){var N=window.__mlNet,r=N&&N.reqs&&N.reqs[U?'pl':'lk'];if(!r)return Promise.resolve({absent:1});var b;try{b=JSON.parse(r.body)}catch(e){return Promise.resolve({absent:2})}"
+    static final String NET_FILL_JS = "(function(U,T){var N=window.__mlNet,r=N&&(U?(N.reqs&&N.reqs.pl):((N.byPath&&N.byPath['/collection/tracks'])||(N.reqs&&N.reqs.lk)));if(!r)return Promise.resolve({absent:1});var b;try{b=JSON.parse(r.body)}catch(e){return Promise.resolve({absent:2})}"
             + "function W(o,g,d){if(!o||typeof o!=='object'||d>14)return;if(typeof o.uri==='string'&&o.uri.indexOf('spotify:track:')===0&&o.name){g.push(o);return;}"
             + "if(Array.isArray(o)){for(var i=0;i<o.length;i++)W(o[i],g,d+1);return;}for(var k in o)W(o[k],g,d+1);}"
             + "function R(t){var ar=((t.artists&&t.artists.items)||t.artists||[]).map(function(a){return a&&(a.name||a.profile&&a.profile.name)||''}).filter(Boolean);"
@@ -5826,7 +5826,7 @@ public final class MelodixNativeUi {
                 JSONObject v = ok && r != null ? r.optJSONObject("v") : null;
                 String why;
                 if (v == null) why = "échec : " + (r == null ? "pas de réponse" : r.optString("e"));
-                else if (v.optInt("absent") == 1) why = "aucune requête de la page capturée (rien à rejouer)";
+                else if (v.optInt("absent") == 1) { why = "aucune requête de la page capturée (rien à rejouer)"; if (liked) js("JSON.stringify(Object.keys((window.__mlNet&&window.__mlNet.byPath)||{}).map(function(k){return k+':'+window.__mlNet.byPath[k].op}))", new ValueCallback<String>() { @Override public void onReceiveValue(String sv) { directLast = "titres likés : requêtes vues sur /collection " + sv; diagPlayCmd(); } }); }
                 else if (v.optInt("absent") == 2) why = "requête de la page illisible";
                 else {
                     JSONArray rows = rowsFromApi(v.optJSONArray("items"));
@@ -5886,7 +5886,7 @@ public final class MelodixNativeUi {
             final boolean likedPage = href.equals("/collection/tracks");
             if ((total > n || (likedPage && total == 0)) && n > 0 && (href.startsWith("/playlist/") || likedPage) && items != null && !apiTried.contains(href) && !apiChecking) { // titles are missing: as soon as the page's own request is known, replay it (no waiting for the scroll)
                 apiChecking = true; final JSONObject b2 = base; final JSONArray it2 = items; final int tot2 = total;
-                js("!!(window.__mlNet&&window.__mlNet.reqs&&window.__mlNet.reqs." + (likedPage ? "lk" : "pl") + ")", new ValueCallback<String>() { @Override public void onReceiveValue(String cv) {
+                js(likedPage ? "!!(window.__mlNet&&((window.__mlNet.byPath&&window.__mlNet.byPath['/collection/tracks'])||(window.__mlNet.reqs&&window.__mlNet.reqs.lk)))" : "!!(window.__mlNet&&window.__mlNet.reqs&&window.__mlNet.reqs.pl)", new ValueCallback<String>() { @Override public void onReceiveValue(String cv) {
                     apiChecking = false;
                     if (cv != null && cv.contains("true") && tok == libToken && detailOpen && apiTried.add(href)) apiRescue(tok, href, b2, tot2, it2, new Runnable() { @Override public void run() { } });
                 } });
@@ -5998,7 +5998,7 @@ public final class MelodixNativeUi {
     private String directLast = "", directSentHref = "";
     /** A track of a playlist or album page that appears once in it (a duplicate could be a different row: the row click, which knows the row, plays it). */
     static boolean directEligible(String listHref, String trackHref, int copies) {
-        return listHref != null && trackHref != null && copies <= 1 && (listHref.startsWith("/playlist/") || listHref.startsWith("/album/")) && trackHref.startsWith("/track/");
+        return listHref != null && trackHref != null && copies <= 1 && (listHref.startsWith("/playlist/") || listHref.startsWith("/album/") || listHref.equals("/collection/tracks")) && trackHref.startsWith("/track/");
     }
     static int countHref(JSONArray a, String href) {
         int n = 0;
@@ -6060,7 +6060,19 @@ public final class MelodixNativeUi {
         } }, 120);
     }
     private void directPlay(final String href, final String listHref, final Runnable fallback) {
-        final String ctx = uriOf(listHref), tr = uriOf(href);
+        if (listHref != null && listHref.equals("/collection/tracks")) { // the liked songs context is "spotify:user:<id>:collection": the id is the one of the profile link of the page
+            js("(function(){var a=document.querySelector('[data-testid=\"user-widget-link\"]');var h=a&&a.getAttribute('href')||'';var m=/\\/user\\/([^\\/?#]+)/.exec(h);return m?m[1]:''})()", new ValueCallback<String>() { @Override public void onReceiveValue(String uv) {
+                String id = "";
+                try { id = String.valueOf(new org.json.JSONTokener(uv == null ? "\"\"" : uv).nextValue()); } catch (Exception ignored) { }
+                if (id.isEmpty() || "null".equals(id) || !id.matches("[A-Za-z0-9_.\\-%]+")) { directLast = "titres likés : identifiant du profil introuvable sur la page : clic sur la ligne"; diagPlayCmd(); fallback.run(); return; }
+                directPlayCtx("spotify:user:" + id + ":collection", href, fallback);
+            } });
+            return;
+        }
+        directPlayCtx(uriOf(listHref), href, fallback);
+    }
+    private void directPlayCtx(final String ctx, final String href, final Runnable fallback) {
+        final String tr = uriOf(href);
         if (!dp.usable(System.currentTimeMillis()) || ctx.isEmpty() || tr.isEmpty()) { fallback.run(); return; }
         final long sentAt = android.os.SystemClock.uptimeMillis();
         directSentHref = href; // pending counts as sent: the watch must not click the row on top of a command still travelling
@@ -7509,6 +7521,9 @@ public final class MelodixNativeUi {
         if (isShow(detailHref)) { renderShow(o); return; }
         if (isBrowse(detailHref)) { renderBrowse(o); return; }
         if (isQueue(detailHref)) { renderQueue(o); return; }
+        if ("/collection/tracks".equals(detailHref)) { // the liked songs have their own name and cover: never the title/picture of the page the hidden WebView showed a moment before
+            try { o.put("name", "Titres lik\u00e9s"); o.put("image", ""); } catch (Exception ignored) { }
+        }
         if (appendRows(o, a)) return;
         detailRenderedSig = detailHref + "#" + listSig(a);
         if (detailHref != null && !detailHref.equals(detailSortFor)) { detailSortFor = detailHref; detailSort = 0; }
@@ -7616,6 +7631,15 @@ public final class MelodixNativeUi {
                         tile.setBackground(round(SURFACE, 200));
                         LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(dp(Hero.AVATAR), dp(Hero.AVATAR));
                         tp.gravity = Gravity.CENTER_HORIZONTAL; tp.topMargin = dp(8); tp.bottomMargin = 0;
+                        header.addView(tile, tp);
+                    }
+                    if (head.isEmpty() && "/collection/tracks".equals(detailHref)) { // Spotify's liked songs cover: the blue-to-mint gradient with a white heart
+                        TextView tile = text("\u2665", 96, 0xffffffff, true);
+                        tile.setGravity(Gravity.CENTER);
+                        tile.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[] { 0xff450af5, 0xffc4efd9 }));
+                        clip(tile, 4); tile.setElevation(dp(24)); header.setClipChildren(false);
+                        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(dp(heroCoverDp()), dp(heroCoverDp()));
+                        tp.gravity = Gravity.CENTER_HORIZONTAL; tp.topMargin = dp(8);
                         header.addView(tile, tp);
                     }
                     if (!head.isEmpty()) {
