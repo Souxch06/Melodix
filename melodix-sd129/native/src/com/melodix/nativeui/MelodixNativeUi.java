@@ -4639,6 +4639,7 @@ public final class MelodixNativeUi {
         bg.setCornerRadii(new float[] { r, r, r, r, 0, 0, 0, 0 });
         sheetPanel.setBackground(bg);
         sheetPanel.setClickable(true);
+        sheetPanel.setClipToPadding(false); // the grab handle sits 8 dp into the top padding: clipped (invisible on CI 49422290377 screenshots) without this
         final FrameLayout.LayoutParams sheetLp = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
         sheetLayer.addView(sheetPanel, sheetLp);
         sheetLayer.addOnLayoutChangeListener(new View.OnLayoutChangeListener() { // landscape / tablet: the sheet stays 640 dp wide, centred
