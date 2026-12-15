@@ -3246,7 +3246,7 @@ public final class MelodixNativeUi {
         ctl.leftMargin = ctl.rightMargin = -dp(PlayerMetrics.ROW_OVERHANG_DP); // shuffle and repeat ink sit exactly on the margins
         lower.addView(controls, ctl);
         LinearLayout bottom = new LinearLayout(activity);
-        bottom.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
+        bottom.setGravity(Gravity.CENTER_VERTICAL);
         ToolIcon share = new ToolIcon(activity, "g_share");
         share.setScale(0.5f);
         share.setContentDescription("Partager");
@@ -3269,7 +3269,7 @@ public final class MelodixNativeUi {
         timer.setContentDescription("Minuteur de veille");
         timer.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { buzz(v); showSleepSheet(); } });
         // Spotify's lyrics, read from the web player's own lyrics view; the button exists only while the page offers its lyrics button.
-        lyricsBtn = new ToolIcon(activity, "lyrics"); lyricsBtn.setContentDescription("Paroles");
+        lyricsBtn = new ToolIcon(activity, "lyrics"); lyricsBtn.setScale(0.5f); lyricsBtn.setContentDescription("Paroles"); // 0.5: the same 24 dp of ink as the other bottom icons
         lyricsBtn.setVisibility(View.GONE);
         lyricsBtn.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { buzz(v); openLyrics(); } });
         pressFx(lyricsBtn);
@@ -3277,10 +3277,11 @@ public final class MelodixNativeUi {
         bottom.addView(lyricsBtn, lyp);
         pressFx(share); pressFx(queue); pressFx(timer);
         bottom.addView(timer, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        bottom.addView(new View(activity), new LinearLayout.LayoutParams(0, 1, 1f)); // spacer: lyrics + timer left, share + queue right
         bottom.addView(share, new LinearLayout.LayoutParams(dp(48), dp(48)));
         bottom.addView(queue, new LinearLayout.LayoutParams(dp(48), dp(48)));
         LinearLayout.LayoutParams btl = new LinearLayout.LayoutParams(-1, dp(PlayerMetrics.BOTTOM_DP));
-        btl.rightMargin = -dp(PlayerMetrics.ROW_OVERHANG_DP); // the queue glyph ends on the right margin, like the bar
+        btl.leftMargin = btl.rightMargin = -dp(PlayerMetrics.ROW_OVERHANG_DP); // lyrics and sleep timer start on the left margin like shuffle // the queue glyph ends on the right margin, like the bar
         lower.addView(bottom, btl);
         // Landscape: two columns (cover left, controls right). Portrait: gaps and row height follow the screen height (PlayerMetrics).
         final int[] laid = { -1 };
