@@ -5478,7 +5478,7 @@ public final class MelodixNativeUi {
                     queueOp("next", uri, 0, "Sera lu ensuite");
                 } }), 45);
             }
-            if ("titre".equals(kind) && caps.optBoolean("plAdd") && !signedOut()) addToPlaylistRow(title, uri);
+            if ("titre".equals(kind) && !signedOut()) addToPlaylistRow(title, uri, caps.optBoolean("plAdd")); // the engine call when it exists, else the Web API with the page's token
             if ("titre".equals(kind)) addTrackLinkRows(href);
             addEditRows(title, href, kind, caps);
             if (caps.optBoolean("libContains") && caps.optBoolean("libAdd") && caps.optBoolean("libRemove")) {
@@ -5533,24 +5533,48 @@ public final class MelodixNativeUi {
     }
 
     /** "Ajouter à une playlist": the playlists of the user's library; Spotify says if one cannot take the track. */
-    private void addToPlaylistRow(final String title, final String trackUri) {
+    /** What the user is told after an add: the HTTP status of Spotify's answer, or why nothing was sent. */
+    static String addResultText(String name, int st, boolean noToken) {
+        if (noToken) return "Impossible d\u2019ajouter : ouvrez une page Spotify ou lancez un titre, puis r\u00e9essayez";
+        if (st >= 200 && st < 300) return "Ajout\u00e9 \u00e0 " + name;
+        if (st == 401) return "Session Spotify expir\u00e9e : lancez un titre, puis r\u00e9essayez";
+        if (st == 403) return "Vous ne pouvez pas modifier \u00ab " + name + " \u00bb";
+        if (st == 404) return "Playlist introuvable";
+        if (st == 429) return "Trop de demandes : r\u00e9essayez dans un instant";
+        return "Spotify a refus\u00e9 l\u2019ajout (HTTP " + st + ")";
+    }
+    static String playlistIdOf(String href) { String u = uriOf(href); return u.startsWith("spotify:playlist:") ? u.substring(17) : ""; }
+    private void addToPlaylistRow(final String title, final String trackUri, final boolean viaEngine) {
         final JSONArray pls = filterLibraryItems(libItems, "/playlist/");
-        if (pls.length() == 0) return;
         addRanked(sheetRow("add", "Ajouter à la playlist", new Runnable() { @Override public void run() {
             hideSheet();
+            if (pls.length() == 0) { toast("Ouvrez la biblioth\u00e8que une fois pour lister vos playlists"); return; }
             final String[] names = new String[pls.length()];
             for (int i = 0; i < names.length; i++) names[i] = pls.optJSONObject(i).optString("t");
             showChoiceSheet("Ajouter « " + title + " » à", names, -1, new IntAction() { @Override public void run(final int i) {
-                final String target = uriOf(pls.optJSONObject(i).optString("h"));
+                final String targetHref = pls.optJSONObject(i).optString("h"), target = uriOf(targetHref);
                 if (target.isEmpty()) return;
-                toast("Ajout à " + names[i] + "…");
-                engineOp("P.PlaylistAPI.add(" + JSONObject.quote(target) + ",[" + JSONObject.quote(trackUri) + "],{})", new OpDone() { @Override public void done(boolean ok, JSONObject r) {
-                    toast(ok ? "Ajouté à " + names[i] : "Spotify a refusé : " + r.optString("e"));
+                if (viaEngine) {
+                    engineOp("P.PlaylistAPI.add(" + JSONObject.quote(target) + ",[" + JSONObject.quote(trackUri) + "],{})", new OpDone() { @Override public void done(boolean ok, JSONObject r) {
+                        toast(ok ? "Ajouté à " + names[i] : "Spotify a refusé : " + r.optString("e"));
+                        if (ok) forgetList(targetHref);
+                    } });
+                    return;
+                }
+                pagePlay(NET_ADD_JS.replace("__P__", JSONObject.quote(playlistIdOf(targetHref))).replace("__T__", JSONObject.quote(trackUri)), new OpDone() { @Override public void done(boolean ok, JSONObject r) {
+                    JSONObject v = ok && r != null ? r.optJSONObject("v") : null;
+                    int st = v == null ? 0 : v.optInt("st");
+                    boolean noToken = v != null && v.optInt("absent") > 0;
+                    directLast = "ajout à une playlist : " + (v == null ? "échec " + (r == null ? "?" : r.optString("e")) : noToken ? "aucun jeton vu" : "HTTP " + st); diagPlayCmd();
+                    if (v == null) toast("Spotify n\u2019a pas r\u00e9pondu : r\u00e9essayez"); else toast(addResultText(names[i], st, noToken));
+                    if (v != null && !noToken && st >= 200 && st < 300) forgetList(targetHref);
                 } });
             } });
         } }), 10);
     }
 
+    /** The saved copy of a list that just changed: the next opening reads it again. */
+    private void forgetList(String href) { detailCache.remove(href); detailFull.remove(href); saveDetails(href); }
     private void showSheet(final String title, String sub, String cover, final String href) {
         final long t0 = android.os.SystemClock.uptimeMillis();
         final String kind = kindOf(href);
@@ -5742,6 +5766,9 @@ public final class MelodixNativeUi {
             + "if(N.auth&&N.auth.t>=(r.t||0)){for(k in h){var lk=k.toLowerCase();if(lk==='authorization'||(lk==='client-token'&&N.auth.c))delete h[k];}h.authorization=N.auth.a;if(N.auth.c)h['client-token']=N.auth.c;}"
             + "var b={command:{value:V,endpoint:E,logging_params:{command_id:x}}};"
             + "return N.f.call(window,r.url,{method:r.method,headers:h,body:JSON.stringify(b),credentials:'include'}).then(function(y){if(y.status===401||y.status===403){if(N.play)N.play=null;N.cmd=null;}return {st:y.status,ok:y.ok}});})(__E__,__V__)";
+    /** Adds a track to one of the user's playlists with Spotify's public Web API (POST /v1/playlists/{id}/tracks) and the token the web page itself was seen to use. Nothing but the HTTP status comes back. */
+    static final String NET_ADD_JS = "(function(P,T){var N=window.__mlNet;if(!N||!N.auth)return Promise.resolve({absent:1});"
+            + "return N.f.call(window,'https://api.spotify.com/v1/playlists/'+encodeURIComponent(P)+'/tracks',{method:'POST',headers:{authorization:N.auth.a,'content-type':'application/json'},body:JSON.stringify({uris:[T]}),credentials:'omit'}).then(function(y){return {st:y.status,ok:y.ok}})})(__P__,__T__)";
     /** The web page's own search request (persisted query, kept by the hook when its search box fired it) replayed with this text: the typed results of Spotify's server, in its own order, top result first. Also used for the suggestion operation when the page was seen to send one. Only HTTP status and the entities come back. */
     static final String NET_SEARCH_JS = "(function(K,Q,L){var N=window.__mlNet,S=N&&N.srch;if(!S)return Promise.resolve({absent:1});"
             + "var ops=Object.keys(S),op='',i;"

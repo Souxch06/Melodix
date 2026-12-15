@@ -948,6 +948,10 @@ public final class FilterTest {
               check(en == 1 && liked.getJSONObject(0).getString("h").equals("/track/t1") && !liked.getJSONObject(1).has("h") && !liked.getJSONObject(2).has("h") && liked.getJSONObject(3).getString("h").equals("/track/keep"),
                     "liked rows: a link-less row takes the track link of the same title and artist line from other lists (query dropped); a title shared by several songs of other artists, an unknown one and a row that already has a link are left alone");
         } catch (Exception e) { check(false, "enrichLinks: " + e); }
+        check(MelodixNativeUi.addResultText("Mix", 201, false).equals("Ajout\u00e9 \u00e0 Mix") && MelodixNativeUi.addResultText("Mix", 200, false).startsWith("Ajout\u00e9") && MelodixNativeUi.addResultText("Mix", 403, false).contains("ne pouvez pas modifier") && MelodixNativeUi.addResultText("Mix", 401, false).contains("expir\u00e9e")
+              && MelodixNativeUi.addResultText("Mix", 404, false).contains("introuvable") && MelodixNativeUi.addResultText("Mix", 429, false).contains("Trop de demandes") && MelodixNativeUi.addResultText("Mix", 500, false).contains("HTTP 500") && MelodixNativeUi.addResultText("Mix", 0, true).contains("ouvrez une page")
+              && "4mjrYjId02".equals(MelodixNativeUi.playlistIdOf("/playlist/4mjrYjId02?si=x")) && MelodixNativeUi.playlistIdOf("/album/x").isEmpty(),
+              "add to a playlist: success only on a 2xx answer, each refusal says why (expired session, not yours, not found, rate limit), the playlist id comes from its link");
         System.exit(failures == 0 ? 0 : 1);
     }
 }

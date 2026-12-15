@@ -4,7 +4,7 @@ const fs = require('fs'), path = require('path'), vm = require('vm');
 const src = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'com', 'melodix', 'nativeui', 'MelodixNativeUi.java'), 'utf8');
 function lit(name) { const i = src.indexOf('static final String ' + name + ' = '), j = src.indexOf(';\n', i);
   return [...src.slice(i, j).split('=').slice(1).join('=').matchAll(/"((?:[^"\\]|\\.)*)"/g)].map(m => JSON.parse('"' + m[1] + '"')).join('\n'); }
-const HOOK = lit('NET_HOOK_JS'), PLAY = lit('NET_PLAY_JS'), CMD = lit('NET_CMD_JS');
+const HOOK = lit('NET_HOOK_JS'), PLAY = lit('NET_PLAY_JS'), CMD = lit('NET_CMD_JS'), ADD = lit('NET_ADD_JS');
 let failed = 0; const check = (ok, l) => { if (!ok) failed++; console.log(`${ok ? 'PASS' : 'FAIL'} ${l}`); };
 const SECRET = 'BQDsecretTOKEN1234567890abcdefSECRET', DEV = 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678';
 (async () => {
@@ -66,6 +66,13 @@ const SECRET = 'BQDsecretTOKEN1234567890abcdefSECRET', DEV = 'a1b2c3d4e5f6071829
   await cap(U, base()); status = 401; const cx = await cmd('set_shuffling_context', false); status = 200;
   check(cx.st === 401 && (await cmd('set_shuffling_context', false)).absent === 1, 'shuffle command: a 401 forgets the stale capture');
   check((await cmd('set_shuffling_context', true)).absent === 1, 'shuffle command: with nothing captured nothing is sent (absent 1), the Java side says so');
+  // add to a playlist: the public Web API with the page's own token
+  const addRun = (pl, tr) => vm.runInContext(ADD.replace('__P__', JSON.stringify(pl)).replace('__T__', JSON.stringify(tr)), ctx);
+  win.__mlNet.auth = null; check((await addRun('PL1', 'spotify:track:T1')).absent === 1, 'add to a playlist: no token seen yet: nothing is sent');
+  await win.fetch('https://api-partner.spotify.com/pathfinder/v1/query', { method: 'POST', headers: { authorization: 'Bearer ' + SECRET }, body: '{}' });
+  status = 201; const ar = await addRun('PL1', 'spotify:track:T1'), ao = sent[sent.length - 1];
+  check(ar.ok === true && ar.st === 201 && Object.keys(ar).sort().join() === 'ok,st' && ao[0] === 'https://api.spotify.com/v1/playlists/PL1/tracks' && ao[1].method === 'POST' && ao[1].headers.authorization === 'Bearer ' + SECRET && JSON.parse(ao[1].body).uris[0] === 'spotify:track:T1' && ao[1].credentials === 'omit', 'add to a playlist: POST /v1/playlists/{id}/tracks with the page\'s token and the track uri; only the status comes back');
+  status = 403; check((await addRun('PL1', 'spotify:track:T1')).st === 403, 'add to a playlist: a refusal is reported with its status'); status = 200;
   await cap(U, base()); status = 403; const bad = await vm.runInContext(PLAY.replace('__C__', '"spotify:playlist:NEW"').replace('__T__', '"spotify:track:TT"').replace('__S__', 'false').replace('__R__', '0'), ctx);
   check(bad.ok === false && bad.st === 403, 'a refusal is reported (HTTP 403): the Java side falls back to the row click');
   console.log(failed ? failed + ' FAILED' : 'all ok (MOCK fetch, not Spotify)'); process.exit(failed ? 1 : 0);
