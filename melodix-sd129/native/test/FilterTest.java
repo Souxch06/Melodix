@@ -53,7 +53,7 @@ public final class FilterTest {
             && MelodixNativeUi.readStep(true, 40, 139, 26, 51, false, 9) != 3 && MelodixNativeUi.readStep(false, 0, 140, 26, 51, false, 9) == 3
             && MelodixNativeUi.readStep(true, 3, 6, 51, 51, false, 0) == 2 && MelodixNativeUi.readStep(true, 3, 60, 30, 0, false, 0) == 2 && MelodixNativeUi.readStep(true, 3, 6, 51, 51, true, 3) == 2 && MelodixNativeUi.readStep(false, 0, 3, 26, 51, false, 0) == 0,
             "an incomplete read keeps repairing/nudging until 140 idle steps since the last new title, then is abandoned (3); a complete one ends (2)");
-        check(MelodixNativeUi.progressNote(true, 26, 51).equals("Chargement des titres suivants\u2026 (26 sur 51)") && MelodixNativeUi.progressNote(false, 26, 51).isEmpty() && MelodixNativeUi.progressNote(true, 51, 51).isEmpty() && MelodixNativeUi.progressNote(true, 5, 0).isEmpty(), "progress line only while reading an incomplete list, real counts");
+        check(MelodixNativeUi.progressNote(true, 26, 51).isEmpty() && MelodixNativeUi.progressNote(false, 26, 51).isEmpty() && MelodixNativeUi.progressNote(true, 5, 0).isEmpty(), "no loading line is ever shown under a list while it fills in");
         check(MelodixNativeUi.gapNote(6, 40).contains("6 titres lus sur 40") && MelodixNativeUi.gapNote(40, 40).isEmpty() && MelodixNativeUi.gapNote(5, 0).isEmpty(), "a partial list is announced, a complete or count-less one is not");
 
         JSONObject shelf = new JSONObject().put("t", "Shelf").put("items", new JSONArray()

@@ -1405,6 +1405,10 @@ public final class MelodixNativeUi {
             return;
         }
         long nowE = android.os.SystemClock.uptimeMillis();
+        // A tapped row shows at once in the mini and full players while the engine still reports the previous track (display only: the logic below keeps reading the engine's own title)
+        if (!optTitle.isEmpty() && (nowE >= optUntil || title.equals(optTitle))) optTitle = "";
+        final boolean optHold = !optTitle.isEmpty() && !title.isEmpty();
+        final String dTitle = optHold ? optTitle : title, dArtist = optHold ? optArtist : s.optString("artist", ""), dCover = optHold && !optCover.isEmpty() ? optCover : s.optString("cover", "");
         if (!title.isEmpty()) emptySince = 0;
         else if (emptySince == 0) emptySince = nowE;
         if (title.isEmpty() && !hideDue(nowE, emptySince, 2000)) return; // a track change or page reload reads empty for a moment: the player stays
@@ -1420,7 +1424,7 @@ public final class MelodixNativeUi {
             mini.animate().translationY(0f).alpha(1f).setDuration(220).start();
         }
         miniTitleOnly = title;
-        setMiniLine(title, s.optString("artist", ""));
+        setMiniLine(dTitle, dArtist);
         if (!title.equals(lastLoggedTrack)) { lastLoggedTrack = title; holdFav = 0; android.util.Log.i("MelodixNativeUi", "state " + s); refreshQueue(); } // what the engine reported for this track; an open queue is read again
         if (s.optBoolean("playing", false)) recordPlayed(title, s.optString("artist", ""), s.optString("cover", ""));
         long now = android.os.SystemClock.uptimeMillis();
@@ -1459,7 +1463,7 @@ public final class MelodixNativeUi {
         main.removeCallbacks(progressTick);
         paintMini(pos, dur);
         if (basePlaying) main.postDelayed(progressTick, 100);
-        final String cover = s.optString("cover", "");
+        final String cover = dCover;
         if (!cover.equals(lastMiniCover)) {
             lastMiniCover = cover;
             load(miniArt, cover, 48, new ValueCallback<Bitmap>() {
@@ -1480,12 +1484,12 @@ public final class MelodixNativeUi {
             }, true, title);
         }
         // Full player: the same real SpotiDuck state as the mini-player.
-        if (animations && !title.equals(String.valueOf(fullTitle.getText())) && fullPane.getVisibility() == View.VISIBLE) {
+        if (animations && !dTitle.equals(String.valueOf(fullTitle.getText())) && fullPane.getVisibility() == View.VISIBLE) {
             fullTitle.setAlpha(0f); fullArtist.setAlpha(0f);
             fullTitle.animate().alpha(1f).setDuration(220).start(); fullArtist.animate().alpha(1f).setDuration(220).start();
         }
-        setIfChanged(fullTitle, title);
-        setIfChanged(fullArtist, s.optString("artist", ""));
+        setIfChanged(fullTitle, dTitle);
+        setIfChanged(fullArtist, dArtist);
         JSONArray ah = s.optJSONArray("artistHrefs");
         curAlbumHref = s.optString("albumHref", ""); curArtistHref = ah != null ? ah.optString(0, "") : ""; { String prevTrack = curTrackHref; curTrackHref = s.optString("trackHref", ""); curTitle = title; if (!curTrackHref.equals(prevTrack)) { optNow = ""; checkNext(prevTrack); } } // the real player answers: the tap's own guess is dropped
         refreshNowRows();
@@ -3010,7 +3014,7 @@ public final class MelodixNativeUi {
             root.addView(lyricsPane, new FrameLayout.LayoutParams(-1, -1));
         }
         clearBox(lyricsBox); lyricsSig = ""; lyricsCur = -2;
-        lyricsNote = text("Chargement des paroles\u2026", 16, SUBDUED, false); lyricsBox.addView(lyricsNote);
+        lyricsNote = text("", 16, SUBDUED, false); lyricsBox.addView(lyricsNote);
         lyricsPane.setBackgroundColor(lyricsColor); lyricsPane.animate().cancel(); lyricsPane.setVisibility(View.VISIBLE); lyricsPane.bringToFront();
         if (animations) { lyricsPane.setAlpha(0f); lyricsPane.setTranslationY(dp(28)); lyricsPane.animate().alpha(1f).translationY(0f).setDuration(220).setInterpolator(new android.view.animation.DecelerateInterpolator()).start(); } else { lyricsPane.setAlpha(1f); lyricsPane.setTranslationY(0f); }
         final int tok = ++lyricsTok;
@@ -4401,7 +4405,16 @@ public final class MelodixNativeUi {
 
     private static final int NOW_TAG = 0x7f0b0002;
     /** Paints the playing row green with its equaliser; touches only the rows whose state changes (called when the player's track changes). */
-    private String nowShown = "", curTitle = "", optNow = "";
+    private String nowShown = "", curTitle = "", optNow = "", optTitle = "", optArtist = "", optCover = ""; private long optUntil;
+    /** The tapped row is on both players at once (4 s at most, until the engine reports that track); the sound follows when Spotify starts it. */
+    private void showTapped(String title, String artist, String cover) {
+        optTitle = title; optArtist = artist; optCover = cover == null ? "" : cover; optUntil = android.os.SystemClock.uptimeMillis() + 4000;
+        if (!curPlaying) { curPlaying = true; holdPlay = optUntil; paintPlaying(true); }
+        js(STATE_JS, new ValueCallback<String>() { @Override public void onReceiveValue(String v) {
+            JSONObject st = parse(v);
+            if (st != null && "open.spotify.com".equals(st.optString("host"))) updateMini(st);
+        } });
+    }
     /** The playing row: the tapped one right away (until the player answers), else the player's track link, else (no link read) the same title. */
     private boolean isNowRow(String rowHref, String rowTitle) {
         if (!optNow.isEmpty()) return rowHref != null && rowHref.split("[?#]")[0].equals(optNow.split("[?#]")[0]);
@@ -4514,7 +4527,7 @@ public final class MelodixNativeUi {
                     if (href.equals(lastTapHref) && nowMs - lastTapAt < 700) return;
                     lastTapHref = href; lastTapAt = nowMs; buzz(v);
                 }
-                if (playsHere) { playCtxHref = detailHref; markTapped(href); } // a row of this page starts it: the big button then shows Pause, the row turns green
+                if (playsHere) { playCtxHref = detailHref; markTapped(href); showTapped(rowTitle, rowArtist, r.optString("i")); } // a row of this page starts it: the big button then shows Pause, the row turns green
                 if (playsHere && rowIndex > 1 && !rowTitle.isEmpty()) {
                     final Runnable viaRow = new Runnable() { @Override public void run() { playRowAt(rowIndex, rowTitle, rowArtist, href, 0); } };
                     directSentHref = ""; // a new tap supersedes the previous send
@@ -5022,7 +5035,7 @@ public final class MelodixNativeUi {
     private long detailReadT0;
     private TextView detailProgressTv;
     /** Muted line under the last row while the read is running and incomplete (real counts); empty otherwise. */
-    static String progressNote(boolean reading, int n, int total) { return reading && total > 0 && n < total ? "Chargement des titres suivants\u2026 (" + n + " sur " + total + ")" : ""; }
+    static String progressNote(boolean reading, int n, int total) { return ""; } // no loading message is shown on a page: the list simply fills in
 
     /** One Diagnostic line per write (state en cours / ok / abandon): announced total, rows read, rows rendered, reader, elapsed ms since the read began, reason. */
     private void diagPlaylistRead(String href, String state, int total, int read, String reason) {
@@ -5748,12 +5761,28 @@ public final class MelodixNativeUi {
             diag("Commande de lecture", dp.off ? "erreur" : "ok", dp.confirmed, "lecteur web", "", (sh.isEmpty() || "null".equals(sh) ? "aucune commande de lecture capturée" : "forme : " + sh) + " · départs confirmés " + dp.confirmed + " · échecs " + dp.fail + (dp.off ? " · DÉSACTIVÉE (ancienne méthode seule)" : "") + (directLast.isEmpty() ? "" : " · " + directLast), "");
         } });
     }
+    /** Runs a page-side promise at once, outside the engine-op queue (a queued read of the queue or the library could hold a tap for seconds), with its own result slot, polled every 120 ms. */
+    private void pagePlay(String expr, final OpDone cb) {
+        js("(function(){window.__mlPlayRes=null;try{Promise.resolve(" + expr + ").then(function(v){window.__mlPlayRes=JSON.stringify({ok:1,v:v===undefined?null:v})},function(e){window.__mlPlayRes=JSON.stringify({ok:0,e:String(e&&e.message||e)})})}catch(e){window.__mlPlayRes=JSON.stringify({ok:0,e:String(e)})}return 'started'})()", null);
+        pollPagePlay(0, cb);
+    }
+    private void pollPagePlay(final int n, final OpDone cb) {
+        main.postDelayed(new Runnable() { @Override public void run() {
+            if (dead()) return;
+            js("window.__mlPlayRes", new ValueCallback<String>() { @Override public void onReceiveValue(String v) {
+                JSONObject r = parse(v);
+                if (r != null) { cb.done(r.optInt("ok") == 1, r); return; }
+                if (n >= 50) { JSONObject t = new JSONObject(); try { t.put("e", "pas de réponse en 6 s"); } catch (Exception ignored) { } cb.done(false, t); return; }
+                pollPagePlay(n + 1, cb);
+            } });
+        } }, 120);
+    }
     private void directPlay(final String href, final String listHref, final Runnable fallback) {
         final String ctx = uriOf(listHref), tr = uriOf(href);
         if (dp.off || ctx.isEmpty() || tr.isEmpty()) { fallback.run(); return; }
         final long sentAt = android.os.SystemClock.uptimeMillis();
         directSentHref = href; // pending counts as sent: the watch must not click the row on top of a command still travelling
-        engineOp("/*page*/" + NET_PLAY_JS.replace("__C__", JSONObject.quote(ctx)).replace("__T__", JSONObject.quote(tr)).replace("__S__", String.valueOf(curShuffle)).replace("__R__", String.valueOf(curRepeat)), new OpDone() { @Override public void done(boolean ok, JSONObject r) {
+        pagePlay(NET_PLAY_JS.replace("__C__", JSONObject.quote(ctx)).replace("__T__", JSONObject.quote(tr)).replace("__S__", String.valueOf(curShuffle)).replace("__R__", String.valueOf(curRepeat)), new OpDone() { @Override public void done(boolean ok, JSONObject r) {
             JSONObject v = ok && r != null ? r.optJSONObject("v") : null;
             boolean sent = false;
             if (v == null) { dp.fail(); directLast = "échec : " + (r == null ? "?" : r.optString("e")); }
@@ -5800,8 +5829,8 @@ public final class MelodixNativeUi {
                 toast("Titre lancé hors de la playlist : la suite peut différer");
                 playTrack(href, false); return;
             }
-            main.postDelayed(this, 500);
-        } }, 700);
+            main.postDelayed(this, 300);
+        } }, 400);
     }
     private void playRowByTitle(final String title, final String artist) {
         holdReader(5000);
@@ -6510,7 +6539,7 @@ public final class MelodixNativeUi {
                 }
                 // Spotify can take minutes to render a playlist on a slow network: keep reading (rows show as soon as they exist),
                 // and say how long it has been waiting, instead of giving up after about 16 s.
-                if (n % 8 == 0 && (a == null || a.length() == 0) && detailOpen) libraryStatus.setText("Chargement de la page Spotify… " + (n / 4) + " s");
+                if (n % 8 == 0 && (a == null || a.length() == 0) && detailOpen) { /* no loading message: the page shows its skeleton, then its rows */ }
                 if (n % 4 == 0 && (a == null || a.length() == 0) && !diagScreenOf(href).isEmpty())
                     diag(diagScreenOf(href), "en cours", 0, "page Spotify " + href.split("\\?")[0] + " (WebView)", "", "chargement en cours : " + (n / 4) + " s", String.valueOf(v));
                 if (expired && (a == null || a.length() == 0)) diag(diagScreenOf(href), "erreur", 0, "page Spotify " + href.split("\\?")[0] + " (WebView)",
@@ -6765,7 +6794,7 @@ public final class MelodixNativeUi {
             int shownN = lastN;
             if (n > 0 && n != lastN) { renderQueue(o); setWebPrerender(false); shownN = n; }
             else if (n == 0 && lastN < 0 && el >= 10000 && o != null && isQueue(o.optString("path"))) { renderQueue(o); shownN = 0; } // 10 s on the queue page without a row: it is empty (rows still replace this if they come)
-            else if (n == 0 && lastN < 0 && libraryRows.getChildCount() > 0) libraryStatus.setText("Chargement de la file d’attente… " + (el / 1000) + " s");
+            else if (n == 0 && lastN < 0 && libraryRows.getChildCount() > 0) { /* no loading message */ }
             int nextStill = o != null && o.optBoolean("moved") ? 0 : still + 1;
             int nextIdle = n == lastN ? idle + 1 : 0;
             boolean done = n > 0 && o.optBoolean("bottom") && nextStill >= 3 && nextIdle >= 5;
@@ -7050,10 +7079,9 @@ public final class MelodixNativeUi {
     private TextView detailMetaView; private JSONArray detailMetaItems;
     private String detailMetaText(JSONObject o, JSONArray a, boolean provisional, boolean artistPage) {
         String hk = detailHref == null ? "" : detailHref, kind = detailKindLabel(hk);
-        if (provisional) return kind.isEmpty() ? "Chargement\u2026" : kind + " \u2022 chargement\u2026";
+        if (provisional) return kind;
         String cl = Hero.countLabel(o.optInt("total", 0), a.length(), o.optBoolean("complete"), detailReading, artistPage);
         String text = Hero.metaWith(kind, o.optString("owner", ""), cl, Hero.totalMs(a));
-        if (cl.isEmpty() && detailReading && !kind.isEmpty() && !artistPage) text += (text.isEmpty() ? "" : " \u2022 ") + "chargement\u2026"; // honest state instead of a number
         if (artistPage && o.has("follow")) text += o.optBoolean("follow") ? " \u2022 Abonn\u00e9" : " \u2022 Non suivi"; // only when the page shows its follow button
         return text;
     }
