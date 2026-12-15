@@ -5475,7 +5475,7 @@ public final class MelodixNativeUi {
                     } else why = "non utilisée : " + rows.length() + " titres reçus (" + v.optInt("n") + " lus, total annoncé " + v.optInt("tl") + "), " + read.length() + " déjà lus";
                 }
                 android.util.Log.i("MelodixNativeUi", "playlist API rescue " + why);
-                diagPlaylistRead(href, "en cours", total, read.length(), "API getContents : " + why);
+                diagPlaylistRead(href, used ? "ok" : "en cours", total, used ? v.optJSONArray("items").length() : read.length(), "requête de la page rejouée : " + why);
             } catch (Exception e) { android.util.Log.w("MelodixNativeUi", "playlist API rescue " + e.getClass().getSimpleName()); }
             finally { if (!used && tok == libToken && detailOpen && href.equals(detailHref)) after.run(); }
         } });
