@@ -3727,8 +3727,8 @@ public final class MelodixNativeUi {
         styleSearchChips();
         searchResults = new LinearLayout(activity);
         searchResults.setOrientation(LinearLayout.VERTICAL);
-        searchResults.setPadding(0, 0, 0, listClearance());
-        ScrollView sc = new ScrollView(activity);
+        searchResults.setPadding(0, dp(8), 0, listClearance());
+        ScrollView sc = new ScrollView(activity); searchScroll = sc;
         sc.setVerticalScrollBarEnabled(false);
         sc.addView(searchResults, new ScrollView.LayoutParams(-1, -2));
         p.addView(sc, new LinearLayout.LayoutParams(-1, 0, 1f));
@@ -4032,8 +4032,36 @@ public final class MelodixNativeUi {
         } catch (Exception e) { return null; }
     }
 
+    /** The best result as a card: a large cover (round for an artist), the name big, its type in a pill and its line (artist, owner...). A tap plays a track and opens the rest. */
+    private View topResultCard(final JSONObject r) {
+        final String h = r.optString("h"), kind = kindLabelOf(h);
+        LinearLayout card = new LinearLayout(activity);
+        card.setGravity(Gravity.CENTER_VERTICAL); card.setPadding(dp(16), dp(16), dp(16), dp(16)); card.setClickable(true);
+        card.setBackground(round(SURFACE, 8));
+        ImageView art = new ImageView(activity); art.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        boolean artist = h.startsWith("/artist/") || h.startsWith("/user/");
+        art.setBackground(round(CHIP, artist ? 46 : 4)); clip(art, artist ? 46 : 4);
+        loadTitled(art, r.optString("i"), 92, r.optString("t"));
+        card.addView(art, new LinearLayout.LayoutParams(dp(92), dp(92)));
+        LinearLayout col = new LinearLayout(activity); col.setOrientation(LinearLayout.VERTICAL); col.setPadding(dp(16), 0, 0, 0);
+        TextView name = text(r.optString("t"), 22, TEXT, true); name.setSingleLine(false); name.setMaxLines(2); col.addView(name);
+        String sub = stripGluedType(r.optString("s"));
+        if (sub.matches("(?i)artist|artiste|song|titre|album|playlist|single|ep|podcast|episode|profile|audiobook|show")) sub = "";
+        LinearLayout meta = new LinearLayout(activity); meta.setGravity(Gravity.CENTER_VERTICAL); meta.setPadding(0, dp(8), 0, 0);
+        if (!kind.isEmpty()) { TextView pill = text(kind, 12, TEXT, true); pill.setPadding(dp(10), dp(3), dp(10), dp(3)); pill.setBackground(round(CHIP, 12)); meta.addView(pill); }
+        if (!sub.isEmpty()) { TextView st = text(sub, 14, SUBDUED, false); st.setSingleLine(true); st.setEllipsize(android.text.TextUtils.TruncateAt.END); st.setPadding(kind.isEmpty() ? 0 : dp(8), 0, 0, 0); meta.addView(st, new LinearLayout.LayoutParams(0, -2, 1f)); }
+        col.addView(meta);
+        card.addView(col, new LinearLayout.LayoutParams(0, -2, 1f));
+        card.setContentDescription("Meilleur résultat : " + kind + " " + r.optString("t"));
+        card.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { buzz(v); if (h.startsWith("/track/")) playTrack(h, false); else openNative(h); } });
+        attachMenu(card, r.optString("t"), r.optString("s"), r.optString("i"), h);
+        pressFx(card);
+        return card;
+    }
+    private ScrollView searchScroll;
     private void renderSearch(JSONArray a) {
         searchRows = a;
+        if (searchScroll != null) searchScroll.scrollTo(0, 0); // new results start at their top (the first heading was half under the chips)
         searchChipBar.setVisibility(View.VISIBLE);
         styleSearchChips();
         renderSearchGroups(a, searchKind);
@@ -4116,8 +4144,7 @@ public final class MelodixNativeUi {
         searchResults.addView(bh);
         LinearLayout tb = new LinearLayout(activity);
         tb.setOrientation(LinearLayout.VERTICAL);
-        JSONArray one = new JSONArray(); one.put(top);
-        renderRows(tb, one, true); describeRows(tb); // showKind: "Artiste", "Titre • …" under the name
+        tb.addView(topResultCard(top), new LinearLayout.LayoutParams(-1, -2));
         searchResults.addView(tb, new LinearLayout.LayoutParams(-1, -2));
         JSONArray rest = new JSONArray();
         for (int i = 1; i < groups.get(best).length(); i++) rest.put(groups.get(best).opt(i));
@@ -4407,7 +4434,7 @@ public final class MelodixNativeUi {
     /** Tiles that each run a real search for their term. They are not Spotify categories and are labelled as shortcuts. */
     private void shortcutTiles(LinearLayout box, String state) {
         clearBox(box);
-        final int cols = gridColumns((int) (activity.getResources().getDisplayMetrics().widthPixels / activity.getResources().getDisplayMetrics().density));
+        final int cols = tileColumns(box);
         LinearLayout line = null;
         for (int i = 0; i < SHORTCUTS.length; i++) {
             final String term = SHORTCUTS[i];
@@ -4418,6 +4445,11 @@ public final class MelodixNativeUi {
             TextView t = text(term, 16, 0xffffffff, true);
             t.setPadding(dp(12), dp(10), dp(12), 0);
             tile.addView(t, new FrameLayout.LayoutParams(-1, -2));
+            View deco = new View(activity); // Spotify's tiles carry a tilted picture at the bottom right: a plain tilted shape stands in (no picture is invented)
+            deco.setBackground(round(0x26ffffff, 6)); deco.setRotation(CAT_ART_ROT);
+            FrameLayout.LayoutParams dpm = new FrameLayout.LayoutParams(dp(CAT_ART), dp(CAT_ART), Gravity.BOTTOM | Gravity.RIGHT);
+            dpm.rightMargin = dp(CAT_ART_M - 6); dpm.bottomMargin = dp(CAT_ART_M - 6);
+            tile.addView(deco, 0, dpm);
             tile.setContentDescription("Rechercher " + term);
             tile.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
                 buzz(v);
@@ -4432,7 +4464,6 @@ public final class MelodixNativeUi {
         }
         for (int pad = SHORTCUTS.length % cols; pad != 0 && pad < cols && line != null; pad++) line.addView(new View(activity), new LinearLayout.LayoutParams(0, 1, 1f));
         if ("error".equals(state)) box.addView(errorBlock("Recherche", "Cat\u00e9gories Spotify non lues : la page de recherche n\u2019a pas r\u00e9pondu."));
-        else box.addView(empty("Cat\u00e9gories Spotify en cours de lecture\u2026"));
     }
 
     /** Reads the categories from Spotify's /search page. The hidden page's real path comes from the reader (never from lastPath, which
@@ -4463,7 +4494,7 @@ public final class MelodixNativeUi {
     /** Category tiles in Spotify's colours: title on the card colour (dark grey when the page gave none), image when present. */
     private void renderCategories(LinearLayout box, JSONArray a) {
         clearBox(box);
-        final int cols = gridColumns((int) (activity.getResources().getDisplayMetrics().widthPixels / activity.getResources().getDisplayMetrics().density));
+        final int cols = tileColumns(box);
         LinearLayout line = null;
         int k = 0; // tiles actually drawn: a skipped entry must not leave a row-less column index
         for (int i = 0; i < a.length(); i++) {
@@ -5002,6 +5033,13 @@ public final class MelodixNativeUi {
     }
 
     /** Columns of the library grid for a screen width: about 170 dp per tile, from 2 (phone) to 5 (tablet). */
+    /** Columns of the search tiles: from the width of the column they sit in (a tablet's content column is about 480 dp, not its 1000 dp screen), 2 to 4. */
+    private int tileColumns(LinearLayout box) {
+        float d = activity.getResources().getDisplayMetrics().density;
+        int w = box.getWidth() > 0 ? box.getWidth() : searchResults.getWidth();
+        int wdp = w > 0 ? Math.round(w / d) : Math.min((int) (activity.getResources().getDisplayMetrics().widthPixels / d), 480);
+        return Math.max(2, Math.min(4, wdp / 170));
+    }
     static int gridColumns(int widthDp) { return Math.max(2, Math.min(5, widthDp / 170)); }
 
     /** Grid tiles are built in batches (hundreds of tiles in one frame froze the list); a batch is whole lines. */
