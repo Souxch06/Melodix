@@ -3838,6 +3838,66 @@ public final class MelodixNativeUi {
         return b.toString();
     }
 
+    /** Rows of the replayed search, in the server's order; the first entity of its "top result" section is flagged top. The kinds of the sections come out in the order the server gave them. */
+    static JSONArray rowsFromSearch(JSONArray secs, java.util.List<String> kindsOut) {
+        JSONArray rows = new JSONArray(); java.util.HashSet<String> seen = new java.util.HashSet<String>(); boolean topDone = false;
+        for (int i = 0; secs != null && i < secs.length(); i++) {
+            JSONObject sec = secs.optJSONObject(i); JSONArray it = sec == null ? null : sec.optJSONArray("items");
+            if (it == null) continue;
+            boolean isTop = "top".equals(sec.optString("k"));
+            for (int j = 0; j < it.length(); j++) {
+                JSONObject e = it.optJSONObject(j);
+                if (e == null || e.optString("id").isEmpty() || e.optString("t").isEmpty()) continue;
+                String ty = e.optString("y"), h = "/" + ty + "/" + e.optString("id");
+                if (isTop && !topDone) topDone = true; else if (seen.contains(h)) continue;
+                boolean top = isTop && j == 0 && !seen.contains(h);
+                if (seen.contains(h) && !top) continue;
+                seen.add(h);
+                try {
+                    JSONObject r = new JSONObject().put("h", h).put("t", e.optString("t")).put("s", e.optString("s")).put("i", e.optString("i"));
+                    if (e.optBoolean("x")) r.put("x", true);
+                    if (top) r.put("top", true);
+                    rows.put(r);
+                    String kd = "/" + ty + "/"; if (kindsOut != null && !isTop && !kindsOut.contains(kd)) kindsOut.add(kd);
+                } catch (Exception ignored) { }
+            }
+        }
+        if (kindsOut != null) for (int i = 0; i < rows.length(); i++) { String kd = searchKindOf(rows.optJSONObject(i).optString("h")); if (!kindsOut.contains(kd)) kindsOut.add(kd); }
+        return rows;
+    }
+    /** The server's section order first, then the fixed order for the rest. */
+    static java.util.List<String> orderKinds(java.util.Collection<String> present, java.util.List<String> server) {
+        java.util.List<String> r = new java.util.ArrayList<String>();
+        if (server != null) for (String k : server) if (present.contains(k) && !r.contains(k)) r.add(k);
+        for (String k : searchGroupOrder(present)) if (!r.contains(k)) r.add(k);
+        return r;
+    }
+    private java.util.List<String> searchServerKinds;
+    private final DirectPlay ds = new DirectPlay(); private int suggTok; private String directSearchLast = "";
+    private void diagSearchDirect() {
+        js("(function(){var n=window.__mlNet;return JSON.stringify({r:n&&n.rshape||null,s:n&&n.sshape||null,o:n&&n.srch?Object.keys(n.srch):[]})})()", new ValueCallback<String>() { @Override public void onReceiveValue(String v) {
+            JSONObject o = parse(v); String sh = o == null ? "" : " · opérations vues " + o.optJSONArray("o") + " · requête " + o.optJSONObject("s") + " · réponse " + o.optJSONObject("r");
+            if (sh.length() > 1800) sh = sh.substring(0, 1800);
+            diag("Recherche directe", ds.off ? "erreur" : "ok", ds.confirmed, "requête de la page", "", directSearchLast + " · réussites " + ds.confirmed + " · échecs " + ds.fail + (ds.off ? " · EN PAUSE 3 min (page de recherche seule)" : "") + sh, "");
+        } });
+    }
+    /** The search through the page's own request, no hidden page to drive: rows in the server's order, or the fallback (the page's search box, as before). */
+    private void directSearch(final String q, final int tok, final String kind, final java.util.List<String> kinds, final ValueCallback<JSONArray> ok, final Runnable fail) {
+        if (!ds.usable(System.currentTimeMillis())) { fail.run(); return; }
+        pagePlay(NET_SEARCH_JS.replace("__K__", JSONObject.quote(kind)).replace("__Q__", JSONObject.quote(q)).replace("__L__", "0"), new OpDone() { @Override public void done(boolean good, JSONObject r) {
+            JSONObject v = good && r != null ? r.optJSONObject("v") : null;
+            if (tok != (kind.equals("sugg") ? suggTok : searchToken)) return;
+            if (v == null) { ds.fail(); directSearchLast = kind + " : échec " + (r == null ? "?" : r.optString("e")); }
+            else if (v.optInt("absent") > 0) directSearchLast = kind + " : aucune requête de la page capturée (code " + v.optInt("absent") + ") : recherche par la page";
+            else if (!v.optBoolean("ok")) { ds.onStatus(v.optInt("st")); directSearchLast = kind + " : HTTP " + v.optInt("st"); }
+            else {
+                JSONArray rows = rowsFromSearch(v.optJSONArray("secs"), kinds);
+                if (rows.length() == 0) directSearchLast = kind + " : réponse reçue (" + v.optString("op") + ") sans résultat reconnu";
+                else { ds.confirm(); directSearchLast = kind + " : " + rows.length() + " résultats (" + v.optString("op") + ", HTTP " + v.optInt("st") + ")"; diagSearchDirect(); ok.onReceiveValue(rows); return; }
+            }
+            diagSearchDirect(); fail.run();
+        } });
+    }
     private void runSearch(final String q) {
         homeScanTok++; lease.tryAcquire("search", PageLease.USER, now(), 60000);
         main.removeCallbacks(typedSearch);
@@ -3857,9 +3917,21 @@ public final class MelodixNativeUi {
         searchCachedKey = searchFromCache ? cached.toString() : "";
         // Spotify's own search box: open /search, type the query with the page's input events, press Enter.
         // (Changing the URL alone did not re-render Spotify's results.)
-        navigate("/search");
+        searchServerKinds = null;
         if (searchFromCache) { renderSearch(cached); searchStatus.setText(""); shown("search-cache"); } // the last results at once, refreshed below
         else { clearBox(searchResults); searchStatus.setText(""); skeleton(searchResults); }
+        final Runnable viaPage = new Runnable() { @Override public void run() { searchViaPage(q, tok); } };
+        final java.util.List<String> kinds = new java.util.ArrayList<String>();
+        directSearch(q, tok, "search", kinds, new ValueCallback<JSONArray>() { @Override public void onReceiveValue(JSONArray rows) {
+            searchServerKinds = kinds; searchPath = ""; saveSearch(q, rows); searchStatus.setText("");
+            if (!searchFromCache || !rows.toString().equals(searchCachedKey)) { renderSearch(rows); shown("search"); }
+            searchFromCache = false; searchRetried = ""; lease.release("search");
+            diag("Recherche", "ok", rows.length(), "requête de la page Spotify (directe)", "", "résultats du serveur dans son ordre", "");
+        } }, viaPage);
+    }
+    /** The page's own search box: open /search, type the query, read what the page rendered. */
+    private void searchViaPage(final String q, final int tok) {
+        navigate("/search");
         // What the page shows right now is not a result of this query: remember it, and reject it while Spotify's URL already changed
         // but its content did not. (JS calls run in order: this read happens before the navigation below.)
         js(SEARCH_JS, new ValueCallback<String>() { @Override public void onReceiveValue(String v) {
@@ -3957,16 +4029,16 @@ public final class MelodixNativeUi {
     }
 
     /** The results of one kind, or all of them grouped by kind in the order the page first shows each kind (Spotify's own order). */
-    static final String[] SEARCH_ORDER = { "/track/", "/artist/", "/album/", "/playlist/", "/show/", "/episode/", "/user/", "/audiobook/" };
+    static final String[] SEARCH_ORDER = { "/track/", "/artist/", "/album/", "/playlist/", "/show/", "/episode/", "/user/", "/audiobook/", "/genre/" };
     /** The French name of a result type (Spotify's own types: Song, Artist, Album, Playlist, Podcast, Episode, Profile, Audiobook), from the real link. */
     static String kindLabelOf(String href) {
         return href == null ? "" : href.startsWith("/artist/") ? "Artiste" : href.startsWith("/album/") ? "Album" : href.startsWith("/playlist/") ? "Playlist" : href.startsWith("/track/") ? "Titre"
-                : href.startsWith("/show/") ? "Podcast" : href.startsWith("/episode/") ? "\u00c9pisode" : href.startsWith("/user/") ? "Profil" : href.startsWith("/audiobook/") ? "Livre audio" : "";
+                : href.startsWith("/show/") ? "Podcast" : href.startsWith("/episode/") ? "\u00c9pisode" : href.startsWith("/user/") ? "Profil" : href.startsWith("/audiobook/") ? "Livre audio" : href.startsWith("/genre/") ? "Genre" : "";
     }
     /** The plural heading of a result group. */
     static String groupTitleOf(String kind) {
         return "/track/".equals(kind) ? "Titres" : "/artist/".equals(kind) ? "Artistes" : "/album/".equals(kind) ? "Albums" : "/playlist/".equals(kind) ? "Playlists" : "/show/".equals(kind) ? "Podcasts"
-                : "/episode/".equals(kind) ? "\u00c9pisodes" : "/user/".equals(kind) ? "Profils" : "/audiobook/".equals(kind) ? "Livres audio" : "Autres";
+                : "/episode/".equals(kind) ? "\u00c9pisodes" : "/user/".equals(kind) ? "Profils" : "/audiobook/".equals(kind) ? "Livres audio" : "/genre/".equals(kind) ? "Genres" : "Autres";
     }
     /** Spotify's order of the "Tout" results (not the order the hidden page happens to render them in). */
     static java.util.List<String> searchGroupOrder(java.util.Collection<String> present) {
@@ -4004,6 +4076,17 @@ public final class MelodixNativeUi {
             return;
         }
         String best = bestKind(groups.keySet());
+        for (int i = 0; i < a.length(); i++) { // the server's own top result, when the search came through the page's request
+            JSONObject r = a.optJSONObject(i);
+            if (r == null || !r.optBoolean("top")) continue;
+            String g = searchKindOf(r.optString("h"));
+            if (groups.containsKey(g)) {
+                best = g; JSONArray moved = new JSONArray(); moved.put(r);
+                for (int j = 0; j < groups.get(g).length(); j++) if (groups.get(g).opt(j) != r) moved.put(groups.get(g).opt(j));
+                groups.put(g, moved);
+            }
+            break;
+        }
         JSONObject top = groups.get(best).optJSONObject(0);
         TextView bh = text("Meilleur résultat", SECTION_SP, TEXT, true);
         bh.setPadding(0, dp(12), 0, dp(4));
@@ -4016,7 +4099,7 @@ public final class MelodixNativeUi {
         JSONArray rest = new JSONArray();
         for (int i = 1; i < groups.get(best).length(); i++) rest.put(groups.get(best).opt(i));
         groups.put(best, rest);
-        for (final String k : searchGroupOrder(groups.keySet())) {
+        for (final String k : orderKinds(groups.keySet(), searchServerKinds)) {
             JSONArray all = groups.get(k);
             if (all.length() == 0) continue;
             TextView h = text(groupTitleOf(k), SECTION_SP, TEXT, true);
@@ -4087,7 +4170,7 @@ public final class MelodixNativeUi {
     }
     private void showSuggestions(final String q) {
         if (q.equals(lastQuery) && searchResults.getChildCount() > 0) return; // the results of this very text are already on screen
-        ++searchToken; ++searchKindToken; // a search still running must not paint over the suggestions
+        ++searchToken; ++searchKindToken; ++suggTok; lastSuggFor = q; // a search still running must not paint over the suggestions
         clearBox(searchResults); searchStatus.setText("");
         if (searchChipBar != null) searchChipBar.setVisibility(View.GONE);
         LinearLayout all = suggestionRow("Voir tous les r\u00e9sultats pour \u00ab " + q + " \u00bb", "s_search", true);
@@ -4098,7 +4181,20 @@ public final class MelodixNativeUi {
             row.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { buzz(v); searchInput.setText(s); searchInput.setSelection(s.length()); runSearch(s); } });
             searchResults.addView(row, new LinearLayout.LayoutParams(-1, dp(56)));
         }
+        final int st = ++suggTok; // the page's own suggestion request, when it was seen: its entities come under the local rows
+        main.postDelayed(new Runnable() { @Override public void run() {
+            if (st != suggTok || dead()) return;
+            directSearch(q, st, "sugg", null, new ValueCallback<JSONArray>() { @Override public void onReceiveValue(JSONArray rows) {
+                if (st != suggTok || !searchInput.getText().toString().trim().equals(q) || searchResults.getChildCount() == 0 || !q.equals(lastSuggFor)) return;
+                JSONArray few = new JSONArray();
+                for (int i = 0; i < rows.length() && few.length() < 6; i++) few.put(rows.opt(i));
+                LinearLayout box = new LinearLayout(activity); box.setOrientation(LinearLayout.VERTICAL);
+                renderRows(box, few, true); describeRows(box);
+                searchResults.addView(box, new LinearLayout.LayoutParams(-1, -2));
+            } }, new Runnable() { @Override public void run() { } });
+        } }, 150);
     }
+    private String lastSuggFor = "";
     private LinearLayout suggestionRow(String label, String icon, boolean bold) {
         LinearLayout row = new LinearLayout(activity); row.setGravity(Gravity.CENTER_VERTICAL); row.setClickable(true); row.setContentDescription(label);
         if ("s_search".equals(icon)) { NavIcon g = new NavIcon(activity, TAB_SEARCH); g.setColor(TEXT); LinearLayout.LayoutParams gp = new LinearLayout.LayoutParams(dp(24), dp(24)); gp.leftMargin = dp(12); gp.rightMargin = dp(12); row.addView(g, gp); }
@@ -5550,6 +5646,9 @@ public final class MelodixNativeUi {
             + "var hs=o&&o.headers?Hs(o.headers):null;"
             + "if(hs&&/spotify\\.com/.test(url)){var au=Hd(hs,'authorization');if(au)NET.auth={a:au,c:Hd(hs,'client-token'),t:Date.now()};}"
             + "if(hs&&/\\/connect-state\\/v1\\/player\\/command\\/from\\//.test(url))NET.cmd={url:url,method:o.method||'POST',headers:hs,t:Date.now()};"
+            + "var mo=body?/\"operationName\"\\s*:\\s*\"(search[A-Za-z]*)\"/.exec(body):null,gq=null;"
+            + "if(!mo&&hs&&/pathfinder/.test(url)&&(!o.method||o.method==='GET')){var gm=/[?&]operationName=(search[A-Za-z]*)/.exec(url);if(gm){mo=gm;gq=1}}"
+            + "if(mo&&hs){NET.srch=NET.srch||{};NET.srch[mo[1]]={url:url,method:gq?'GET':(o.method||'POST'),headers:hs,body:body,t:Date.now()};NET.sshape=NET.sshape||{};try{NET.sshape[mo[1]]=gq?'GET':Sh(JSON.parse(body),0)}catch(e){}}"
             + "if(body&&/\"endpoint\"\\s*:\\s*\"play\"/.test(body)&&/\"context\"/.test(body)){"
             + "NET.play={url:url,method:o.method||'POST',headers:hs||{},body:body,t:Date.now()};"
             + "try{var pj=JSON.parse(body).command||{};if(pj.options&&pj.options.license)NET.lic=pj.options.license;if(pj.play_origin&&pj.play_origin.feature_version)NET.fv=pj.play_origin.feature_version;}catch(e){}"
@@ -5581,6 +5680,35 @@ public final class MelodixNativeUi {
             + "if(N.auth&&N.auth.t>=(r.t||0)){for(k in h){var lk=k.toLowerCase();if(lk==='authorization'||(lk==='client-token'&&N.auth.c))delete h[k];}h.authorization=N.auth.a;if(N.auth.c)h['client-token']=N.auth.c;}"
             + "var b={command:{value:V,endpoint:E,logging_params:{command_id:x}}};"
             + "return N.f.call(window,r.url,{method:r.method,headers:h,body:JSON.stringify(b),credentials:'include'}).then(function(y){if(y.status===401||y.status===403){if(N.play)N.play=null;N.cmd=null;}return {st:y.status,ok:y.ok}});})(__E__,__V__)";
+    /** The web page's own search request (persisted query, kept by the hook when its search box fired it) replayed with this text: the typed results of Spotify's server, in its own order, top result first. Also used for the suggestion operation when the page was seen to send one. Only HTTP status and the entities come back. */
+    static final String NET_SEARCH_JS = "(function(K,Q,L){var N=window.__mlNet,S=N&&N.srch;if(!S)return Promise.resolve({absent:1});"
+            + "var ops=Object.keys(S),op='',i;"
+            + "if(K==='sugg')op=ops.filter(function(k){return /suggest|autocomplete|quick/i.test(k)})[0]||'';"
+            + "else op=S.searchDesktop?'searchDesktop':(ops.filter(function(k){return !/suggest|autocomplete|quick/i.test(k)&&/desktop|top|all|main/i.test(k)})[0]||ops.filter(function(k){return !/suggest|autocomplete|quick/i.test(k)})[0]||'');"
+            + "var r=op&&S[op];if(!r)return Promise.resolve({absent:1});"
+            + "if(Date.now()-r.t>6*3600000){delete S[op];return Promise.resolve({absent:5});}"
+            + "var url=r.url,body=null,v;"
+            + "try{if(r.method==='GET'){var u=new URL(r.url,location.href);v=JSON.parse(u.searchParams.get('variables')||'{}');}else{body=JSON.parse(r.body);v=body.variables=body.variables||{};}}catch(e){return Promise.resolve({absent:2});}"
+            + "var hit=false;['searchTerm','query','q','term'].forEach(function(k){if(k in v){v[k]=Q;hit=true}});if(!hit)v.searchTerm=Q;"
+            + "if('offset' in v)v.offset=0;if(L&&'limit' in v)v.limit=L;"
+            + "if(r.method==='GET'){u.searchParams.set('variables',JSON.stringify(v));url=u.toString();}"
+            + "var h={},k;for(k in r.headers)h[k]=r.headers[k];"
+            + "if(N.auth&&N.auth.t>=(r.t||0)){for(k in h){var lk=k.toLowerCase();if(lk==='authorization'||(lk==='client-token'&&N.auth.c))delete h[k];}h.authorization=N.auth.a;if(N.auth.c)h['client-token']=N.auth.c;}"
+            + "var SEC={tracksV2:'track',tracks:'track',artists:'artist',albumsV2:'album',albums:'album',playlists:'playlist',podcasts:'show',shows:'show',episodes:'episode',users:'user',genres:'genre',audiobooks:'audiobook',topResultsV2:'top',topResults:'top',topResultsV1:'top'};"
+            + "function un(o){var d=0;while(o&&typeof o==='object'&&!o.uri&&d++<4&&(o.data||o.item||o.itemV2))o=o.data||o.item||o.itemV2;return o}"
+            + "function nm(o){return o?(o.name||(o.profile&&o.profile.name)||o.displayName||''):''}"
+            + "function names(a){a=a&&(a.items||a);return Array.isArray(a)?a.map(function(x){x=un(x)||x;return nm(x)}).filter(Boolean).join(', '):''}"
+            + "function U(o,d){if(!o||d>5)return '';if(typeof o==='string')return /^https?:/.test(o)?o:'';if(Array.isArray(o)){for(var i=0;i<o.length;i++){var u=U(o[i],d+1);if(u)return u}return ''}if(typeof o==='object'){if(typeof o.url==='string')return o.url;for(var q in o){var u2=U(o[q],d+1);if(u2)return u2}}return ''}"
+            + "function im(o){var q=[o.coverArt,o.albumOfTrack&&o.albumOfTrack.coverArt,o.visuals&&o.visuals.avatarImage,o.images,o.image,o.avatar,o.avatarImage,o.icon,o.picture];for(var i=0;i<q.length;i++){var u=U(q[i],0);if(u)return u}return ''}"
+            + "function en(o){o=un(o);if(!o||typeof o!=='object'||typeof o.uri!=='string')return null;var m=/^spotify:(track|artist|album|playlist|show|episode|user|audiobook|genre):([A-Za-z0-9_\\-.]+)/.exec(o.uri);if(!m)return null;var t=nm(o);if(!t)return null;var s='';"
+            + "if(m[1]==='track'||m[1]==='album')s=names(o.artists);else if(m[1]==='playlist')s=nm(un(o.ownerV2)||o.ownerV2)||nm(o.owner);else if(m[1]==='show')s=nm(o.publisher);else if(m[1]==='episode')s=nm(un(o.podcastV2)||o.podcastV2)||nm(o.podcast);"
+            + "return {y:m[1],id:m[2],t:t,s:s,i:im(o),x:!!(o.contentRating&&o.contentRating.label==='EXPLICIT')}}"
+            + "function EX(j){var out=[];(function walk(o,key,d){if(!o||typeof o!=='object'||d>9)return;var sec=SEC[key];if(sec&&!Array.isArray(o)){var arr=[].concat(o.items||[],o.itemsV2||[],o.featured||[]);var it=arr.map(en).filter(Boolean);if(it.length){out.push({k:sec,items:it});return}}"
+            + "if(Array.isArray(o)){for(var i=0;i<o.length;i++)walk(o[i],key,d+1);return}for(var q in o)walk(o[q],q,d+1)})(j,'',0);return out}"
+            + "function Sh(o,d){if(o===null)return 'null';if(Array.isArray(o))return '['+(o.length&&d<8?Sh(o[0],d+1):'')+']';if(typeof o==='object'){if(d>8)return '{}';return '{'+Object.keys(o).slice(0,14).map(function(q){var t=(q==='__typename'&&typeof o[q]==='string')?JSON.stringify(o[q]):Sh(o[q],d+1);return (/^[a-z_][a-z0-9_]{0,40}$/i.test(q)?q:'key')+':'+t}).join(',')+'}';}return typeof o==='string'?'str':typeof o==='number'?'num':String(o)}"
+            + "return N.f.call(window,url,{method:r.method,headers:h,body:body?JSON.stringify(body):undefined,credentials:'include'}).then(function(y){"
+            + "if(y.status===401||y.status===403)delete S[op];if(!y.ok)return {st:y.status,ok:false,op:op};"
+            + "return y.json().then(function(j){N.rshape=N.rshape||{};N.rshape[K]=op+' '+Sh(j,0);return {st:y.status,ok:true,op:op,secs:EX(j)}})});})(__K__,__Q__,__L__)";
     static final String NET_FILL_JS = "(function(U,T){var N=window.__mlNet,r=N&&N.reqs&&N.reqs[U?'pl':'lk'];if(!r)return Promise.resolve({absent:1});var b;try{b=JSON.parse(r.body)}catch(e){return Promise.resolve({absent:2})}"
             + "function W(o,g,d){if(!o||typeof o!=='object'||d>14)return;if(typeof o.uri==='string'&&o.uri.indexOf('spotify:track:')===0&&o.name){g.push(o);return;}"
             + "if(Array.isArray(o)){for(var i=0;i<o.length;i++)W(o[i],g,d+1);return;}for(var k in o)W(o[k],g,d+1);}"
@@ -6405,6 +6533,7 @@ public final class MelodixNativeUi {
         return false;
     }
     private void openDetail(final String href) {
+        if (href != null && (href.startsWith("/user/") || href.startsWith("/audiobook/"))) { toast(href.startsWith("/user/") ? "Les profils ne sont pas encore pris en charge dans Melodix" : "Les livres audio ne sont pas encore pris en charge dans Melodix"); return; }
         if (isDoubleOpen(detailOpen, tabRestore, href, detailHref, android.os.SystemClock.uptimeMillis(), openedAt)) return;
         homeScanTok++; lease.tryAcquire("detail", PageLease.USER, now(), 180000); // a page read takes the hidden page: the home scan stops
         js(NET_HOOK_JS, null); // before the page's first request for this playlist's titles
@@ -7145,7 +7274,7 @@ public final class MelodixNativeUi {
         });
     }
     // ---------------------------------------------------------------- Diagnostic (temporary, read-only): what each screen really received, from where, how long, and why it may be empty.
-    static final String[] DIAG_SCREENS = { "Accueil", "Recherche", "Bibliothèque", "Titres likés", "Playlist", "Album", "Artiste", "File d’attente", "Transitions", "Interne", "Lecture playlist", "Lecture d’un titre", "Commande de lecture", "Sonde API" };
+    static final String[] DIAG_SCREENS = { "Accueil", "Recherche", "Bibliothèque", "Titres likés", "Playlist", "Album", "Artiste", "File d’attente", "Transitions", "Interne", "Lecture playlist", "Lecture d’un titre", "Commande de lecture", "Recherche directe", "Sonde API" };
     private final java.util.HashMap<String, JSONObject> diagRecords = new java.util.HashMap<String, JSONObject>();
     private final java.util.HashMap<String, Long> diagStarts = new java.util.HashMap<String, Long>();
     private final java.util.HashMap<String, String> diagHrefs = new java.util.HashMap<String, String>();

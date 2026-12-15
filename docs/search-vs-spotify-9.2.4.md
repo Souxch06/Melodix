@@ -24,3 +24,14 @@ Method: resource strings of the official APK (apktool `-s`, 11,674 strings) and 
 
 ## Unknown without a phone
 Real result ordering of the "Tout" page, the chips' real order, what the real suggestions contain, and how the web page renders Podcasts, Profiles and Episodes sections in this engine (the new chips only show what the page returned).
+
+## Direct search through the page's own request (added after the first comparison)
+What a native client can really reach of Spotify's search: the server's ranked answer. The hidden web page already asks for it (persisted query `search…` on the pathfinder endpoint, with the user's own token). The fetch hook now keeps that request (in the page's memory, never logged) and replays it with the typed text:
+- `NET_SEARCH_JS`: new text in the operation's own variable, the freshest token the page sent, status and entities back; sections read from the reply in the **server's order** (top result first, then tracks, artists, albums, playlists, podcasts, episodes, profiles, genres, audiobooks), whatever their key names in the reply; entities without a name or of an unknown type are dropped.
+- The first search of a session still goes through the page's search box (that is what makes the page send its request, and the request is then kept); the following ones are direct. If nothing was captured, if the request fails, or if the reply has no recognisable result, the page's search box is used as before. Three failures with no success pause the direct path for 3 minutes (401/403 are not failures: a stale token).
+- Instant suggestions: the local rows (see above) plus, when the page was seen to send its own suggestion operation (`search…Suggest…`/autocomplete), that operation replayed with the typed prefix. If the page never sent one, only the local suggestions exist.
+- Ranking: Melodix shows the server's top result as « Meilleur résultat » and the groups in the server's order (the fixed order is only used for the rest and for the page path).
+- Diagnostic « Recherche directe »: operations seen, redacted request shape, redacted response shape (keys and `__typename` values only), counts and HTTP status.
+- Profiles and audiobooks appear in results but their pages are not supported natively: a tap says so.
+
+**Not proven**: no real Spotify reply has been read yet. The extractor follows the public web-player structure (sections of `items[].data`, `__typename`, `uri`) and is tested only against mock replies; the Diagnostic line is how the real shape will be seen. Recent searches stay local (the account's server-side history is not reachable).

@@ -912,6 +912,16 @@ public final class FilterTest {
               check(MelodixNativeUi.suggestionsFor(rc, "daft", 5).equals(java.util.Arrays.asList("Daft Punk", "Daft Punk live")) && MelodixNativeUi.suggestionsFor(rc, "DAFT", 1).equals(java.util.Arrays.asList("Daft Punk")) && MelodixNativeUi.suggestionsFor(rc, "zzz", 5).isEmpty() && MelodixNativeUi.suggestionsFor(null, "a", 5).isEmpty(),
                     "search suggestions: recent searches containing the typed text (not the text itself), at most the asked number, any case");
         } catch (Exception e) { check(false, "suggestionsFor: " + e); }
+        try { org.json.JSONArray secs = new org.json.JSONArray("[{\"k\":\"top\",\"items\":[{\"y\":\"album\",\"id\":\"AL1\",\"t\":\"Discovery\",\"s\":\"Daft Punk\",\"i\":\"u\"}]},{\"k\":\"playlist\",\"items\":[{\"y\":\"playlist\",\"id\":\"PL\",\"t\":\"Mix\"}]},{\"k\":\"track\",\"items\":[{\"y\":\"track\",\"id\":\"T1\",\"t\":\"One\",\"x\":true},{\"y\":\"track\",\"id\":\"T1\",\"t\":\"One again\"}]},{\"k\":\"album\",\"items\":[{\"y\":\"album\",\"id\":\"AL1\",\"t\":\"Discovery\"},{\"y\":\"album\",\"id\":\"\",\"t\":\"no id\"}]}]");
+              java.util.List<String> dsKinds = new java.util.ArrayList<String>();
+              org.json.JSONArray rows = MelodixNativeUi.rowsFromSearch(secs, dsKinds);
+              check(rows.length() == 3 && rows.getJSONObject(0).getString("h").equals("/album/AL1") && rows.getJSONObject(0).optBoolean("top") && rows.getJSONObject(1).getString("h").equals("/playlist/PL") && rows.getJSONObject(2).getString("h").equals("/track/T1") && rows.getJSONObject(2).optBoolean("x")
+                      && dsKinds.equals(java.util.Arrays.asList("/playlist/", "/track/", "/album/")),
+                    "direct search rows: server order, the top result flagged, a link listed twice kept once (the first), rows without an id dropped, kinds in the server's order");
+              check(MelodixNativeUi.orderKinds(java.util.Arrays.asList("/track/", "/album/", "/playlist/", "/genre/"), dsKinds).equals(java.util.Arrays.asList("/playlist/", "/track/", "/album/", "/genre/"))
+                      && MelodixNativeUi.orderKinds(java.util.Arrays.asList("/track/", "/artist/"), null).equals(java.util.Arrays.asList("/track/", "/artist/")),
+                    "search group order: the server's order first, the fixed order for the rest (and without a server order, as before)");
+        } catch (Exception e) { check(false, "rowsFromSearch: " + e); }
         System.exit(failures == 0 ? 0 : 1);
     }
 }
