@@ -1470,7 +1470,7 @@ public final class MelodixNativeUi {
         setIfChanged(fullTitle, title);
         setIfChanged(fullArtist, s.optString("artist", ""));
         JSONArray ah = s.optJSONArray("artistHrefs");
-        curAlbumHref = s.optString("albumHref", ""); curArtistHref = ah != null ? ah.optString(0, "") : ""; curTrackHref = s.optString("trackHref", "");
+        curAlbumHref = s.optString("albumHref", ""); curArtistHref = ah != null ? ah.optString(0, "") : ""; { String prevTrack = curTrackHref; curTrackHref = s.optString("trackHref", ""); curTitle = title; if (!curTrackHref.equals(prevTrack)) optNow = ""; } // the real player answers: the tap's own guess is dropped
         refreshNowRows();
         fullTitle.setClickable(!curAlbumHref.isEmpty()); fullArtist.setClickable(!curArtistHref.isEmpty()); // no link read: the touch stays on the pane (swipe)
         if (!seeking) paintProgress(pos, dur);
@@ -4373,17 +4373,29 @@ public final class MelodixNativeUi {
 
     private static final int NOW_TAG = 0x7f0b0002;
     /** Paints the playing row green with its equaliser; touches only the rows whose state changes (called when the player's track changes). */
-    private String nowShown = "";
+    private String nowShown = "", curTitle = "", optNow = "";
+    /** The playing row: the tapped one right away (until the player answers), else the player's track link, else (no link read) the same title. */
+    private boolean isNowRow(String rowHref, String rowTitle) {
+        if (!optNow.isEmpty()) return rowHref != null && rowHref.split("[?#]")[0].equals(optNow.split("[?#]")[0]);
+        if (!curTrackHref.isEmpty()) return Hero.nowPlaying(rowHref, curTrackHref);
+        return !curTitle.isEmpty() && curTitle.equals(rowTitle);
+    }
+    /** A tap on a row marks it green at once, so the user sees the tap was taken; the player's real answer replaces the guess (or it is dropped after 8 s). */
+    private void markTapped(final String href) {
+        optNow = href; nowShown = ""; refreshNowRows();
+        main.postDelayed(new Runnable() { @Override public void run() { if (optNow.equals(href)) { optNow = ""; nowShown = ""; refreshNowRows(); } } }, 8000);
+    }
     private void refreshNowRows() {
         LinearLayout box = detailTrackBox;
-        if (box == null || !detailOpen || curTrackHref.equals(nowShown)) return;
-        nowShown = curTrackHref;
+        String key = curTrackHref + "|" + optNow + "|" + curTitle;
+        if (box == null || !detailOpen || key.equals(nowShown)) return;
+        nowShown = key;
         for (int i = 0; i < box.getChildCount(); i++) {
             Object t = box.getChildAt(i).getTag(NOW_TAG);
             if (!(t instanceof Object[])) continue;
             Object[] h = (Object[]) t;
-            boolean on = Hero.nowPlaying((String) h[0], curTrackHref);
             TextView tt = (TextView) h[1];
+            boolean on = isNowRow((String) h[0], String.valueOf(tt.getText()));
             int want = on ? GREEN : TEXT;
             if (tt.getCurrentTextColor() != want) tt.setTextColor(want);
             View eq = (View) h[2];
@@ -4425,7 +4437,7 @@ public final class MelodixNativeUi {
             } else row.addView(img, new LinearLayout.LayoutParams(dp(side), dp(side)));
             LinearLayout col = new LinearLayout(activity);
             col.setOrientation(LinearLayout.VERTICAL);
-            final boolean nowRow = numbered && Hero.nowPlaying(href, curTrackHref);
+            final boolean nowRow = numbered && isNowRow(href, r.optString("t"));
             final TextView titleTv = text(r.optString("t"), 16, nowRow ? GREEN : TEXT, false);
             col.addView(titleTv);
             // The type comes from the real Spotify link (/artist/, /album/, /playlist/, /track/), not from the text.
@@ -4469,7 +4481,7 @@ public final class MelodixNativeUi {
             if (unavailable) row.setAlpha(0.45f);
             row.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
                 if (unavailable) { toast("Titre indisponible ou fichier local : lecture impossible ici"); return; }
-                if (playsHere) playCtxHref = detailHref; // a row of this page starts it: the big button then shows Pause
+                if (playsHere) { playCtxHref = detailHref; markTapped(href); } // a row of this page starts it: the big button then shows Pause, the row turns green
                 if (playsHere && rowIndex > 1 && !rowTitle.isEmpty()) playRowAt(rowIndex, rowTitle, rowArtist, href, 0);
                 else if (href.startsWith("/track/")) playTrack(href, playsHere);
                 else if (href.isEmpty() && !rowTitle.isEmpty()) playRowByTitle(rowTitle, rowArtist);
