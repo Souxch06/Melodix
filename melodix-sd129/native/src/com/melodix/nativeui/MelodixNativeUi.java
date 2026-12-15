@@ -8280,7 +8280,9 @@ public final class MelodixNativeUi {
     }
 
     private boolean homeScanStarted;
-    private int homeScanTok;
+    private int homeScanTok; private long homeRenderAt; private boolean homePending;
+    /** The home is drawn at once the first time, then at most every 2.5 s while its scan goes on. */
+    static boolean homeRenderDue(boolean loaded, long lastAt, long now) { return !loaded || lastAt == 0 || now - lastAt >= 2500 || now < lastAt; }
 
     private final java.util.LinkedHashMap<String, JSONObject> homeSeen = new java.util.LinkedHashMap<String, JSONObject>();
     private boolean homeSeenUser;
@@ -8324,20 +8326,25 @@ public final class MelodixNativeUi {
                     if (d != null && "/".equals(d.optString("path", "/")) && d.optJSONArray("shelves") != null && d.optJSONArray("shelves").length() > 0) {
                         homePull.done(); // the new read has arrived: the pull indicator ends now, not when the whole scan does (53 s on a real phone)
                         String m = mergeHome(d);
-                        if (m != null && !m.equals(lastHome)) { lastHome = m; saveCache("home", m); renderHome(parse(m)); }
+                        if (m != null && !m.equals(lastHome)) {
+                            lastHome = m; long nowT = android.os.SystemClock.uptimeMillis();
+                            if (homeRenderDue(homeLoaded, homeRenderAt, nowT)) { homeRenderAt = nowT; homePending = false; saveCache("home", m); renderHome(parse(m)); } // the whole home was rebuilt at every step (60 times in 100 s): now first at once, then every 2.5 s
+                            else homePending = true;
+                        }
                     }
                     int n = homeSeen.size();
                     boolean atEnd = c != null && c.optBoolean("bottom") && nextStill >= 3;
                     boolean stuck = nextStill >= 15 || tries >= 60;
                     if (atEnd || stuck) {
                         homePull.done();
+                        if (homePending && !lastHome.isEmpty()) { homePending = false; homeRenderAt = android.os.SystemClock.uptimeMillis(); saveCache("home", lastHome); renderHome(parse(lastHome)); } // the last sections read
                         diag("Accueil", "ok", n, "page Spotify / (WebView, lecture par défilement)", "",
                                 atEnd ? "lecture jusqu’en bas de page : " + n + " sections" : "lecture arrêtée avant la fin (" + n + " sections) : la page ne défile plus", "");
                         return;
                     }
                     scanHome(tok, tries + 1, nextStill);
                 } });
-            } }, 400);
+            } }, 250);
         } });
     }
 
@@ -8571,6 +8578,7 @@ public final class MelodixNativeUi {
         }
         homeLoaded = true;
         homeContent.addView(homeChips(), 1);
+        homeSkelFrom = -1; // no placeholder can outlive the real home
         java.util.LinkedHashMap<String, View> parts = new java.util.LinkedHashMap<String, View>();
         if (homeFilter.isEmpty()) {
             JSONArray pl = playedHistory();

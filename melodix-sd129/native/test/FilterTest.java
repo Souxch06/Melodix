@@ -939,6 +939,8 @@ public final class FilterTest {
               check(MelodixNativeUi.listHas(savedList, "/track/a?x=1", "Z") && !MelodixNativeUi.listHas(savedList, "/track/zz", "A") && MelodixNativeUi.listHas(savedList, "", "Local") && !MelodixNativeUi.listHas(savedList, "", "") && !MelodixNativeUi.listHas(null, "/track/a", "A"),
                     "queue: a saved list holds the playing track by link (query ignored), or by title when no link was read");
         } catch (Exception e) { check(false, "listHas: " + e); }
+        check(MelodixNativeUi.homeRenderDue(false, 100, 101) && MelodixNativeUi.homeRenderDue(true, 0, 5) && !MelodixNativeUi.homeRenderDue(true, 1000, 3000) && MelodixNativeUi.homeRenderDue(true, 1000, 3500) && MelodixNativeUi.homeRenderDue(true, 5000, 1000),
+              "home scan: drawn at once the first time, then at most every 2.5 s (a clock that went back counts as due)");
         System.exit(failures == 0 ? 0 : 1);
     }
 }
