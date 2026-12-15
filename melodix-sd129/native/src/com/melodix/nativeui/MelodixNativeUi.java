@@ -5401,6 +5401,73 @@ public final class MelodixNativeUi {
     }
 
     static String scrollReader(String href) { return TRACK_SCROLL_JS.replace("''/*P*/", JSONObject.quote(noLocale(href == null ? "" : href).split("[?#]")[0])); }
+    /** The page's own list when the scroll read cannot reach the end of Spotify's virtualised list: the engine's Platform.PlaylistAPI.getContents(uri,
+     *  {offset, limit}) (the call Spotify's web player itself makes). The reply is reduced page-side to names, links, covers and durations; its shape
+     *  is read defensively (a field may be named differently) and nothing is used unless it holds more rows than the scroll read found. */
+    static final String PLAYLIST_API_JS = "(function(U,N){var A=window.Melodix&&window.Melodix.Platform&&window.Melodix.Platform.PlaylistAPI;"
+            + "if(!A||typeof A.getContents!=='function')return Promise.resolve({absent:1});"
+            + "return Promise.resolve(A.getContents(U,{offset:0,limit:N})).then(function(r){var L=(r&&(r.items||r.contents&&r.contents.items))||[];"
+            + "var tl=r&&(r.totalLength!==undefined?r.totalLength:(r.total!==undefined?r.total:0))||0;"
+            + "var o=L.map(function(it){var t=it&&(it.track||it)||{};var ar=(t.artists||[]).map(function(a){return a&&(a.name||a.profile&&a.profile.name)||''}).filter(Boolean);"
+            + "var al=t.album||{};var im=(al.images||al.coverArt||t.images||[]);var iu=im.length?(im[0].url||im[0].uri||''):'';"
+            + "var d=t.duration;var ms=d&&typeof d==='object'?(d.milliseconds||d.ms||0):(typeof d==='number'?d:(t.duration_ms||t.durationMs||0));"
+            + "var u=t.uri||it.uri||'';return {u:u,t:t.name||t.title||'',s:ar.join(', '),i:iu,x:!!(t.isExplicit||t.is_explicit||t.explicit),ms:ms,p:t.isPlayable===false||it.isPlayable===false?1:0};"
+            + "}).filter(function(x){return x.t});return {n:o.length,tl:tl,items:o};});})(__U__,__N__)";
+    private final java.util.HashSet<String> apiTried = new java.util.HashSet<String>();
+    /** Rows (the page's own shape) from the reduced API reply; the row index is the page's aria-rowindex (first track = 2) so a tap plays it in context. */
+    static JSONArray rowsFromApi(JSONArray items) {
+        JSONArray out = new JSONArray();
+        for (int i = 0; items != null && i < items.length(); i++) {
+            JSONObject o = items.optJSONObject(i);
+            if (o == null) continue;
+            String u = o.optString("u"), id = u.startsWith("spotify:track:") ? u.substring(14) : "";
+            try {
+                JSONObject r = new JSONObject().put("t", o.optString("t")).put("s", o.optString("s")).put("i", o.optString("i")).put("h", id.isEmpty() ? "" : "/track/" + id)
+                        .put("r", out.length() + 2).put("k", out.length());
+                if (o.optBoolean("x")) r.put("x", true);
+                if (o.optLong("ms") > 0) r.put("ms", o.optLong("ms"));
+                if (o.optInt("p") == 1) r.put("u", 1);
+                out.put(r);
+            } catch (Exception ignored) { }
+        }
+        return out;
+    }
+    /** Whether the API list may replace what the scroll read found: more rows, and the rows the scroll read are the first ones of it (same titles). */
+    static boolean apiExtends(JSONArray read, JSONArray api) {
+        if (api == null || read == null || api.length() <= read.length()) return false;
+        for (int i = 0; i < Math.min(read.length(), 6); i++) {
+            JSONObject a = read.optJSONObject(i), b = api.optJSONObject(i);
+            if (a == null || b == null || !a.optString("t").equals(b.optString("t"))) return false;
+        }
+        return true;
+    }
+    private void apiRescue(final int tok, final String href, final JSONObject base, final int total, final JSONArray read, final Runnable after) {
+        String uri = uriOf(href);
+        if (uri.isEmpty()) { after.run(); return; }
+        engineOp(PLAYLIST_API_JS.replace("__U__", JSONObject.quote(uri)).replace("__N__", String.valueOf(Math.max(total + 5, 60))), new OpDone() { @Override public void done(boolean ok, JSONObject r) {
+            try {
+                if (tok != libToken || !detailOpen || !href.equals(detailHref)) return; // the page was left meanwhile
+                JSONObject v = ok && r != null ? r.optJSONObject("v") : null;
+                String why;
+                if (v == null) why = "échec : " + (r == null ? "pas de réponse" : r.optString("e"));
+                else if (v.optInt("absent") == 1) why = "absente de ce moteur";
+                else {
+                    JSONArray rows = rowsFromApi(v.optJSONArray("items"));
+                    if (apiExtends(read, rows)) {
+                        base.put("items", rows); base.put("complete", true); base.put("total", rows.length());
+                        detailCache.put(href, base); detailFull.add(href); detailDirty.add(href);
+                        renderDetail(base, rows); saveDetails(href);
+                        diag(diagScreenOf(href), "ok", rows.length(), "page Spotify " + href.split("\\?")[0] + " (API)", "", "liste complète lue par l’API de Spotify : " + rows.length() + " titres (la lecture par défilement en avait " + read.length() + ")", "");
+                        why = "utilisée : " + rows.length() + " titres";
+                    } else why = "non utilisée : " + rows.length() + " titres reçus (" + v.optInt("n") + " lus, total annoncé " + v.optInt("tl") + "), " + read.length() + " déjà lus";
+                }
+                android.util.Log.i("MelodixNativeUi", "playlist API rescue " + why);
+                diagPlaylistRead(href, "en cours", total, read.length(), "API getContents : " + why);
+            } catch (Exception e) { android.util.Log.w("MelodixNativeUi", "playlist API rescue " + e.getClass().getSimpleName()); }
+            finally { if (tok == libToken && detailOpen && href.equals(detailHref)) after.run(); }
+        } });
+    }
+
     private void collectTracks(final int tok, final String href, final int tries, final int lastN, final int still, final int idle) {
         if (dead()) return; // activity gone: no more work
         if (tries == 0) { detailReadT0 = android.os.SystemClock.uptimeMillis(); detailGap = ""; detailGapHref = href; detailPass = 0; }
@@ -5442,6 +5509,11 @@ public final class MelodixNativeUi {
                 js("window.__mlRewind=1;window.__mlStepF=" + repairStep(detailPass), null);
                 diag(diagScreenOf(href), "en cours", n, "page Spotify " + href.split("\\?")[0] + " (WebView)", "", "réparation " + detailPass + " : " + trackReadReport(c, detailPass - 1), "");
                 main.postDelayed(new Runnable() { @Override public void run() { collectTracks(tok, href, tries + 1, n, 0, nextIdle); } }, 400); // idle goes on: the give-up counts since the last NEW title
+                return;
+            }
+            if (stuck && !atEnd && total > n && href.startsWith("/playlist/") && items != null && apiTried.add(href)) { // the scroll read cannot go further: ask the engine for the list itself
+                final int nn = n, ns = nextStill, ni = nextIdle;
+                apiRescue(tok, href, base, total, items, new Runnable() { @Override public void run() { collectTracks(tok, href, tries + 1, nn, ns, ni); } });
                 return;
             }
             if (atEnd || stuck) { // the read is over: what the header says becomes final

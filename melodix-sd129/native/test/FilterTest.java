@@ -838,6 +838,14 @@ public final class FilterTest {
                 && "/artist/".equals(MelodixNativeUi.bestKind(java.util.Arrays.asList("/playlist/", "/artist/", "/track/"))) && "/track/".equals(MelodixNativeUi.bestKind(java.util.Arrays.asList("/playlist/", "/track/")))
                 && "playlists".equals(MelodixNativeUi.searchSegOf("/playlist/")) && MelodixNativeUi.searchSegOf("/show/").isEmpty(),
                 "search: Tout lists kinds in Spotify's order (titres, artistes, albums, playlists, podcasts), the best result is an artist first, then a title");
+        try { org.json.JSONArray api = new org.json.JSONArray("[{\"u\":\"spotify:track:a1\",\"t\":\"One\",\"s\":\"X, Y\",\"i\":\"https://i/1\",\"x\":true,\"ms\":200000},{\"u\":\"spotify:track:a2\",\"t\":\"Two\",\"s\":\"Z\",\"ms\":0},{\"u\":\"spotify:local:f\",\"t\":\"Local\",\"p\":1}]");
+              org.json.JSONArray rows = MelodixNativeUi.rowsFromApi(api);
+              org.json.JSONArray read = new org.json.JSONArray("[{\"t\":\"One\"},{\"t\":\"Two\"}]"), wrong = new org.json.JSONArray("[{\"t\":\"Other\"},{\"t\":\"Two\"}]");
+              check(rows.length() == 3 && "/track/a1".equals(rows.getJSONObject(0).getString("h")) && rows.getJSONObject(0).getInt("r") == 2 && rows.getJSONObject(2).getInt("r") == 4
+                      && rows.getJSONObject(0).getBoolean("x") && rows.getJSONObject(0).getLong("ms") == 200000 && rows.getJSONObject(2).optString("h").isEmpty() && rows.getJSONObject(2).getInt("u") == 1
+                      && MelodixNativeUi.apiExtends(read, rows) && !MelodixNativeUi.apiExtends(wrong, rows) && !MelodixNativeUi.apiExtends(rows, rows) && !MelodixNativeUi.apiExtends(read, new org.json.JSONArray()),
+                      "playlist API: rows get links, row indexes (first = 2), explicit, durations and unplayable flags; used only when it extends what the scroll read found (same first titles)");
+        } catch (Exception e) { check(false, "playlist API rows: " + e); }
         System.exit(failures == 0 ? 0 : 1);
     }
 }
