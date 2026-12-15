@@ -314,6 +314,7 @@ public final class MelodixNativeUi {
         }
         /** The in-page search is restored after a re-render only on the page it was typed on, and only when it was open or held text. */
         static boolean keepQuery(String forHref, String href, boolean open, String q) { return href != null && href.equals(forHref) && (open || (q != null && !q.isEmpty())); }
+        static boolean sameTrack(String a, String b) { return a != null && b != null && a.startsWith("/track/") && b.startsWith("/track/") && a.split("[?#]")[0].equals(b.split("[?#]")[0]); }
         static boolean nowPlaying(String rowHref, String cur) {
             if (rowHref == null || cur == null || !rowHref.startsWith("/track/") || !cur.startsWith("/track/")) return false;
             return rowHref.split("[?#]")[0].equals(cur.split("[?#]")[0]);
@@ -4516,10 +4517,12 @@ public final class MelodixNativeUi {
                 if (playsHere) { playCtxHref = detailHref; markTapped(href); } // a row of this page starts it: the big button then shows Pause, the row turns green
                 if (playsHere && rowIndex > 1 && !rowTitle.isEmpty()) {
                     final Runnable viaRow = new Runnable() { @Override public void run() { playRowAt(rowIndex, rowTitle, rowArtist, href, 0); } };
-                    if (directEligible(detailHref, href)) directPlay(href, detailHref, viaRow); else viaRow.run(); // the click path is the fallback and the check
-                    startTapWatch(href, rowIndex, rowTitle, rowArtist);
+                    directSentHref = ""; // a new tap supersedes the previous send
+                    final String listHref = detailHref; final boolean direct = directEligible(listHref, href, countHref(drawnItems, href));
+                    if (direct) directPlay(href, listHref, viaRow); else viaRow.run(); // the click path is the fallback and the check
+                    startTapWatch(href, rowIndex, rowTitle, rowArtist, listHref, direct);
                 }
-                else if (href.startsWith("/track/")) { playTrack(href, playsHere); if (playsHere) startTapWatch(href, 0, rowTitle, rowArtist); }
+                else if (href.startsWith("/track/")) { playTrack(href, playsHere); if (playsHere) startTapWatch(href, 0, rowTitle, rowArtist, detailHref, false); }
                 else if (href.isEmpty() && !rowTitle.isEmpty()) playRowByTitle(rowTitle, rowArtist);
                 else openDetail(href);
             } });
@@ -5457,27 +5460,31 @@ public final class MelodixNativeUi {
      *  is read defensively (a field may be named differently) and nothing is used unless it holds more rows than the scroll read found. */
     /** The page's own playlist request (url, headers with its token, body with its persisted query) is kept when the web player makes it (hook installed before a playlist opens);
      *  it is replayed with this playlist's uri, offset and limit 100. Nothing is guessed: no request seen, nothing replayed. Rows are read defensively from any track object in the reply. */
-    static final String NET_HOOK_JS = "(function(){var w=window;if(w.__mlNet)return 'on';if(typeof w.fetch!=='function')return 'nofetch';var f=w.fetch;w.__mlNet={f:f,reqs:{}};"
-            + "function Sh(o,d){if(o===null)return 'null';if(Array.isArray(o))return '['+(o.length?Sh(o[0],d+1):'')+']';if(typeof o==='object'){if(d>6)return '{}';return '{'+Object.keys(o).map(function(k){return k+':'+Sh(o[k],d+1)}).join(',')+'}';}"
-            + "if(typeof o==='string'){var m=/^spotify:([a-z_]+)/.exec(o);if(m)return 'uri('+m[1]+')';if(/^context:\\/\\//.test(o))return 'ctxurl';return /^[a-z_.\\-]{1,24}$/.test(o)?JSON.stringify(o):'str';}return String(o);}"
+    static final String NET_HOOK_JS = "(function(){var w=window;if(w.__mlNet)return 'on';if(typeof w.fetch!=='function')return 'nofetch';var f=w.fetch;var NET={f:f,reqs:{}};Object.defineProperty(w,'__mlNet',{value:NET,enumerable:false,configurable:true});"
+            + "function Sh(o,d){if(o===null)return 'null';if(Array.isArray(o))return '['+(o.length?Sh(o[0],d+1):'')+']';if(typeof o==='object'){if(d>6)return '{}';return '{'+Object.keys(o).map(function(k){return (/^[a-z_][a-z0-9_]{0,40}$/i.test(k)?k:'key')+':'+Sh(o[k],d+1)}).join(',')+'}';}"
+            + "if(typeof o==='string'){var m=/^spotify:([a-z_]+)/.exec(o);if(m)return 'uri('+m[1]+')';if(/^context:\\/\\//.test(o))return 'ctxurl';return /^[a-z_.\\-]{1,24}$/.test(o)?JSON.stringify(o):'str';}if(typeof o==='number')return Math.abs(o)<100000?String(o):'num';return String(o);}"
             + "w.fetch=function(a,o){try{var url=typeof a==='string'?a:(a&&a.url)||'';var body=o&&typeof o.body==='string'?o.body:'';"
             + "if(body&&/\"endpoint\"\\s*:\\s*\"play\"/.test(body)&&/\"context\"/.test(body)){var h0={},g=o.headers;"
             + "if(g){if(Array.isArray(g))g.forEach(function(p){h0[p[0]]=p[1]});else if(typeof g.forEach==='function')g.forEach(function(v,k){h0[k]=v});else for(var q in g)h0[q]=g[q];}"
-            + "w.__mlNet.play={url:url,method:o.method||'POST',headers:h0,body:body};"
-            + "try{var pu=new URL(url,location.href);w.__mlNet.shape=pu.host+pu.pathname.replace(/[A-Za-z0-9_\\-]{16,}/g,'*')+' '+Sh(JSON.parse(body),0);}catch(e){w.__mlNet.shape='illisible';}}"
+            + "NET.play={url:url,method:o.method||'POST',headers:h0,body:body,t:Date.now()};"
+            + "try{var pu=new URL(url,location.href);NET.shape=pu.host+pu.pathname.replace(/[A-Za-z0-9_\\-]{16,}/g,'*')+' '+Sh(JSON.parse(body),0);}catch(e){NET.shape='illisible';}}"
             + "if(body&&/\"offset\"/.test(body)){var kind=/spotify:playlist:/.test(body)?'pl':(/\"operationName\":\"[^\"]*(Library|Collection|Liked|SavedTrack)/i.test(body)&&!/spotify:(album|artist|show)/.test(body)?'lk':'');"
             + "if(kind){var h={},hh=o.headers;"
             + "if(hh){if(Array.isArray(hh))hh.forEach(function(p){h[p[0]]=p[1]});else if(typeof hh.forEach==='function')hh.forEach(function(v,k){h[k]=v});else for(var k in hh)h[k]=hh[k];}"
-            + "w.__mlNet.reqs[kind]={url:url,method:o.method||'POST',headers:h,body:body};}}}catch(e){}"
+            + "NET.reqs[kind]={url:url,method:o.method||'POST',headers:h,body:body};}}}catch(e){}"
             + "return f.apply(this,arguments);};return 'on';})()";
     /** Replays the web player's own last play command (kept in the page only, never logged) with this context, this track and the current shuffle/repeat; reports the HTTP status only. */
-    static final String NET_PLAY_JS = "(function(C,T,SH,RP){var N=window.__mlNet,r=N&&N.play;if(!r)return Promise.resolve({absent:1});var b;try{b=JSON.parse(r.body)}catch(e){return Promise.resolve({absent:2})}"
-            + "var c=b&&b.command;if(!c||typeof c!=='object')return Promise.resolve({absent:3});"
-            + "c.context=c.context||{};c.context.uri=C;c.context.url='context://'+C;"
-            + "c.options=c.options||{};c.options.skip_to={track_uri:T};"
-            + "var po=c.options.player_options_override=c.options.player_options_override||{};po.shuffling_context=!!SH;po.repeating_context=RP===1;po.repeating_track=RP===2;"
+    static final String NET_PLAY_JS = "(function(C,T,SH,RP){var N=window.__mlNet,r=N&&N.play;if(!r)return Promise.resolve({absent:1});"
+            + "if(Date.now()-(r.t||0)>45*60000){N.play=null;return Promise.resolve({absent:5});}"
+            + "var m=/\\/from\\/([^\\/]+)\\/to\\/([^\\/?]+)/.exec(r.url);if(m&&m[1]!==m[2])return Promise.resolve({absent:4});"
+            + "var b;try{b=JSON.parse(r.body)}catch(e){return Promise.resolve({absent:2})}"
+            + "var c=b&&b.command;if(!c||typeof c!=='object'||c.endpoint!=='play')return Promise.resolve({absent:3});"
+            + "c.context={uri:C,url:'context://'+C,metadata:{}};"
+            + "var ty=/^spotify:([a-z]+):/.exec(C);if(c.play_origin&&ty)c.play_origin.feature_identifier=ty[1];"
+            + "var op=c.options=c.options||{};delete op.seek_to;delete op.initially_paused;op.skip_to={track_uri:T};"
+            + "var po=op.player_options_override=op.player_options_override||{};po.shuffling_context=!!SH;po.repeating_context=RP===1;po.repeating_track=RP===2;"
             + "if(c.logging_params&&typeof c.logging_params==='object'&&c.logging_params.command_id){var x='';for(var i=0;i<32;i++)x+='0123456789abcdef'[Math.floor(Math.random()*16)];c.logging_params.command_id=x;}"
-            + "return N.f.call(window,r.url,{method:r.method,headers:r.headers,body:JSON.stringify(b),credentials:'include'}).then(function(x){return {st:x.status,ok:x.ok}});})(__C__,__T__,__S__,__R__)";
+            + "return N.f.call(window,r.url,{method:r.method,headers:r.headers,body:JSON.stringify(b),credentials:'include'}).then(function(x){if(x.status===401||x.status===403)N.play=null;return {st:x.status,ok:x.ok}});})(__C__,__T__,__S__,__R__)";
     static final String NET_FILL_JS = "(function(U,T){var N=window.__mlNet,r=N&&N.reqs&&N.reqs[U?'pl':'lk'];if(!r)return Promise.resolve({absent:1});var b;try{b=JSON.parse(r.body)}catch(e){return Promise.resolve({absent:2})}"
             + "function W(o,g,d){if(!o||typeof o!=='object'||d>14)return;if(typeof o.uri==='string'&&o.uri.indexOf('spotify:track:')===0&&o.name){g.push(o);return;}"
             + "if(Array.isArray(o)){for(var i=0;i<o.length;i++)W(o[i],g,d+1);return;}for(var k in o)W(o[k],g,d+1);}"
@@ -5685,54 +5692,89 @@ public final class MelodixNativeUi {
     /** Watches a row tap for up to 15 s. The first play after opening a page can start the playlist's FIRST track 2-3 s late (the page is still becoming the active device):
      *  when another track starts, the row is pressed again (the device is then ready); when nothing starts for 3 s the next method is used (mouse sequence, then the track's own page). */
     // ---- direct play: the page's own play command, replayed with another track (no row to click). The old click path stays as the fallback and as the check.
-    private int directConfirmed, directFail; private boolean directOff; private String directLast = "", directSentHref = "";
-    static boolean directEligible(String listHref, String trackHref) {
-        return listHref != null && trackHref != null && (listHref.startsWith("/playlist/") || listHref.startsWith("/album/")) && trackHref.startsWith("/track/");
+    /** Counters of the direct path, JVM-tested. Stale credentials (401/403) are not a verdict on the request's shape; other refusals, errors and sends that never start count. */
+    static final class DirectPlay {
+        int confirmed, fail; boolean off;
+        void onStatus(int st) { if (st == 401 || st == 403) return; if (st < 200 || st >= 300) fail(); }
+        void fail() { fail++; if (directBreaker(fail, confirmed)) off = true; }
+        void confirm() { confirmed++; }
+    }
+    private final DirectPlay dp = new DirectPlay();
+    private String directLast = "", directSentHref = "";
+    /** A track of a playlist or album page that appears once in it (a duplicate could be a different row: the row click, which knows the row, plays it). */
+    static boolean directEligible(String listHref, String trackHref, int copies) {
+        return listHref != null && trackHref != null && copies <= 1 && (listHref.startsWith("/playlist/") || listHref.startsWith("/album/")) && trackHref.startsWith("/track/");
+    }
+    static int countHref(JSONArray a, String href) {
+        int n = 0;
+        for (int i = 0; a != null && i < a.length(); i++) { JSONObject o = a.optJSONObject(i); if (o != null && Hero.sameTrack(o.optString("h"), href)) n++; }
+        return n;
     }
     /** Three misses with no confirmed start switch the direct path off for the session: the private request may have changed. */
     static boolean directBreaker(int fails, int confirmed) { return fails >= 3 && confirmed == 0; }
+    /** The player's own link when it gives one (a same-named track elsewhere is not the tapped one), else the title. */
+    static boolean tapMatches(String href, String curHref, String title, String curTitle) {
+        if (curHref != null && !curHref.isEmpty()) return Hero.nowPlaying(href, curHref);
+        return title != null && !title.isEmpty() && title.equals(curTitle);
+    }
+    /** Audio is running when the track matches, the player says playing and the position moved (>= 400 ms); with no readable position, after 3 s of matching. */
+    static boolean audioStarted(boolean matches, boolean playing, double pos0, double pos1, long matchedMs) {
+        if (!matches || !playing) return false;
+        if (pos0 < 0 || pos1 < 0) return matchedMs >= 3000;
+        return pos1 - pos0 >= 400;
+    }
     private void diagPlayCmd() {
         js("(window.__mlNet&&window.__mlNet.shape)||''", new ValueCallback<String>() { @Override public void onReceiveValue(String v) {
             String sh = v == null ? "" : v;
             try { sh = String.valueOf(new org.json.JSONTokener(sh).nextValue()); } catch (Exception ignored) { }
-            diag("Commande de lecture", directOff ? "erreur" : "ok", directConfirmed, "lecteur web", "", (sh.isEmpty() || "null".equals(sh) ? "aucune commande de lecture capturée" : "forme : " + sh) + " · envois confirmés " + directConfirmed + " · échecs " + directFail + (directOff ? " · DÉSACTIVÉE" : "") + (directLast.isEmpty() ? "" : " · " + directLast), "");
+            diag("Commande de lecture", dp.off ? "erreur" : "ok", dp.confirmed, "lecteur web", "", (sh.isEmpty() || "null".equals(sh) ? "aucune commande de lecture capturée" : "forme : " + sh) + " · départs confirmés " + dp.confirmed + " · échecs " + dp.fail + (dp.off ? " · DÉSACTIVÉE (ancienne méthode seule)" : "") + (directLast.isEmpty() ? "" : " · " + directLast), "");
         } });
     }
     private void directPlay(final String href, final String listHref, final Runnable fallback) {
         final String ctx = uriOf(listHref), tr = uriOf(href);
-        if (directOff || ctx.isEmpty() || tr.isEmpty()) { fallback.run(); return; }
+        if (dp.off || ctx.isEmpty() || tr.isEmpty()) { fallback.run(); return; }
+        directSentHref = href; // pending counts as sent: the watch must not click the row on top of a command still travelling
         engineOp("/*page*/" + NET_PLAY_JS.replace("__C__", JSONObject.quote(ctx)).replace("__T__", JSONObject.quote(tr)).replace("__S__", String.valueOf(curShuffle)).replace("__R__", String.valueOf(curRepeat)), new OpDone() { @Override public void done(boolean ok, JSONObject r) {
             JSONObject v = ok && r != null ? r.optJSONObject("v") : null;
-            if (v == null) { directFail++; directLast = "échec : " + (r == null ? "?" : r.optString("e")); }
-            else if (v.optInt("absent") > 0) directLast = "pas de commande capturée (code " + v.optInt("absent") + ") : ancienne méthode";
-            else if (v.optBoolean("ok")) { directSentHref = href; directLast = "dernier envoi : HTTP " + v.optInt("st"); diagPlayCmd(); return; }
-            else { directFail++; directLast = "refusée : HTTP " + v.optInt("st"); }
-            if (directBreaker(directFail, directConfirmed)) directOff = true;
-            diagPlayCmd(); fallback.run();
+            boolean sent = false;
+            if (v == null) { dp.fail(); directLast = "échec : " + (r == null ? "?" : r.optString("e")); }
+            else if (v.optInt("absent") > 0) directLast = "pas de commande utilisable (code " + v.optInt("absent") + ") : ancienne méthode";
+            else if (v.optBoolean("ok")) { sent = true; directLast = "dernier envoi : HTTP " + v.optInt("st"); }
+            else { dp.onStatus(v.optInt("st")); directLast = v.optInt("st") == 401 || v.optInt("st") == 403 ? "commande périmée (HTTP " + v.optInt("st") + ") : reprise au prochain départ du lecteur web" : "refusée : HTTP " + v.optInt("st"); }
+            if (!sent && directSentHref.equals(href)) directSentHref = "";
+            diagPlayCmd();
+            if (!sent) fallback.run();
         } });
     }
     private int watchId; private long watchAct; private int watchStage;
-    private boolean tapStarted(String href, String title) { return Hero.nowPlaying(href, curTrackHref) || (!title.isEmpty() && title.equals(curTitle) && curPlaying); }
-    private void startTapWatch(final String href, final int ri, final String title, final String artist) {
+    private void startTapWatch(final String href, final int ri, final String title, final String artist, final String listHref, final boolean direct) {
         if (!href.startsWith("/track/")) return;
         final int id = ++watchId; final long t0 = android.os.SystemClock.uptimeMillis(); watchAct = t0; watchStage = 0;
-        final String prev = curTitle; final boolean[] again = { false };
+        final String prev = curTitle; final boolean[] again = { false }; final long[] since = { 0 }; final double[] p0 = { -1 };
         main.postDelayed(new Runnable() { @Override public void run() {
             if (dead() || id != watchId) return;
             long now = android.os.SystemClock.uptimeMillis();
-            if (tapStarted(href, title)) { tapDiag(href, "joue après " + (now - t0) + " ms" + (directSentHref.equals(href) ? " (commande directe)" : "")); if (directSentHref.equals(href)) { directConfirmed++; directSentHref = ""; diagPlayCmd(); } return; }
-            if (now - t0 > 15000) { tapDiag(href, "abandon : ne joue toujours pas après 15 s (lecteur : " + (curTitle.isEmpty() ? "?" : curTitle) + ")"); return; }
-            boolean other = curPlaying && !curTitle.isEmpty() && !curTitle.equals(prev) && !curTitle.equals(title);
+            final boolean sent = directSentHref.equals(href), matches = tapMatches(href, curTrackHref, title, curTitle);
+            if (matches && curPlaying) { if (since[0] == 0) { since[0] = now; p0[0] = rawPos; } } else since[0] = 0;
+            if (audioStarted(matches, curPlaying, p0[0], rawPos, since[0] == 0 ? 0 : now - since[0])) {
+                tapDiag(href, "joue après " + (now - t0) + " ms, position en avance" + (sent ? " (commande directe)" : ""));
+                if (sent) { dp.confirm(); directSentHref = ""; diagPlayCmd(); }
+                return;
+            }
+            if (now - t0 > 15000) { tapDiag(href, "abandon : ne joue toujours pas après 15 s (lecteur : " + (curTitle.isEmpty() ? "?" : curTitle) + ")"); if (sent) { dp.fail(); directSentHref = ""; diagPlayCmd(); } return; }
+            boolean other = curPlaying && !curTitle.isEmpty() && !curTitle.equals(prev) && !matches;
+            long grace = sent ? 5000 : 3000;
             if (other && !again[0] && now - watchAct >= 1200) {
                 again[0] = true; watchAct = now;
-                tapDiag(href, "un autre titre démarre (" + curTitle + ") : la ligne est pressée de nouveau");
-                if (ri > 1) playRowAt(ri, title, artist, href, 0, 0); else playTrack(href, false);
-            } else if (!other && now - watchAct >= 3000 && watchStage < 3 && ri > 1) { // the playlist stays the playing context: the next track is the playlist's next one
+                tapDiag(href, "un autre titre démarre (" + curTitle + ") : " + (direct && !dp.off ? "commande renvoyée" : "la ligne est pressée de nouveau"));
+                Runnable viaRow = new Runnable() { @Override public void run() { if (ri > 1) playRowAt(ri, title, artist, href, 0, 0); else playTrack(href, false); } };
+                if (direct && !dp.off) directPlay(href, listHref, viaRow); else viaRow.run();
+            } else if (!other && now - watchAct >= grace && watchStage < 3 && ri > 1) { // the playlist stays the playing context: the next track is the playlist's next one
                 watchStage++; watchAct = now;
-                if (directSentHref.equals(href)) { directFail++; directSentHref = ""; directLast = "envoyée mais rien ne joue après 3 s"; if (directBreaker(directFail, directConfirmed)) directOff = true; diagPlayCmd(); }
-                tapDiag(href, "rien ne démarre après 3 s : nouvel essai sur la ligne (méthode " + (watchStage % 2 == 1 ? "clics souris" : "bouton") + ")");
+                if (sent) { dp.fail(); directSentHref = ""; directLast = "envoyée mais rien ne joue après " + (grace / 1000) + " s"; diagPlayCmd(); }
+                tapDiag(href, "rien ne démarre après " + (grace / 1000) + " s : nouvel essai sur la ligne (méthode " + (watchStage % 2 == 1 ? "clics souris" : "bouton") + ")");
                 playRowAt(ri, title, artist, href, 0, watchStage % 2 == 1 ? 1 : 0);
-            } else if (!other && now - watchAct >= 3000 && (ri <= 1 || watchStage >= 3)) { // last resort: the track's own page (album context, the next track will differ)
+            } else if (!other && now - watchAct >= grace && (ri <= 1 || watchStage >= 3)) { // last resort: the track's own page (album context, the next track will differ)
                 watchId++; tapDiag(href, "dernier recours : lecture depuis la page du titre (hors playlist)");
                 toast("Titre lancé hors de la playlist : la suite peut différer");
                 playTrack(href, false); return;

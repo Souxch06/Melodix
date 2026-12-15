@@ -849,10 +849,31 @@ public final class FilterTest {
         try { org.json.JSONArray p1 = new org.json.JSONArray("[{\"t\":\"A\"},{\"t\":\"B\"},{\"t\":\"C\"},{\"t\":\"D\"}]"), p2 = new org.json.JSONArray("[{\"t\":\"A\"},{\"t\":\"B\"},{\"t\":\"C\"}]"), p3 = new org.json.JSONArray("[{\"t\":\"A\"},{\"t\":\"X\"},{\"t\":\"C\"}]"), p4 = new org.json.JSONArray("[{\"t\":\"A\"},{\"t\":\"B\"}]");
               check(MelodixNativeUi.sameOpening(p1, p2) && !MelodixNativeUi.sameOpening(p1, p3) && !MelodixNativeUi.sameOpening(p1, p4) && !MelodixNativeUi.sameOpening(p1, null), "saved copies: two pages opening with the same three titles are flagged (a stale read saved one page's rows under another); fewer than 3 rows or a different title are not");
         } catch (Exception e) { check(false, "sameOpening: " + e); }
-        check(MelodixNativeUi.directEligible("/playlist/abc", "/track/t1") && MelodixNativeUi.directEligible("/album/x", "/track/t1") && !MelodixNativeUi.directEligible("/collection/tracks", "/track/t1") && !MelodixNativeUi.directEligible("/playlist/abc", "/album/y") && !MelodixNativeUi.directEligible(null, "/track/t1"),
+        check(MelodixNativeUi.directEligible("/playlist/abc", "/track/t1", 1) && MelodixNativeUi.directEligible("/album/x", "/track/t1", 0) && !MelodixNativeUi.directEligible("/collection/tracks", "/track/t1", 1) && !MelodixNativeUi.directEligible("/playlist/abc", "/album/y", 1) && !MelodixNativeUi.directEligible(null, "/track/t1", 1),
               "direct play: only a track of a playlist or album page (the liked songs context has no uri here, so the row click is used)");
+        check(!MelodixNativeUi.directEligible("/playlist/abc", "/track/t1", 2) && !MelodixNativeUi.directEligible("/album/x", "/track/t1", 3),
+              "direct play: a track listed twice is never sent by uri (it would play the first copy): the row click, which knows the row, plays it");
+        try { org.json.JSONArray l = new org.json.JSONArray("[{\"h\":\"/track/a\"},{\"h\":\"/track/b?si=1\"},{\"h\":\"/track/a\"},{\"h\":\"\"},{\"h\":\"/album/a\"}]");
+              check(MelodixNativeUi.countHref(l, "/track/a") == 2 && MelodixNativeUi.countHref(l, "/track/b") == 1 && MelodixNativeUi.countHref(l, "/track/z") == 0 && MelodixNativeUi.countHref(null, "/track/a") == 0, "countHref: copies of a track in the drawn list (query strings ignored, albums and empty links never counted)");
+        } catch (Exception e) { check(false, "countHref: " + e); }
         check(!MelodixNativeUi.directBreaker(2, 0) && MelodixNativeUi.directBreaker(3, 0) && !MelodixNativeUi.directBreaker(5, 1),
               "direct play breaker: three failures with no confirmed start switch it off; one confirmed start keeps it on");
+        { MelodixNativeUi.DirectPlay d = new MelodixNativeUi.DirectPlay();
+          d.onStatus(401); d.onStatus(403); d.onStatus(401); d.onStatus(200); d.onStatus(204);
+          boolean staleOk = d.fail == 0 && !d.off;
+          d.onStatus(404); d.onStatus(500); d.onStatus(429);
+          check(staleOk && d.fail == 3 && d.off, "direct play: expired credentials (401/403) never count as a failure; three real refusals switch it off");
+          MelodixNativeUi.DirectPlay e = new MelodixNativeUi.DirectPlay(); e.confirm(); e.fail(); e.fail(); e.fail(); e.fail();
+          check(!e.off && e.confirmed == 1 && e.fail == 4, "direct play: once a start was confirmed the breaker never trips");
+          MelodixNativeUi.DirectPlay g = new MelodixNativeUi.DirectPlay(); g.fail(); g.fail(); g.fail();
+          g.confirm(); // a late confirmation (the tap watch) cannot re-enable a path that is already off
+          check(g.off, "direct play: after the automatic switch-off it stays off for the session (the row click plays alone)"); }
+        check(MelodixNativeUi.tapMatches("/track/a", "/track/a?x=1", "T", "Other") && !MelodixNativeUi.tapMatches("/track/a", "/track/b", "Same", "Same")
+              && MelodixNativeUi.tapMatches("/track/a", "", "Same", "Same") && !MelodixNativeUi.tapMatches("/track/a", "", "", "") && !MelodixNativeUi.tapMatches("/track/a", null, "A", "B"),
+              "tap match: the player's link decides when it gives one (a same-named track elsewhere does not count); the title only when no link was read");
+        check(!MelodixNativeUi.audioStarted(true, false, 0, 900, 5000) && !MelodixNativeUi.audioStarted(false, true, 0, 900, 5000) && !MelodixNativeUi.audioStarted(true, true, 1000, 1100, 5000)
+              && MelodixNativeUi.audioStarted(true, true, 1000, 1500, 1000) && !MelodixNativeUi.audioStarted(true, true, -1, -1, 2000) && MelodixNativeUi.audioStarted(true, true, -1, 500, 3000),
+              "audio start: track matches, player says playing AND the position moved 400 ms; with no readable position only after 3 s of matching (a play button that flips is not proof)");
         System.exit(failures == 0 ? 0 : 1);
     }
 }
