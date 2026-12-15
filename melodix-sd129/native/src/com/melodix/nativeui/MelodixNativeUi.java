@@ -2946,8 +2946,85 @@ public final class MelodixNativeUi {
     private void applyKeepOn(boolean fullShown) {
         try { if (keepScreenOn(pref("keep_screen_on", false), fullShown)) activity.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); else activity.getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); } catch (Exception e) { android.util.Log.w("MelodixNativeUi", "keep-on not applied"); }
     }
+    // ---------------------------------------------------------------- lyrics (web player's lyrics view, read like the other pages)
+    static final String LYRICS_BTN_JS = "(function(){var b=document.querySelector('button[data-testid=\\\"lyrics-button\\\"]');if(!b)return 'absent';if(b.disabled||b.getAttribute('aria-disabled')==='true')return 'disabled';return /\\/lyrics/.test(location.pathname)||b.getAttribute('aria-pressed')==='true'||b.getAttribute('data-active')==='true'?'open':'ok';})()";
+    static final String LYRICS_TOGGLE_JS = "(function(){var b=document.querySelector('button[data-testid=\\\"lyrics-button\\\"]');if(!b||b.disabled)return 'absent';b.click();return 'ok';})()";
+    /** Lines of the lyrics view and the current one (aria-current / data-active, else the last line whose look differs from the following ones). */
+    static final String LYRICS_JS = "(function(){try{var T=function(n){return (n.textContent||'').replace(/\\s+/g,' ').trim()};"
+            + "var ls=Array.prototype.slice.call(document.querySelectorAll('[data-testid=\\\"fullscreen-lyric\\\"],[data-testid^=\\\"lyrics-line\\\"]')).filter(function(n){return T(n)});"
+            + "if(!ls.length)return JSON.stringify({n:0});var cur=-1;for(var i=0;i<ls.length;i++)if(ls[i].getAttribute('aria-current')==='true'||ls[i].getAttribute('data-active')==='true')cur=i;"
+            + "if(cur<0){var looks=ls.map(function(n){var c=getComputedStyle(n);return c.color+'|'+c.opacity});var f=looks[looks.length-1],k=looks.length-1;while(k>=0&&looks[k]===f)k--;cur=k;}"
+            + "return JSON.stringify({n:ls.length,cur:cur,l:ls.map(T)});}catch(e){return JSON.stringify({n:0,e:1})}})()";
+    private TextView lyricsBtn; private FrameLayout lyricsPane; private LinearLayout lyricsBox; private ScrollView lyricsScroll; private TextView lyricsNote;
+    private boolean lyricsOpenedWeb; private int lyricsTok; private String lyricsSig = ""; private int lyricsCur = -2;
+    private void probeLyrics() {
+        js(LYRICS_BTN_JS, new ValueCallback<String>() { @Override public void onReceiveValue(String v) {
+            boolean has = v != null && (v.contains("ok") || v.contains("open"));
+            if (lyricsBtn != null) lyricsBtn.setVisibility(has ? View.VISIBLE : View.GONE);
+        } });
+    }
+    private void openLyrics() {
+        if (lyricsPane == null) {
+            lyricsPane = new FrameLayout(activity);
+            lyricsPane.setBackgroundColor(0xff121212); lyricsPane.setClickable(true);
+            LinearLayout col = new LinearLayout(activity); col.setOrientation(LinearLayout.VERTICAL);
+            LinearLayout head = new LinearLayout(activity); head.setGravity(Gravity.CENTER_VERTICAL); head.setPadding(dp(8), dp(8) + topInsetPx(), dp(16), dp(8));
+            ToolIcon close = new ToolIcon(activity, "chevron"); close.setContentDescription("Fermer les paroles");
+            close.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { closeLyrics(); } });
+            head.addView(close, new LinearLayout.LayoutParams(dp(48), dp(48)));
+            TextView ht = text("Paroles", 16, TEXT, true); head.addView(ht, new LinearLayout.LayoutParams(0, -2, 1f));
+            col.addView(head);
+            lyricsScroll = new ScrollView(activity);
+            lyricsBox = new LinearLayout(activity); lyricsBox.setOrientation(LinearLayout.VERTICAL); lyricsBox.setPadding(dp(24), dp(8), dp(24), dp(96));
+            lyricsScroll.addView(lyricsBox);
+            col.addView(lyricsScroll, new LinearLayout.LayoutParams(-1, 0, 1f));
+            lyricsPane.addView(col, new FrameLayout.LayoutParams(-1, -1));
+            root.addView(lyricsPane, new FrameLayout.LayoutParams(-1, -1));
+        }
+        clearBox(lyricsBox); lyricsSig = ""; lyricsCur = -2;
+        lyricsNote = text("Chargement des paroles\u2026", 16, SUBDUED, false); lyricsBox.addView(lyricsNote);
+        lyricsPane.setVisibility(View.VISIBLE); lyricsPane.bringToFront();
+        final int tok = ++lyricsTok;
+        js(LYRICS_BTN_JS, new ValueCallback<String>() { @Override public void onReceiveValue(String v) {
+            if (tok != lyricsTok) return;
+            if (v != null && v.contains("ok")) { lyricsOpenedWeb = true; js(LYRICS_TOGGLE_JS, null); }
+            pollLyrics(tok, 0);
+        } });
+    }
+    private int topInsetPx() { try { return activity.getWindow().getDecorView().getRootWindowInsets().getSystemWindowInsetTop(); } catch (Exception e) { return dp(24); } }
+    private void pollLyrics(final int tok, final int n) {
+        if (dead() || tok != lyricsTok || lyricsPane == null || lyricsPane.getVisibility() != View.VISIBLE) return;
+        js(LYRICS_JS, new ValueCallback<String>() { @Override public void onReceiveValue(String v) {
+            if (tok != lyricsTok) return;
+            JSONObject o = parse(v); JSONArray l = o == null ? null : o.optJSONArray("l");
+            if (l == null || l.length() == 0) {
+                if (n >= 16 && lyricsNote != null) lyricsNote.setText("Paroles indisponibles pour ce titre (Spotify n\u2019en affiche pas ici).");
+            } else renderLyrics(l, o.optInt("cur", -1));
+            main.postDelayed(new Runnable() { @Override public void run() { pollLyrics(tok, n + 1); } }, 600);
+        } });
+    }
+    private void renderLyrics(JSONArray l, int cur) {
+        String sig = l.length() + ":" + l.optString(0) + ":" + l.optString(l.length() - 1);
+        if (!sig.equals(lyricsSig)) {
+            lyricsSig = sig; lyricsCur = -2; clearBox(lyricsBox); lyricsNote = null;
+            for (int i = 0; i < l.length(); i++) {
+                TextView t = text(l.optString(i), 22, SUBDUED, true); t.setSingleLine(false); t.setPadding(0, dp(6), 0, dp(6));
+                lyricsBox.addView(t);
+            }
+        }
+        if (cur == lyricsCur) return;
+        for (int i = 0; i < lyricsBox.getChildCount(); i++) { View c = lyricsBox.getChildAt(i); if (c instanceof TextView) ((TextView) c).setTextColor(i <= cur ? TEXT : SUBDUED); }
+        lyricsCur = cur;
+        if (cur >= 0 && cur < lyricsBox.getChildCount()) { final View c = lyricsBox.getChildAt(cur); lyricsScroll.post(new Runnable() { @Override public void run() { lyricsScroll.smoothScrollTo(0, Math.max(0, c.getTop() - lyricsScroll.getHeight() / 3)); } }); }
+    }
+    private void closeLyrics() {
+        lyricsTok++;
+        if (lyricsPane != null) lyricsPane.setVisibility(View.GONE);
+        if (lyricsOpenedWeb) { lyricsOpenedWeb = false; js(LYRICS_TOGGLE_JS, null); } // the web page goes back to what it showed
+    }
     private void showFull(boolean show) {
         applyKeepOn(show);
+        if (show) probeLyrics(); else closeLyrics();
         float h = root.getHeight() > 0 ? root.getHeight() : dp(800);
         fullPane.animate().cancel();
         fullClosing = false;
@@ -3185,6 +3262,15 @@ public final class MelodixNativeUi {
         timer.setScale(0.5f);
         timer.setContentDescription("Minuteur de veille");
         timer.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { buzz(v); showSleepSheet(); } });
+        // Spotify's lyrics, read from the web player's own lyrics view; the button exists only while the page offers its lyrics button.
+        lyricsBtn = text("Paroles", 13, TEXT, true);
+        lyricsBtn.setGravity(Gravity.CENTER); lyricsBtn.setPadding(dp(14), 0, dp(14), 0);
+        lyricsBtn.setBackground(pill(CHIP, 16)); lyricsBtn.setContentDescription("Paroles");
+        lyricsBtn.setVisibility(View.GONE);
+        lyricsBtn.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { buzz(v); openLyrics(); } });
+        pressFx(lyricsBtn);
+        LinearLayout.LayoutParams lyp = new LinearLayout.LayoutParams(-2, dp(32)); lyp.rightMargin = dp(8);
+        bottom.addView(lyricsBtn, lyp);
         pressFx(share); pressFx(queue); pressFx(timer);
         bottom.addView(timer, new LinearLayout.LayoutParams(dp(48), dp(48)));
         bottom.addView(share, new LinearLayout.LayoutParams(dp(48), dp(48)));
@@ -5754,6 +5840,7 @@ public final class MelodixNativeUi {
     private boolean sheetClosing, fullClosing; // exit animation running: still VISIBLE, already closed for Back
 
     private boolean handleBack() {
+        if (lyricsPane != null && lyricsPane.getVisibility() == View.VISIBLE) { closeLyrics(); return true; }
         android.util.Log.i("MelodixNativeUi", "handleBack detailOpen=" + detailOpen);
         int layer = backLayer(sheetShown(), sheetClosing, fullPane.getVisibility() == View.VISIBLE, fullClosing, settingsScroll.getVisibility() == View.VISIBLE, detailOpen, TAB_HOME.equals(tab));
         if (layer == BACK_SHEET) { hideSheet(); return true; }
