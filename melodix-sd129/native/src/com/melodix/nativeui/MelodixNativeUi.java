@@ -5506,19 +5506,24 @@ public final class MelodixNativeUi {
     static final String NET_HOOK_JS = "(function(){var w=window;if(w.__mlNet)return 'on';if(typeof w.fetch!=='function')return 'nofetch';var f=w.fetch;var NET={f:f,reqs:{}};Object.defineProperty(w,'__mlNet',{value:NET,enumerable:false,configurable:true});"
             + "function Sh(o,d){if(o===null)return 'null';if(Array.isArray(o))return '['+(o.length?Sh(o[0],d+1):'')+']';if(typeof o==='object'){if(d>6)return '{}';return '{'+Object.keys(o).map(function(k){return (/^[a-z_][a-z0-9_]{0,40}$/i.test(k)?k:'key')+':'+Sh(o[k],d+1)}).join(',')+'}';}"
             + "if(typeof o==='string'){var m=/^spotify:([a-z_]+)/.exec(o);if(m)return 'uri('+m[1]+')';if(/^context:\\/\\//.test(o))return 'ctxurl';return /^[a-z_.\\-]{1,24}$/.test(o)?JSON.stringify(o):'str';}if(typeof o==='number')return Math.abs(o)<100000?String(o):'num';return String(o);}"
+            + "function Hs(g){var h={};if(g){if(Array.isArray(g))g.forEach(function(p){h[p[0]]=p[1]});else if(typeof g.forEach==='function')g.forEach(function(v,k){h[k]=v});else for(var q in g)h[q]=g[q];}return h;}"
+            + "function Hd(h,k){for(var q in h)if(q.toLowerCase()===k)return h[q];return '';}"
             + "w.fetch=function(a,o){try{var url=typeof a==='string'?a:(a&&a.url)||'';var body=o&&typeof o.body==='string'?o.body:'';"
-            + "if(body&&/\"endpoint\"\\s*:\\s*\"play\"/.test(body)&&/\"context\"/.test(body)){var h0={},g=o.headers;"
-            + "if(g){if(Array.isArray(g))g.forEach(function(p){h0[p[0]]=p[1]});else if(typeof g.forEach==='function')g.forEach(function(v,k){h0[k]=v});else for(var q in g)h0[q]=g[q];}"
-            + "NET.play={url:url,method:o.method||'POST',headers:h0,body:body,t:Date.now()};"
+            + "var hs=o&&o.headers?Hs(o.headers):null;"
+            + "if(hs&&/spotify\\.com/.test(url)){var au=Hd(hs,'authorization');if(au)NET.auth={a:au,c:Hd(hs,'client-token'),t:Date.now()};}"
+            + "if(hs&&/\\/connect-state\\/v1\\/player\\/command\\/from\\//.test(url))NET.cmd={url:url,method:o.method||'POST',headers:hs,t:Date.now()};"
+            + "if(body&&/\"endpoint\"\\s*:\\s*\"play\"/.test(body)&&/\"context\"/.test(body)){"
+            + "NET.play={url:url,method:o.method||'POST',headers:hs||{},body:body,t:Date.now()};"
+            + "try{var pj=JSON.parse(body).command||{};if(pj.options&&pj.options.license)NET.lic=pj.options.license;if(pj.play_origin&&pj.play_origin.feature_version)NET.fv=pj.play_origin.feature_version;}catch(e){}"
             + "try{var pu=new URL(url,location.href);NET.shape=pu.host+pu.pathname.replace(/[A-Za-z0-9_\\-]{16,}/g,'*')+' '+Sh(JSON.parse(body),0);}catch(e){NET.shape='illisible';}}"
             + "if(body&&/\"offset\"/.test(body)){var kind=/spotify:playlist:/.test(body)?'pl':(/\"operationName\":\"[^\"]*(Library|Collection|Liked|SavedTrack)/i.test(body)&&!/spotify:(album|artist|show)/.test(body)?'lk':'');"
-            + "if(kind){var h={},hh=o.headers;"
-            + "if(hh){if(Array.isArray(hh))hh.forEach(function(p){h[p[0]]=p[1]});else if(typeof hh.forEach==='function')hh.forEach(function(v,k){h[k]=v});else for(var k in hh)h[k]=hh[k];}"
-            + "NET.reqs[kind]={url:url,method:o.method||'POST',headers:h,body:body};}}}catch(e){}"
+            + "if(kind)NET.reqs[kind]={url:url,method:o.method||'POST',headers:hs||{},body:body};}}catch(e){}"
             + "return f.apply(this,arguments);};return 'on';})()";
     /** Replays the web player's own last play command (kept in the page only, never logged) with this context, this track and the current shuffle/repeat; reports the HTTP status only. */
-    static final String NET_PLAY_JS = "(function(C,T,SH,RP){var N=window.__mlNet,r=N&&N.play;if(!r)return Promise.resolve({absent:1});"
-            + "if(Date.now()-(r.t||0)>45*60000){N.play=null;return Promise.resolve({absent:5});}"
+    static final String NET_PLAY_JS = "(function(C,T,SH,RP){var N=window.__mlNet,r=N&&N.play;"
+            + "if(!r&&N&&N.cmd&&Date.now()-N.cmd.t<6*3600000){r={url:N.cmd.url,method:N.cmd.method,headers:N.cmd.headers,t:N.cmd.t,synth:1,body:JSON.stringify({command:{context:{},play_origin:{feature_identifier:'playlist',feature_version:N.fv||'web-player',referrer_identifier:'your_library'},options:{license:N.lic||'on-demand',skip_to:{},player_options_override:{}},logging_params:{command_id:''},endpoint:'play'}})};}"
+            + "if(!r)return Promise.resolve({absent:1});"
+            + "if(Date.now()-(r.t||0)>6*3600000){N.play=null;return Promise.resolve({absent:5});}"
             + "var m=/\\/from\\/([^\\/]+)\\/to\\/([^\\/?]+)/.exec(r.url);if(m&&m[1]!==m[2])return Promise.resolve({absent:4});"
             + "var b;try{b=JSON.parse(r.body)}catch(e){return Promise.resolve({absent:2})}"
             + "var c=b&&b.command;if(!c||typeof c!=='object'||c.endpoint!=='play')return Promise.resolve({absent:3});"
@@ -5526,14 +5531,18 @@ public final class MelodixNativeUi {
             + "var ty=/^spotify:([a-z]+):/.exec(C);if(c.play_origin&&ty)c.play_origin.feature_identifier=ty[1];"
             + "var op=c.options=c.options||{};delete op.seek_to;delete op.initially_paused;op.skip_to={track_uri:T};"
             + "var po=op.player_options_override=op.player_options_override||{};po.shuffling_context=!!SH;po.repeating_context=RP===1;po.repeating_track=RP===2;"
-            + "if(c.logging_params&&typeof c.logging_params==='object'&&c.logging_params.command_id){var x='';for(var i=0;i<32;i++)x+='0123456789abcdef'[Math.floor(Math.random()*16)];c.logging_params.command_id=x;}"
-            + "return N.f.call(window,r.url,{method:r.method,headers:r.headers,body:JSON.stringify(b),credentials:'include'}).then(function(x){if(x.status===401||x.status===403)N.play=null;return {st:x.status,ok:x.ok}});})(__C__,__T__,__S__,__R__)";
+            + "if(c.logging_params&&typeof c.logging_params==='object'&&('command_id' in c.logging_params)){var x='';for(var i=0;i<32;i++)x+='0123456789abcdef'[Math.floor(Math.random()*16)];c.logging_params.command_id=x;}"
+            + "var h={},k;for(k in r.headers)h[k]=r.headers[k];"
+            + "if(N.auth&&N.auth.t>=(r.t||0)){for(k in h){var lk=k.toLowerCase();if(lk==='authorization'||(lk==='client-token'&&N.auth.c))delete h[k];}h.authorization=N.auth.a;if(N.auth.c)h['client-token']=N.auth.c;}"
+            + "return N.f.call(window,r.url,{method:r.method,headers:h,body:JSON.stringify(b),credentials:'include'}).then(function(y){if(y.status===401||y.status===403){N.play=null;N.cmd=null;}return {st:y.status,ok:y.ok,synth:r.synth?1:0}});})(__C__,__T__,__S__,__R__)";
     /** A player setting (shuffle / repeat) sent as the web player's own command endpoint ("set_shuffling_context" ...) on the URL and headers of its captured play command. The body shape is NOT observed on a device: it is tried only when the page has no shuffle/repeat button, and its HTTP status decides. */
-    static final String NET_CMD_JS = "(function(E,V){var N=window.__mlNet,r=N&&N.play;if(!r)return Promise.resolve({absent:1});if(Date.now()-(r.t||0)>45*60000){N.play=null;return Promise.resolve({absent:5});}"
+    static final String NET_CMD_JS = "(function(E,V){var N=window.__mlNet,r=N&&(N.play||N.cmd);if(!r)return Promise.resolve({absent:1});if(Date.now()-(r.t||0)>6*3600000)return Promise.resolve({absent:5});"
             + "var m=/\\/from\\/([^\\/]+)\\/to\\/([^\\/?]+)/.exec(r.url);if(m&&m[1]!==m[2])return Promise.resolve({absent:4});"
             + "var x='';for(var i=0;i<32;i++)x+='0123456789abcdef'[Math.floor(Math.random()*16)];"
+            + "var h={},k;for(k in r.headers)h[k]=r.headers[k];"
+            + "if(N.auth&&N.auth.t>=(r.t||0)){for(k in h){var lk=k.toLowerCase();if(lk==='authorization'||(lk==='client-token'&&N.auth.c))delete h[k];}h.authorization=N.auth.a;if(N.auth.c)h['client-token']=N.auth.c;}"
             + "var b={command:{value:V,endpoint:E,logging_params:{command_id:x}}};"
-            + "return N.f.call(window,r.url,{method:r.method,headers:r.headers,body:JSON.stringify(b),credentials:'include'}).then(function(y){if(y.status===401||y.status===403)N.play=null;return {st:y.status,ok:y.ok}});})(__E__,__V__)";
+            + "return N.f.call(window,r.url,{method:r.method,headers:h,body:JSON.stringify(b),credentials:'include'}).then(function(y){if(y.status===401||y.status===403){if(N.play)N.play=null;N.cmd=null;}return {st:y.status,ok:y.ok}});})(__E__,__V__)";
     static final String NET_FILL_JS = "(function(U,T){var N=window.__mlNet,r=N&&N.reqs&&N.reqs[U?'pl':'lk'];if(!r)return Promise.resolve({absent:1});var b;try{b=JSON.parse(r.body)}catch(e){return Promise.resolve({absent:2})}"
             + "function W(o,g,d){if(!o||typeof o!=='object'||d>14)return;if(typeof o.uri==='string'&&o.uri.indexOf('spotify:track:')===0&&o.name){g.push(o);return;}"
             + "if(Array.isArray(o)){for(var i=0;i<o.length;i++)W(o[i],g,d+1);return;}for(var k in o)W(o[k],g,d+1);}"
@@ -6398,7 +6407,7 @@ public final class MelodixNativeUi {
         libraryStatus.setText("");
         openedAt = android.os.SystemClock.uptimeMillis();
         waitNoteShown = false;
-        if (isQueue(href)) { queueNav = 0; renderQueue(null); js("window.__mq=null", null); navigate(href); readQueueLater(tok, openedAt, -1, 0, 0); return; } // the queue has its own reader
+        if (isQueue(href)) { queueNav = 0; queueExpanded = false; renderQueue(queueFallbackObj()); js("window.__mq=null", null); navigate(href); readQueueLater(tok, openedAt, -1, 0, 0); return; } // the queue has its own reader
         JSONObject cached = detailCache.get(href);
         if (cached != null && polluted(href, cached)) { detailCache.remove(href); detailFull.remove(href); cached = null; android.util.Log.i("MelodixNativeUi", "saved copy of " + href + " dropped: same first titles as another page (read while the page still showed the previous list)"); }
         JSONObject hint = hints.get(href);
@@ -6846,7 +6855,7 @@ public final class MelodixNativeUi {
         return queueFallback(c == null ? null : c.optJSONArray("items"), curTrackHref, curTitle, curArtist, curCover, !curShuffle && curRepeat != 2);
     }
     private void readQueueLater(final int tok, final long t0, final int lastN, final int still, final int idle) {
-        main.postDelayed(new Runnable() { @Override public void run() { readQueue(tok, t0, lastN, still, idle); } }, 400);
+        main.postDelayed(new Runnable() { @Override public void run() { readQueue(tok, t0, lastN, still, idle); } }, 150);
     }
 
     private void readQueue(final int tok, final long t0, final int lastN, final int still, final int idle) {
@@ -6872,7 +6881,7 @@ public final class MelodixNativeUi {
                 diag("File d’attente", n > 0 ? "ok" : "vide", n, "page Spotify /queue (WebView)", "", done ? "file lue jusqu’au bout : " + n + " titres" : "lecture arrêtée après " + (el / 1000) + " s : " + n + " titres", "");
                 return;
             }
-            diag("File d’attente", "en cours", n, "page Spotify /queue (WebView)", "", "lecture par défilement : " + n + " titres lus" + (o == null ? " · pas de réponse de la page" : " · page " + o.optString("path") + " · titres de section vus " + o.optJSONArray("hs") + " · lignes " + o.optInt("rc") + (o.optInt("wait") == 1 ? " · en attente d’un titre de section" : "")), "");
+            diag("File d’attente", "en cours", n, "page Spotify /queue (WebView)", "", "lecture par défilement : " + n + " titres lus" + (n > 0 ? " · sections " + queueSummary(o) : "") + (o == null ? " · pas de réponse de la page" : " · page " + o.optString("path") + " · titres de section vus " + o.optJSONArray("hs") + " · lignes " + o.optInt("rc") + (o.optInt("wait") == 1 ? " · en attente d’un titre de section" : "")), "");
             readQueueLater(tok, t0, shownN, nextStill, nextIdle);
         } });
     }
@@ -6931,7 +6940,16 @@ public final class MelodixNativeUi {
     }
 
     /** The queue as Spotify shows it: each section under its heading, the current track in green; o == null while loading. */
+    private boolean queueExpanded; private JSONObject lastQueueObj;
+    /** "En cours" and the tracks added by the user are always shown whole; the rest of the played list ("Ensuite de ...") shows its first 20 rows until asked for all (Spotify's queue lists the whole remaining list, which looked like the queue jumping to the entire playlist). */
+    static final int QUEUE_LIST_CAP = 20;
+    static String queueSummary(JSONObject o) {
+        StringBuilder b = new StringBuilder(); JSONArray ss = o == null ? null : o.optJSONArray("sections");
+        for (int i = 0; ss != null && i < ss.length(); i++) { JSONObject x = ss.optJSONObject(i); if (x == null) continue; JSONArray it = x.optJSONArray("items"); b.append(i > 0 ? " | " : "").append(x.optString("t")).append(": ").append(it == null ? 0 : it.length()); }
+        return b.toString();
+    }
     private void renderQueue(JSONObject o) {
+        lastQueueObj = o;
         clearBox(libraryRows);
         libraryStatus.setText("");
         libraryPane.setBackgroundColor(BG);
@@ -6950,9 +6968,12 @@ public final class MelodixNativeUi {
         if (secs == null) { skeleton(box); return; }
         for (int i = 0; i < secs.length(); i++) {
             JSONObject s = secs.optJSONObject(i);
-            final JSONArray items = s == null ? null : s.optJSONArray("items");
-            if (items == null || items.length() == 0) continue;
+            final JSONArray allItems = s == null ? null : s.optJSONArray("items");
+            if (allItems == null || allItems.length() == 0) continue;
             final boolean userQ = !s.optBoolean("np") && isUserQueueSection(s.optString("t"));
+            final boolean capped = !s.optBoolean("np") && !userQ && !queueExpanded && allItems.length() > QUEUE_LIST_CAP + 5;
+            final JSONArray items = capped ? new JSONArray() : allItems;
+            if (capped) for (int c = 0; c < QUEUE_LIST_CAP; c++) items.put(allItems.opt(c));
             LinearLayout sh = new LinearLayout(activity);
             sh.setGravity(Gravity.CENTER_VERTICAL);
             sh.setPadding(0, dp(20), 0, dp(6));
@@ -6964,6 +6985,12 @@ public final class MelodixNativeUi {
             box.addView(list, new LinearLayout.LayoutParams(-1, -2));
             try { noChunk = true; renderRows(list, items, false, true); } finally { noChunk = false; } // the loop below styles each row: all of them must exist now
             describeRows(list);
+            if (capped) {
+                TextView more = text("Afficher les " + (allItems.length() - QUEUE_LIST_CAP) + " titres suivants", 14, TEXT, true);
+                more.setPadding(0, dp(14), 0, dp(14)); more.setContentDescription("Afficher tous les titres suivants de la liste");
+                more.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { buzz(v); queueExpanded = true; renderQueue(lastQueueObj); } });
+                box.addView(more);
+            }
             for (int k = 0; k < list.getChildCount() && k < items.length(); k++) {
                 final JSONObject r = items.optJSONObject(k);
                 LinearLayout row = (LinearLayout) list.getChildAt(k);

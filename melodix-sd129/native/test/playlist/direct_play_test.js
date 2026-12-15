@@ -22,7 +22,7 @@ const SECRET = 'BQDsecretTOKEN1234567890abcdefSECRET', DEV = 'a1b2c3d4e5f6071829
   check(!shape.includes(SECRET) && !shape.includes(DEV) && !shape.includes('0f8fad5b') && !shape.includes('aaaaaaaa') && !/bearer/i.test(shape), 'the shape holds no token, device id, uuid or command id');
   const r = await vm.runInContext(PLAY.replace('__C__', '"spotify:playlist:NEW"').replace('__T__', '"spotify:track:TT"').replace('__S__', 'true').replace('__R__', '2'), ctx);
   const o = sent[sent.length - 1][1], b = JSON.parse(o.body).command;
-  check(r.ok === true && r.st === 200 && !('token' in r) && Object.keys(r).sort().join() === 'ok,st', 'replay reports the HTTP status only');
+  check(r.ok === true && r.st === 200 && !('token' in r) && Object.keys(r).sort().join() === 'ok,st,synth', 'replay reports the HTTP status only');
   check(b.context.uri === 'spotify:playlist:NEW' && b.context.url === 'context://spotify:playlist:NEW' && b.options.skip_to.track_uri === 'spotify:track:TT' && b.options.skip_to.track_uid === undefined, 'context, URL and skip_to replaced (no stale uid / index)');
   check(b.options.player_options_override.shuffling_context === true && b.options.player_options_override.repeating_track === true && b.options.player_options_override.repeating_context === false, 'shuffle and repeat travel in the command');
   check(b.logging_params.command_id !== 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' && /^[0-9a-f]{32}$/.test(b.logging_params.command_id) && b.play_origin.feature_identifier === 'playlist' && o.headers.authorization === 'Bearer ' + SECRET, 'new command id; the page\'s own origin and headers are reused');
@@ -39,14 +39,21 @@ const SECRET = 'BQDsecretTOKEN1234567890abcdefSECRET', DEV = 'a1b2c3d4e5f6071829
   await cap('https://gue1-spclient.spotify.com/connect-state/v1/player/command/from/D1/to/OTHER', base());
   const toOther = await run('spotify:playlist:P', 'spotify:track:T', false, 0);
   check(toOther.absent === 4, 'a command captured while playing on ANOTHER device is never replayed (absent 4): ' + JSON.stringify(toOther));
-  await cap(U, base()); const CD = vm.runInContext('Date', ctx), realNow = CD.now; CD.now = () => realNow.call(CD) + 46 * 60000;
-  const old = await run('spotify:playlist:P', 'spotify:track:T', false, 0); CD.now = realNow;
-  check(old.absent === 5 && (await run('spotify:playlist:P', 'spotify:track:T', false, 0)).absent === 1, 'a command older than 45 min is refused and forgotten (absent 5, then nothing captured)');
+  await cap(U, base()); const CD = vm.runInContext('Date', ctx), realNow = CD.now; CD.now = () => realNow.call(CD) + 7 * 3600000;
+  const old = await run('spotify:playlist:P', 'spotify:track:T', false, 0), again = await run('spotify:playlist:P', 'spotify:track:T', false, 0); CD.now = realNow;
+  check(old.absent === 5 && again.absent === 1, 'a command (and its URL) older than 6 h is refused and forgotten (absent 5, then nothing usable)');
   await cap(U, base()); status = 401; const exp = await run('spotify:playlist:P', 'spotify:track:T', false, 0); status = 200;
   check(exp.st === 401 && exp.ok === false && (await run('spotify:playlist:P', 'spotify:track:T', false, 0)).absent === 1, 'HTTP 401 forgets the captured command (stale token): the next replay waits for a fresh capture instead of repeating a dead one');
-  await cap(U, { command: { context: { uri: 'spotify:playlist:OLD' }, endpoint: 'pause' } });
-  await cap(U, { command: { endpoint: 'resume' } });
-  check((await run('spotify:playlist:P', 'spotify:track:T', false, 0)).absent === 1, 'pause / resume commands are never kept as a play command');
+  await cap(U, { command: { endpoint: 'pause' } });
+  const synth = await run('spotify:playlist:P', 'spotify:track:T', true, 1), sc = JSON.parse(sent[sent.length - 1][1].body).command;
+  check(synth.synth === 1 && sc.endpoint === 'play' && sc.context.uri === 'spotify:playlist:P' && sc.options.skip_to.track_uri === 'spotify:track:T' && sc.options.player_options_override.shuffling_context === true && sc.options.player_options_override.repeating_context === true && /^[0-9a-f]{32}$/.test(sc.logging_params.command_id), 'with only a pause/resume command seen, the play body is built from the observed shape (marked synth) on that command\'s URL and headers: no capture of a play is needed first');
+  await cap(U, base()); await cap(U, { command: { context: { uri: 'spotify:playlist:X' }, endpoint: 'play', play_origin: { feature_version: 'web-player_abc' }, options: { license: 'tft' } } });
+  win.__mlNet.play = null; await run('spotify:playlist:P', 'spotify:track:T', false, 0); const sc2 = JSON.parse(sent[sent.length - 1][1].body).command;
+  check(sc2.options.license === 'tft' && sc2.play_origin.feature_version === 'web-player_abc', 'the synthesised play reuses the license and feature version the page was seen to send');
+  // a fresher token seen on any later request is used for the replay
+  await cap(U, base()); await win.fetch('https://api-partner.spotify.com/pathfinder/v2/query', { method: 'POST', headers: { Authorization: 'Bearer FRESH', 'client-token': 'CT2' }, body: '{}' });
+  await run('spotify:playlist:P', 'spotify:track:T', false, 0); const hh = sent[sent.length - 1][1].headers;
+  check(hh.authorization === 'Bearer FRESH' && hh['client-token'] === 'CT2' && !('Authorization' in hh), 'the replay uses the freshest token the page was seen to send (any request), so an old capture does not go stale');
   await cap(U, { command: { context: { uri: 'spotify:playlist:OLD' }, endpoint: 'play', options: { seek_to: 1234567890123 }, logging_params: { 'weird key 123 abc': 'AbCdEf0123456789secretsecret' } }, session: 1234567890123 });
   check(win.__mlNet.shape.includes('seek_to:num') && win.__mlNet.shape.includes('key:str') && !win.__mlNet.shape.includes('AbCdEf') && !win.__mlNet.shape.includes('1234567890123'), 'shape: long numbers, unusual keys and mixed-case strings are masked');
   // ---- shuffle / repeat as the player's own command endpoint (body shape NOT observed on a device: mechanics only)

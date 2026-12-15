@@ -888,6 +888,9 @@ public final class FilterTest {
               check(q2.getInt("n") == 1 && MelodixNativeUi.queueFallback(l, "/track/a", "", "", "", true) == null && q3.getInt("n") == 2 && MelodixNativeUi.queueFallback(null, "/track/a", "A", "", "", true).getInt("n") == 1,
                     "queue fallback: shuffle / repeat-one show only the playing track, nothing playing gives no panel, a track without a link is found by its title, no list gives the playing track alone");
         } catch (Exception e) { check(false, "queueFallback: " + e); }
+        try { org.json.JSONObject qo = new org.json.JSONObject("{\"sections\":[{\"t\":\"En cours\",\"items\":[{\"t\":\"a\"}]},{\"t\":\"Ensuite de X\",\"items\":[{\"t\":\"b\"},{\"t\":\"c\"}]}]}");
+              check("En cours: 1 | Ensuite de X: 2".equals(MelodixNativeUi.queueSummary(qo)) && MelodixNativeUi.queueSummary(null).isEmpty() && MelodixNativeUi.QUEUE_LIST_CAP == 20, "queue summary for the Diagnostic: section titles and row counts; the list section shows its first 20 rows");
+        } catch (Exception e) { check(false, "queueSummary: " + e); }
         System.exit(failures == 0 ? 0 : 1);
     }
 }
