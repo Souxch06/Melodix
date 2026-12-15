@@ -922,6 +922,9 @@ public final class FilterTest {
                       && MelodixNativeUi.orderKinds(java.util.Arrays.asList("/track/", "/artist/"), null).equals(java.util.Arrays.asList("/track/", "/artist/")),
                     "search group order: the server's order first, the fixed order for the rest (and without a server order, as before)");
         } catch (Exception e) { check(false, "rowsFromSearch: " + e); }
+        check("Red Franzen".equals(MelodixNativeUi.stripGluedType("PlaylistRed Franzen")) && "Spotify".equals(MelodixNativeUi.stripGluedType("PlaylistSpotify")) && "Playlist".equals(MelodixNativeUi.stripGluedType("Playlist")) && "Playlist des amis".equals(MelodixNativeUi.stripGluedType("Playlist des amis"))
+              && "\ud83d\udfe2 ROCK".equals(MelodixNativeUi.stripGluedType("Playlist\ud83d\udfe2 ROCK")) && "Albumine".equals(MelodixNativeUi.stripGluedType("Albumine")) && MelodixNativeUi.stripGluedType(null).isEmpty(),
+              "search subtitle: the page's type word glued to the owner (PlaylistRed Franzen) is removed; a real word that only starts like it is kept");
         System.exit(failures == 0 ? 0 : 1);
     }
 }
