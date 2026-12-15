@@ -3302,7 +3302,34 @@ public final class MelodixNativeUi {
                 } });
             }
         });
+        final ToolIcon queueRef = queue;
+        p.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+            @Override public void onLayoutChange(View vv, int l, int t, int r, int b, int ol, int ot, int or, int ob) { edgeTouch(p, fullShuffle, fullRepeat, fullHeart, queueRef); }
+        });
         return p;
+    }
+
+    /** The end cells (shuffle, repeat, heart, queue) overhang the content edge by ROW_OVERHANG_DP so that their glyphs sit on the margins, but touches
+     *  outside their parent's bounds never reach them: only ~36 of their 48 dp answered (CI dumps). The player pane, which spans the screen,
+     *  hands the outer strip back to them. */
+    static final class EdgeTouch extends android.view.TouchDelegate {
+        private final java.util.List<android.view.TouchDelegate> parts = new java.util.ArrayList<android.view.TouchDelegate>();
+        EdgeTouch(View owner) { super(new android.graphics.Rect(), owner); }
+        void add(android.graphics.Rect r, View v) { parts.add(new android.view.TouchDelegate(r, v)); }
+        @Override public boolean onTouchEvent(MotionEvent e) { for (android.view.TouchDelegate d : parts) if (d.onTouchEvent(e)) return true; return false; }
+    }
+    private void edgeTouch(final ViewGroup pane, final View... cells) {
+        pane.post(new Runnable() { @Override public void run() {
+            EdgeTouch et = new EdgeTouch(pane);
+            for (View c : cells) {
+                if (c == null || c.getParent() == null || c.getWidth() == 0) continue;
+                android.graphics.Rect r = new android.graphics.Rect(0, 0, c.getWidth(), c.getHeight());
+                try { pane.offsetDescendantRectToMyCoords(c, r); } catch (Exception e) { continue; }
+                r.inset(-dp(PlayerMetrics.ROW_OVERHANG_DP), 0);
+                et.add(r, c);
+            }
+            pane.setTouchDelegate(et);
+        } });
     }
 
     /** Dominant-colour gradient plus a soft dark scrim over the lower half, so the controls stay legible on any cover. */
