@@ -1487,7 +1487,7 @@ public final class MelodixNativeUi {
         setIfChanged(fullTitle, title);
         setIfChanged(fullArtist, s.optString("artist", ""));
         JSONArray ah = s.optJSONArray("artistHrefs");
-        curAlbumHref = s.optString("albumHref", ""); curArtistHref = ah != null ? ah.optString(0, "") : ""; { String prevTrack = curTrackHref; curTrackHref = s.optString("trackHref", ""); curTitle = title; if (!curTrackHref.equals(prevTrack)) optNow = ""; } // the real player answers: the tap's own guess is dropped
+        curAlbumHref = s.optString("albumHref", ""); curArtistHref = ah != null ? ah.optString(0, "") : ""; { String prevTrack = curTrackHref; curTrackHref = s.optString("trackHref", ""); curTitle = title; if (!curTrackHref.equals(prevTrack)) { optNow = ""; checkNext(prevTrack); } } // the real player answers: the tap's own guess is dropped
         refreshNowRows();
         fullTitle.setClickable(!curAlbumHref.isEmpty()); fullArtist.setClickable(!curArtistHref.isEmpty()); // no link read: the touch stays on the pane (swipe)
         if (!seeking) paintProgress(pos, dur);
@@ -5710,6 +5710,24 @@ public final class MelodixNativeUi {
         for (int i = 0; a != null && i < a.length(); i++) { JSONObject o = a.optJSONObject(i); if (o != null && Hero.sameTrack(o.optString("h"), href)) n++; }
         return n;
     }
+    /** The track listed right after this one (its link), "" when it is the last one or unknown. */
+    static String nextOf(JSONArray a, String href) {
+        for (int i = 0; a != null && i < a.length(); i++) {
+            JSONObject o = a.optJSONObject(i);
+            if (o == null || !Hero.sameTrack(o.optString("h"), href)) continue;
+            for (int j = i + 1; j < a.length(); j++) { JSONObject n = a.optJSONObject(j); if (n != null && n.optString("h").startsWith("/track/") && n.optInt("u", 0) != 1) return n.optString("h").split("[?#]")[0]; }
+            return "";
+        }
+        return "";
+    }
+    private String expectFrom = "", expectNext = "";
+    /** Real evidence for "the next track is the playlist's next one": after a confirmed start, when the player moves on by itself, what it moved to is compared with the list. */
+    private void checkNext(String prev) {
+        if (expectFrom.isEmpty() || curTrackHref.isEmpty() || !Hero.sameTrack(prev, expectFrom) || Hero.sameTrack(curTrackHref, expectFrom)) return;
+        boolean ok = !expectNext.isEmpty() && Hero.sameTrack(curTrackHref, expectNext);
+        tapDiag(expectFrom, "suite : attendue " + (expectNext.isEmpty() ? "?" : expectNext) + ", obtenue " + curTrackHref.split("[?#]")[0] + " → " + (ok ? "OK, c’est la suite de la liste" : "DIFFÉRENT de la suite de la liste"));
+        expectFrom = ""; expectNext = "";
+    }
     /** Three misses with no confirmed start switch the direct path off for the session: the private request may have changed. */
     static boolean directBreaker(int fails, int confirmed) { return fails >= 3 && confirmed == 0; }
     /** The player's own link when it gives one (a same-named track elsewhere is not the tapped one), else the title. */
@@ -5733,13 +5751,14 @@ public final class MelodixNativeUi {
     private void directPlay(final String href, final String listHref, final Runnable fallback) {
         final String ctx = uriOf(listHref), tr = uriOf(href);
         if (dp.off || ctx.isEmpty() || tr.isEmpty()) { fallback.run(); return; }
+        final long sentAt = android.os.SystemClock.uptimeMillis();
         directSentHref = href; // pending counts as sent: the watch must not click the row on top of a command still travelling
         engineOp("/*page*/" + NET_PLAY_JS.replace("__C__", JSONObject.quote(ctx)).replace("__T__", JSONObject.quote(tr)).replace("__S__", String.valueOf(curShuffle)).replace("__R__", String.valueOf(curRepeat)), new OpDone() { @Override public void done(boolean ok, JSONObject r) {
             JSONObject v = ok && r != null ? r.optJSONObject("v") : null;
             boolean sent = false;
             if (v == null) { dp.fail(); directLast = "échec : " + (r == null ? "?" : r.optString("e")); }
             else if (v.optInt("absent") > 0) directLast = "pas de commande utilisable (code " + v.optInt("absent") + ") : ancienne méthode";
-            else if (v.optBoolean("ok")) { sent = true; directLast = "dernier envoi : HTTP " + v.optInt("st"); }
+            else if (v.optBoolean("ok")) { sent = true; directLast = "dernier envoi : HTTP " + v.optInt("st") + " en " + (android.os.SystemClock.uptimeMillis() - sentAt) + " ms"; }
             else { dp.onStatus(v.optInt("st")); directLast = v.optInt("st") == 401 || v.optInt("st") == 403 ? "commande périmée (HTTP " + v.optInt("st") + ") : reprise au prochain départ du lecteur web" : "refusée : HTTP " + v.optInt("st"); }
             if (!sent && directSentHref.equals(href)) directSentHref = "";
             diagPlayCmd();
@@ -5750,14 +5769,16 @@ public final class MelodixNativeUi {
     private void startTapWatch(final String href, final int ri, final String title, final String artist, final String listHref, final boolean direct) {
         if (!href.startsWith("/track/")) return;
         final int id = ++watchId; final long t0 = android.os.SystemClock.uptimeMillis(); watchAct = t0; watchStage = 0;
-        final String prev = curTitle; final boolean[] again = { false }; final long[] since = { 0 }; final double[] p0 = { -1 };
+        final String prev = curTitle; final boolean[] again = { false }; final long[] since = { 0 }; final double[] p0 = { -1 }; final long[] first = { 0 };
         main.postDelayed(new Runnable() { @Override public void run() {
             if (dead() || id != watchId) return;
             long now = android.os.SystemClock.uptimeMillis();
             final boolean sent = directSentHref.equals(href), matches = tapMatches(href, curTrackHref, title, curTitle);
             if (matches && curPlaying) { if (since[0] == 0) { since[0] = now; p0[0] = rawPos; } } else since[0] = 0;
+            if (since[0] != 0 && first[0] == 0) first[0] = since[0] - t0;
             if (audioStarted(matches, curPlaying, p0[0], rawPos, since[0] == 0 ? 0 : now - since[0])) {
-                tapDiag(href, "joue après " + (now - t0) + " ms, position en avance" + (sent ? " (commande directe)" : ""));
+                tapDiag(href, "joue après " + (now - t0) + " ms (titre en cours lu après " + first[0] + " ms), position en avance" + (sent ? " (commande directe)" : " (clic sur la ligne)"));
+                if (!curShuffle && curRepeat != 2 && listHref != null) { expectFrom = href; expectNext = nextOf(drawnItems, href); } else { expectFrom = ""; expectNext = ""; }
                 if (sent) { dp.confirm(); directSentHref = ""; diagPlayCmd(); }
                 return;
             }

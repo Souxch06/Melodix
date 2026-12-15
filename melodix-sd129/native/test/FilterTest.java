@@ -874,6 +874,10 @@ public final class FilterTest {
         check(!MelodixNativeUi.audioStarted(true, false, 0, 900, 5000) && !MelodixNativeUi.audioStarted(false, true, 0, 900, 5000) && !MelodixNativeUi.audioStarted(true, true, 1000, 1100, 5000)
               && MelodixNativeUi.audioStarted(true, true, 1000, 1500, 1000) && !MelodixNativeUi.audioStarted(true, true, -1, -1, 2000) && MelodixNativeUi.audioStarted(true, true, -1, 500, 3000),
               "audio start: track matches, player says playing AND the position moved 400 ms; with no readable position only after 3 s of matching (a play button that flips is not proof)");
+        try { org.json.JSONArray l = new org.json.JSONArray("[{\"h\":\"/track/a\"},{\"h\":\"/track/b\",\"u\":1},{\"h\":\"\"},{\"h\":\"/track/c?si=1\"},{\"h\":\"/track/d\"}]");
+              check("/track/c".equals(MelodixNativeUi.nextOf(l, "/track/a")) && "/track/d".equals(MelodixNativeUi.nextOf(l, "/track/c")) && MelodixNativeUi.nextOf(l, "/track/d").isEmpty() && MelodixNativeUi.nextOf(l, "/track/zz").isEmpty() && MelodixNativeUi.nextOf(null, "/track/a").isEmpty(),
+                    "nextOf: the next playable listed track (unavailable and link-less rows skipped, query strings dropped), empty at the end or when unknown");
+        } catch (Exception e) { check(false, "nextOf: " + e); }
         System.exit(failures == 0 ? 0 : 1);
     }
 }

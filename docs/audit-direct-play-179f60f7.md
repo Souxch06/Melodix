@@ -24,3 +24,11 @@ Scope: `NET_HOOK_JS`, `NET_PLAY_JS`, `directPlay`, `startTapWatch`, the Diagnost
 
 ## Kept
 The row-click path (buttons, mouse sequence, last-resort track page with a warning) is unchanged and still the fallback and the check. SpotiDuck (auth, sessions, audio engine, MediaSession) is untouched.
+
+## First real evidence (user's phone, APK 1030299, Diagnostic lines pasted by the user, 2026-12-15)
+- The web player of this engine **does** send its play command with `fetch`: it was captured. Shape (redacted by the app, no token or id): `gew1-spclient.spotify.com/connect-state/v1/player/command/from/*/to/* {command:{context:{uri:uri(track),url:ctxurl,metadata:{}},play_origin:{feature_identifier:"auto_play_on_load",feature_version:str,referrer_identifier:"deeplink"},options:{license:"tft",skip_to:{},player_options_override:{}},logging_params:{page_instance_ids:[],interaction_ids:[],command_id:str},endpoint:"play"}}`.
+- The captured command was the page's own autoplay of a track opened by deep link, not a playlist tap. It was replayed with the playlist as context and `skip_to.track_uri`: **HTTP 200, two confirmed starts, zero failures** (link of the player = tapped track, position advancing). So the replay was accepted at least for these two taps, on this account.
+- Latency: "joue après 3219 ms" for a direct start (includes the watch's 0.7 s first poll and the 400 ms position proof): the split is now logged (HTTP time, title read time, audio proof time).
+- `license:"tft"` and `feature_version` are the page's own values and are kept as captured.
+- Not yet shown: that the track that follows is the playlist's next one. Since this commit the Diagnostic line logs, after a confirmed start, what the player moved on to against the list ("suite : attendue X, obtenue Y").
+- The playlist line showed 20131 ms in that run (1742 ms earlier): the read itself replayed at 558 ms, so the rest is the page becoming ready; not investigated.
