@@ -1344,9 +1344,9 @@ public final class MelodixNativeUi {
                 android.util.Log.i("MelodixNativeUi", "play retry " + (n + 1) + ": the engine still says paused");
                 holdPlay = android.os.SystemClock.uptimeMillis() + 1500;
                 act(playCall(true));
-                if (n < 1) playRetry(id, n + 1);
+                if (n < 3) playRetry(id, n + 1);
             } });
-        } }, 1400);
+        } }, n == 0 ? 700 : 900 + 300 * n);
     }
     private void toggleShuffle(View v) {
         if (!tap("shuffle")) return; // a double tap is one command: the display and the engine would otherwise run two steps apart
@@ -2736,7 +2736,13 @@ public final class MelodixNativeUi {
     /** In-app message bar above the mini-player and the tabs (the APK's snackbar values: #323232, 12/14 dp padding, 6 dp elevation), instead of a
      *  system toast drawn over everything at the bottom of the screen. The log line "toast …" is kept (the smoke test reads it). */
     private TextView snack; private View bottomBar; // the mini-player + tabs block, set when the layout is built
-    private final Runnable hideSnack = new Runnable() { @Override public void run() { if (snack != null) snack.animate().alpha(0f).setDuration(150).withEndAction(new Runnable() { @Override public void run() { if (snack != null) snack.setVisibility(View.GONE); } }).start(); } };
+    private final Runnable hideSnack = new Runnable() { @Override public void run() { if (snack != null) snack.animate().alpha(0f).translationY(animations ? dp(10) : 0).setDuration(150).withEndAction(new Runnable() { @Override public void run() { if (snack != null) snack.setVisibility(View.GONE); } }).start(); } };
+    /** A dialog's card grows from 92 % while it fades in. */
+    private void popIn(View card) {
+        if (!animations) return;
+        card.setAlpha(0f); card.setScaleX(0.92f); card.setScaleY(0.92f);
+        card.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(200).setStartDelay(30).setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
+    }
     private void toast(final String s) {
         android.util.Log.i("MelodixNativeUi", "toast " + s);
         if (android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) { main.post(new Runnable() { @Override public void run() { toast(s); } }); return; }
@@ -2756,7 +2762,7 @@ public final class MelodixNativeUi {
         snack.setLayoutParams(lp);
         snack.setText(s);
         snack.bringToFront(); if (sheetLayer != null && sheetShown()) sheetLayer.bringToFront(); // never over an open menu
-        snack.setVisibility(View.VISIBLE); snack.setAlpha(0f); snack.animate().alpha(1f).setDuration(150).start();
+        snack.setVisibility(View.VISIBLE); snack.setAlpha(0f); snack.setTranslationY(animations ? dp(14) : 0); snack.animate().alpha(1f).translationY(0f).setDuration(animations ? 220 : 150).setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
         main.removeCallbacks(hideSnack); main.postDelayed(hideSnack, 2800);
     }
 
@@ -3004,7 +3010,8 @@ public final class MelodixNativeUi {
         }
         clearBox(lyricsBox); lyricsSig = ""; lyricsCur = -2;
         lyricsNote = text("Chargement des paroles\u2026", 16, SUBDUED, false); lyricsBox.addView(lyricsNote);
-        lyricsPane.setBackgroundColor(lyricsColor); lyricsPane.setVisibility(View.VISIBLE); lyricsPane.bringToFront();
+        lyricsPane.setBackgroundColor(lyricsColor); lyricsPane.animate().cancel(); lyricsPane.setVisibility(View.VISIBLE); lyricsPane.bringToFront();
+        if (animations) { lyricsPane.setAlpha(0f); lyricsPane.setTranslationY(dp(28)); lyricsPane.animate().alpha(1f).translationY(0f).setDuration(220).setInterpolator(new android.view.animation.DecelerateInterpolator()).start(); } else { lyricsPane.setAlpha(1f); lyricsPane.setTranslationY(0f); }
         final int tok = ++lyricsTok;
         js(LYRICS_BTN_JS, new ValueCallback<String>() { @Override public void onReceiveValue(String v) {
             if (tok != lyricsTok) return;
@@ -3040,7 +3047,11 @@ public final class MelodixNativeUi {
     }
     private void closeLyrics() {
         lyricsTok++;
-        if (lyricsPane != null) lyricsPane.setVisibility(View.GONE);
+        if (lyricsPane != null) {
+            final FrameLayout lp = lyricsPane; lp.animate().cancel();
+            if (animations && lp.getVisibility() == View.VISIBLE) lp.animate().alpha(0f).translationY(dp(20)).setDuration(160).withEndAction(new Runnable() { @Override public void run() { lp.setVisibility(View.GONE); lp.setAlpha(1f); lp.setTranslationY(0f); } }).start();
+            else lp.setVisibility(View.GONE);
+        }
         if (lyricsOpenedWeb) { lyricsOpenedWeb = false; js(LYRICS_TOGGLE_JS, null); } // the web page goes back to what it showed
     }
     private void showFull(boolean show) {
@@ -4503,8 +4514,8 @@ public final class MelodixNativeUi {
                     lastTapHref = href; lastTapAt = nowMs; buzz(v);
                 }
                 if (playsHere) { playCtxHref = detailHref; markTapped(href); } // a row of this page starts it: the big button then shows Pause, the row turns green
-                if (playsHere && rowIndex > 1 && !rowTitle.isEmpty()) playRowAt(rowIndex, rowTitle, rowArtist, href, 0);
-                else if (href.startsWith("/track/")) playTrack(href, playsHere);
+                if (playsHere && rowIndex > 1 && !rowTitle.isEmpty()) { playRowAt(rowIndex, rowTitle, rowArtist, href, 0); startTapWatch(href, rowIndex, rowTitle, rowArtist); }
+                else if (href.startsWith("/track/")) { playTrack(href, playsHere); if (playsHere) startTapWatch(href, 0, rowTitle, rowArtist); }
                 else if (href.isEmpty() && !rowTitle.isEmpty()) playRowByTitle(rowTitle, rowArtist);
                 else openDetail(href);
             } });
@@ -5104,7 +5115,7 @@ public final class MelodixNativeUi {
             w.setLayout(Math.min(dp(400), (int) (activity.getResources().getDisplayMetrics().widthPixels * 0.88f)), -2);
             w.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE);
         }
-        d.show(); name.requestFocus();
+        popIn(box); d.show(); name.requestFocus();
     }
     /** Confirmation in Melodix's own dark style (the system AlertDialog drew grey Holo boxes with teal uppercase buttons): #282828 card,
      *  8 dp corners, white title, grey message, "Annuler" and the destructive action as 48 dp text buttons. */
@@ -5130,7 +5141,7 @@ public final class MelodixNativeUi {
         d.setContentView(box);
         android.view.Window w = d.getWindow();
         if (w != null) { w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0)); w.setLayout(Math.min(dp(400), (int) (activity.getResources().getDisplayMetrics().widthPixels * 0.88f)), -2); }
-        d.show();
+        popIn(box); d.show();
     }
 
     /** An item with no https picture shows its initial on a grey tile, as the search rows do. */
@@ -5638,9 +5649,9 @@ public final class MelodixNativeUi {
         holdReader(7000);
         js(ROW_AT_JS.replace("__R__", String.valueOf(ri)).replace("__T__", JSONObject.quote(title)).replace("__D__", stage > 0 ? "1" : "0"), new ValueCallback<String>() { @Override public void onReceiveValue(String v) {
             tapDiag(href, "ligne " + ri + " étape " + stage + " : " + (v == null ? "?" : v.replace("\"", "")));
-            if (v != null && v.contains("\"ok")) { verifyTap(href, ri, title, artist, stage); return; }
+            if (v != null && v.contains("\"ok")) return;
             if (v != null && v.contains("\"seek\"") && n < 8) { main.postDelayed(new Runnable() { @Override public void run() { playRowAt(ri, title, artist, href, n + 1, stage); } }, 250); return; }
-            if (href.startsWith("/track/")) { playTrack(href, true); verifyTap(href, ri, title, artist, 2); } else playRowByTitle(title, artist);
+            if (href.startsWith("/track/")) playTrack(href, true); else playRowByTitle(title, artist);
         } });
     }
 
@@ -5652,14 +5663,31 @@ public final class MelodixNativeUi {
         if (tapLog.length() > 700) tapLog = tapLog.substring(tapLog.length() - 700);
         diag("Lecture d’un titre", "ok", 1, "touche d’un titre", "", tapLog, "");
     }
-    private void verifyTap(final String href, final int ri, final String title, final String artist, final int stage) {
-        if (!href.startsWith("/track/") || stage >= 2) return;
-        final int t = ++tapToken;
+    /** Watches a row tap for up to 15 s. The first play after opening a page can start the playlist's FIRST track 2-3 s late (the page is still becoming the active device):
+     *  when another track starts, the row is pressed again (the device is then ready); when nothing starts for 3 s the next method is used (mouse sequence, then the track's own page). */
+    private int watchId; private long watchAct; private int watchStage;
+    private boolean tapStarted(String href, String title) { return Hero.nowPlaying(href, curTrackHref) || (!title.isEmpty() && title.equals(curTitle) && curPlaying); }
+    private void startTapWatch(final String href, final int ri, final String title, final String artist) {
+        if (!href.startsWith("/track/")) return;
+        final int id = ++watchId; final long t0 = android.os.SystemClock.uptimeMillis(); watchAct = t0; watchStage = 0;
+        final String prev = curTitle; final boolean[] again = { false };
         main.postDelayed(new Runnable() { @Override public void run() {
-            if (dead() || t != tapToken || Hero.nowPlaying(href, curTrackHref) || (!title.isEmpty() && title.equals(curTitle) && curPlaying)) return; // the player's link may be read late: the title counts too
-            tapDiag(href, "2,2 s après l’étape " + stage + " ce titre ne joue pas (lecteur : " + (curTrackHref.isEmpty() ? "aucun lien lu" : curTrackHref) + ")");
-            if (stage == 0) playRowAt(ri, title, artist, href, 0, 1); else playTrack(href, false); // then: from the track's own page
-        } }, 2200);
+            if (dead() || id != watchId) return;
+            long now = android.os.SystemClock.uptimeMillis();
+            if (tapStarted(href, title)) { tapDiag(href, "joue après " + (now - t0) + " ms"); return; }
+            if (now - t0 > 15000) { tapDiag(href, "abandon : ne joue toujours pas après 15 s (lecteur : " + (curTitle.isEmpty() ? "?" : curTitle) + ")"); return; }
+            boolean other = curPlaying && !curTitle.isEmpty() && !curTitle.equals(prev) && !curTitle.equals(title);
+            if (other && !again[0] && now - watchAct >= 1200) {
+                again[0] = true; watchAct = now;
+                tapDiag(href, "un autre titre démarre (" + curTitle + ") : la ligne est pressée de nouveau");
+                if (ri > 1) playRowAt(ri, title, artist, href, 0, 0); else playTrack(href, false);
+            } else if (!other && now - watchAct >= 3000 && watchStage < 2) {
+                watchStage++; watchAct = now;
+                tapDiag(href, "rien ne démarre après 3 s : méthode " + (watchStage + 1));
+                if (watchStage == 1 && ri > 1) playRowAt(ri, title, artist, href, 0, 1); else playTrack(href, false);
+            }
+            main.postDelayed(this, 500);
+        } }, 700);
     }
     private void playRowByTitle(final String title, final String artist) {
         holdReader(5000);
