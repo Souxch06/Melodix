@@ -952,6 +952,13 @@ public final class FilterTest {
               && MelodixNativeUi.addResultText("Mix", 404, false).contains("introuvable") && MelodixNativeUi.addResultText("Mix", 429, false).contains("Trop de demandes") && MelodixNativeUi.addResultText("Mix", 500, false).contains("HTTP 500") && MelodixNativeUi.addResultText("Mix", 0, true).contains("ouvrez une page")
               && "4mjrYjId02".equals(MelodixNativeUi.playlistIdOf("/playlist/4mjrYjId02?si=x")) && MelodixNativeUi.playlistIdOf("/album/x").isEmpty(),
               "add to a playlist: success only on a 2xx answer, each refusal says why (expired session, not yours, not found, rate limit), the playlist id comes from its link");
+        try { org.json.JSONObject has = new org.json.JSONObject("{\"complete\":false,\"items\":[{\"h\":\"/track/a\"}]}"), fullNo = new org.json.JSONObject("{\"complete\":true,\"items\":[{\"h\":\"/track/b\"}]}"), partialNo = new org.json.JSONObject("{\"complete\":false,\"items\":[{\"h\":\"/track/b\"}]}");
+              check(MelodixNativeUi.cachedMembership(has, "/track/a") == 1 && MelodixNativeUi.cachedMembership(fullNo, "/track/a") == 2 && MelodixNativeUi.cachedMembership(partialNo, "/track/a") == 0 && MelodixNativeUi.cachedMembership(null, "/track/a") == 0,
+                    "add panel: a saved copy says 'in it' when it holds the track, 'not in it' only when the copy is complete, else unknown");
+              check(MelodixNativeUi.memberResultText("Mix", 201, false, true, false).equals("Ajout\u00e9 \u00e0 Mix") && MelodixNativeUi.memberResultText("Mix", 200, false, false, false).equals("Retir\u00e9 de Mix") && MelodixNativeUi.memberResultText("x", 200, false, true, true).contains("titres lik\u00e9s") && MelodixNativeUi.memberResultText("x", 200, false, false, true).startsWith("Retir\u00e9")
+                      && MelodixNativeUi.memberResultText("Mix", 403, false, true, false).contains("ne pouvez pas modifier") && MelodixNativeUi.memberResultText("Mix", 0, true, true, false).contains("ouvrez une page"),
+                    "add panel messages: added / removed (playlist or liked songs), each refusal explained");
+        } catch (Exception e) { check(false, "cachedMembership: " + e); }
         System.exit(failures == 0 ? 0 : 1);
     }
 }

@@ -4,7 +4,7 @@ const fs = require('fs'), path = require('path'), vm = require('vm');
 const src = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'com', 'melodix', 'nativeui', 'MelodixNativeUi.java'), 'utf8');
 function lit(name) { const i = src.indexOf('static final String ' + name + ' = '), j = src.indexOf(';\n', i);
   return [...src.slice(i, j).split('=').slice(1).join('=').matchAll(/"((?:[^"\\]|\\.)*)"/g)].map(m => JSON.parse('"' + m[1] + '"')).join('\n'); }
-const HOOK = lit('NET_HOOK_JS'), PLAY = lit('NET_PLAY_JS'), CMD = lit('NET_CMD_JS'), ADD = lit('NET_ADD_JS');
+const HOOK = lit('NET_HOOK_JS'), PLAY = lit('NET_PLAY_JS'), CMD = lit('NET_CMD_JS'), ADD = lit('NET_ADD_JS'), RM = lit('NET_RM_JS'), LIKE = lit('NET_LIKE_JS'), MEM = lit('NET_PLMEM_JS');
 let failed = 0; const check = (ok, l) => { if (!ok) failed++; console.log(`${ok ? 'PASS' : 'FAIL'} ${l}`); };
 const SECRET = 'BQDsecretTOKEN1234567890abcdefSECRET', DEV = 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678';
 (async () => {
@@ -73,6 +73,31 @@ const SECRET = 'BQDsecretTOKEN1234567890abcdefSECRET', DEV = 'a1b2c3d4e5f6071829
   status = 201; const ar = await addRun('PL1', 'spotify:track:T1'), ao = sent[sent.length - 1];
   check(ar.ok === true && ar.st === 201 && Object.keys(ar).sort().join() === 'ok,st' && ao[0] === 'https://api.spotify.com/v1/playlists/PL1/tracks' && ao[1].method === 'POST' && ao[1].headers.authorization === 'Bearer ' + SECRET && JSON.parse(ao[1].body).uris[0] === 'spotify:track:T1' && ao[1].credentials === 'omit', 'add to a playlist: POST /v1/playlists/{id}/tracks with the page\'s token and the track uri; only the status comes back');
   status = 403; check((await addRun('PL1', 'spotify:track:T1')).st === 403, 'add to a playlist: a refusal is reported with its status'); status = 200;
+  // remove from a playlist / like toggle / membership scan of the panel (public Web API, the page's token)
+  status = 200; win.__mlNet.auth = { a: 'Bearer ' + SECRET, c: '', t: Date.now() };
+  const rmRun = (pl, tr) => vm.runInContext(RM.replace('__P__', JSON.stringify(pl)).replace('__T__', JSON.stringify(tr)), ctx);
+  const rr = await rmRun('PL9', 'spotify:track:T9'), ro = sent[sent.length - 1];
+  check(rr.ok === true && ro[0] === 'https://api.spotify.com/v1/playlists/PL9/tracks' && ro[1].method === 'DELETE' && JSON.parse(ro[1].body).tracks[0].uri === 'spotify:track:T9' && ro[1].headers.authorization === 'Bearer ' + SECRET, 'remove from a playlist: DELETE /v1/playlists/{id}/tracks with the track uri and the page\'s token');
+  const lkRun = on => vm.runInContext(LIKE.replace('__T__', JSON.stringify('spotify:track:T7')).replace('__O__', String(on)), ctx);
+  await lkRun(true); const l1 = sent[sent.length - 1]; await lkRun(false); const l2 = sent[sent.length - 1];
+  check(l1[1].method === 'PUT' && l2[1].method === 'DELETE' && l1[0] === 'https://api.spotify.com/v1/me/tracks?ids=T7', 'liked songs: PUT saves, DELETE removes, on /v1/me/tracks?ids=');
+  // membership scan: owner, collaborative flag, the track in the first page / a later page / absent, a refused playlist, the liked state
+  const origF = win.__mlNet.f; const ME = 'me1', T = 'spotify:track:TT', other = [];
+  const page = (uris, next) => ({ items: uris.map(u => ({ track: { uri: u } })), next: next || null });
+  win.__mlNet.f = (u) => { other.push(u); const ok = (b, st = 200) => Promise.resolve({ ok: st < 300, status: st, json: () => Promise.resolve(b) });
+    if (u.endsWith('/v1/me')) return ok({ id: ME });
+    if (u.includes('/me/tracks/contains')) return ok([true]);
+    if (u.includes('/playlists/A?')) return ok({ owner: { id: ME }, collaborative: false, tracks: Object.assign(page(['spotify:track:x']), { total: 250, next: 'https://api.spotify.com/v1/playlists/A/tracks?offset=100' }) });
+    if (u.includes('/playlists/A/tracks?offset=100')) return ok(page(['spotify:track:y', T]));
+    if (u.includes('/playlists/B?')) return ok({ owner: { id: ME }, collaborative: false, tracks: Object.assign(page(['spotify:track:z']), { total: 1, next: null }) });
+    if (u.includes('/playlists/C?')) return ok({ owner: { id: 'someone' }, collaborative: false, tracks: Object.assign(page([T]), { total: 1 }) });
+    if (u.includes('/playlists/D?')) return ok({}, 404);
+    return ok({}, 404); };
+  const started = vm.runInContext(MEM.replace('__I__', JSON.stringify(['A', 'B', 'C', 'D'])).replace('__T__', JSON.stringify(T)), ctx);
+  for (let k = 0; k < 40 && !win.__mlMem.done; k++) await new Promise(r => setTimeout(r, 5));
+  const mm = win.__mlMem;
+  check(started === 'started' && mm.done === true && mm.me === ME && mm.likes === true && mm.res.A.has === true && mm.res.B.has === false && mm.res.B.partial !== true && mm.res.C.o === 'someone' && mm.res.C.c === false && /404/.test(mm.res.D.e), 'add panel scan: the track found on a later page, absent from a short playlist, the owner reported (someone else\'s: not editable), a refused playlist reported, the liked state read');
+  win.__mlNet.f = origF; delete win.__mlNet.auth; vm.runInContext(MEM.replace('__I__', '[]').replace('__T__', JSON.stringify(T)), ctx); check(win.__mlMem.absent === 1 && win.__mlMem.done === true, 'add panel scan: no token seen: reported at once (the circles stay unknown)');
   await cap(U, base()); status = 403; const bad = await vm.runInContext(PLAY.replace('__C__', '"spotify:playlist:NEW"').replace('__T__', '"spotify:track:TT"').replace('__S__', 'false').replace('__R__', '0'), ctx);
   check(bad.ok === false && bad.st === 403, 'a refusal is reported (HTTP 403): the Java side falls back to the row click');
   console.log(failed ? failed + ' FAILED' : 'all ok (MOCK fetch, not Spotify)'); process.exit(failed ? 1 : 0);

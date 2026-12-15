@@ -5478,7 +5478,7 @@ public final class MelodixNativeUi {
                     queueOp("next", uri, 0, "Sera lu ensuite");
                 } }), 45);
             }
-            if ("titre".equals(kind) && !signedOut()) addToPlaylistRow(title, uri, caps.optBoolean("plAdd")); // the engine call when it exists, else the Web API with the page's token
+            if ("titre".equals(kind) && !signedOut()) addToPlaylistRow(title, sheetSubNow, sheetCoverNow, uri);
             if ("titre".equals(kind)) addTrackLinkRows(href);
             addEditRows(title, href, kind, caps);
             if (caps.optBoolean("libContains") && caps.optBoolean("libAdd") && caps.optBoolean("libRemove")) {
@@ -5544,38 +5544,155 @@ public final class MelodixNativeUi {
         return "Spotify a refus\u00e9 l\u2019ajout (HTTP " + st + ")";
     }
     static String playlistIdOf(String href) { String u = uriOf(href); return u.startsWith("spotify:playlist:") ? u.substring(17) : ""; }
-    private void addToPlaylistRow(final String title, final String trackUri, final boolean viaEngine) {
-        final JSONArray pls = filterLibraryItems(libItems, "/playlist/");
-        addRanked(sheetRow("add", "Ajouter à la playlist", new Runnable() { @Override public void run() {
-            hideSheet();
-            if (pls.length() == 0) { toast("Ouvrez la biblioth\u00e8que une fois pour lister vos playlists"); return; }
-            final String[] names = new String[pls.length()];
-            for (int i = 0; i < names.length; i++) names[i] = pls.optJSONObject(i).optString("t");
-            showChoiceSheet("Ajouter « " + title + " » à", names, -1, new IntAction() { @Override public void run(final int i) {
-                final String targetHref = pls.optJSONObject(i).optString("h"), target = uriOf(targetHref);
-                if (target.isEmpty()) return;
-                if (viaEngine) {
-                    engineOp("P.PlaylistAPI.add(" + JSONObject.quote(target) + ",[" + JSONObject.quote(trackUri) + "],{})", new OpDone() { @Override public void done(boolean ok, JSONObject r) {
-                        toast(ok ? "Ajouté à " + names[i] : "Spotify a refusé : " + r.optString("e"));
-                        if (ok) forgetList(targetHref);
-                    } });
-                    return;
+    // ---------------------------------------------------------------- "Ajouter à la playlist": Spotify's panel (every playlist, Titres likés first, a circle per playlist)
+    /** A circle at the right of a playlist: grey ring = the track is not in it, green disc with a check = it is; a faint ring while this is not known yet. */
+    static final class AddDot extends View {
+        int state; private final android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG); private final android.graphics.Path chk = new android.graphics.Path();
+        AddDot(Context c) { super(c); }
+        void set(int s) { state = s; invalidate(); }
+        @Override protected void onDraw(android.graphics.Canvas c) {
+            float d = getResources().getDisplayMetrics().density, w = getWidth(), h = getHeight(), r = Math.min(w, h) / 2f - 2f * d, cx = w / 2f, cy = h / 2f;
+            if (state == 1) {
+                p.setStyle(android.graphics.Paint.Style.FILL); p.setColor(GREEN); c.drawCircle(cx, cy, r, p);
+                p.setStyle(android.graphics.Paint.Style.STROKE); p.setStrokeWidth(2.2f * d); p.setColor(0xff000000); p.setStrokeCap(android.graphics.Paint.Cap.ROUND); p.setStrokeJoin(android.graphics.Paint.Join.ROUND);
+                chk.reset(); chk.moveTo(cx - r * 0.42f, cy + r * 0.02f); chk.lineTo(cx - r * 0.1f, cy + r * 0.34f); chk.lineTo(cx + r * 0.46f, cy - r * 0.3f); c.drawPath(chk, p);
+            } else {
+                p.setStyle(android.graphics.Paint.Style.STROKE); p.setStrokeWidth(2f * d); p.setColor(0xff8a8a8a); p.setAlpha(state == 0 ? 90 : 255); c.drawCircle(cx, cy, r, p);
+            }
+        }
+    }
+    private static final class AddItem { String href = "", name = "", sub = "", cover = ""; boolean liked, hidden, touched; int state; View row; AddDot dot; }
+    private int memGen;
+    /** What the sheet says after a change: success words depend on adding or removing. */
+    static String memberResultText(String name, int st, boolean noToken, boolean added, boolean liked) {
+        if (!noToken && st >= 200 && st < 300) return liked ? (added ? "Ajout\u00e9 aux titres lik\u00e9s" : "Retir\u00e9 des titres lik\u00e9s") : (added ? "Ajout\u00e9 \u00e0 " + name : "Retir\u00e9 de " + name);
+        return addResultText(name, st, noToken);
+    }
+    /** Known from a saved copy of the list: 1 in it, 2 not in it (the copy is complete), 0 unknown. */
+    static int cachedMembership(JSONObject saved, String trackHref) {
+        if (saved == null) return 0;
+        if (listHas(saved.optJSONArray("items"), trackHref, "")) return 1;
+        return saved.optBoolean("complete") ? 2 : 0;
+    }
+    private void showAddPanel(final String title, final String sub, final String cover, final String trackUri) {
+        final long t0 = android.os.SystemClock.uptimeMillis();
+        final String trackHref = "/track/" + trackUri.substring(trackUri.lastIndexOf(':') + 1);
+        final int gen = ++memGen;
+        clearBox(sheetPanel);
+        sheetPanel.addView(sheetHandle());
+        sheetPanel.setPadding(dp(16), dp(16), dp(16), dp(8) + navInset);
+        TextView h = text("Ajouter \u00e0 la playlist", 18, TEXT, true);
+        h.setPadding(0, 0, 0, dp(10));
+        sheetPanel.addView(h);
+        LinearLayout head = new LinearLayout(activity); head.setGravity(Gravity.CENTER_VERTICAL);
+        ImageView art = new ImageView(activity); art.setScaleType(ImageView.ScaleType.CENTER_CROP); art.setBackground(round(SURFACE, 4)); clip(art, 4); loadTitled(art, cover, 48, title);
+        head.addView(art, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        LinearLayout hc = new LinearLayout(activity); hc.setOrientation(LinearLayout.VERTICAL); hc.setPadding(dp(12), 0, 0, 0);
+        TextView ht = text(title, 16, TEXT, true); ht.setSingleLine(true); ht.setEllipsize(android.text.TextUtils.TruncateAt.END); hc.addView(ht);
+        if (sub != null && !sub.isEmpty()) { TextView hs = text(sub, 14, SUBDUED, false); hs.setSingleLine(true); hc.addView(hs); }
+        head.addView(hc, new LinearLayout.LayoutParams(0, -2, 1f));
+        sheetPanel.addView(head, new LinearLayout.LayoutParams(-1, -2));
+        final EditText find = new EditText(activity);
+        find.setSingleLine(true); find.setHint("Rechercher une playlist"); find.setHintTextColor(SUBDUED); find.setTextColor(TEXT); find.setTextSize(15);
+        find.setBackground(round(CHIP, 6)); find.setPadding(dp(14), 0, dp(14), 0);
+        LinearLayout.LayoutParams fp = new LinearLayout.LayoutParams(-1, dp(44)); fp.topMargin = dp(14); fp.bottomMargin = dp(6);
+        sheetPanel.addView(find, fp);
+        final LinearLayout rows = new LinearLayout(activity); rows.setOrientation(LinearLayout.VERTICAL);
+        android.widget.ScrollView sv = new android.widget.ScrollView(activity) { @Override protected void onMeasure(int w, int hh) {
+            super.onMeasure(w, View.MeasureSpec.makeMeasureSpec((int) (activity.getResources().getDisplayMetrics().heightPixels * 0.55f), View.MeasureSpec.AT_MOST)); } };
+        sv.addView(rows);
+        sheetPanel.addView(sv, new LinearLayout.LayoutParams(-1, -2));
+        final java.util.List<AddItem> items = new java.util.ArrayList<AddItem>();
+        AddItem lk = new AddItem(); lk.liked = true; lk.href = "/collection/tracks"; lk.name = "Titres lik\u00e9s"; lk.sub = "Playlist"; Boolean lkm = likedMap.get(trackUri); lk.state = lkm == null ? cachedMembership(detailCache.get("/collection/tracks"), trackHref) : (lkm ? 1 : 2); items.add(lk);
+        JSONArray pls = filterLibraryItems(libItems, "/playlist/");
+        for (int i = 0; i < pls.length(); i++) {
+            JSONObject o = pls.optJSONObject(i); if (o == null || playlistIdOf(o.optString("h")).isEmpty()) continue;
+            AddItem it = new AddItem(); it.href = o.optString("h"); it.name = o.optString("t"); it.sub = stripGluedType(o.optString("s")); it.cover = o.optString("i"); it.state = cachedMembership(detailCache.get(it.href), trackHref); items.add(it);
+        }
+        for (final AddItem it : items) {
+            LinearLayout row = new LinearLayout(activity); row.setGravity(Gravity.CENTER_VERTICAL); row.setMinimumHeight(dp(64)); row.setClickable(true); row.setContentDescription("Ajouter \u00e0 " + it.name);
+            if (it.liked) {
+                TextView tile = text("\\u2665", 22, 0xffffffff, true); tile.setGravity(Gravity.CENTER);
+                tile.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[] { 0xff450af5, 0xffc4efd9 })); clip(tile, 4);
+                row.addView(tile, new LinearLayout.LayoutParams(dp(48), dp(48)));
+            } else {
+                ImageView im = new ImageView(activity); im.setScaleType(ImageView.ScaleType.CENTER_CROP); im.setBackground(round(SURFACE, 4)); clip(im, 4); loadTitled(im, it.cover, 48, it.name);
+                row.addView(im, new LinearLayout.LayoutParams(dp(48), dp(48)));
+            }
+            LinearLayout c = new LinearLayout(activity); c.setOrientation(LinearLayout.VERTICAL); c.setPadding(dp(12), 0, dp(8), 0);
+            TextView nt = text(it.name, 16, TEXT, false); nt.setSingleLine(true); nt.setEllipsize(android.text.TextUtils.TruncateAt.END); c.addView(nt);
+            if (!it.sub.isEmpty()) { TextView st = text(it.sub, 13, SUBDUED, false); st.setSingleLine(true); st.setEllipsize(android.text.TextUtils.TruncateAt.END); c.addView(st); }
+            row.addView(c, new LinearLayout.LayoutParams(0, -2, 1f));
+            it.dot = new AddDot(activity); it.dot.set(it.state);
+            row.addView(it.dot, new LinearLayout.LayoutParams(dp(28), dp(28)));
+            it.row = row;
+            row.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { buzz(v); toggleMember(it, trackUri); } });
+            pressFx(row);
+            rows.addView(row, new LinearLayout.LayoutParams(-1, -2));
+        }
+        if (items.size() == 1 && (libItems == null)) { TextView nb = text("Ouvrez la biblioth\u00e8que une fois pour lister vos playlists", 14, SUBDUED, false); nb.setPadding(0, dp(12), 0, dp(12)); rows.addView(nb); }
+        find.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
+            @Override public void onTextChanged(CharSequence s, int a, int b, int c) { }
+            @Override public void afterTextChanged(android.text.Editable e) { String q = e.toString().trim().toLowerCase(); for (AddItem it : items) it.row.setVisibility(it.hidden || (!q.isEmpty() && !it.name.toLowerCase().contains(q)) ? View.GONE : View.VISIBLE); }
+        });
+        presentSheet();
+        panel("sheet", t0);
+        // the state of the other playlists: asked to Spotify's Web API with the page's token, shown as each answer comes
+        StringBuilder ids = new StringBuilder("[");
+        for (AddItem it : items) if (!it.liked) { if (ids.length() > 1) ids.append(','); ids.append(JSONObject.quote(playlistIdOf(it.href))); }
+        ids.append(']');
+        js(NET_PLMEM_JS.replace("__I__", ids.toString()).replace("__T__", JSONObject.quote(trackUri)), null);
+        pollMem(gen, items, System.currentTimeMillis());
+    }
+    private void pollMem(final int gen, final java.util.List<AddItem> items, final long t0) {
+        main.postDelayed(new Runnable() { @Override public void run() {
+            if (dead() || gen != memGen || !sheetShown()) return;
+            js("JSON.stringify(window.__mlMem||null)", new ValueCallback<String>() { @Override public void onReceiveValue(String v) {
+                if (gen != memGen) return;
+                JSONObject m = parse(v);
+                if (m == null) { if (System.currentTimeMillis() - t0 < 4000) pollMem(gen, items, t0); return; }
+                if (m.optInt("absent") == 1) { directLast = "panneau d\\u2019ajout : aucun jeton vu (l\\u2019\u00e9tat des playlists reste inconnu)"; diagPlayCmd(); return; }
+                String me = m.optString("me"); JSONObject res = m.optJSONObject("res");
+                for (AddItem it : items) {
+                    if (it.touched) continue;
+                    if (it.liked) { if (m.has("likes")) { it.state = m.optBoolean("likes") ? 1 : 2; it.dot.set(it.state); } continue; }
+                    JSONObject r = res == null ? null : res.optJSONObject(playlistIdOf(it.href));
+                    if (r == null || (r.optString("e").isEmpty() && !r.optBoolean("done"))) continue;
+                    if (!r.optString("e").isEmpty()) continue; // not readable (private to someone else, removed): left unknown
+                    if (!me.isEmpty() && !r.optString("o").isEmpty() && !r.optString("o").equals(me) && !r.optBoolean("c")) { it.hidden = true; it.row.setVisibility(View.GONE); continue; } // not editable by the user: Spotify does not list it either
+                    it.state = r.optBoolean("has") ? 1 : (r.optBoolean("partial") ? 0 : 2); it.dot.set(it.state);
                 }
-                pagePlay(NET_ADD_JS.replace("__P__", JSONObject.quote(playlistIdOf(targetHref))).replace("__T__", JSONObject.quote(trackUri)), new OpDone() { @Override public void done(boolean ok, JSONObject r) {
-                    JSONObject v = ok && r != null ? r.optJSONObject("v") : null;
-                    int st = v == null ? 0 : v.optInt("st");
-                    boolean noToken = v != null && v.optInt("absent") > 0;
-                    directLast = "ajout à une playlist : " + (v == null ? "échec " + (r == null ? "?" : r.optString("e")) : noToken ? "aucun jeton vu" : "HTTP " + st); diagPlayCmd();
-                    if (v == null) toast("Spotify n\u2019a pas r\u00e9pondu : r\u00e9essayez"); else toast(addResultText(names[i], st, noToken));
-                    if (v != null && !noToken && st >= 200 && st < 300) forgetList(targetHref);
-                } });
+                if (!m.optBoolean("done") && System.currentTimeMillis() - t0 < 60000) pollMem(gen, items, t0);
+                else { directLast = "panneau d\\u2019ajout : " + (res == null ? 0 : res.length()) + " playlists lues"; diagPlayCmd(); }
             } });
-        } }), 10);
+        } }, 500);
+    }
+    private void toggleMember(final AddItem it, final String trackUri) {
+        final boolean toAdd = it.state != 1; final int old = it.state;
+        it.touched = true; it.state = toAdd ? 1 : 2; it.dot.set(it.state);
+        final String expr = it.liked ? NET_LIKE_JS.replace("__T__", JSONObject.quote(trackUri)).replace("__O__", String.valueOf(toAdd))
+                : (toAdd ? NET_ADD_JS : NET_RM_JS).replace("__P__", JSONObject.quote(playlistIdOf(it.href))).replace("__T__", JSONObject.quote(trackUri));
+        pagePlay(expr, new OpDone() { @Override public void done(boolean ok, JSONObject r) {
+            JSONObject v = ok && r != null ? r.optJSONObject("v") : null;
+            int st = v == null ? 0 : v.optInt("st"); boolean noToken = v != null && v.optInt("absent") > 0;
+            boolean success = v != null && !noToken && st >= 200 && st < 300;
+            directLast = (toAdd ? "ajout" : "retrait") + " (" + (it.liked ? "titres lik\u00e9s" : "playlist") + ") : " + (v == null ? "\u00e9chec" : noToken ? "aucun jeton vu" : "HTTP " + st); diagPlayCmd();
+            if (!success) { it.state = old; it.dot.set(old); toast(v == null ? "Spotify n\\u2019a pas r\u00e9pondu : r\u00e9essayez" : addResultText(it.name, st, noToken)); return; }
+            toast(memberResultText(it.name, st, false, toAdd, it.liked));
+            if (it.liked) dropLikedPage(); else forgetList(it.href);
+        } });
+    }
+
+    private void addToPlaylistRow(final String title, final String sub, final String cover, final String trackUri) {
+        addRanked(sheetRow("add", "Ajouter \u00e0 la playlist", new Runnable() { @Override public void run() { showAddPanel(title, sub, cover, trackUri); } }), 10);
     }
 
     /** The saved copy of a list that just changed: the next opening reads it again. */
     private void forgetList(String href) { detailCache.remove(href); detailFull.remove(href); saveDetails(href); }
+    private String sheetSubNow = "", sheetCoverNow = "";
     private void showSheet(final String title, String sub, String cover, final String href) {
+        sheetSubNow = sub; sheetCoverNow = cover; // the add-to-playlist panel shows the same song header
         final long t0 = android.os.SystemClock.uptimeMillis();
         final String kind = kindOf(href);
         final String link = shareLink(href);
@@ -5769,6 +5886,23 @@ public final class MelodixNativeUi {
     /** Adds a track to one of the user's playlists with Spotify's public Web API (POST /v1/playlists/{id}/tracks) and the token the web page itself was seen to use. Nothing but the HTTP status comes back. */
     static final String NET_ADD_JS = "(function(P,T){var N=window.__mlNet;if(!N||!N.auth)return Promise.resolve({absent:1});"
             + "return N.f.call(window,'https://api.spotify.com/v1/playlists/'+encodeURIComponent(P)+'/tracks',{method:'POST',headers:{authorization:N.auth.a,'content-type':'application/json'},body:JSON.stringify({uris:[T]}),credentials:'omit'}).then(function(y){return {st:y.status,ok:y.ok}})})(__P__,__T__)";
+    /** Removes a track from a playlist (DELETE /v1/playlists/{id}/tracks): every copy of it in that playlist. */
+    static final String NET_RM_JS = "(function(P,T){var N=window.__mlNet;if(!N||!N.auth)return Promise.resolve({absent:1});"
+            + "return N.f.call(window,'https://api.spotify.com/v1/playlists/'+encodeURIComponent(P)+'/tracks',{method:'DELETE',headers:{authorization:N.auth.a,'content-type':'application/json'},body:JSON.stringify({tracks:[{uri:T}]}),credentials:'omit'}).then(function(y){return {st:y.status,ok:y.ok}})})(__P__,__T__)";
+    /** Saves / unsaves a track in the liked songs (PUT or DELETE /v1/me/tracks). */
+    static final String NET_LIKE_JS = "(function(T,ON){var N=window.__mlNet;if(!N||!N.auth)return Promise.resolve({absent:1});"
+            + "return N.f.call(window,'https://api.spotify.com/v1/me/tracks?ids='+encodeURIComponent(T.split(':')[2]),{method:ON?'PUT':'DELETE',headers:{authorization:N.auth.a},credentials:'omit'}).then(function(y){return {st:y.status,ok:y.ok}})})(__T__,__O__)";
+    /** Starts reading, for each playlist id, who owns it and whether the track is in it (the first 1000 tracks), plus the liked state: results appear in window.__mlMem as they arrive. */
+    static final String NET_PLMEM_JS = "(function(IDS,T){var N=window.__mlNet;var M=window.__mlMem={done:false,res:{}};if(!N||!N.auth){M.absent=1;M.done=true;return 'noauth';}"
+            + "var h={authorization:N.auth.a},tid=T.split(':')[2];"
+            + "function J(u){return N.f.call(window,u,{headers:h,credentials:'omit'}).then(function(y){if(!y.ok)throw new Error('HTTP '+y.status);return y.json()})}"
+            + "var a1=J('https://api.spotify.com/v1/me').then(function(m){M.me=m.id}).catch(function(e){M.meE=String(e.message)});"
+            + "var a2=J('https://api.spotify.com/v1/me/tracks/contains?ids='+encodeURIComponent(tid)).then(function(a){M.likes=!!a[0]}).catch(function(){});"
+            + "function pl(id){var r={has:false,t:0};M.res[id]=r;return J('https://api.spotify.com/v1/playlists/'+encodeURIComponent(id)+'?fields=owner(id),collaborative,tracks(items(track(uri)),total,next)').then(function(p){r.o=p.owner&&p.owner.id;r.c=!!p.collaborative;r.t=(p.tracks&&p.tracks.total)||0;var nx=null;"
+            + "function scan(pg){var it=(pg&&pg.items)||[];for(var i=0;i<it.length;i++)if(it[i]&&it[i].track&&it[i].track.uri===T)r.has=true;return pg&&pg.next}"
+            + "nx=scan(p.tracks);var k=0;function more(){if(!nx||r.has){r.done=true;return}if(++k>9){r.partial=true;r.done=true;return}return J(nx).then(function(pg){nx=scan(pg);return more()})}return more()}).catch(function(e){r.e=String(e.message);r.done=true})}"
+            + "var i=0;function worker(){if(i>=IDS.length)return Promise.resolve();return pl(IDS[i++]).then(worker)}"
+            + "Promise.all([a1,a2]).then(function(){var w=[];for(var k=0;k<4;k++)w.push(worker());return Promise.all(w)}).then(function(){M.done=true},function(){M.done=true});return 'started'})(__I__,__T__)";
     /** The web page's own search request (persisted query, kept by the hook when its search box fired it) replayed with this text: the typed results of Spotify's server, in its own order, top result first. Also used for the suggestion operation when the page was seen to send one. Only HTTP status and the entities come back. */
     static final String NET_SEARCH_JS = "(function(K,Q,L){var N=window.__mlNet,S=N&&N.srch;if(!S)return Promise.resolve({absent:1});"
             + "var ops=Object.keys(S),op='',i;"
