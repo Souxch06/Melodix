@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Exercises scripts/smoke_checks.sh on synthetic dumps (no adb, no emulator). Usage: bash run.sh   (wired into nothing)
 here=$(cd "$(dirname "$0")" && pwd); root=$(cd "$here/../../../.." && pwd)
-out=$(mktemp -d); export out; . "$root/scripts/smoke_checks.sh"; . "$root/scripts/smoke_checks_settings.sh"
+out=$(mktemp -d); export out; trap 'find "$out" -delete 2>/dev/null' EXIT; . "$root/scripts/smoke_checks.sh"; . "$root/scripts/smoke_checks_settings.sh"
 fails=0
 expect() { # $1 = expected prefix (OK|FAIL|NOT VERIFIED), rest = command
   local want="$1"; shift; : > "$out/result.txt"; "$@" >/dev/null 2>&1

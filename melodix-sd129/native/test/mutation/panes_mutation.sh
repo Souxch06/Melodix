@@ -13,7 +13,7 @@ declare -a M=(
 )
 killed=0; survived=0; skipped=0
 for i in "${!M[@]}"; do
-  w=$(mktemp -d); mkdir -p "$w/native"; cp -r "$here/src" "$here/test" "$w/native/"
+  w=$(mktemp -d); trap 'find "$w" -delete 2>/dev/null' EXIT; mkdir -p "$w/native"; cp -r "$here/src" "$here/test" "$w/native/"
   f="$w/native/src/com/melodix/nativeui/MelodixNativeUi.java"; before=$(md5sum < "$f")
   sed -i -E "${M[$i]}" "$f"
   if [ "$(md5sum < "$f")" = "$before" ]; then echo "mutant $i: pattern did not match (the code changed: update this script)"; skipped=$((skipped+1)); continue; fi
@@ -22,6 +22,7 @@ for i in "${!M[@]}"; do
     echo "mutant $i: does not compile (not counted)"; skipped=$((skipped+1)); continue; fi
   if java -cp "$out:$tools/android-all.jar" com.melodix.nativeui.FilterTest >/dev/null 2>&1; then echo "mutant $i: SURVIVED (tests did not notice)"; survived=$((survived+1))
   else echo "mutant $i: killed"; killed=$((killed+1)); fi
+  find "$w" -delete 2>/dev/null
 done
 echo "mutation: killed=$killed survived=$survived skipped=$skipped"
 [ "$survived" -eq 0 ] && [ "$skipped" -eq 0 ]

@@ -1453,7 +1453,7 @@ public final class MelodixNativeUi {
                         main.post(new Runnable() { @Override public void run() {
                             if (dead() || !cover.equals(lastMiniCover)) return; // the track changed meanwhile
                             mini.setBackground(round(tone(c, 0.34f), 8));
-                            fullPane.setBackground(playerBg(tone(c, 0.55f), tone(c, 0.22f), BG));
+                            fullPane.setBackground(playerBg(tone(c, 0.55f), tone(c, 0.22f), BG)); lyricsColor = tone(c, 0.45f); if (lyricsPane != null) lyricsPane.setBackgroundColor(lyricsColor);
                         } });
                     } });
                 }
@@ -2956,6 +2956,7 @@ public final class MelodixNativeUi {
             + "if(cur<0){var looks=ls.map(function(n){var c=getComputedStyle(n);return c.color+'|'+c.opacity});var f=looks[looks.length-1],k=looks.length-1;while(k>=0&&looks[k]===f)k--;cur=k;}"
             + "return JSON.stringify({n:ls.length,cur:cur,l:ls.map(T)});}catch(e){return JSON.stringify({n:0,e:1})}})()";
     private TextView lyricsBtn; private FrameLayout lyricsPane; private LinearLayout lyricsBox; private ScrollView lyricsScroll; private TextView lyricsNote;
+    private int lyricsColor = 0xff121212; // the cover colour, darkened, as Spotify paints its lyrics
     private boolean lyricsOpenedWeb; private int lyricsTok; private String lyricsSig = ""; private int lyricsCur = -2;
     private void probeLyrics() {
         js(LYRICS_BTN_JS, new ValueCallback<String>() { @Override public void onReceiveValue(String v) {
@@ -2966,7 +2967,7 @@ public final class MelodixNativeUi {
     private void openLyrics() {
         if (lyricsPane == null) {
             lyricsPane = new FrameLayout(activity);
-            lyricsPane.setBackgroundColor(0xff121212); lyricsPane.setClickable(true);
+            lyricsPane.setClickable(true);
             LinearLayout col = new LinearLayout(activity); col.setOrientation(LinearLayout.VERTICAL);
             LinearLayout head = new LinearLayout(activity); head.setGravity(Gravity.CENTER_VERTICAL); head.setPadding(dp(8), dp(8) + topInsetPx(), dp(16), dp(8));
             ToolIcon close = new ToolIcon(activity, "chevron"); close.setContentDescription("Fermer les paroles");
@@ -2983,7 +2984,7 @@ public final class MelodixNativeUi {
         }
         clearBox(lyricsBox); lyricsSig = ""; lyricsCur = -2;
         lyricsNote = text("Chargement des paroles\u2026", 16, SUBDUED, false); lyricsBox.addView(lyricsNote);
-        lyricsPane.setVisibility(View.VISIBLE); lyricsPane.bringToFront();
+        lyricsPane.setBackgroundColor(lyricsColor); lyricsPane.setVisibility(View.VISIBLE); lyricsPane.bringToFront();
         final int tok = ++lyricsTok;
         js(LYRICS_BTN_JS, new ValueCallback<String>() { @Override public void onReceiveValue(String v) {
             if (tok != lyricsTok) return;
@@ -3008,12 +3009,12 @@ public final class MelodixNativeUi {
         if (!sig.equals(lyricsSig)) {
             lyricsSig = sig; lyricsCur = -2; clearBox(lyricsBox); lyricsNote = null;
             for (int i = 0; i < l.length(); i++) {
-                TextView t = text(l.optString(i), 22, SUBDUED, true); t.setSingleLine(false); t.setPadding(0, dp(6), 0, dp(6));
+                TextView t = text(l.optString(i), 24, 0x99ffffff, true); t.setSingleLine(false); t.setPadding(0, dp(6), 0, dp(6)); // APK encore_text_size_larger_2 (24 sp); lines not yet sung at 60 % white
                 lyricsBox.addView(t);
             }
         }
         if (cur == lyricsCur) return;
-        for (int i = 0; i < lyricsBox.getChildCount(); i++) { View c = lyricsBox.getChildAt(i); if (c instanceof TextView) ((TextView) c).setTextColor(i <= cur ? TEXT : SUBDUED); }
+        for (int i = 0; i < lyricsBox.getChildCount(); i++) { View c = lyricsBox.getChildAt(i); if (c instanceof TextView) ((TextView) c).setTextColor(i <= cur ? TEXT : 0x99ffffff); }
         lyricsCur = cur;
         if (cur >= 0 && cur < lyricsBox.getChildCount()) { final View c = lyricsBox.getChildAt(cur); lyricsScroll.post(new Runnable() { @Override public void run() { lyricsScroll.smoothScrollTo(0, Math.max(0, c.getTop() - lyricsScroll.getHeight() / 3)); } }); }
     }

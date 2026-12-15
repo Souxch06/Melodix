@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Exercises scripts/smoke_checks_player.sh on synthetic dumps/logs (no adb). Usage: bash player.sh
 here=$(cd "$(dirname "$0")" && pwd); root=$(cd "$here/../../../.." && pwd)
-out=$(mktemp -d); export out; . "$root/scripts/smoke_checks.sh"; . "$root/scripts/smoke_checks_player.sh"
+out=$(mktemp -d); export out; trap 'find "$out" -delete 2>/dev/null' EXIT; . "$root/scripts/smoke_checks.sh"; . "$root/scripts/smoke_checks_player.sh"
 fails=0
 expect() { local want="$1"; shift; : > "$out/result.txt"; "$@" >/dev/null 2>&1
   local got; got=$(grep -E '^(OK|FAIL|NOT VERIFIED): smoke-check' "$out/result.txt" | head -1 | sed -E 's/: smoke-check.*//')
