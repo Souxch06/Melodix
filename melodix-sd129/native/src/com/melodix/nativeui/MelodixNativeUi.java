@@ -4851,11 +4851,12 @@ public final class MelodixNativeUi {
 
     /** Read-only probe, once per session: names (never values) of the function keys of Platform objects whose name or keys look playlist-related.
      *  Nothing is called. It tells the next iteration whether a playlist read function exists; no API reader is built on a guess. */
+    // The probe also lists Connect, Jam (social sessions), lyrics and offline methods: what the engine really exposes, read on the phone (Diagnostic "Sonde API").
     private static final String PLAYLIST_API_PROBE_JS = "(function(){try{var P=window.Melodix&&window.Melodix.Platform;if(!P)return JSON.stringify({platform:false});"
-            + "var re=/playlist|library|content|rootlist|metadata/i,out=[],seen=[];"
+            + "var re=/playlist|library|content|rootlist|metadata|connect|device|social|session|lyric|offline|download/i,out=[],seen=[];"
             + "function keys(o){var k=[],p=o,i=0;try{while(p&&p!==Object.prototype&&p!==Function.prototype&&i++<4){Object.getOwnPropertyNames(p).forEach(function(n){if(n!=='constructor'&&k.indexOf(n)<0)k.push(n);});p=Object.getPrototypeOf(p);}}catch(e){}return k;}"
-            + "function walk(o,path,d){if(!o||(typeof o!=='object'&&typeof o!=='function')||seen.indexOf(o)>=0||out.length>=60)return;seen.push(o);var ks=keys(o);"
-            + "if(d>0&&(re.test(path)||ks.some(function(k){return re.test(k);})))ks.forEach(function(k){var v;try{v=o[k];}catch(e){return;}if(typeof v==='function'&&out.length<60)out.push(path+'.'+k);});"
+            + "function walk(o,path,d){if(!o||(typeof o!=='object'&&typeof o!=='function')||seen.indexOf(o)>=0||out.length>=100)return;seen.push(o);var ks=keys(o);"
+            + "if(d>0&&(re.test(path)||ks.some(function(k){return re.test(k);})))ks.forEach(function(k){var v;try{v=o[k];}catch(e){return;}if(typeof v==='function'&&out.length<100)out.push(path+'.'+k);});"
             + "if(d<2)ks.forEach(function(k){var v;try{v=o[k];}catch(e){return;}if(v&&typeof v==='object')walk(v,path+'.'+k,d+1);});}"
             + "walk(P,'P',0);return JSON.stringify({platform:true,n:out.length,fns:out});}catch(e){return JSON.stringify({err:String(e&&e.name)});}})()";
     private boolean apiProbed;

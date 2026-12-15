@@ -8,7 +8,7 @@ let called=0;class PL{getContents(){called++;}add(){called++;}}
 const r=run({PlaylistAPI:new PL(),PlayerAPI:{play(){called++;},token:'SECRET'},Other:{LibraryAPI:{get(){called++;}}}});
 assert.strictEqual(called,0);assert(r.fns.includes('P.PlaylistAPI.getContents'));assert(r.fns.includes('P.Other.LibraryAPI.get'));
 assert(!r.fns.some(x=>/play$|SECRET/.test(x)));assert(!JSON.stringify(r).includes('SECRET'));
-const big={};for(let i=0;i<100;i++)big['f'+i]=()=>0;assert.strictEqual(run({PlaylistAPI:big}).fns.length,60);
+const big={};for(let i=0;i<150;i++)big['f'+i]=()=>0;assert.strictEqual(run({PlaylistAPI:big}).fns.length,100); // cap raised 60 -> 100 when the probe widened to Connect/social/lyrics/offline
 assert.strictEqual(run(undefined).platform,false);
 assert.strictEqual(run({get PlaylistAPI(){throw new Error('x')}}).platform,true);
 console.log('api probe MOCK ok');
