@@ -5650,7 +5650,8 @@ public final class MelodixNativeUi {
         js(ROW_AT_JS.replace("__R__", String.valueOf(ri)).replace("__T__", JSONObject.quote(title)).replace("__D__", stage > 0 ? "1" : "0"), new ValueCallback<String>() { @Override public void onReceiveValue(String v) {
             tapDiag(href, "ligne " + ri + " étape " + stage + " : " + (v == null ? "?" : v.replace("\"", "")));
             if (v != null && v.contains("\"ok")) return;
-            if (v != null && v.contains("\"seek\"") && n < 8) { main.postDelayed(new Runnable() { @Override public void run() { playRowAt(ri, title, artist, href, n + 1, stage); } }, 250); return; }
+            if (v != null && (v.contains("\"norow\"") || v.contains("\"mismatch")) && n < 4) { main.postDelayed(new Runnable() { @Override public void run() { playRowAt(ri, title, artist, href, n + 1, stage); } }, 500); return; } // the row is not mounted yet / the list shifted: look again before leaving the playlist
+            if (v != null && v.contains("\"seek\"") && n < 14) { main.postDelayed(new Runnable() { @Override public void run() { playRowAt(ri, title, artist, href, n + 1, stage); } }, 250); return; }
             if (href.startsWith("/track/")) playTrack(href, true); else playRowByTitle(title, artist);
         } });
     }
@@ -5681,10 +5682,14 @@ public final class MelodixNativeUi {
                 again[0] = true; watchAct = now;
                 tapDiag(href, "un autre titre démarre (" + curTitle + ") : la ligne est pressée de nouveau");
                 if (ri > 1) playRowAt(ri, title, artist, href, 0, 0); else playTrack(href, false);
-            } else if (!other && now - watchAct >= 3000 && watchStage < 2) {
+            } else if (!other && now - watchAct >= 3000 && watchStage < 3 && ri > 1) { // the playlist stays the playing context: the next track is the playlist's next one
                 watchStage++; watchAct = now;
-                tapDiag(href, "rien ne démarre après 3 s : méthode " + (watchStage + 1));
-                if (watchStage == 1 && ri > 1) playRowAt(ri, title, artist, href, 0, 1); else playTrack(href, false);
+                tapDiag(href, "rien ne démarre après 3 s : nouvel essai sur la ligne (méthode " + (watchStage % 2 == 1 ? "clics souris" : "bouton") + ")");
+                playRowAt(ri, title, artist, href, 0, watchStage % 2 == 1 ? 1 : 0);
+            } else if (!other && now - watchAct >= 3000 && (ri <= 1 || watchStage >= 3)) { // last resort: the track's own page (album context, the next track will differ)
+                watchId++; tapDiag(href, "dernier recours : lecture depuis la page du titre (hors playlist)");
+                toast("Titre lancé hors de la playlist : la suite peut différer");
+                playTrack(href, false); return;
             }
             main.postDelayed(this, 500);
         } }, 700);
@@ -5707,7 +5712,7 @@ public final class MelodixNativeUi {
         if (inDetail) {
             js(ROW_PLAY_JS.replace("__H__", JSONObject.quote(h)), new ValueCallback<String>() { @Override public void onReceiveValue(String v) {
                 if (tok != playToken) return;
-                if (v == null || !v.contains("\"ok\"")) { navigate(h); clickPlay(tok, h, 0); }
+                if (v == null || !v.contains("\"ok\"")) { if (detailHref != null && (detailHref.startsWith("/playlist/") || detailHref.startsWith("/album/") || detailHref.equals("/collection/tracks"))) toast("Titre lancé hors de la liste : la suite peut différer"); navigate(h); clickPlay(tok, h, 0); }
             } });
         } else { navigate(h); clickPlay(tok, h, 0); }
     }
