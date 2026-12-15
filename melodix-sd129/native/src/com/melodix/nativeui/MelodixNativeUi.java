@@ -3581,9 +3581,24 @@ public final class MelodixNativeUi {
                 else if (e.toString().trim().length() >= 2) main.postDelayed(typedSearch, 450);
             }
         });
+        // Spotify shows "Annuler" beside the field while it is being typed in: it empties the field, closes the keyboard and returns to Parcourir tout.
+        LinearLayout fieldRow = new LinearLayout(activity);
+        fieldRow.setGravity(Gravity.CENTER_VERTICAL);
+        fieldRow.addView(field, new LinearLayout.LayoutParams(0, -1, 1f));
+        final TextView cancel = text("Annuler", 14, TEXT, true);
+        cancel.setGravity(Gravity.CENTER); cancel.setPadding(dp(12), 0, 0, 0); cancel.setContentDescription("Annuler la recherche");
+        cancel.setVisibility(View.GONE);
+        cancel.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
+            searchInput.setText(""); searchInput.clearFocus(); root.requestFocus();
+            InputMethodManager im = (InputMethodManager) activity.getSystemService(Context.INPUT_METHOD_SERVICE);
+            if (im != null) im.hideSoftInputFromWindow(searchInput.getWindowToken(), 0);
+        } });
+        pressFx(cancel);
+        fieldRow.addView(cancel, new LinearLayout.LayoutParams(-2, -1));
+        searchInput.setOnFocusChangeListener(new View.OnFocusChangeListener() { @Override public void onFocusChange(View v, boolean has) { cancel.setVisibility(has ? View.VISIBLE : View.GONE); } });
         LinearLayout.LayoutParams fl = new LinearLayout.LayoutParams(-1, dp(48));
         fl.topMargin = dp(8); fl.bottomMargin = dp(8); // browse_search_bar_container: spacer_8 above and below
-        p.addView(field, fl);
+        p.addView(fieldRow, fl);
         searchStatus = text("", 14, SUBDUED, false);
         searchStatus.setSingleLine(false);
         searchStatus.setPadding(0, dp(16), 0, 0);
