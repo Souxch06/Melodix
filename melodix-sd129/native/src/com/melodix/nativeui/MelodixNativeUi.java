@@ -2986,7 +2986,7 @@ public final class MelodixNativeUi {
             + "if(!ls.length)return JSON.stringify({n:0});var cur=-1;for(var i=0;i<ls.length;i++)if(ls[i].getAttribute('aria-current')==='true'||ls[i].getAttribute('data-active')==='true')cur=i;"
             + "if(cur<0){var looks=ls.map(function(n){var c=getComputedStyle(n);return c.color+'|'+c.opacity});var f=looks[looks.length-1],k=looks.length-1;while(k>=0&&looks[k]===f)k--;cur=k;}"
             + "return JSON.stringify({n:ls.length,cur:cur,l:ls.map(T)});}catch(e){return JSON.stringify({n:0,e:1})}})()";
-    private ToolIcon lyricsBtn; private FrameLayout lyricsPane; private LinearLayout lyricsBox; private ScrollView lyricsScroll; private TextView lyricsNote;
+    private TextView lyricsHeadTitle, lyricsHeadArtist; private ToolIcon lyricsBtn; private FrameLayout lyricsPane; private LinearLayout lyricsBox; private ScrollView lyricsScroll; private TextView lyricsNote;
     private int lyricsColor = 0xff121212; // the cover colour, darkened, as Spotify paints its lyrics
     private boolean lyricsOpenedWeb; private int lyricsTok; private String lyricsSig = ""; private int lyricsCur = -2;
     private void probeLyrics() {
@@ -3007,6 +3007,7 @@ public final class MelodixNativeUi {
             TextView ht = text("Paroles", 16, TEXT, true); head.addView(ht, new LinearLayout.LayoutParams(0, -2, 1f));
             col.addView(head);
             lyricsScroll = new ScrollView(activity);
+            lyricsScroll.setVerticalScrollBarEnabled(false); lyricsScroll.setVerticalFadingEdgeEnabled(true); lyricsScroll.setFadingEdgeLength(dp(56)); // the lines melt into the background at both ends
             lyricsBox = new LinearLayout(activity); lyricsBox.setOrientation(LinearLayout.VERTICAL); lyricsBox.setPadding(dp(24), dp(8), dp(24), dp(96));
             lyricsScroll.addView(lyricsBox);
             col.addView(lyricsScroll, new LinearLayout.LayoutParams(-1, 0, 1f));
@@ -3015,7 +3016,10 @@ public final class MelodixNativeUi {
         }
         clearBox(lyricsBox); lyricsSig = ""; lyricsCur = -2;
         lyricsNote = text("", 16, SUBDUED, false); lyricsBox.addView(lyricsNote);
-        lyricsPane.setBackgroundColor(lyricsColor); lyricsPane.animate().cancel(); lyricsPane.setVisibility(View.VISIBLE); lyricsPane.bringToFront();
+        { int dark = lyricsColor & 0xff000000 | (((lyricsColor >> 16 & 0xff) * 40 / 100) << 16) | (((lyricsColor >> 8 & 0xff) * 40 / 100) << 8) | ((lyricsColor & 0xff) * 40 / 100);
+            lyricsPane.setBackground(new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM, new int[] { lyricsColor, dark })); } // the cover's colour fading to a deeper shade, like Spotify's lyrics
+        if (lyricsHeadTitle != null) { lyricsHeadTitle.setText(fullTitle.getText()); lyricsHeadArtist.setText(fullArtist.getText()); }
+        lyricsPane.animate().cancel(); lyricsPane.setVisibility(View.VISIBLE); lyricsPane.bringToFront();
         if (animations) { lyricsPane.setAlpha(0f); lyricsPane.setTranslationY(dp(28)); lyricsPane.animate().alpha(1f).translationY(0f).setDuration(220).setInterpolator(new android.view.animation.DecelerateInterpolator()).start(); } else { lyricsPane.setAlpha(1f); lyricsPane.setTranslationY(0f); }
         final int tok = ++lyricsTok;
         js(LYRICS_BTN_JS, new ValueCallback<String>() { @Override public void onReceiveValue(String v) {
@@ -3041,14 +3045,26 @@ public final class MelodixNativeUi {
         if (!sig.equals(lyricsSig)) {
             lyricsSig = sig; lyricsCur = -2; clearBox(lyricsBox); lyricsNote = null;
             for (int i = 0; i < l.length(); i++) {
-                TextView t = text(l.optString(i), 24, 0x99ffffff, true); t.setSingleLine(false); t.setPadding(0, dp(6), 0, dp(6)); // APK encore_text_size_larger_2 (24 sp); lines not yet sung at 60 % white
+                TextView t = text(l.optString(i), 28, 0x59ffffff, true); t.setSingleLine(false); t.setPadding(0, dp(10), 0, dp(10)); t.setLineSpacing(0, 1.08f);
+                t.setPivotX(0f); t.setScaleX(0.94f); t.setScaleY(0.94f); // the line being sung grows to full size and turns white
                 lyricsBox.addView(t);
             }
+            if (animations) { lyricsBox.setAlpha(0f); lyricsBox.animate().alpha(1f).setDuration(320).start(); }
         }
         if (cur == lyricsCur) return;
-        for (int i = 0; i < lyricsBox.getChildCount(); i++) { View c = lyricsBox.getChildAt(i); if (c instanceof TextView) ((TextView) c).setTextColor(i <= cur ? TEXT : 0x99ffffff); }
+        for (int i = 0; i < lyricsBox.getChildCount(); i++) { View c = lyricsBox.getChildAt(i); if (c instanceof TextView) paintLyricLine((TextView) c, i, cur); }
         lyricsCur = cur;
-        if (cur >= 0 && cur < lyricsBox.getChildCount()) { final View c = lyricsBox.getChildAt(cur); lyricsScroll.post(new Runnable() { @Override public void run() { lyricsScroll.smoothScrollTo(0, Math.max(0, c.getTop() - lyricsScroll.getHeight() / 3)); } }); }
+        if (cur >= 0 && cur < lyricsBox.getChildCount()) { final View c = lyricsBox.getChildAt(cur); lyricsScroll.post(new Runnable() { @Override public void run() { lyricsScroll.smoothScrollTo(0, Math.max(0, c.getTop() - lyricsScroll.getHeight() * 35 / 100)); } }); }
+    }
+    /** Current line white and full size, sung lines softer, coming lines dimmer; the change is animated. */
+    private void paintLyricLine(final TextView t, int i, int cur) {
+        int want = i == cur ? TEXT : i < cur ? 0x8cffffff : 0x59ffffff;
+        float sc = i == cur ? 1f : 0.94f;
+        if (!animations || lyricsPane == null || lyricsPane.getVisibility() != View.VISIBLE) { t.setTextColor(want); t.setScaleX(sc); t.setScaleY(sc); return; }
+        int from = t.getCurrentTextColor();
+        if (from != want) { android.animation.ValueAnimator va = android.animation.ValueAnimator.ofObject(new android.animation.ArgbEvaluator(), from, want); va.setDuration(260); va.addUpdateListener(new android.animation.ValueAnimator.AnimatorUpdateListener() { @Override public void onAnimationUpdate(android.animation.ValueAnimator a) { t.setTextColor((Integer) a.getAnimatedValue()); } }); va.start(); }
+        t.setPivotY(t.getHeight() / 2f);
+        t.animate().scaleX(sc).scaleY(sc).setDuration(260).start();
     }
     private void closeLyrics() {
         lyricsTok++;
@@ -5498,6 +5514,12 @@ public final class MelodixNativeUi {
             + "var po=op.player_options_override=op.player_options_override||{};po.shuffling_context=!!SH;po.repeating_context=RP===1;po.repeating_track=RP===2;"
             + "if(c.logging_params&&typeof c.logging_params==='object'&&c.logging_params.command_id){var x='';for(var i=0;i<32;i++)x+='0123456789abcdef'[Math.floor(Math.random()*16)];c.logging_params.command_id=x;}"
             + "return N.f.call(window,r.url,{method:r.method,headers:r.headers,body:JSON.stringify(b),credentials:'include'}).then(function(x){if(x.status===401||x.status===403)N.play=null;return {st:x.status,ok:x.ok}});})(__C__,__T__,__S__,__R__)";
+    /** A player setting (shuffle / repeat) sent as the web player's own command endpoint ("set_shuffling_context" ...) on the URL and headers of its captured play command. The body shape is NOT observed on a device: it is tried only when the page has no shuffle/repeat button, and its HTTP status decides. */
+    static final String NET_CMD_JS = "(function(E,V){var N=window.__mlNet,r=N&&N.play;if(!r)return Promise.resolve({absent:1});if(Date.now()-(r.t||0)>45*60000){N.play=null;return Promise.resolve({absent:5});}"
+            + "var m=/\\/from\\/([^\\/]+)\\/to\\/([^\\/?]+)/.exec(r.url);if(m&&m[1]!==m[2])return Promise.resolve({absent:4});"
+            + "var x='';for(var i=0;i<32;i++)x+='0123456789abcdef'[Math.floor(Math.random()*16)];"
+            + "var b={command:{value:V,endpoint:E,logging_params:{command_id:x}}};"
+            + "return N.f.call(window,r.url,{method:r.method,headers:r.headers,body:JSON.stringify(b),credentials:'include'}).then(function(y){if(y.status===401||y.status===403)N.play=null;return {st:y.status,ok:y.ok}});})(__E__,__V__)";
     static final String NET_FILL_JS = "(function(U,T){var N=window.__mlNet,r=N&&N.reqs&&N.reqs[U?'pl':'lk'];if(!r)return Promise.resolve({absent:1});var b;try{b=JSON.parse(r.body)}catch(e){return Promise.resolve({absent:2})}"
             + "function W(o,g,d){if(!o||typeof o!=='object'||d>14)return;if(typeof o.uri==='string'&&o.uri.indexOf('spotify:track:')===0&&o.name){g.push(o);return;}"
             + "if(Array.isArray(o)){for(var i=0;i<o.length;i++)W(o[i],g,d+1);return;}for(var k in o)W(o[k],g,d+1);}"
@@ -6362,7 +6384,7 @@ public final class MelodixNativeUi {
         libraryStatus.setText("");
         openedAt = android.os.SystemClock.uptimeMillis();
         waitNoteShown = false;
-        if (isQueue(href)) { renderQueue(null); js("window.__mq=null", null); navigate(href); readQueueLater(tok, openedAt, -1, 0, 0); return; } // the queue has its own reader
+        if (isQueue(href)) { queueNav = 0; renderQueue(null); js("window.__mq=null", null); navigate(href); readQueueLater(tok, openedAt, -1, 0, 0); return; } // the queue has its own reader
         JSONObject cached = detailCache.get(href);
         if (cached != null && polluted(href, cached)) { detailCache.remove(href); detailFull.remove(href); cached = null; android.util.Log.i("MelodixNativeUi", "saved copy of " + href + " dropped: same first titles as another page (read while the page still showed the previous list)"); }
         JSONObject hint = hints.get(href);
@@ -6778,6 +6800,7 @@ public final class MelodixNativeUi {
     /** 400 ms between steps (the page renders its rows after a scroll); a read stops at the bottom or after 3 minutes (safety only). */
     static final long QUEUE_READ_MS = 180000;
 
+    private int queueNav;
     private void readQueueLater(final int tok, final long t0, final int lastN, final int still, final int idle) {
         main.postDelayed(new Runnable() { @Override public void run() { readQueue(tok, t0, lastN, still, idle); } }, 400);
     }
@@ -6793,7 +6816,8 @@ public final class MelodixNativeUi {
             int shownN = lastN;
             if (n > 0 && n != lastN) { renderQueue(o); setWebPrerender(false); shownN = n; }
             else if (n == 0 && lastN < 0 && el >= 10000 && o != null && isQueue(o.optString("path"))) { renderQueue(o); shownN = 0; } // 10 s on the queue page without a row: it is empty (rows still replace this if they come)
-            else if (n == 0 && lastN < 0 && libraryRows.getChildCount() > 0) { /* no loading message */ }
+            else if (n == 0 && lastN < 0 && o != null && !isQueue(o.optString("path")) && queueNav < 3 && el >= 6000L * (queueNav + 1)) { queueNav++; navigate(detailHref); } // the hidden page is not on the queue: go there again (3 times)
+            else if (n == 0 && lastN < 0 && el >= 25000) { renderQueue(new JSONObject()); shownN = 0; } // never a skeleton for ever: the honest empty state
             int nextStill = o != null && o.optBoolean("moved") ? 0 : still + 1;
             int nextIdle = n == lastN ? idle + 1 : 0;
             boolean done = n > 0 && o.optBoolean("bottom") && nextStill >= 3 && nextIdle >= 5;
@@ -7671,6 +7695,19 @@ public final class MelodixNativeUi {
     /** An engine command, then a fresh read of the player a moment later: the shown state follows at once, not at the next second.
      *  The engine's function must exist: when it does not, the command did not run and the optimistic display is put back to what
      *  the engine reports (no silent failure). The command text itself is unchanged. */
+    /** Shuffle without a page button: the command goes out as the web player sends its own; the display is undone when it is refused. */
+    private boolean connectSetting(final String name, final String endpoint, final boolean value) {
+        pagePlay(NET_CMD_JS.replace("__E__", JSONObject.quote(endpoint)).replace("__V__", String.valueOf(value)), new OpDone() { @Override public void done(boolean ok, JSONObject r) {
+            JSONObject v = ok && r != null ? r.optJSONObject("v") : null;
+            boolean sent = v != null && v.optInt("absent") == 0 && v.optBoolean("ok");
+            directLast = (v == null ? "réglage " + endpoint + " : échec" : v.optInt("absent") > 0 ? "réglage " + endpoint + " : aucune commande de lecture capturée (code " + v.optInt("absent") + ")" : "réglage " + endpoint + " : HTTP " + v.optInt("st"));
+            diagPlayCmd();
+            if (sent) { android.util.Log.i("MelodixNativeUi", "setting " + endpoint + " sent " + value); return; }
+            if (name.equals("actShuffle")) { holdShuffle = 0; curShuffle = !value; paintShuffle(curShuffle); }
+            toast(v != null && v.optInt("absent") > 0 ? "Lancez d’abord un titre pour changer le mode aléatoire" : "Le mode aléatoire n’a pas été pris en compte par Spotify");
+        } });
+        return true;
+    }
     private void act(final String call) {
         java.util.regex.Matcher m = ACT_NAME.matcher(call);
         final String name = m.find() ? m.group(1) : "";
@@ -7682,6 +7719,7 @@ public final class MelodixNativeUi {
         js("(function(){" + (name.equals("actAddToFav") ? "" : "if(typeof window." + name + "!==\"function\")return \"missing\";") + guard + (name.equals("actAddToFav") ? "if(typeof window.actAddToFav!==\"function\")return \"missing\";" : "") + call + ";return \"ok\";})()", new ValueCallback<String>() {
             @Override public void onReceiveValue(String v) {
                 if (v != null && v.contains("\"ok\"")) return;  // "noop" and "missing" both mean: not run
+                if (name.equals("actShuffle") && connectSetting(name, "set_shuffling_context", curShuffle)) return; // no shuffle button on this page layout: the player command instead
                 // only the failed command's optimistic display is dropped: another command's pending hold stays
                 if (name.equals("actPlayPause")) holdPlay = 0; else if (name.equals("actAddToFav")) holdFav = 0;
                 else if (name.equals("actShuffle")) holdShuffle = 0; else if (name.equals("actRepeat")) holdRepeat = 0;

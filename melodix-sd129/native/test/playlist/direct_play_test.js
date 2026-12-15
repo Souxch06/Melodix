@@ -4,7 +4,7 @@ const fs = require('fs'), path = require('path'), vm = require('vm');
 const src = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'com', 'melodix', 'nativeui', 'MelodixNativeUi.java'), 'utf8');
 function lit(name) { const i = src.indexOf('static final String ' + name + ' = '), j = src.indexOf(';\n', i);
   return [...src.slice(i, j).split('=').slice(1).join('=').matchAll(/"((?:[^"\\]|\\.)*)"/g)].map(m => JSON.parse('"' + m[1] + '"')).join('\n'); }
-const HOOK = lit('NET_HOOK_JS'), PLAY = lit('NET_PLAY_JS');
+const HOOK = lit('NET_HOOK_JS'), PLAY = lit('NET_PLAY_JS'), CMD = lit('NET_CMD_JS');
 let failed = 0; const check = (ok, l) => { if (!ok) failed++; console.log(`${ok ? 'PASS' : 'FAIL'} ${l}`); };
 const SECRET = 'BQDsecretTOKEN1234567890abcdefSECRET', DEV = 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678';
 (async () => {
@@ -49,7 +49,17 @@ const SECRET = 'BQDsecretTOKEN1234567890abcdefSECRET', DEV = 'a1b2c3d4e5f6071829
   check((await run('spotify:playlist:P', 'spotify:track:T', false, 0)).absent === 1, 'pause / resume commands are never kept as a play command');
   await cap(U, { command: { context: { uri: 'spotify:playlist:OLD' }, endpoint: 'play', options: { seek_to: 1234567890123 }, logging_params: { 'weird key 123 abc': 'AbCdEf0123456789secretsecret' } }, session: 1234567890123 });
   check(win.__mlNet.shape.includes('seek_to:num') && win.__mlNet.shape.includes('key:str') && !win.__mlNet.shape.includes('AbCdEf') && !win.__mlNet.shape.includes('1234567890123'), 'shape: long numbers, unusual keys and mixed-case strings are masked');
-  status = 403; const bad = await vm.runInContext(PLAY.replace('__C__', '"spotify:playlist:NEW"').replace('__T__', '"spotify:track:TT"').replace('__S__', 'false').replace('__R__', '0'), ctx);
+  // ---- shuffle / repeat as the player's own command endpoint (body shape NOT observed on a device: mechanics only)
+  const cmd = (e, v) => vm.runInContext(CMD.replace('__E__', JSON.stringify(e)).replace('__V__', String(v)), ctx);
+  status = 200; await cap(U, base());
+  const c1 = await cmd('set_shuffling_context', true), sb = JSON.parse(sent[sent.length - 1][1].body);
+  check(c1.ok === true && c1.st === 200 && sb.command.endpoint === 'set_shuffling_context' && sb.command.value === true && /^[0-9a-f]{32}$/.test(sb.command.logging_params.command_id) && sent[sent.length - 1][1].headers.authorization === 'Bearer ' + SECRET, 'shuffle command: endpoint, value, fresh command id, the page\'s own URL and headers; status only reported');
+  await cap('https://gue1-spclient.spotify.com/connect-state/v1/player/command/from/D1/to/OTHER', base());
+  check((await cmd('set_shuffling_context', true)).absent === 4, 'shuffle command: never sent to another device');
+  await cap(U, base()); status = 401; const cx = await cmd('set_shuffling_context', false); status = 200;
+  check(cx.st === 401 && (await cmd('set_shuffling_context', false)).absent === 1, 'shuffle command: a 401 forgets the stale capture');
+  check((await cmd('set_shuffling_context', true)).absent === 1, 'shuffle command: with nothing captured nothing is sent (absent 1), the Java side says so');
+  await cap(U, base()); status = 403; const bad = await vm.runInContext(PLAY.replace('__C__', '"spotify:playlist:NEW"').replace('__T__', '"spotify:track:TT"').replace('__S__', 'false').replace('__R__', '0'), ctx);
   check(bad.ok === false && bad.st === 403, 'a refusal is reported (HTTP 403): the Java side falls back to the row click');
   console.log(failed ? failed + ' FAILED' : 'all ok (MOCK fetch, not Spotify)'); process.exit(failed ? 1 : 0);
 })();
