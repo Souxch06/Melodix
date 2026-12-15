@@ -903,6 +903,15 @@ public final class FilterTest {
         { MelodixNativeUi.DirectPlay d = new MelodixNativeUi.DirectPlay(); d.fail(); d.fail(); d.fail();
           long t0 = System.currentTimeMillis();
           check(d.off && !d.usable(t0) && !d.usable(t0 + 179000) && d.usable(t0 + 181000) && !d.off && d.fail == 0, "direct play: the switch-off lasts 3 minutes, then the direct path is tried again"); }
+        check("Podcast".equals(MelodixNativeUi.kindLabelOf("/show/x")) && "\u00c9pisode".equals(MelodixNativeUi.kindLabelOf("/episode/x")) && "Profil".equals(MelodixNativeUi.kindLabelOf("/user/x")) && "Livre audio".equals(MelodixNativeUi.kindLabelOf("/audiobook/x"))
+              && "Titre".equals(MelodixNativeUi.kindLabelOf("/track/x")) && MelodixNativeUi.kindLabelOf("/other/x").isEmpty() && MelodixNativeUi.kindLabelOf(null).isEmpty()
+              && "Profils".equals(MelodixNativeUi.groupTitleOf("/user/")) && "Livres audio".equals(MelodixNativeUi.groupTitleOf("/audiobook/")) && "Autres".equals(MelodixNativeUi.groupTitleOf("/x/"))
+              && MelodixNativeUi.searchGroupOrder(java.util.Arrays.asList("/audiobook/", "/track/", "/user/", "/show/")).equals(java.util.Arrays.asList("/track/", "/show/", "/user/", "/audiobook/")),
+              "search: Spotify's result types (Song, Artist, Album, Playlist, Podcast, Episode, Profile, Audiobook) have a French label, a group heading and a place in the order");
+        try { org.json.JSONArray rc = new org.json.JSONArray("[\"Daft Punk\",\"daft\",\"Pixies\",\"Daft Punk live\",\"Yeat\"]");
+              check(MelodixNativeUi.suggestionsFor(rc, "daft", 5).equals(java.util.Arrays.asList("Daft Punk", "Daft Punk live")) && MelodixNativeUi.suggestionsFor(rc, "DAFT", 1).equals(java.util.Arrays.asList("Daft Punk")) && MelodixNativeUi.suggestionsFor(rc, "zzz", 5).isEmpty() && MelodixNativeUi.suggestionsFor(null, "a", 5).isEmpty(),
+                    "search suggestions: recent searches containing the typed text (not the text itself), at most the asked number, any case");
+        } catch (Exception e) { check(false, "suggestionsFor: " + e); }
         System.exit(failures == 0 ? 0 : 1);
     }
 }

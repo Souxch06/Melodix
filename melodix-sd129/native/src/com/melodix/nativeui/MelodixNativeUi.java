@@ -3659,7 +3659,7 @@ public final class MelodixNativeUi {
                 clear.setVisibility(e.length() > 0 ? View.VISIBLE : View.GONE);
                 main.removeCallbacks(typedSearch);
                 if (e.toString().trim().isEmpty()) { lastQuery = ""; showSearchHome(); }
-                else if (e.toString().trim().length() >= 2) main.postDelayed(typedSearch, 450);
+                else { showSuggestions(e.toString().trim()); if (e.toString().trim().length() >= 2) main.postDelayed(typedSearch, 450); }
             }
         });
         // Spotify shows "Annuler" beside the field while it is being typed in: it empties the field, closes the keyboard and returns to Parcourir tout.
@@ -3688,7 +3688,8 @@ public final class MelodixNativeUi {
         searchChips = new LinearLayout(activity);
         searchChips.setPadding(0, 0, 0, 0); // the chips are 48 dp tall now (pill 32 centred): 8 dp less below
         String[][] chips = { { "Tout", "", "" }, { "Titres", "/track/", "tracks" }, { "Artistes", "/artist/", "artists" },
-                { "Albums", "/album/", "albums" }, { "Playlists", "/playlist/", "playlists" } };
+                { "Albums", "/album/", "albums" }, { "Playlists", "/playlist/", "playlists" },
+                { "Podcasts", "/show/", "" }, { "Profils", "/user/", "" }, { "\u00c9pisodes", "/episode/", "" }, { "Livres audio", "/audiobook/", "" } }; // the last four filter what the "Tout" page returned (no type page of theirs is read)
         for (final String[] c : chips) {
             TextView chip = text(c[0], 14, TEXT, false);
             chip.setTag(c[1]);
@@ -3858,7 +3859,7 @@ public final class MelodixNativeUi {
         // (Changing the URL alone did not re-render Spotify's results.)
         navigate("/search");
         if (searchFromCache) { renderSearch(cached); searchStatus.setText(""); shown("search-cache"); } // the last results at once, refreshed below
-        else { clearBox(searchResults); searchStatus.setText("Recherche \u00ab " + q + " \u00bb\u2026"); skeleton(searchResults); }
+        else { clearBox(searchResults); searchStatus.setText(""); skeleton(searchResults); }
         // What the page shows right now is not a result of this query: remember it, and reject it while Spotify's URL already changed
         // but its content did not. (JS calls run in order: this read happens before the navigation below.)
         js(SEARCH_JS, new ValueCallback<String>() { @Override public void onReceiveValue(String v) {
@@ -3918,7 +3919,7 @@ public final class MelodixNativeUi {
                 if (n < 80) main.postDelayed(new Runnable() { @Override public void run() { pollSearch(tok, q, n + 1); } }, 250);
                 else if (!searchFromCache && !q.equals(searchRetried)) { // Spotify's page did not answer in 20 s: one more try, said so
                     searchRetried = q;
-                    searchStatus.setText("Nouvelle tentative\u2026");
+                    searchStatus.setText("");
                     android.util.Log.i("MelodixNativeUi", "search retry for " + q);
                     runSearch(q);
                 }
@@ -3956,7 +3957,17 @@ public final class MelodixNativeUi {
     }
 
     /** The results of one kind, or all of them grouped by kind in the order the page first shows each kind (Spotify's own order). */
-    static final String[] SEARCH_ORDER = { "/track/", "/artist/", "/album/", "/playlist/", "/show/" };
+    static final String[] SEARCH_ORDER = { "/track/", "/artist/", "/album/", "/playlist/", "/show/", "/episode/", "/user/", "/audiobook/" };
+    /** The French name of a result type (Spotify's own types: Song, Artist, Album, Playlist, Podcast, Episode, Profile, Audiobook), from the real link. */
+    static String kindLabelOf(String href) {
+        return href == null ? "" : href.startsWith("/artist/") ? "Artiste" : href.startsWith("/album/") ? "Album" : href.startsWith("/playlist/") ? "Playlist" : href.startsWith("/track/") ? "Titre"
+                : href.startsWith("/show/") ? "Podcast" : href.startsWith("/episode/") ? "\u00c9pisode" : href.startsWith("/user/") ? "Profil" : href.startsWith("/audiobook/") ? "Livre audio" : "";
+    }
+    /** The plural heading of a result group. */
+    static String groupTitleOf(String kind) {
+        return "/track/".equals(kind) ? "Titres" : "/artist/".equals(kind) ? "Artistes" : "/album/".equals(kind) ? "Albums" : "/playlist/".equals(kind) ? "Playlists" : "/show/".equals(kind) ? "Podcasts"
+                : "/episode/".equals(kind) ? "\u00c9pisodes" : "/user/".equals(kind) ? "Profils" : "/audiobook/".equals(kind) ? "Livres audio" : "Autres";
+    }
     /** Spotify's order of the "Tout" results (not the order the hidden page happens to render them in). */
     static java.util.List<String> searchGroupOrder(java.util.Collection<String> present) {
         java.util.List<String> r = new java.util.ArrayList<String>();
@@ -4008,8 +4019,7 @@ public final class MelodixNativeUi {
         for (final String k : searchGroupOrder(groups.keySet())) {
             JSONArray all = groups.get(k);
             if (all.length() == 0) continue;
-            TextView h = text(k.equals("/track/") ? "Titres" : k.equals("/artist/") ? "Artistes" : k.equals("/album/") ? "Albums"
-                    : k.equals("/playlist/") ? "Playlists" : k.equals("/show/") ? "Podcasts" : "Autres", SECTION_SP, TEXT, true);
+            TextView h = text(groupTitleOf(k), SECTION_SP, TEXT, true);
             h.setPadding(0, dp(16), 0, dp(4));
             searchResults.addView(h);
             JSONArray few = new JSONArray();
@@ -4045,7 +4055,7 @@ public final class MelodixNativeUi {
         styleSearchChips();
         renderSearchGroups(searchRows, kind);
         final int tok = ++searchKindToken;
-        if (searchPath.isEmpty()) return; // results from the cache only: Spotify's page for this query is not read yet
+        if (searchPath.isEmpty() || seg.isEmpty()) return; // results from the cache only, or a type with no page of its own: the rows already read are filtered
         final String target = kind.isEmpty() ? searchPath : searchPath + "/" + seg;
         navigate(target); // clicks Spotify's own chip link when the page has it
         if (!kind.isEmpty()) main.postDelayed(new Runnable() { @Override public void run() { pollSearchKind(tok, target, kind, 0, 0); } }, 300);
@@ -4069,6 +4079,33 @@ public final class MelodixNativeUi {
     }
 
     /** The search page without a query: the user's own recent searches (each opens its cached results at once), or the hint. */
+    /** Local suggestions the moment a key is typed (Spotify: suggestion rows and "View all results for ..."): the full search, then the recent searches that contain the text; no network. The results replace them. */
+    static java.util.List<String> suggestionsFor(JSONArray recents, String q, int max) {
+        java.util.List<String> r = new java.util.ArrayList<String>(); String lq = q.toLowerCase();
+        for (int i = 0; recents != null && i < recents.length() && r.size() < max; i++) { String s = recents.optString(i); if (!s.isEmpty() && s.toLowerCase().contains(lq) && !s.equalsIgnoreCase(q) && !r.contains(s)) r.add(s); }
+        return r;
+    }
+    private void showSuggestions(final String q) {
+        if (q.equals(lastQuery) && searchResults.getChildCount() > 0) return; // the results of this very text are already on screen
+        ++searchToken; ++searchKindToken; // a search still running must not paint over the suggestions
+        clearBox(searchResults); searchStatus.setText("");
+        if (searchChipBar != null) searchChipBar.setVisibility(View.GONE);
+        LinearLayout all = suggestionRow("Voir tous les r\u00e9sultats pour \u00ab " + q + " \u00bb", "s_search", true);
+        all.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { buzz(v); runSearch(q); } });
+        searchResults.addView(all, new LinearLayout.LayoutParams(-1, dp(56)));
+        for (final String s : suggestionsFor(recents, q, 5)) {
+            LinearLayout row = suggestionRow(s, "history", false);
+            row.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { buzz(v); searchInput.setText(s); searchInput.setSelection(s.length()); runSearch(s); } });
+            searchResults.addView(row, new LinearLayout.LayoutParams(-1, dp(56)));
+        }
+    }
+    private LinearLayout suggestionRow(String label, String icon, boolean bold) {
+        LinearLayout row = new LinearLayout(activity); row.setGravity(Gravity.CENTER_VERTICAL); row.setClickable(true); row.setContentDescription(label);
+        if ("s_search".equals(icon)) { NavIcon g = new NavIcon(activity, TAB_SEARCH); g.setColor(TEXT); LinearLayout.LayoutParams gp = new LinearLayout.LayoutParams(dp(24), dp(24)); gp.leftMargin = dp(12); gp.rightMargin = dp(12); row.addView(g, gp); }
+        else { ToolIcon ic = new ToolIcon(activity, icon); ic.setClickable(false); ic.setScale(0.5f); row.addView(ic, new LinearLayout.LayoutParams(dp(48), dp(48))); }
+        TextView t = text(label, 16, TEXT, bold); t.setSingleLine(true); t.setEllipsize(android.text.TextUtils.TruncateAt.END); t.setPadding(dp(8), 0, 0, 0);
+        row.addView(t, new LinearLayout.LayoutParams(0, -2, 1f)); pressFx(row); return row;
+    }
     private void showSearchHome() {
         clearBox(searchResults);
         ++searchToken; // a search still running must not paint over this page
@@ -4140,14 +4177,16 @@ public final class MelodixNativeUi {
                 searchResults.addView(row, new LinearLayout.LayoutParams(-1, dp(56)));
             }
         }
-        TextView clearAll = text("Effacer l\u2019historique", 14, SUBDUED, true);
+        TextView clearAll = text("Effacer les recherches r\u00e9centes", 14, SUBDUED, true);
         clearAll.setGravity(Gravity.CENTER);
         clearAll.setPadding(0, dp(20), 0, dp(20));
         clearAll.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
-            recents = new JSONArray();
-            searchCache = new JSONObject();
-            persistSearch();
-            showSearchHome();
+            confirmClear("Effacer les recherches r\u00e9centes ?", "Voulez-vous vraiment effacer vos recherches r\u00e9centes ?", new Runnable() { @Override public void run() { // Spotify: "Are you sure you want to clear your recent searches?"
+                recents = new JSONArray();
+                searchCache = new JSONObject();
+                persistSearch();
+                showSearchHome();
+            } });
         } });
         searchResults.addView(clearAll, new LinearLayout.LayoutParams(-1, -2));
         playedShelf();
@@ -4512,11 +4551,10 @@ public final class MelodixNativeUi {
             final TextView titleTv = text(r.optString("t"), 16, nowRow ? GREEN : TEXT, false);
             col.addView(titleTv);
             // The type comes from the real Spotify link (/artist/, /album/, /playlist/, /track/), not from the text.
-            String kind = href.startsWith("/artist/") ? "Artiste" : href.startsWith("/album/") ? "Album"
-                    : href.startsWith("/playlist/") ? "Playlist" : href.startsWith("/track/") ? "Titre" : "";
+            String kind = kindLabelOf(href);
             String sub = r.optString("s");
             // Spotify's own English type label ("Artist", "Song"…) would repeat the French kind.
-            if (sub.matches("(?i)artist|song|album|playlist|single|ep|podcast")) sub = "";
+            if (sub.matches("(?i)artist|song|album|playlist|single|ep|podcast|episode|profile|audiobook|show")) sub = "";
             if (showKind) sub = subtitleWithKind(sub, kind);
             MiniGlyph eqView = null;
             if (numbered) { // album/playlist track: [equaliser] [E] artist, 13 sp, one ellipsized line
@@ -7770,7 +7808,7 @@ public final class MelodixNativeUi {
     private static final String SEARCH_JS = "(function(){"
             + "function xt(e){var t=e.innerText,b=e.querySelector('[aria-label=\"Explicit\"],[aria-label=\"Explicite\"],[title=\"Explicit\"],[title=\"Explicite\"]');if(!b)return t;var x=(b.textContent||'').trim(),L=t.split('\\n');if(!x)return t;for(var i=1;i<L.length;i++){var y=L[i].trim();if(y.indexOf(x)===0&&y.length>x.length){L[i]=y.slice(x.length).trim();break;}}return L.join('\\n');}"
             + "function T(x){return x.trim()}function H(a){return (a.getAttribute('href')||'').split('?')[0]}var D=/^\\d+:\\d\\d$/;"
-            + "var RS='[data-testid=tracklist-row],[role=row][aria-rowindex]',CS='[data-encore-id=card],[data-testid=top-result-card]',TY=/^\\/(track|album|artist|playlist|show)\\//;"
+            + "var RS='[data-testid=tracklist-row],[role=row][aria-rowindex]',CS='[data-encore-id=card],[data-testid=top-result-card]',TY=/^\\/(track|album|artist|playlist|show|episode|user|audiobook)\\//;"
             + "var seen={},done=new Set(),out=[];"
             + "function card(a,c){var h=H(a);if(done.has(c))return;done.add(c);if(seen[h])return;seen[h]=1;"
             + "var L=xt(c).split('\\n').map(T).filter(Boolean),img=c.querySelector('img'),t=L[0]||a.textContent.trim(),k=t+'|'+(L[1]||'');if(seen[k])return;seen[k]=1;"
