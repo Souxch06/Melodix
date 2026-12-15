@@ -2403,7 +2403,7 @@ public final class MelodixNativeUi {
                 hideSheet(); if (!io.isShutdown()) io.execute(new Runnable() { @Override public void run() { trimImageCache(); main.post(new Runnable() { @Override public void run() { refreshSizes(); renderSettings(); } }); } });
             } });
         } }));
-        p.addView(settingsRow("Copies enregistrées", savedBytes < 0 ? "Calcul…" : formatBytes(savedBytes) + " de pages (albums, playlists, artistes) gardées pour un affichage immédiat", null));
+        p.addView(settingsRow("Copies enregistrées", savedBytes < 0 ? "Calcul…" : savedBytes <= 2 ? "Aucune page gardée pour l’instant" /* an emptied store is the 2-byte \"{}\" */ : formatBytes(savedBytes) + " de pages (albums, playlists, artistes) gardées pour un affichage immédiat", null));
         p.addView(settingsRow("Historiques", recents.length() + " recherches, " + playedHistory().length() + " écoutes, " + viewedHistory().length() + " pages consultées", null));
         p.addView(settingsSection("Stockage"));
         p.addView(actionRow("Vider le cache d’images", "Les pochettes seront téléchargées à nouveau", false, new Runnable() { @Override public void run() {
