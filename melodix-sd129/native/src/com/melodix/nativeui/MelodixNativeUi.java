@@ -340,13 +340,23 @@ public final class MelodixNativeUi {
         /** Minimum gap between two reads of Spotify's home page: every poll tick normally, 5 s with the data saver. */
         static long homeReadGapMs(boolean dataSaver) { return dataSaver ? 5000 : 0; }
         /** Quick tiles: Spotify's own first, then recently played / viewed pages (real history, no duplicates by link), at most `max`. */
+        /** The home page's own quick-access grid is its first block when that block is made of compact tiles: 4 to 12 items, none with a second line (shelf cards have an owner / artist line). Returns {quick, rest}, or null when the first shelf is not such a grid. */
+        static JSONObject splitQuick(JSONArray shelves) {
+            JSONObject first = shelves == null ? null : shelves.optJSONObject(0);
+            JSONArray it = first == null ? null : first.optJSONArray("items");
+            if (it == null || it.length() < 4 || it.length() > 12) return null;
+            for (int i = 0; i < it.length(); i++) { JSONObject o = it.optJSONObject(i); if (o == null || !o.optString("s").isEmpty() || o.optString("t").isEmpty() || o.optString("h").isEmpty()) return null; }
+            JSONArray rest = new JSONArray();
+            for (int i = 1; i < shelves.length(); i++) rest.put(shelves.opt(i));
+            try { return new JSONObject().put("quick", it).put("rest", rest); } catch (Exception e) { return null; }
+        }
         static JSONArray quickItems(JSONArray quick, JSONArray played, JSONArray viewed, int max) {
             JSONArray out = new JSONArray();
             java.util.HashSet<String> seen = new java.util.HashSet<String>();
             JSONArray[] src = { quick, played, viewed };
             for (int s = 0; s < 3; s++) for (int i = 0; src[s] != null && i < src[s].length() && out.length() < max; i++) {
                 JSONObject o = src[s].optJSONObject(i);
-                if (o == null || o.optString("t").isEmpty() || o.optString("h").isEmpty() || !o.optString("h").matches("/(album|playlist|artist)/.*") || !seen.add(o.optString("h"))) continue;
+                if (o == null || o.optString("t").isEmpty() || o.optString("h").isEmpty() || !o.optString("h").matches("/(album|playlist|artist|show)/.*|/collection/tracks") || !seen.add(o.optString("h"))) continue;
                 out.put(o);
             }
             return out;
@@ -3556,7 +3566,7 @@ public final class MelodixNativeUi {
      *  "Tout afficher"/"Show all", outside the cards). No cap on the number of shelves. path: the scan merges only "/". */
     private static final String HOME_JS = "(function(){"
             + "function xt(e){var t=e.innerText,b=e.querySelector('[aria-label=\"Explicit\"],[aria-label=\"Explicite\"],[title=\"Explicit\"],[title=\"Explicite\"]');if(!b)return t;var x=(b.textContent||'').trim(),L=t.split('\\n');if(!x)return t;for(var i=1;i<L.length;i++){var y=L[i].trim();if(y.indexOf(x)===0&&y.length>x.length){L[i]=y.slice(x.length).trim();break;}}return L.join('\\n');}"
-            + "var L='a[href*=\"/playlist/\"],a[href*=\"/album/\"],a[href*=\"/artist/\"],a[href*=\"/show/\"],a[href*=\"/episode/\"]';"
+            + "var L='a[href*=\"/playlist/\"],a[href*=\"/album/\"],a[href*=\"/artist/\"],a[href*=\"/show/\"],a[href*=\"/episode/\"],a[href=\"/collection/tracks\"]';"
             + "var CS='section,[data-testid=\"component-shelf\"],[role=\"region\"],[aria-labelledby],[aria-label]';"
             + "var sh=[],box=new Map(),done=new Set();"
             + "var user=!!document.querySelector('[data-testid=\"user-widget-link\"],[data-testid=\"user-widget-avatar\"]');"
@@ -3872,8 +3882,8 @@ public final class MelodixNativeUi {
         for (String k : searchGroupOrder(present)) if (!r.contains(k)) r.add(k);
         return r;
     }
-    private java.util.List<String> searchServerKinds; private String searchShownKey = "";
-    private final DirectPlay ds = new DirectPlay(); private int suggTok; private String directSearchLast = "";
+    private java.util.List<String> searchServerKinds; private String searchShownKey = ""; private boolean searchStripped;
+    private final DirectPlay ds = new DirectPlay(), dsg = new DirectPlay(); private int suggTok; private String directSearchLast = "";
     private void diagSearchDirect() {
         js("(function(){var n=window.__mlNet;return JSON.stringify({r:n&&n.rshape||null,s:n&&n.sshape||null,o:n&&n.srch?Object.keys(n.srch):[]})})()", new ValueCallback<String>() { @Override public void onReceiveValue(String v) {
             JSONObject o = parse(v); String sh = o == null ? "" : " · opérations vues " + o.optJSONArray("o") + " · requête " + o.optJSONObject("s") + " · réponse " + o.optJSONObject("r");
@@ -3883,17 +3893,18 @@ public final class MelodixNativeUi {
     }
     /** The search through the page's own request, no hidden page to drive: rows in the server's order, or the fallback (the page's search box, as before). */
     private void directSearch(final String q, final int tok, final String kind, final java.util.List<String> kinds, final ValueCallback<JSONArray> ok, final Runnable fail) {
-        if (!ds.usable(System.currentTimeMillis())) { fail.run(); return; }
+        final DirectPlay c = kind.equals("sugg") ? dsg : ds; // a refused suggestion request must not pause the search
+        if (!c.usable(System.currentTimeMillis())) { fail.run(); return; }
         pagePlay(NET_SEARCH_JS.replace("__K__", JSONObject.quote(kind)).replace("__Q__", JSONObject.quote(q)).replace("__L__", "0"), new OpDone() { @Override public void done(boolean good, JSONObject r) {
             JSONObject v = good && r != null ? r.optJSONObject("v") : null;
             if (tok != (kind.equals("sugg") ? suggTok : searchToken)) return;
-            if (v == null) { ds.fail(); directSearchLast = kind + " : échec " + (r == null ? "?" : r.optString("e")); }
+            if (v == null) { c.fail(); directSearchLast = kind + " : échec " + (r == null ? "?" : r.optString("e")); }
             else if (v.optInt("absent") > 0) directSearchLast = kind + " : aucune requête de la page capturée (code " + v.optInt("absent") + ") : recherche par la page";
-            else if (!v.optBoolean("ok")) { ds.onStatus(v.optInt("st")); directSearchLast = kind + " : HTTP " + v.optInt("st"); }
+            else if (!v.optBoolean("ok")) { c.onStatus(v.optInt("st")); directSearchLast = kind + " : HTTP " + v.optInt("st"); }
             else {
                 JSONArray rows = rowsFromSearch(v.optJSONArray("secs"), kinds);
                 if (rows.length() == 0) directSearchLast = kind + " : réponse reçue (" + v.optString("op") + ") sans résultat reconnu";
-                else { ds.confirm(); directSearchLast = kind + " : " + rows.length() + " résultats (" + v.optString("op") + ", HTTP " + v.optInt("st") + ")"; diagSearchDirect(); ok.onReceiveValue(rows); return; }
+                else { c.confirm(); directSearchLast = kind + " : " + rows.length() + " résultats (" + v.optString("op") + ", HTTP " + v.optInt("st") + (v.optInt("retried") == 1 ? ", avec le filtre de la page" : "") + ")"; diagSearchDirect(); ok.onReceiveValue(rows); return; }
             }
             diagSearchDirect(); fail.run();
         } });
@@ -3918,7 +3929,7 @@ public final class MelodixNativeUi {
         searchCachedKey = searchFromCache ? cached.toString() : "";
         // Spotify's own search box: open /search, type the query with the page's input events, press Enter.
         // (Changing the URL alone did not re-render Spotify's results.)
-        searchServerKinds = null; searchShownKey = "";
+        searchServerKinds = null; searchShownKey = ""; searchStripped = false;
         if (searchFromCache) { renderSearch(cached); searchStatus.setText(""); shown("search-cache"); } // the last results at once, refreshed below
         else { clearBox(searchResults); searchStatus.setText(""); skeleton(searchResults); }
         final Runnable viaPage = new Runnable() { @Override public void run() { searchViaPage(q, tok); } };
@@ -3978,6 +3989,11 @@ public final class MelodixNativeUi {
                 try { mine = o != null && java.net.URLDecoder.decode(o.optString("path"), "UTF-8").toLowerCase().contains(q.toLowerCase()); }
                 catch (Exception e) { mine = false; }
                 if (!searchStaleReady) { main.postDelayed(new Runnable() { @Override public void run() { pollSearch(tok, q, n); } }, 100); return; }
+                if (mine && searchKind.isEmpty() && !searchStripped && o.optString("path").matches("^/search/[^/]+/[^/]+/?$")) { // the page kept a type filter (Playlists only): "Tout" is the address without it
+                    searchStripped = true; searchStaleKey = fingerprint(o);
+                    navigate(o.optString("path").replaceFirst("/[^/]+/?$", ""));
+                    main.postDelayed(new Runnable() { @Override public void run() { pollSearch(tok, q, n + 1); } }, 500); return;
+                }
                 if (mine && a != null && a.length() > 0 && !fingerprint(o).equals(searchStaleKey)) {
                     diag("Recherche", "ok", a.length(), "page Spotify /search (WebView)", "", "", o.toString());
                     String key = a.toString();
@@ -5691,15 +5707,15 @@ public final class MelodixNativeUi {
     /** The web page's own search request (persisted query, kept by the hook when its search box fired it) replayed with this text: the typed results of Spotify's server, in its own order, top result first. Also used for the suggestion operation when the page was seen to send one. Only HTTP status and the entities come back. */
     static final String NET_SEARCH_JS = "(function(K,Q,L){var N=window.__mlNet,S=N&&N.srch;if(!S)return Promise.resolve({absent:1});"
             + "var ops=Object.keys(S),op='',i;"
-            + "if(K==='sugg')op=ops.filter(function(k){return /suggest|autocomplete|quick/i.test(k)})[0]||'';"
+            + "if(K==='sugg')op=ops.filter(function(k){return /suggest|autocomplete|quick/i.test(k)})[0]||ops.filter(function(k){return /top|desktop/i.test(k)})[0]||ops[0]||'';"
             + "else op=S.searchDesktop?'searchDesktop':(ops.filter(function(k){return !/suggest|autocomplete|quick/i.test(k)&&/desktop|top|all|main/i.test(k)})[0]||ops.filter(function(k){return !/suggest|autocomplete|quick/i.test(k)})[0]||'');"
             + "var r=op&&S[op];if(!r)return Promise.resolve({absent:1});"
             + "if(Date.now()-r.t>6*3600000){delete S[op];return Promise.resolve({absent:5});}"
-            + "var url=r.url,body=null,v;"
+            + "var url=r.url,body=null,v,sugg=K==='sugg';"
             + "try{if(r.method==='GET'){var u=new URL(r.url,location.href);v=JSON.parse(u.searchParams.get('variables')||'{}');}else{body=JSON.parse(r.body);v=body.variables=body.variables||{};}}catch(e){return Promise.resolve({absent:2});}"
             + "var hit=false;['searchTerm','query','q','term'].forEach(function(k){if(k in v){v[k]=Q;hit=true}});if(!hit)v.searchTerm=Q;"
             + "if('offset' in v)v.offset=0;if(L&&'limit' in v)v.limit=L;"
-            + "if(r.method==='GET'){u.searchParams.set('variables',JSON.stringify(v));url=u.toString();}"
+            + "if(sugg&&!/suggest|autocomplete|quick/i.test(op)){if('isPrefix' in v)v.isPrefix=true;if('limit' in v)v.limit=8;if('numberOfTopResults' in v)v.numberOfTopResults=8;}"
             + "var h={},k;for(k in r.headers)h[k]=r.headers[k];"
             + "if(N.auth&&N.auth.t>=(r.t||0)){for(k in h){var lk=k.toLowerCase();if(lk==='authorization'||(lk==='client-token'&&N.auth.c))delete h[k];}h.authorization=N.auth.a;if(N.auth.c)h['client-token']=N.auth.c;}"
             + "var SEC={tracksV2:'track',tracks:'track',artists:'artist',albumsV2:'album',albums:'album',playlists:'playlist',podcasts:'show',shows:'show',episodes:'episode',users:'user',genres:'genre',audiobooks:'audiobook',topResultsV2:'top',topResults:'top',topResultsV1:'top'};"
@@ -5714,9 +5730,13 @@ public final class MelodixNativeUi {
             + "function EX(j){var out=[];(function walk(o,key,d){if(!o||typeof o!=='object'||d>9)return;var sec=SEC[key];if(sec&&!Array.isArray(o)){var arr=[].concat(o.items||[],o.itemsV2||[],o.featured||[]);var it=arr.map(en).filter(Boolean);if(it.length){out.push({k:sec,items:it});return}}"
             + "if(Array.isArray(o)){for(var i=0;i<o.length;i++)walk(o[i],key,d+1);return}for(var q in o)walk(o[q],q,d+1)})(j,'',0);return out}"
             + "function Sh(o,d){if(o===null)return 'null';if(Array.isArray(o))return '['+(o.length&&d<8?Sh(o[0],d+1):'')+']';if(typeof o==='object'){if(d>8)return '{}';return '{'+Object.keys(o).slice(0,14).map(function(q){var t=(q==='__typename'&&typeof o[q]==='string')?JSON.stringify(o[q]):Sh(o[q],d+1);return (/^[a-z_][a-z0-9_]{0,40}$/i.test(q)?q:'key')+':'+t}).join(',')+'}';}return typeof o==='string'?'str':typeof o==='number'?'num':String(o)}"
-            + "return N.f.call(window,url,{method:r.method,headers:h,body:body?JSON.stringify(body):undefined,credentials:'include'}).then(function(y){"
-            + "if(y.status===401||y.status===403)delete S[op];if(!y.ok)return {st:y.status,ok:false,op:op};"
-            + "return y.json().then(function(j){N.rshape=N.rshape||{};N.rshape[K]=op+' '+Sh(j,0);return {st:y.status,ok:true,op:op,secs:EX(j)}})});})(__K__,__Q__,__L__)";
+            + "function send(vv){var u2=url,b2;if(r.method==='GET'){var uu=new URL(r.url,location.href);uu.searchParams.set('variables',JSON.stringify(vv));u2=uu.toString();}else{var c={};for(var q in body)c[q]=body[q];c.variables=vv;b2=JSON.stringify(c);}"
+            + "return N.f.call(window,u2,{method:r.method,headers:h,body:b2,credentials:'include'}).then(function(y){if(y.status===401||y.status===403)delete S[op];if(!y.ok)return {st:y.status,ok:false};return y.json().then(function(j){return {st:y.status,ok:true,j:j}})})}"
+            + "function fin(a){if(!a.ok)return {st:a.st,ok:false,op:op};var X=EX(a.j);N.rshape=N.rshape||{};N.rshape[K]=op+' '+Sh(a.j,0);return {st:a.st,ok:true,op:op,secs:X}}"
+            + "var orig=JSON.parse(JSON.stringify(v)),first=JSON.parse(JSON.stringify(v));"
+            + "if(!sugg&&Array.isArray(first.sectionFilters))first.sectionFilters=[]; /* the page's own request may come from a filtered view (Playlists only): \"Tout\" asks without the filter, then with the page's if that gives nothing */"
+            + "var changed=JSON.stringify(first)!==JSON.stringify(orig);"
+            + "return send(first).then(function(a){var f=fin(a);if(f.ok&&f.secs.length)return f;if(!changed)return f;return send(orig).then(function(b){var g=fin(b);g.retried=1;return g})});})(__K__,__Q__,__L__)";
     static final String NET_FILL_JS = "(function(U,T){var N=window.__mlNet,r=N&&N.reqs&&N.reqs[U?'pl':'lk'];if(!r)return Promise.resolve({absent:1});var b;try{b=JSON.parse(r.body)}catch(e){return Promise.resolve({absent:2})}"
             + "function W(o,g,d){if(!o||typeof o!=='object'||d>14)return;if(typeof o.uri==='string'&&o.uri.indexOf('spotify:track:')===0&&o.name){g.push(o);return;}"
             + "if(Array.isArray(o)){for(var i=0;i<o.length;i++)W(o[i],g,d+1);return;}for(var k in o)W(o[k],g,d+1);}"
@@ -7059,9 +7079,26 @@ public final class MelodixNativeUi {
         }
     }
     private int queueNav; private boolean queueBtn;
+    static boolean listHas(JSONArray list, String href, String title) {
+        for (int i = 0; list != null && i < list.length(); i++) {
+            JSONObject o = list.optJSONObject(i);
+            if (o != null && (Hero.sameTrack(o.optString("h"), href) || ((href == null || href.isEmpty()) && title != null && !title.isEmpty() && title.equals(o.optString("t"))))) return true;
+        }
+        return false;
+    }
     private JSONObject queueFallbackObj() {
         JSONObject c = playCtxHref == null ? null : detailCache.get(playCtxHref);
-        return queueFallback(c == null ? null : c.optJSONArray("items"), curTrackHref, curTitle, curArtist, curCover, !curShuffle && curRepeat != 2);
+        JSONArray list = c == null ? null : c.optJSONArray("items");
+        if (!listHas(list, curTrackHref, curTitle)) { // after a restart the played list is not remembered: a saved page that holds the playing track is the best real guess
+            list = null;
+            for (java.util.Map.Entry<String, JSONObject> e : detailCache.entrySet()) {
+                String k = e.getKey();
+                if (!(k.startsWith("/playlist/") || k.startsWith("/album/") || k.equals("/collection/tracks")) || e.getValue() == null) continue;
+                JSONArray it = e.getValue().optJSONArray("items");
+                if (listHas(it, curTrackHref, curTitle)) { list = it; break; }
+            }
+        }
+        return queueFallback(list, curTrackHref, curTitle, curArtist, curCover, !curShuffle && curRepeat != 2);
     }
     private void readQueueLater(final int tok, final long t0, final int lastN, final int still, final int idle) {
         main.postDelayed(new Runnable() { @Override public void run() { readQueue(tok, t0, lastN, still, idle); } }, 150);
@@ -7079,7 +7116,7 @@ public final class MelodixNativeUi {
             if (n > 0 && n != lastN) { renderQueue(mergeQueue(o, queueFallbackObj(), !curShuffle && curRepeat != 2)); setWebPrerender(false); shownN = n; }
             else if (n == 0 && lastN < 0 && el >= 7000 && queueFallbackObj() != null) { renderQueue(queueFallbackObj()); shownN = 0; diag("File d’attente", "ok", 0, "page Spotify /queue (WebView)", "", "la page n’a donné aucune ligne après 7 s : affichage du titre en cours et de la suite de la liste jouée" + (o == null ? "" : " · page " + o.optString("path") + " · titres de section vus " + o.optJSONArray("hs") + " · lignes " + o.optInt("rc")), ""); }
             else if (n == 0 && lastN < 0 && el >= 10000 && o != null && isQueue(o.optString("path"))) { renderQueue(o); shownN = 0; } // 10 s on the queue page without a row: it is empty (rows still replace this if they come)
-            else if (n == 0 && lastN < 0 && o != null && o.optInt("wait") == 1 && el >= 5000 && !queueBtn) { queueBtn = true; js("(function(){var b=document.querySelector('button[data-testid=control-button-queue],button[aria-label*=\"ile d\\u2019attente\" i],button[aria-label*=\"ile d\'attente\" i],button[aria-label*=Queue i]');if(b){b.click();return 'clicked'}return 'nobutton'})()", new ValueCallback<String>() { @Override public void onReceiveValue(String bv) { directLast = "file : bouton du lecteur " + bv; diagPlayCmd(); } }); } // the address is /queue but the page still shows another page: its own queue button
+            else if (n == 0 && lastN < 0 && o != null && o.optInt("wait") == 1 && el >= 2500 && !queueBtn) { queueBtn = true; js("(function(){var b=document.querySelector('button[data-testid=control-button-queue],button[aria-label*=\"ile d\\u2019attente\" i],button[aria-label*=\"ile d\'attente\" i],button[aria-label*=Queue i]');if(b){b.click();return 'clicked'}return 'nobutton'})()", new ValueCallback<String>() { @Override public void onReceiveValue(String bv) { directLast = "file : bouton du lecteur " + bv; diagPlayCmd(); } }); } // the address is /queue but the page still shows another page: its own queue button
             else if (n == 0 && lastN < 0 && o != null && !isQueue(o.optString("path")) && queueNav < 3 && el >= 6000L * (queueNav + 1)) { queueNav++; navigate(detailHref); } // the hidden page is not on the queue: go there again (3 times)
             else if (n == 0 && lastN < 0 && el >= 25000) { renderQueue(new JSONObject()); shownN = 0; } // never a skeleton for ever: the honest empty state
             int nextStill = o != null && o.optBoolean("moved") ? 0 : still + 1;
@@ -8518,10 +8555,12 @@ public final class MelodixNativeUi {
             bp.leftMargin = dp(16); bp.topMargin = dp(12); bp.bottomMargin = dp(8);
             homeContent.addView(b, bp);
         }
+        JSONArray shelves = homeStallTest ? null : d.optJSONArray("shelves"); // test-only stalled state
         JSONArray quick = d.optJSONArray("quick");
+        JSONObject sq = homeStallTest ? null : Look.splitQuick(shelves);
+        if (sq != null) { quick = sq.optJSONArray("quick"); shelves = sq.optJSONArray("rest"); } // Spotify's own grid (liked songs, artists, albums, playlists as it shows them) instead of the library playlists only
         if (homeFilter.isEmpty()) quick = Look.quickItems(quick, playedHistory(), viewedHistory(), 8); // fills the grid with real recents when Spotify gave few
         if (quick != null && quick.length() > 0) homeContent.addView(quickGrid(quick));
-        JSONArray shelves = homeStallTest ? null : d.optJSONArray("shelves"); // test-only stalled state
         boolean homeOk = shelves != null && shelves.length() > 0;
         diag("Accueil", homeOk ? "ok" : "vide", shelves == null ? 0 : shelves.length(), "page Spotify / (WebView)", "",
                 homeOk ? "" : "aucune section lue : page encore en chargement ou compte non connecté", "");

@@ -41,7 +41,7 @@ const response = {
   check(ent('artist').length === 2 && !JSON.stringify(r.secs).includes('NOTITLE') && !JSON.stringify(r.secs).includes('spotify:ad'), 'entities without a name or of an unknown type are dropped');
   const shape = win.__mlNet.rshape.search;
   check(shape.startsWith('searchDesktop ') && shape.includes('__typename:"Track"') && !shape.includes('Daft') && !shape.includes('https') && !shape.includes(SECRET), 'response shape for the Diagnostic: keys and type names only, no value');
-  check((await run('sugg', 'da')).absent === 1, 'suggestions: no suggestion operation seen yet: nothing sent');
+  check((await run('sugg', 'da')).op === 'searchDesktop', 'suggestions: no operation of their own seen yet: the main search operation is used as a prefix request');
   await win.fetch('https://api-partner.spotify.com/pathfinder/v1/query', { method: 'POST', headers: { authorization: 'Bearer ' + SECRET }, body: JSON.stringify({ operationName: 'searchSuggestions', variables: { query: 'x', limit: 4 }, extensions: {} }) });
   const sg = await run('sugg', 'dap'), sgb = JSON.parse(sent[sent.length - 1][1].body);
   check(sg.op === 'searchSuggestions' && sgb.variables.query === 'dap' && sgb.variables.limit === 4 && !('searchTerm' in sgb.variables) && (await run('search', 'z')).op === 'searchDesktop', 'suggestions: its own operation, the text goes into the key that operation uses; the main search keeps its own operation');
@@ -54,5 +54,17 @@ const response = {
   await run('search', 'fresh'); check(sent[sent.length - 1][1].headers.authorization === 'Bearer NEW', 'the freshest token the page sent is used');
   status = 401; const bad = await run('search', 'x'); status = 200;
   check(bad.ok === false && bad.st === 401 && (await run('search', 'x')).absent === 1, 'HTTP 401: reported, and the dead capture is forgotten');
+  // the page's own request came from a filtered view (Playlists only): "Tout" asks without the filter, then with it if that gives nothing
+  win.__mlNet.srch = {}; const fb = { operationName: 'searchTopResultsList', variables: { query: 'old', limit: 50, offset: 0, numberOfTopResults: 50, isPrefix: null, sectionFilters: ['playlists'] }, extensions: {} };
+  await win.fetch('https://api-partner.spotify.com/pathfinder/v1/query', { method: 'POST', headers: { authorization: 'Bearer ' + SECRET }, body: JSON.stringify(fb) });
+  const n0 = sent.length, tf = await run('search', 'daft'), tfb = JSON.parse(sent[n0][1].body);
+  check(tf.ok === true && tf.op === 'searchTopResultsList' && tfb.variables.query === 'daft' && Array.isArray(tfb.variables.sectionFilters) && tfb.variables.sectionFilters.length === 0 && sent.length === n0 + 1, 'the real operation seen on the phone (searchTopResultsList, query, sectionFilters): "Tout" is asked with no section filter');
+  const realFetch = win.__mlNet.f; let calls = 0;
+  win.__mlNet.f = (u, o) => { calls++; const vv = JSON.parse(o.body).variables; return Promise.resolve({ status: 200, ok: true, json: () => Promise.resolve(vv.sectionFilters.length ? response : { data: {} }) }); };
+  const rt = await run('search', 'daft');
+  check(calls === 2 && rt.ok && rt.retried === 1 && rt.secs.length > 0, 'when the unfiltered answer holds no result, the page\'s own filter is used (one more request)');
+  win.__mlNet.f = realFetch;
+  const sg2 = await run('sugg', 'dap'), sgv = JSON.parse(sent[sent.length - 1][1].body).variables;
+  check(sg2.op === 'searchTopResultsList' && sgv.query === 'dap' && sgv.isPrefix === true && sgv.limit === 8 && sgv.numberOfTopResults === 8 && sgv.sectionFilters.length === 1, 'suggestions with no operation of their own: the same operation as a prefix request, 8 results');
   console.log(failed ? failed + ' FAILED' : 'all ok (MOCK fetch, not Spotify)'); process.exit(failed ? 1 : 0);
 })();

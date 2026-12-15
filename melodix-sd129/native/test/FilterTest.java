@@ -925,6 +925,20 @@ public final class FilterTest {
         check("Red Franzen".equals(MelodixNativeUi.stripGluedType("PlaylistRed Franzen")) && "Spotify".equals(MelodixNativeUi.stripGluedType("PlaylistSpotify")) && "Playlist".equals(MelodixNativeUi.stripGluedType("Playlist")) && "Playlist des amis".equals(MelodixNativeUi.stripGluedType("Playlist des amis"))
               && "\ud83d\udfe2 ROCK".equals(MelodixNativeUi.stripGluedType("Playlist\ud83d\udfe2 ROCK")) && "Albumine".equals(MelodixNativeUi.stripGluedType("Albumine")) && MelodixNativeUi.stripGluedType(null).isEmpty(),
               "search subtitle: the page's type word glued to the owner (PlaylistRed Franzen) is removed; a real word that only starts like it is kept");
+        try { org.json.JSONArray sh = new org.json.JSONArray("[{\"t\":\"x\",\"items\":[{\"t\":\"Flex\",\"s\":\"\",\"h\":\"/playlist/a\"},{\"t\":\"Titres lik\u00e9s\",\"s\":\"\",\"h\":\"/collection/tracks\"},{\"t\":\"Yeat\",\"s\":\"\",\"h\":\"/artist/b\"},{\"t\":\"Swang\",\"s\":\"\",\"h\":\"/album/c\"}]},{\"t\":\"Y\",\"items\":[{\"t\":\"A\",\"s\":\"art\",\"h\":\"/album/d\"}]}]");
+              org.json.JSONObject sp = MelodixNativeUi.Look.splitQuick(sh);
+              org.json.JSONArray qi = MelodixNativeUi.Look.quickItems(sp.getJSONArray("quick"), null, null, 8);
+              check(sp != null && sp.getJSONArray("quick").length() == 4 && sp.getJSONArray("rest").length() == 1 && qi.length() == 4 && qi.getJSONObject(1).getString("h").equals("/collection/tracks"),
+                    "home: the first block of compact tiles (4 to 12, no second line) is Spotify's quick grid, liked songs included; the shelves keep the rest");
+              org.json.JSONArray shelfCards = new org.json.JSONArray("[{\"t\":\"S\",\"items\":[{\"t\":\"a\",\"s\":\"x\",\"h\":\"/album/1\"},{\"t\":\"b\",\"s\":\"x\",\"h\":\"/album/2\"},{\"t\":\"c\",\"s\":\"x\",\"h\":\"/album/3\"},{\"t\":\"d\",\"s\":\"x\",\"h\":\"/album/4\"}]}]");
+              org.json.JSONArray fewTiles = new org.json.JSONArray("[{\"t\":\"S\",\"items\":[{\"t\":\"a\",\"s\":\"\",\"h\":\"/album/1\"},{\"t\":\"b\",\"s\":\"\",\"h\":\"/album/2\"}]}]");
+              check(MelodixNativeUi.Look.splitQuick(shelfCards) == null && MelodixNativeUi.Look.splitQuick(fewTiles) == null && MelodixNativeUi.Look.splitQuick(null) == null,
+                    "home: a first shelf of cards with an owner / artist line, or with fewer than 4 tiles, is never taken for the quick grid");
+        } catch (Exception e) { check(false, "splitQuick: " + e); }
+        try { org.json.JSONArray savedList = new org.json.JSONArray("[{\"h\":\"/track/a\",\"t\":\"A\"},{\"h\":\"\",\"t\":\"Local\"}]");
+              check(MelodixNativeUi.listHas(savedList, "/track/a?x=1", "Z") && !MelodixNativeUi.listHas(savedList, "/track/zz", "A") && MelodixNativeUi.listHas(savedList, "", "Local") && !MelodixNativeUi.listHas(savedList, "", "") && !MelodixNativeUi.listHas(null, "/track/a", "A"),
+                    "queue: a saved list holds the playing track by link (query ignored), or by title when no link was read");
+        } catch (Exception e) { check(false, "listHas: " + e); }
         System.exit(failures == 0 ? 0 : 1);
     }
 }
