@@ -831,6 +831,8 @@ public final class FilterTest {
         } catch (Exception e) { check(false, "playlist append test: " + e); }
         check(java.util.Arrays.equals(MelodixNativeUi.rangeSteps(0, 12), new int[] { 0, 1, 2, 3, 4, 5, 6, 8, 10, 12 }) && java.util.Arrays.equals(MelodixNativeUi.rangeSteps(1, 5), new int[] { 1, 2, 3, 4, 5 })
                 && MelodixNativeUi.rangeSteps(20, 30).length == 0, "crossfade length: only the steps inside the page's own range are offered");
+        check(MelodixNativeUi.PlayerMetrics.SEEK_PAD_DP >= MelodixNativeUi.PlayerMetrics.THUMB_R_DP * 3 / 2 && MelodixNativeUi.PlayerMetrics.SEEK_PAD_DP <= MelodixNativeUi.PlayerMetrics.MARGIN_DP,
+                "seek bar: the overhang holds the thumb grown 1.5x (never cut at the ends) and stays inside the 24 dp margin");
         System.exit(failures == 0 ? 0 : 1);
     }
 }
