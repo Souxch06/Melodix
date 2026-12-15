@@ -1331,6 +1331,22 @@ public final class MelodixNativeUi {
         basePlaying = curPlaying; baseAt = android.os.SystemClock.uptimeMillis();
         if (basePlaying) main.postDelayed(progressTick, 100);
         act(playCall(curPlaying)); // explicit target, never a blind toggle
+        if (curPlaying) playRetry(++playPress, 0);
+    }
+    /** After a restart the first play command can be taken without any sound (the page is not yet the active device): while the engine still says "paused" the same explicit command is sent again, twice at most, so one press is enough. */
+    private int playPress;
+    private void playRetry(final int id, final int n) {
+        main.postDelayed(new Runnable() { @Override public void run() {
+            if (dead() || id != playPress || !curPlaying) return; // a newer press, or the user paused meanwhile
+            js(STATE_JS, new ValueCallback<String>() { @Override public void onReceiveValue(String v) {
+                JSONObject st = parse(v);
+                if (dead() || id != playPress || !curPlaying || st == null || !"open.spotify.com".equals(st.optString("host")) || st.optBoolean("playing", false)) return;
+                android.util.Log.i("MelodixNativeUi", "play retry " + (n + 1) + ": the engine still says paused");
+                holdPlay = android.os.SystemClock.uptimeMillis() + 1500;
+                act(playCall(true));
+                if (n < 1) playRetry(id, n + 1);
+            } });
+        } }, 1400);
     }
     private void toggleShuffle(View v) {
         if (!tap("shuffle")) return; // a double tap is one command: the display and the engine would otherwise run two steps apart
@@ -5640,10 +5656,10 @@ public final class MelodixNativeUi {
         if (!href.startsWith("/track/") || stage >= 2) return;
         final int t = ++tapToken;
         main.postDelayed(new Runnable() { @Override public void run() {
-            if (dead() || t != tapToken || Hero.nowPlaying(href, curTrackHref)) return;
-            tapDiag(href, "1,2 s après l’étape " + stage + " ce titre ne joue pas (lecteur : " + (curTrackHref.isEmpty() ? "aucun lien lu" : curTrackHref) + ")");
+            if (dead() || t != tapToken || Hero.nowPlaying(href, curTrackHref) || (!title.isEmpty() && title.equals(curTitle) && curPlaying)) return; // the player's link may be read late: the title counts too
+            tapDiag(href, "2,2 s après l’étape " + stage + " ce titre ne joue pas (lecteur : " + (curTrackHref.isEmpty() ? "aucun lien lu" : curTrackHref) + ")");
             if (stage == 0) playRowAt(ri, title, artist, href, 0, 1); else playTrack(href, false); // then: from the track's own page
-        } }, 1200);
+        } }, 2200);
     }
     private void playRowByTitle(final String title, final String artist) {
         holdReader(5000);
