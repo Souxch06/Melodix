@@ -5690,7 +5690,7 @@ public final class MelodixNativeUi {
             if (v != null && v.contains("\"ok")) return;
             if (v != null && (v.contains("\"norow\"") || v.contains("\"mismatch")) && n < 4) { main.postDelayed(new Runnable() { @Override public void run() { playRowAt(ri, title, artist, href, n + 1, stage); } }, 500); return; } // the row is not mounted yet / the list shifted: look again before leaving the playlist
             if (v != null && v.contains("\"seek\"") && n < 14) { main.postDelayed(new Runnable() { @Override public void run() { playRowAt(ri, title, artist, href, n + 1, stage); } }, 250); return; }
-            if (href.startsWith("/track/")) playTrack(href, true); else playRowByTitle(title, artist);
+            if (href.startsWith("/track/")) { tapDiag(href, "ligne introuvable dans la page après " + n + " essais : aucun lancement (le titre n’est pas relancé hors de la liste)"); toast("Impossible de lancer ce titre, réessayez"); } else playRowByTitle(title, artist);
         } });
     }
 
@@ -5819,15 +5819,14 @@ public final class MelodixNativeUi {
                 tapDiag(href, "un autre titre démarre (" + curTitle + ") : " + (direct && !dp.off ? "commande renvoyée" : "la ligne est pressée de nouveau"));
                 Runnable viaRow = new Runnable() { @Override public void run() { if (ri > 1) playRowAt(ri, title, artist, href, 0, 0); else playTrack(href, false); } };
                 if (direct && !dp.off) directPlay(href, listHref, viaRow); else viaRow.run();
-            } else if (!other && now - watchAct >= grace && watchStage < 3 && ri > 1) { // the playlist stays the playing context: the next track is the playlist's next one
+            } else if (!other && now - watchAct >= grace && watchStage < 1 && ri > 1) { // one more try on the row, in the playlist context; never the track page (its context is the album: wrong next tracks)
                 watchStage++; watchAct = now;
                 if (sent) { dp.fail(); directSentHref = ""; directLast = "envoyée mais rien ne joue après " + (grace / 1000) + " s"; diagPlayCmd(); }
-                tapDiag(href, "rien ne démarre après " + (grace / 1000) + " s : nouvel essai sur la ligne (méthode " + (watchStage % 2 == 1 ? "clics souris" : "bouton") + ")");
-                playRowAt(ri, title, artist, href, 0, watchStage % 2 == 1 ? 1 : 0);
-            } else if (!other && now - watchAct >= grace && (ri <= 1 || watchStage >= 3)) { // last resort: the track's own page (album context, the next track will differ)
-                watchId++; tapDiag(href, "dernier recours : lecture depuis la page du titre (hors playlist)");
-                toast("Titre lancé hors de la playlist : la suite peut différer");
-                playTrack(href, false); return;
+                tapDiag(href, "rien ne démarre après " + (grace / 1000) + " s : un seul nouvel essai sur la ligne (clics souris)");
+                playRowAt(ri, title, artist, href, 0, 1);
+            } else if (other && sent && now - watchAct >= 5000) { // Spotify accepted the command and started ANOTHER track: logged, never repeated (repeating zaps through songs)
+                directSentHref = ""; directLast = "acceptée (HTTP 200) mais Spotify a lancé « " + curTitle + " » au lieu du titre touché";
+                tapDiag(href, "un autre titre joue (" + curTitle + ") : aucune nouvelle commande envoyée"); diagPlayCmd(); return;
             }
             main.postDelayed(this, 300);
         } }, 400);
