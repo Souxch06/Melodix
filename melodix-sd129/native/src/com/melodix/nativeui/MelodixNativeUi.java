@@ -4748,6 +4748,7 @@ public final class MelodixNativeUi {
         sheetScrim = new View(activity);
         sheetScrim.setBackgroundColor(0x99000000);
         sheetScrim.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { hideSheet(); } });
+        sheetScrim.setContentDescription("Fermer le menu"); // TalkBack found a clickable area with no name (CI dumps)
         sheetLayer.addView(sheetScrim, new FrameLayout.LayoutParams(-1, -1));
         sheetPanel = new LinearLayout(activity);
         sheetPanel.setOrientation(LinearLayout.VERTICAL);
@@ -6841,7 +6842,7 @@ public final class MelodixNativeUi {
                         for (int k = 0; k < artistLinks.length(); k++) {
                             final String ah = artistLinks.optJSONObject(k).optString("h");
                             TextView at = text(artistLinks.optJSONObject(k).optString("t") + (k < artistLinks.length() - 1 ? " \u00b7 " : ""), 14, TEXT, false);
-                            at.setClickable(true);
+                            at.setClickable(true); at.setMinHeight(dp(40)); at.setGravity(Gravity.CENTER_VERTICAL); // a 16 dp line was the whole touch target
                             at.setContentDescription(artistLinks.optJSONObject(k).optString("t"));
                             at.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { openDetail(ah); } });
                             arRow.addView(at);
@@ -7855,7 +7856,7 @@ public final class MelodixNativeUi {
         HorizontalScrollView hs = new HorizontalScrollView(activity);
         hs.setHorizontalScrollBarEnabled(false);
         LinearLayout row = new LinearLayout(activity);
-        row.setPadding(dp(16), dp(4), dp(8), dp(12)); // APK: chips 32dp high (library_chip_min_height), 8dp apart
+        row.setPadding(dp(16), 0, dp(8), dp(4)); // APK: chips 32dp high (library_chip_min_height), 8dp apart; each is a 48 dp touch target (8 dp above and below the pill)
         String[][] chips = { { "Tout", "" }, { "Musique", "music" }, { "Podcasts", "podcast" } };
         for (final String[] c : chips) {
             boolean on = homeFilter.equals(c[1]);
@@ -7863,12 +7864,13 @@ public final class MelodixNativeUi {
             chip.setGravity(Gravity.CENTER);
             chip.setPadding(dp(16), 0, dp(16), 0); // APK chip_button_horizontal_padding
             styleChip(chip, on);
+            chip.setBackground(new android.graphics.drawable.InsetDrawable(chip.getBackground(), 0, dp(8), 0, dp(8))); // the pill stays 32 dp, the touch target is 48 dp
             chip.setContentDescription("Filtre accueil " + c[0]);
             chip.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
                 homeFilter = c[1];
                 renderHome(parse(lastHome.isEmpty() ? cacheStr("home") : lastHome));
             } });
-            LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(-2, dp(CHIP_H));
+            LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(-2, dp(CHIP_H + 16));
             cl.rightMargin = dp(8);
             row.addView(chip, cl);
         }
