@@ -867,7 +867,7 @@ public final class FilterTest {
           check(!e.off && e.confirmed == 1 && e.fail == 4, "direct play: once a start was confirmed the breaker never trips");
           MelodixNativeUi.DirectPlay g = new MelodixNativeUi.DirectPlay(); g.fail(); g.fail(); g.fail();
           g.confirm(); // a late confirmation (the tap watch) cannot re-enable a path that is already off
-          check(g.off, "direct play: after the automatic switch-off it stays off for the session (the row click plays alone)"); }
+          check(g.off, "direct play: right after the automatic switch-off it stays off (the row click plays alone) until the 3-minute pause ends"); }
         check(MelodixNativeUi.tapMatches("/track/a", "/track/a?x=1", "T", "Other") && !MelodixNativeUi.tapMatches("/track/a", "/track/b", "Same", "Same")
               && MelodixNativeUi.tapMatches("/track/a", "", "Same", "Same") && !MelodixNativeUi.tapMatches("/track/a", "", "", "") && !MelodixNativeUi.tapMatches("/track/a", null, "A", "B"),
               "tap match: the player's link decides when it gives one (a same-named track elsewhere does not count); the title only when no link was read");
@@ -891,6 +891,18 @@ public final class FilterTest {
         try { org.json.JSONObject qo = new org.json.JSONObject("{\"sections\":[{\"t\":\"En cours\",\"items\":[{\"t\":\"a\"}]},{\"t\":\"Ensuite de X\",\"items\":[{\"t\":\"b\"},{\"t\":\"c\"}]}]}");
               check("En cours: 1 | Ensuite de X: 2".equals(MelodixNativeUi.queueSummary(qo)) && MelodixNativeUi.queueSummary(null).isEmpty() && MelodixNativeUi.QUEUE_LIST_CAP == 20, "queue summary for the Diagnostic: section titles and row counts; the list section shows its first 20 rows");
         } catch (Exception e) { check(false, "queueSummary: " + e); }
+        try { org.json.JSONObject fbq = MelodixNativeUi.queueFallback(new org.json.JSONArray("[{\"h\":\"/track/a\",\"t\":\"A\"},{\"h\":\"/track/b\",\"t\":\"B\"},{\"h\":\"/track/c\",\"t\":\"C\"}]"), "/track/a", "A", "x", "c", true);
+              org.json.JSONObject noNp = new org.json.JSONObject("{\"path\":\"/queue\",\"n\":3,\"sections\":[{\"t\":\"Ensuite dans la file d\u2019attente\",\"items\":[{\"t\":\"U1\"}]},{\"t\":\"Flex and chill\",\"items\":[{\"t\":\"Z\"},{\"t\":\"Y\"}]}]}");
+              org.json.JSONObject withNp = new org.json.JSONObject("{\"path\":\"/queue\",\"n\":2,\"sections\":[{\"t\":\"En cours\",\"np\":true,\"items\":[{\"t\":\"A\"}]},{\"t\":\"Ensuite de X\",\"items\":[{\"t\":\"B\"}]}]}");
+              org.json.JSONObject m = MelodixNativeUi.mergeQueue(noNp, fbq, true);
+              check(MelodixNativeUi.queueSummary(m).equals("En cours de lecture: 1 | Ensuite dans la file d\u2019attente: 1 | Ensuite dans la liste en cours: 2") && m.getInt("n") == 4,
+                    "queue merge: a page queue with no 'now playing' section keeps its own user-queue section but takes the playing track and the rest of the PLAYED list (not the page's whole list from the top)");
+              check(MelodixNativeUi.mergeQueue(withNp, fbq, true) == withNp && MelodixNativeUi.mergeQueue(noNp, fbq, false) == noNp && MelodixNativeUi.mergeQueue(noNp, null, true) == noNp && MelodixNativeUi.mergeQueue(null, fbq, true) == null,
+                    "queue merge: a page that shows what is playing is trusted; with shuffle / repeat-one or no fallback the page is shown as it is");
+        } catch (Exception e) { check(false, "mergeQueue: " + e); }
+        { MelodixNativeUi.DirectPlay d = new MelodixNativeUi.DirectPlay(); d.fail(); d.fail(); d.fail();
+          long t0 = System.currentTimeMillis();
+          check(d.off && !d.usable(t0) && !d.usable(t0 + 179000) && d.usable(t0 + 181000) && !d.off && d.fail == 0, "direct play: the switch-off lasts 3 minutes, then the direct path is tried again"); }
         System.exit(failures == 0 ? 0 : 1);
     }
 }

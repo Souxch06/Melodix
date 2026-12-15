@@ -5733,7 +5733,10 @@ public final class MelodixNativeUi {
         js(ROW_AT_JS.replace("__R__", String.valueOf(ri)).replace("__T__", JSONObject.quote(title)).replace("__D__", stage > 0 ? "1" : "0"), new ValueCallback<String>() { @Override public void onReceiveValue(String v) {
             tapDiag(href, "ligne " + ri + " étape " + stage + " : " + (v == null ? "?" : v.replace("\"", "")));
             if (v != null && v.contains("\"ok")) return;
-            if (v != null && (v.contains("\"norow\"") || v.contains("\"mismatch")) && n < 4) { main.postDelayed(new Runnable() { @Override public void run() { playRowAt(ri, title, artist, href, n + 1, stage); } }, 500); return; } // the row is not mounted yet / the list shifted: look again before leaving the playlist
+            if (v != null && (v.contains("\"norow\"") || v.contains("\"mismatch")) && n < 22) { // the hidden page may be elsewhere (the queue, a track page) when the list comes from the saved copy: bring it to the list, then look again for up to 13 s
+                if (n == 0 && v.contains("\"norow\"") && detailHref != null && !detailHref.isEmpty()) { holdReader(15000); navigate(detailHref); tapDiag(href, "la page cachée n’affiche pas la liste : retour sur " + detailHref.split("\\?")[0]); }
+                main.postDelayed(new Runnable() { @Override public void run() { playRowAt(ri, title, artist, href, n + 1, stage); } }, 600); return;
+            } // the row is not mounted yet / the list shifted: look again before leaving the playlist
             if (v != null && v.contains("\"seek\"") && n < 14) { main.postDelayed(new Runnable() { @Override public void run() { playRowAt(ri, title, artist, href, n + 1, stage); } }, 250); return; }
             if (href.startsWith("/track/")) { tapDiag(href, "ligne introuvable dans la page après " + n + " essais : aucun lancement (le titre n’est pas relancé hors de la liste)"); toast("Impossible de lancer ce titre, réessayez"); } else playRowByTitle(title, artist);
         } });
@@ -5752,10 +5755,12 @@ public final class MelodixNativeUi {
     // ---- direct play: the page's own play command, replayed with another track (no row to click). The old click path stays as the fallback and as the check.
     /** Counters of the direct path, JVM-tested. Stale credentials (401/403) are not a verdict on the request's shape; other refusals, errors and sends that never start count. */
     static final class DirectPlay {
-        int confirmed, fail; boolean off;
+        int confirmed, fail; boolean off; long offAt;
         void onStatus(int st) { if (st == 401 || st == 403) return; if (st < 200 || st >= 300) fail(); }
-        void fail() { fail++; if (directBreaker(fail, confirmed)) off = true; }
+        void fail() { fail++; if (directBreaker(fail, confirmed) && !off) { off = true; offAt = System.currentTimeMillis(); } }
         void confirm() { confirmed++; }
+        /** Off for 3 minutes after three misses, then tried again (the cause may have been a page not ready, not the request). */
+        boolean usable(long now) { if (off && now - offAt >= 180000) { off = false; fail = 0; } return !off; }
     }
     private final DirectPlay dp = new DirectPlay();
     private String directLast = "", directSentHref = "";
@@ -5803,7 +5808,7 @@ public final class MelodixNativeUi {
         js("(window.__mlNet&&window.__mlNet.shape)||''", new ValueCallback<String>() { @Override public void onReceiveValue(String v) {
             String sh = v == null ? "" : v;
             try { sh = String.valueOf(new org.json.JSONTokener(sh).nextValue()); } catch (Exception ignored) { }
-            diag("Commande de lecture", dp.off ? "erreur" : "ok", dp.confirmed, "lecteur web", "", (sh.isEmpty() || "null".equals(sh) ? "aucune commande de lecture capturée" : "forme : " + sh) + " · départs confirmés " + dp.confirmed + " · échecs " + dp.fail + (dp.off ? " · DÉSACTIVÉE (ancienne méthode seule)" : "") + (directLast.isEmpty() ? "" : " · " + directLast), "");
+            diag("Commande de lecture", dp.off ? "erreur" : "ok", dp.confirmed, "lecteur web", "", (sh.isEmpty() || "null".equals(sh) ? "aucune commande de lecture capturée" : "forme : " + sh) + " · départs confirmés " + dp.confirmed + " · échecs " + dp.fail + (dp.off ? " · EN PAUSE 3 min (clic sur la ligne seul)" : "") + (directLast.isEmpty() ? "" : " · " + directLast), "");
         } });
     }
     /** Runs a page-side promise at once, outside the engine-op queue (a queued read of the queue or the library could hold a tap for seconds), with its own result slot, polled every 120 ms. */
@@ -5824,7 +5829,7 @@ public final class MelodixNativeUi {
     }
     private void directPlay(final String href, final String listHref, final Runnable fallback) {
         final String ctx = uriOf(listHref), tr = uriOf(href);
-        if (dp.off || ctx.isEmpty() || tr.isEmpty()) { fallback.run(); return; }
+        if (!dp.usable(System.currentTimeMillis()) || ctx.isEmpty() || tr.isEmpty()) { fallback.run(); return; }
         final long sentAt = android.os.SystemClock.uptimeMillis();
         directSentHref = href; // pending counts as sent: the watch must not click the row on top of a command still travelling
         pagePlay(NET_PLAY_JS.replace("__C__", JSONObject.quote(ctx)).replace("__T__", JSONObject.quote(tr)).replace("__S__", String.valueOf(curShuffle)).replace("__R__", String.valueOf(curRepeat)), new OpDone() { @Override public void done(boolean ok, JSONObject r) {
@@ -5861,9 +5866,9 @@ public final class MelodixNativeUi {
             long grace = sent ? 5000 : 3000;
             if (other && !again[0] && now - watchAct >= 1200) {
                 again[0] = true; watchAct = now;
-                tapDiag(href, "un autre titre démarre (" + curTitle + ") : " + (direct && !dp.off ? "commande renvoyée" : "la ligne est pressée de nouveau"));
+                tapDiag(href, "un autre titre démarre (" + curTitle + ") : " + (direct && dp.usable(System.currentTimeMillis()) ? "commande renvoyée" : "la ligne est pressée de nouveau"));
                 Runnable viaRow = new Runnable() { @Override public void run() { if (ri > 1) playRowAt(ri, title, artist, href, 0, 0); else playTrack(href, false); } };
-                if (direct && !dp.off) directPlay(href, listHref, viaRow); else viaRow.run();
+                if (direct && dp.usable(System.currentTimeMillis())) directPlay(href, listHref, viaRow); else viaRow.run();
             } else if (!other && now - watchAct >= grace && watchStage < 1 && ri > 1) { // one more try on the row, in the playlist context; never the track page (its context is the album: wrong next tracks)
                 watchStage++; watchAct = now;
                 if (sent) { dp.fail(); directSentHref = ""; directLast = "envoyée mais rien ne joue après " + (grace / 1000) + " s"; diagPlayCmd(); }
@@ -6407,7 +6412,7 @@ public final class MelodixNativeUi {
         libraryStatus.setText("");
         openedAt = android.os.SystemClock.uptimeMillis();
         waitNoteShown = false;
-        if (isQueue(href)) { queueNav = 0; queueExpanded = false; renderQueue(queueFallbackObj()); js("window.__mq=null", null); navigate(href); readQueueLater(tok, openedAt, -1, 0, 0); return; } // the queue has its own reader
+        if (isQueue(href)) { queueNav = 0; queueExpanded = false; queueAnimated = false; renderQueue(queueFallbackObj()); js("window.__mq=null", null); navigate(href); readQueueLater(tok, openedAt, -1, 0, 0); return; } // the queue has its own reader
         JSONObject cached = detailCache.get(href);
         if (cached != null && polluted(href, cached)) { detailCache.remove(href); detailFull.remove(href); cached = null; android.util.Log.i("MelodixNativeUi", "saved copy of " + href + " dropped: same first titles as another page (read while the page still showed the previous list)"); }
         JSONObject hint = hints.get(href);
@@ -6849,6 +6854,35 @@ public final class MelodixNativeUi {
             return new JSONObject().put("path", "/queue").put("n", n).put("sections", secs).put("fallback", true);
         } catch (Exception e) { return null; }
     }
+    /** The page's queue without a "now playing" section is not trusted for the rest of the list: the playing track, the user's own queue section(s) from the page, then the rest of the played list. */
+    static JSONObject mergeQueue(JSONObject page, JSONObject fb, boolean useFallback) {
+        if (page == null || fb == null || !useFallback) return page;
+        JSONArray ps = page.optJSONArray("sections"), fs = fb.optJSONArray("sections");
+        if (ps == null || fs == null || fs.length() == 0) return page;
+        for (int i = 0; i < ps.length(); i++) if (ps.optJSONObject(i) != null && ps.optJSONObject(i).optBoolean("np")) return page;
+        try {
+            JSONArray out = new JSONArray().put(fs.get(0));
+            for (int i = 0; i < ps.length(); i++) { JSONObject x = ps.optJSONObject(i); if (x != null && isUserQueueSection(x.optString("t")) && x.optJSONArray("items") != null && x.optJSONArray("items").length() > 0) out.put(x); }
+            for (int i = 1; i < fs.length(); i++) out.put(fs.get(i));
+            int n = 0; for (int k = 0; k < out.length(); k++) n += out.getJSONObject(k).getJSONArray("items").length();
+            return new JSONObject().put("path", page.optString("path", "/queue")).put("n", n).put("sections", out).put("merged", true);
+        } catch (Exception e) { return page; }
+    }
+    private boolean queueAnimated;
+    /** The queue appears row by row (fade + slide, 35 ms apart, the first 14 rows), once per opening. */
+    private void staggerQueue(LinearLayout box) {
+        if (!animations || queueAnimated) return;
+        queueAnimated = true; int idx = 0;
+        for (int i = 0; i < box.getChildCount(); i++) {
+            View c = box.getChildAt(i);
+            java.util.List<View> vs = new java.util.ArrayList<View>();
+            if (c instanceof LinearLayout && ((LinearLayout) c).getOrientation() == LinearLayout.VERTICAL && ((LinearLayout) c).getChildCount() > 1) for (int k = 0; k < ((LinearLayout) c).getChildCount(); k++) vs.add(((LinearLayout) c).getChildAt(k)); else vs.add(c);
+            for (View v : vs) {
+                v.setAlpha(0f); v.setTranslationY(dp(14));
+                v.animate().alpha(1f).translationY(0f).setDuration(260).setStartDelay(Math.min(idx++, 14) * 35L).setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
+            }
+        }
+    }
     private int queueNav;
     private JSONObject queueFallbackObj() {
         JSONObject c = playCtxHref == null ? null : detailCache.get(playCtxHref);
@@ -6867,7 +6901,7 @@ public final class MelodixNativeUi {
             long el = android.os.SystemClock.uptimeMillis() - t0;
             int n = o != null && isQueue(o.optString("path")) ? o.optInt("n") : 0;
             int shownN = lastN;
-            if (n > 0 && n != lastN) { renderQueue(o); setWebPrerender(false); shownN = n; }
+            if (n > 0 && n != lastN) { renderQueue(mergeQueue(o, queueFallbackObj(), !curShuffle && curRepeat != 2)); setWebPrerender(false); shownN = n; }
             else if (n == 0 && lastN < 0 && el >= 7000 && queueFallbackObj() != null) { renderQueue(queueFallbackObj()); shownN = 0; diag("File d’attente", "ok", 0, "page Spotify /queue (WebView)", "", "la page n’a donné aucune ligne après 7 s : affichage du titre en cours et de la suite de la liste jouée" + (o == null ? "" : " · page " + o.optString("path") + " · titres de section vus " + o.optJSONArray("hs") + " · lignes " + o.optInt("rc")), ""); }
             else if (n == 0 && lastN < 0 && el >= 10000 && o != null && isQueue(o.optString("path"))) { renderQueue(o); shownN = 0; } // 10 s on the queue page without a row: it is empty (rows still replace this if they come)
             else if (n == 0 && lastN < 0 && o != null && !isQueue(o.optString("path")) && queueNav < 3 && el >= 6000L * (queueNav + 1)) { queueNav++; navigate(detailHref); } // the hidden page is not on the queue: go there again (3 times)
@@ -7022,6 +7056,7 @@ public final class MelodixNativeUi {
             e.addView(et); e.addView(ed);
             box.addView(e);
         }
+        staggerQueue(box);
         shown("queue");
     }
 
