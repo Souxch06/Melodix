@@ -112,7 +112,7 @@ document.addEventListener('dblclick',function(e){var r=e.target.closest('[data-t
       await p.evaluate(() => { window.__played = null; });
       let how = 'none';
       if (ROW_AT_JS && items[k] && items[k].r > 1) {
-        for (let n = 0; n < 9; n++) { how = await p.evaluate(ROW_AT_JS.replace('__R__', String(items[k].r)).replace('__T__', JSON.stringify(items[k].t))); if (how !== 'seek') break; await sleep(250); }
+        for (let n = 0; n < 9; n++) { how = await p.evaluate(ROW_AT_JS.replace('__R__', String(items[k].r)).replace('__T__', JSON.stringify(items[k].t)).replace('__D__', '0')); if (how !== 'seek') break; await sleep(250); }
       } else if (items[k]) { // old path: a linkless row is matched by title among the rendered rows (playRowByTitle); a linked one by its link (ROW_PLAY_JS)
         how = await p.evaluate(([t, h]) => { const r = h ? (document.querySelector('main a[href^="' + h + '"]') || {}).closest && document.querySelector('main a[href^="' + h + '"]').closest('[role=row]')
           : [...document.querySelectorAll('[role=row][aria-rowindex]')].find(r => r.innerText.split('\n')[0].trim() === t);
