@@ -6897,7 +6897,7 @@ public final class MelodixNativeUi {
                     if (!saveUri.isEmpty()) { // Spotify's heart of a playlist or album page: save it to the library (hidden until the engine says whether it is saved)
                         ToolIcon sv = pageSaveHeart(saveUri, name, hk);
                         LinearLayout.LayoutParams vp = new LinearLayout.LayoutParams(dp(Hero.TARGET), dp(Hero.TARGET));
-                        vp.leftMargin = dp(-12);
+                        vp.leftMargin = dp(-10); // the heart ink is wider than 24 dp: -12 would put it on the clipped edge, like the playlist magnifier was
                         bar.addView(sv, vp); firstIcon = false;
                     }
                     if (acts.contains("share")) { // the ⋯ sheet keeps "Partager" and "Copier le lien" as well
