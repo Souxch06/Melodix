@@ -878,6 +878,16 @@ public final class FilterTest {
               check("/track/c".equals(MelodixNativeUi.nextOf(l, "/track/a")) && "/track/d".equals(MelodixNativeUi.nextOf(l, "/track/c")) && MelodixNativeUi.nextOf(l, "/track/d").isEmpty() && MelodixNativeUi.nextOf(l, "/track/zz").isEmpty() && MelodixNativeUi.nextOf(null, "/track/a").isEmpty(),
                     "nextOf: the next playable listed track (unavailable and link-less rows skipped, query strings dropped), empty at the end or when unknown");
         } catch (Exception e) { check(false, "nextOf: " + e); }
+        try { org.json.JSONArray l = new org.json.JSONArray("[{\"h\":\"/track/a\",\"t\":\"A\"},{\"h\":\"/track/b\",\"t\":\"B\",\"s\":\"X\",\"i\":\"u\"},{\"h\":\"/track/c\",\"t\":\"C\",\"u\":1},{\"h\":\"/track/d\",\"t\":\"D\"}]");
+              org.json.JSONObject q = MelodixNativeUi.queueFallback(l, "/track/a", "A", "Art", "cov", true);
+              org.json.JSONArray ss = q.getJSONArray("sections");
+              check(q.getInt("n") == 3 && ss.getJSONObject(0).getBoolean("np") && ss.getJSONObject(0).getJSONArray("items").getJSONObject(0).getString("t").equals("A") && ss.getJSONObject(1).getJSONArray("items").getJSONObject(0).getString("t").equals("B") && ss.getJSONObject(1).getJSONArray("items").length() == 2,
+                    "queue fallback: the playing track, then the rest of the played list (unavailable rows skipped)");
+              org.json.JSONObject q2 = MelodixNativeUi.queueFallback(l, "/track/a", "A", "Art", "cov", false);
+              org.json.JSONObject q3 = MelodixNativeUi.queueFallback(l, "", "B", "", "", true);
+              check(q2.getInt("n") == 1 && MelodixNativeUi.queueFallback(l, "/track/a", "", "", "", true) == null && q3.getInt("n") == 2 && MelodixNativeUi.queueFallback(null, "/track/a", "A", "", "", true).getInt("n") == 1,
+                    "queue fallback: shuffle / repeat-one show only the playing track, nothing playing gives no panel, a track without a link is found by its title, no list gives the playing track alone");
+        } catch (Exception e) { check(false, "queueFallback: " + e); }
         System.exit(failures == 0 ? 0 : 1);
     }
 }

@@ -714,7 +714,7 @@ public final class MelodixNativeUi {
     private FillBar fullProgress;
     private PlayIcon fullPlay;
     private String lastFullCover = "";
-    private String curAlbumHref = "", curArtistHref = "", curTrackHref = ""; // links of the playing track, read from Spotify's now-playing widget
+    private String curArtist = "", curCover = ""; private String curAlbumHref = "", curArtistHref = "", curTrackHref = ""; // links of the playing track, read from Spotify's now-playing widget
     private LinearLayout mini;
     private ImageView miniArt;
     private TextView miniTitle;
@@ -1491,7 +1491,7 @@ public final class MelodixNativeUi {
         setIfChanged(fullTitle, dTitle);
         setIfChanged(fullArtist, dArtist);
         JSONArray ah = s.optJSONArray("artistHrefs");
-        curAlbumHref = s.optString("albumHref", ""); curArtistHref = ah != null ? ah.optString(0, "") : ""; { String prevTrack = curTrackHref; curTrackHref = s.optString("trackHref", ""); curTitle = title; if (!curTrackHref.equals(prevTrack)) { optNow = ""; checkNext(prevTrack); } } // the real player answers: the tap's own guess is dropped
+        curAlbumHref = s.optString("albumHref", ""); curArtistHref = ah != null ? ah.optString(0, "") : ""; { String prevTrack = curTrackHref; curTrackHref = s.optString("trackHref", ""); curTitle = title; curArtist = s.optString("artist", ""); curCover = s.optString("cover", ""); if (!curTrackHref.equals(prevTrack)) { optNow = ""; checkNext(prevTrack); } } // the real player answers: the tap's own guess is dropped
         refreshNowRows();
         fullTitle.setClickable(!curAlbumHref.isEmpty()); fullArtist.setClickable(!curArtistHref.isEmpty()); // no link read: the touch stays on the pane (swipe)
         if (!seeking) paintProgress(pos, dur);
@@ -6793,7 +6793,8 @@ public final class MelodixNativeUi {
             + "var M=document.querySelector('main')||document.body,S='[data-testid=tracklist-row],[role=row]',HS='h1,h2,h3,h4,[role=heading]',RX=/en cours|now playing|ensuite|next|suivant|à suivre|file d.attente|queue/i;"
             // rows are read only once a known heading shows (the previous page's rows must never be read as the queue); what the page showed is reported (headings, row count) so a queue that stays empty can be explained
             + "var HT=[].slice.call(M.querySelectorAll(HS)).map(function(h){return (h.textContent||'').trim().slice(0,28)}).filter(Boolean).slice(0,6),RC=M.querySelectorAll(S).length;"
-            + "if(!HT.some(function(t){return RX.test(t)}))return JSON.stringify({path:P,n:0,sections:[],wait:1,hs:HT,rc:RC});"
+            + "if(!w.__mqT0||w.__mqP!==P){w.__mqT0=Date.now();w.__mqP=P}"
+            + "if(!HT.some(function(t){return RX.test(t)})&&!(RC&&Date.now()-w.__mqT0>8000))return JSON.stringify({path:P,n:0,sections:[],wait:1,hs:HT,rc:RC});"
             + "function RW(){return [].slice.call(M.querySelectorAll(S)).filter(function(r){return !(r.parentElement&&r.parentElement.closest(S))&&!r.querySelector('[role=columnheader]')})}"
             // the heading of a list: the nearest heading before it, remembered on the list element (it can leave the DOM when scrolled away)
             + "function HD(e){if(e.__mqT)return e.__mqT;var g=e;while(g&&g!==M){var p=g.previousElementSibling;while(p){var h=p.matches(HS)?p:null;if(!h){var q=p.querySelectorAll(HS);h=q.length?q[q.length-1]:null}"
@@ -6816,7 +6817,34 @@ public final class MelodixNativeUi {
     /** 400 ms between steps (the page renders its rows after a scroll); a read stops at the bottom or after 3 minutes (safety only). */
     static final long QUEUE_READ_MS = 180000;
 
+    /** The queue panel when the page gives no rows: the playing track, then the rest of the list being played (no shuffle, no repeat-one). Honest title: it does not include tracks added to the queue. Null when no track is playing. */
+    static JSONObject queueFallback(JSONArray list, String curHref, String curTitle, String curArtist, String curCover, boolean listOrderKnown) {
+        if (curTitle == null || curTitle.isEmpty()) return null;
+        try {
+            JSONArray now = new JSONArray().put(new JSONObject().put("t", curTitle).put("s", curArtist == null ? "" : curArtist).put("i", curCover == null ? "" : curCover).put("h", curHref == null ? "" : curHref).put("ri", 0));
+            JSONArray secs = new JSONArray().put(new JSONObject().put("t", "En cours de lecture").put("np", true).put("items", now));
+            int at = -1;
+            for (int i = 0; listOrderKnown && list != null && i < list.length() && at < 0; i++) {
+                JSONObject o = list.optJSONObject(i);
+                if (o != null && (Hero.sameTrack(o.optString("h"), curHref) || (curHref == null || curHref.isEmpty()) && curTitle.equals(o.optString("t")))) at = i;
+            }
+            if (at >= 0) {
+                JSONArray next = new JSONArray();
+                for (int j = at + 1; j < list.length() && next.length() < 100; j++) {
+                    JSONObject o = list.optJSONObject(j);
+                    if (o != null && o.optString("h").startsWith("/track/") && o.optInt("u", 0) != 1 && !o.optString("t").isEmpty()) next.put(new JSONObject().put("t", o.optString("t")).put("s", o.optString("s")).put("i", o.optString("i")).put("h", o.optString("h")).put("ri", 0));
+                }
+                if (next.length() > 0) secs.put(new JSONObject().put("t", "Ensuite dans la liste en cours").put("np", false).put("items", next));
+            }
+            int n = 0; for (int k = 0; k < secs.length(); k++) n += secs.getJSONObject(k).getJSONArray("items").length();
+            return new JSONObject().put("path", "/queue").put("n", n).put("sections", secs).put("fallback", true);
+        } catch (Exception e) { return null; }
+    }
     private int queueNav;
+    private JSONObject queueFallbackObj() {
+        JSONObject c = playCtxHref == null ? null : detailCache.get(playCtxHref);
+        return queueFallback(c == null ? null : c.optJSONArray("items"), curTrackHref, curTitle, curArtist, curCover, !curShuffle && curRepeat != 2);
+    }
     private void readQueueLater(final int tok, final long t0, final int lastN, final int still, final int idle) {
         main.postDelayed(new Runnable() { @Override public void run() { readQueue(tok, t0, lastN, still, idle); } }, 400);
     }
@@ -6831,6 +6859,7 @@ public final class MelodixNativeUi {
             int n = o != null && isQueue(o.optString("path")) ? o.optInt("n") : 0;
             int shownN = lastN;
             if (n > 0 && n != lastN) { renderQueue(o); setWebPrerender(false); shownN = n; }
+            else if (n == 0 && lastN < 0 && el >= 7000 && queueFallbackObj() != null) { renderQueue(queueFallbackObj()); shownN = 0; diag("File d’attente", "ok", 0, "page Spotify /queue (WebView)", "", "la page n’a donné aucune ligne après 7 s : affichage du titre en cours et de la suite de la liste jouée" + (o == null ? "" : " · page " + o.optString("path") + " · titres de section vus " + o.optJSONArray("hs") + " · lignes " + o.optInt("rc")), ""); }
             else if (n == 0 && lastN < 0 && el >= 10000 && o != null && isQueue(o.optString("path"))) { renderQueue(o); shownN = 0; } // 10 s on the queue page without a row: it is empty (rows still replace this if they come)
             else if (n == 0 && lastN < 0 && o != null && !isQueue(o.optString("path")) && queueNav < 3 && el >= 6000L * (queueNav + 1)) { queueNav++; navigate(detailHref); } // the hidden page is not on the queue: go there again (3 times)
             else if (n == 0 && lastN < 0 && el >= 25000) { renderQueue(new JSONObject()); shownN = 0; } // never a skeleton for ever: the honest empty state
