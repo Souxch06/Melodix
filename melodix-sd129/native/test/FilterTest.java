@@ -846,6 +846,9 @@ public final class FilterTest {
                       && MelodixNativeUi.apiExtends(read, rows) && !MelodixNativeUi.apiExtends(wrong, rows) && !MelodixNativeUi.apiExtends(rows, rows) && !MelodixNativeUi.apiExtends(read, new org.json.JSONArray()),
                       "playlist API: rows get links, row indexes (first = 2), explicit, durations and unplayable flags; used only when it extends what the scroll read found (same first titles)");
         } catch (Exception e) { check(false, "playlist API rows: " + e); }
+        try { org.json.JSONArray p1 = new org.json.JSONArray("[{\"t\":\"A\"},{\"t\":\"B\"},{\"t\":\"C\"},{\"t\":\"D\"}]"), p2 = new org.json.JSONArray("[{\"t\":\"A\"},{\"t\":\"B\"},{\"t\":\"C\"}]"), p3 = new org.json.JSONArray("[{\"t\":\"A\"},{\"t\":\"X\"},{\"t\":\"C\"}]"), p4 = new org.json.JSONArray("[{\"t\":\"A\"},{\"t\":\"B\"}]");
+              check(MelodixNativeUi.sameOpening(p1, p2) && !MelodixNativeUi.sameOpening(p1, p3) && !MelodixNativeUi.sameOpening(p1, p4) && !MelodixNativeUi.sameOpening(p1, null), "saved copies: two pages opening with the same three titles are flagged (a stale read saved one page's rows under another); fewer than 3 rows or a different title are not");
+        } catch (Exception e) { check(false, "sameOpening: " + e); }
         System.exit(failures == 0 ? 0 : 1);
     }
 }

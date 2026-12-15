@@ -5355,9 +5355,9 @@ public final class MelodixNativeUi {
             + "if(!sc)sc=document.scrollingElement||document.documentElement;"
             + "if(w.__mlPath!==location.pathname||!w.__mlStarted){w.__mlPrevSig=w.__mlSig||'';w.__mlStale=0;w.__mlPath=location.pathname;w.__mlStarted=1;w.__mlOrder=[];w.__mlMap={};w.__mlObj={};w.__mlSteps=0;w.__mlResets=0;w.__mlStepF=0.8;w.__mlRewind=0;sc.scrollTop=0;}w.__mlSteps=(w.__mlSteps||0)+1;"
             + "rows=TR();"
-            // a page just opened still shows the previous playlist's rows for a moment (the address changes first): rows that are the previous page's first rows are not this page's, for up to 12 steps
+            // a page just opened still shows the previous playlist's rows for a moment (the address changes first): rows that are the previous page's first rows are not this page's, for up to 30 steps (~12 s: the liked songs page is slow to swap)
             + "var SG=rows.slice(0,3).map(function(r){return (r.innerText||'').split('\\n')[0].trim()}).join('|');"
-            + "if(w.__mlPrevSig&&SG===w.__mlPrevSig&&(w.__mlStale=(w.__mlStale||0)+1)<=12){w.__mlOrder=[];w.__mlMap={};w.__mlObj={};return null;}"
+            + "if(w.__mlPrevSig&&SG===w.__mlPrevSig&&(w.__mlStale=(w.__mlStale||0)+1)<=30){w.__mlOrder=[];w.__mlMap={};w.__mlObj={};return null;}"
             + "if(SG!==w.__mlPrevSig)w.__mlPrevSig='';w.__mlSig=SG;"
             + "var alt0=document.scrollingElement||document.documentElement;for(var i=0;i<rows.length;i++){var ri=rows[i].getAttribute('aria-rowindex'),dg=0;var L=(rows[i].innerText||'').split('\\n').map(function(x){return x.trim()}).filter(function(x){if(!x||x==='E'||/^\\d+:\\d\\d$/.test(x))return false;if(/^\\d+$/.test(x)){if(ri&&dg++>0)return true;return false;}return true;});"
             + "if(!L.length)continue;var t=L[0],u=L[1]||'';var D=(rows[i].innerText||'').split('\\n').map(function(x){return x.trim()}).filter(function(x){return /^\\d+:\\d\\d$/.test(x)})[0]||'';var key=ri?'r'+ri:t+'|'+u+'|'+D;if(!ri){var rh=Math.max(20,rows[i].offsetHeight||56),py=rows[i].getBoundingClientRect().top+sc.scrollTop-(sc===alt0?0:sc.getBoundingClientRect().top);key+='@'+Math.round(py/rh);}"
@@ -6116,6 +6116,17 @@ public final class MelodixNativeUi {
         return detailOpen && !restore && href != null && href.equals(shown) && now - openedAt < 700;
     }
 
+    /** Whether a saved copy opens with the very same three titles as the copy of another page: an older build could save the previous playlist's rows under the new address. */
+    static boolean sameOpening(JSONArray a, JSONArray b) {
+        if (a == null || b == null || a.length() < 3 || b.length() < 3) return false;
+        for (int i = 0; i < 3; i++) { JSONObject x = a.optJSONObject(i), y = b.optJSONObject(i); if (x == null || y == null || x.optString("t").isEmpty() || !x.optString("t").equals(y.optString("t"))) return false; }
+        return true;
+    }
+    private boolean polluted(String href, JSONObject c) {
+        JSONArray mine = c.optJSONArray("items");
+        for (java.util.Map.Entry<String, JSONObject> e : detailCache.entrySet()) if (!e.getKey().equals(href) && e.getValue() != null && sameOpening(mine, e.getValue().optJSONArray("items"))) return true;
+        return false;
+    }
     private void openDetail(final String href) {
         if (isDoubleOpen(detailOpen, tabRestore, href, detailHref, android.os.SystemClock.uptimeMillis(), openedAt)) return;
         homeScanTok++; lease.tryAcquire("detail", PageLease.USER, now(), 180000); // a page read takes the hidden page: the home scan stops
@@ -6164,6 +6175,7 @@ public final class MelodixNativeUi {
         waitNoteShown = false;
         if (isQueue(href)) { renderQueue(null); js("window.__mq=null", null); navigate(href); readQueueLater(tok, openedAt, -1, 0, 0); return; } // the queue has its own reader
         JSONObject cached = detailCache.get(href);
+        if (cached != null && polluted(href, cached)) { detailCache.remove(href); detailFull.remove(href); cached = null; android.util.Log.i("MelodixNativeUi", "saved copy of " + href + " dropped: same first titles as another page (read while the page still showed the previous list)"); }
         JSONObject hint = hints.get(href);
         if (cached != null) { renderDetail(cached, cached.optJSONArray("items")); if (restoreScroll) restoreScroll(href); }
         else if (hint != null) { // the page's own header at once (from the card), its tracks follow

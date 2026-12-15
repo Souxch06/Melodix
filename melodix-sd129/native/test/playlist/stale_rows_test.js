@@ -20,7 +20,7 @@ const rows = t => '<main><h1>x</h1><div role="grid">' + t.map((x, i) => `<div ro
   const bb = await run('/playlist/B'); check(bb && bb.items.map(x => x.t).join() === 'b1,b2,b3', 'B rows arrive: only B\'s titles: ' + (bb && bb.items.map(x => x.t)));
   // the same tracks in both playlists: accepted after at most 12 stale steps
   await pg.evaluate(h => { document.body.innerHTML = h; history.pushState(null, '', '/playlist/C'); }, rows(['b1', 'b2', 'b3']));
-  let got = null, steps = 0; for (; steps < 20 && !got; steps++) got = await run('/playlist/C');
-  check(got && steps <= 14, 'genuinely identical opening rows are accepted after a short wait (' + steps + ' steps)');
+  let got = null, steps = 0; for (; steps < 40 && !got; steps++) got = await run('/playlist/C');
+  check(got && steps <= 32, 'genuinely identical opening rows are accepted after a short wait (' + steps + ' steps)');
   await b.close(); console.log(fails ? fails + ' FAIL' : 'all PASS (MOCK page, not Spotify)'); process.exit(fails ? 1 : 0);
 })();
