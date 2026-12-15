@@ -24,6 +24,6 @@ check(away.v === null && away.order[0] === 'kept', 'on another page: null, gathe
 const intl = run('/playlist/abc', '/intl-fr/track/xyz');
 check(intl.v === null, 'locale prefix ignored, still another page: null');
 const here = run('/playlist/abc', '/intl-fr/playlist/abc');
-check(here.v !== null, 'on the expected page (with a locale prefix): the reader runs (here it fails later for want of a DOM: ' + (here.err || 'ran') + ')');
+check(run('/playlist/abc', '/playlist/abc/').v !== null, 'a trailing slash is still the same page'); check(here.v !== null, 'on the expected page (with a locale prefix): the reader runs (here it fails later for want of a DOM: ' + (here.err || 'ran') + ')');
 console.log(fails ? fails + ' FAIL' : 'all PASS (MOCK, guard only)');
 process.exit(fails ? 1 : 0);

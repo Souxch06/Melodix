@@ -1167,7 +1167,7 @@ public final class MelodixNativeUi {
     }
 
     // ---------------------------------------------------------------- mini-player
-    static final int MINI_CARD_DP = 58, MINI_ART_DP = 40, MINI_LINE_DP = 2, NAV_BAR_DP = 56, NAV_ICON_DP = 24, NAV_LABEL_SP = 11;
+    static final int MINI_CARD_DP = 58, MINI_ART_DP = 40, MINI_LINE_DP = 2, NAV_BAR_DP = 56, NAV_ICON_DP = 28, NAV_LABEL_SP = 11;
     /** Vertical padding of the mini row so that row + progress line is exactly the card height around the cover. */
     static int miniRowPad() { return (MINI_CARD_DP - MINI_LINE_DP - MINI_ART_DP) / 2; }
     /** Width left to the title block of the mini row: screen minus card margins, cover, paddings and the three 48 dp controls. */
@@ -1267,6 +1267,9 @@ public final class MelodixNativeUi {
 
     private String playCtxHref = ""; // the page (playlist/album) the user last started playback from
     private PlayIcon heroPlay;       // the open page's big button
+    /** The collapsed top bar belongs to an open page: it only followed the scroll position, so after scrolling down and leaving (Back, the bar's own arrow)
+     *  it stayed on top of the Home until the next scroll. */
+    private void hideSticky() { if (detailBar != null) { detailBar.setVisibility(View.GONE); detailBarAlpha = 0f; } }
     private void paintHero(boolean playing) {
         if (heroPlay == null) return;
         boolean on = Hero.ctxPlaying(playCtxHref, detailHref, playing);
@@ -1591,7 +1594,7 @@ public final class MelodixNativeUi {
         tab = t;
         android.util.Log.i("MelodixNativeUi", "selectTab resets detailOpen t=" + t);
         detailOpen = false; detailReading = false; webPrerender = false; // the root is shown first; a tab switched to reopens its own last page below
-        lease.release("detail");
+        lease.release("detail"); hideSticky();
         if (!TAB_LIBRARY.equals(t) && libReadingTok == -1) lease.release("lib");
         if (!TAB_SEARCH.equals(t)) lease.release("search"); // a search left for another tab: its 60 s lease kept the Home scan out for a minute // its 300 s lease otherwise kept the Home scan out for minutes after a visit to the library
         playAfterRenderHref = null;
@@ -3135,6 +3138,7 @@ public final class MelodixNativeUi {
         cbl.topMargin = dp(PlayerMetrics.COVER_TOP_DP);
         body.addView(coverBox, cbl);
         final LinearLayout lower = new LinearLayout(activity);
+        lower.setClipChildren(false); body.setClipChildren(false); // the seek bar, the controls row and the end cells overhang the 24 dp margins: their parents clipped them at the margin (the half-cut thumb at 0:00 on the user's phone, which p's own setClipToPadding(false) never fixed)
         lower.setOrientation(LinearLayout.VERTICAL);
         lower.setGravity(Gravity.BOTTOM);
         body.addView(lower, new LinearLayout.LayoutParams(-1, -2));
@@ -3562,6 +3566,7 @@ public final class MelodixNativeUi {
         LinearLayout p = new LinearLayout(activity);
         p.setOrientation(LinearLayout.VERTICAL);
         p.setBackgroundColor(BG);
+        p.setClipToPadding(false); // the filter chips run to the screen edge through negative margins: the pane clipped them at its padding ("Pla" cut at the margin)
         searchInput = new EditText(activity);
         searchInput.setSingleLine(true);
         searchInput.setHint("Que voulez-vous \u00e9couter ?");
@@ -3904,6 +3909,22 @@ public final class MelodixNativeUi {
     }
 
     /** The results of one kind, or all of them grouped by kind in the order the page first shows each kind (Spotify's own order). */
+    static final String[] SEARCH_ORDER = { "/track/", "/artist/", "/album/", "/playlist/", "/show/" };
+    /** Spotify's order of the "Tout" results (not the order the hidden page happens to render them in). */
+    static java.util.List<String> searchGroupOrder(java.util.Collection<String> present) {
+        java.util.List<String> r = new java.util.ArrayList<String>();
+        for (String k : SEARCH_ORDER) if (present.contains(k)) r.add(k);
+        for (String k : present) if (!r.contains(k)) r.add(k);
+        return r;
+    }
+    /** The best result: the first artist if any, else the first title, else the first of whatever the page gave. */
+    static String bestKind(java.util.Collection<String> present) {
+        for (String k : new String[] { "/artist/", "/track/", "/album/", "/playlist/", "/show/" }) if (present.contains(k)) return k;
+        return present.isEmpty() ? "" : present.iterator().next();
+    }
+    static String searchSegOf(String kind) { return "/track/".equals(kind) ? "tracks" : "/artist/".equals(kind) ? "artists" : "/album/".equals(kind) ? "albums" : "/playlist/".equals(kind) ? "playlists" : ""; }
+    static final int SEARCH_PER_GROUP = 4;
+    /** The results of one kind, or (Tout) a best result then each kind in Spotify's order with its first rows and "Tout afficher". */
     private void renderSearchGroups(JSONArray a, String kind) {
         clearBox(searchResults);
         java.util.LinkedHashMap<String, JSONArray> groups = new java.util.LinkedHashMap<String, JSONArray>();
@@ -3917,18 +3938,48 @@ public final class MelodixNativeUi {
         }
         if (groups.isEmpty()) { searchStatus.setText("Aucun résultat de ce type pour « " + lastQuery + " ». Essayez « Tout » ou un autre terme."); return; }
         searchStatus.setText("");
-        for (java.util.Map.Entry<String, JSONArray> g : groups.entrySet()) {
-            if (kind.isEmpty()) {
-                String k = g.getKey();
-                TextView h = text(k.equals("/track/") ? "Titres" : k.equals("/artist/") ? "Artistes" : k.equals("/album/") ? "Albums"
-                        : k.equals("/playlist/") ? "Playlists" : k.equals("/show/") ? "Podcasts" : "Autres", SECTION_SP, TEXT, true);
-                h.setPadding(0, dp(12), 0, dp(4));
-                searchResults.addView(h);
-            }
+        if (!kind.isEmpty()) { // one kind: every row
             LinearLayout box = new LinearLayout(activity);
             box.setOrientation(LinearLayout.VERTICAL);
-            renderRows(box, g.getValue(), false); describeRows(box); // the group header or the active chip already names the kind
+            renderRows(box, groups.get(kind), false); describeRows(box);
             searchResults.addView(box, new LinearLayout.LayoutParams(-1, -2));
+            return;
+        }
+        String best = bestKind(groups.keySet());
+        JSONObject top = groups.get(best).optJSONObject(0);
+        TextView bh = text("Meilleur résultat", SECTION_SP, TEXT, true);
+        bh.setPadding(0, dp(12), 0, dp(4));
+        searchResults.addView(bh);
+        LinearLayout tb = new LinearLayout(activity);
+        tb.setOrientation(LinearLayout.VERTICAL);
+        JSONArray one = new JSONArray(); one.put(top);
+        renderRows(tb, one, true); describeRows(tb); // showKind: "Artiste", "Titre • …" under the name
+        searchResults.addView(tb, new LinearLayout.LayoutParams(-1, -2));
+        JSONArray rest = new JSONArray();
+        for (int i = 1; i < groups.get(best).length(); i++) rest.put(groups.get(best).opt(i));
+        groups.put(best, rest);
+        for (final String k : searchGroupOrder(groups.keySet())) {
+            JSONArray all = groups.get(k);
+            if (all.length() == 0) continue;
+            TextView h = text(k.equals("/track/") ? "Titres" : k.equals("/artist/") ? "Artistes" : k.equals("/album/") ? "Albums"
+                    : k.equals("/playlist/") ? "Playlists" : k.equals("/show/") ? "Podcasts" : "Autres", SECTION_SP, TEXT, true);
+            h.setPadding(0, dp(16), 0, dp(4));
+            searchResults.addView(h);
+            JSONArray few = new JSONArray();
+            for (int i = 0; i < Math.min(all.length(), SEARCH_PER_GROUP); i++) few.put(all.opt(i));
+            LinearLayout box = new LinearLayout(activity);
+            box.setOrientation(LinearLayout.VERTICAL);
+            renderRows(box, few, false); describeRows(box);
+            searchResults.addView(box, new LinearLayout.LayoutParams(-1, -2));
+            final String seg = searchSegOf(k);
+            if (all.length() > SEARCH_PER_GROUP && !seg.isEmpty()) {
+                TextView more = text("Tout afficher", 14, TEXT, true);
+                more.setGravity(Gravity.CENTER_VERTICAL); more.setPadding(dp(16), 0, dp(16), 0);
+                more.setBackground(pill(CHIP, CHIP_R)); more.setClickable(true); more.setContentDescription("Tout afficher : " + h.getText());
+                more.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { buzz(v); searchFilter(k, seg); } });
+                pressFx(more);
+                searchResults.addView(more, new LinearLayout.LayoutParams(-2, dp(CHIP_TAP)));
+            }
         }
     }
 
@@ -5282,7 +5333,7 @@ public final class MelodixNativeUi {
     private String playAfterRenderHref; // the page a "Lire" asked for before it was read: only that page plays when it renders
     /** Spotify's track list renders only the rows on screen. Each call keeps the rows on screen (by aria-rowindex), scrolls the list
      *  on by most of a screen, and says whether it reached the end. Nothing is invented: every row comes from the page. */
-    static final String TRACK_SCROLL_JS = "(function(){var w=window;var EP=''/*P*/;if(EP&&location.pathname.replace(/^\\/intl-[A-Za-z-]+(?=\\/)/,'')!==EP)return null;function IN(r){var m=document.querySelector('main');return(!m||m.contains(r))&&!r.closest('nav,aside,[role=navigation],[data-testid=left-sidebar],#Desktop_LeftSidebar_Id')}function TR(){var a=[].slice.call(document.querySelectorAll('[data-testid=tracklist-row]'));var b=[].slice.call(document.querySelectorAll('[role=row][aria-rowindex]')).filter(function(r){return +r.getAttribute('aria-rowindex')>1&&!r.querySelector('[role=columnheader]')&&!/^(Disque|Disc|CD)\\s*\\d+$/i.test((r.innerText||'').trim())});var c=[].slice.call(document.querySelectorAll('[role=grid] [role=row],[role=treegrid] [role=row]')).filter(function(r){return !r.querySelector('[role=columnheader]')&&!/^(Disque|Disc|CD)\\s*\\d+$/i.test((r.innerText||'').trim())});var m=b.length>a.length?b:a;var best=c.length>m.length?c:m;w.__mlKind=best===c?'grid-row':best===b?'row+rowindex':'testid';return best.filter(IN);}"
+    static final String TRACK_SCROLL_JS = "(function(){var w=window;var EP=''/*P*/;function K(p){var m=/\\/(playlist|album|artist|show)\\/([A-Za-z0-9]+)/.exec(p);return m?m[1]+m[2]:p.replace(/^\\/intl-[A-Za-z-]+(?=\\/)/,'').replace(/\\/+$/,'')}if(EP&&K(location.pathname)!==K(EP))return null;function IN(r){var m=document.querySelector('main');return(!m||m.contains(r))&&!r.closest('nav,aside,[role=navigation],[data-testid=left-sidebar],#Desktop_LeftSidebar_Id')}function TR(){var a=[].slice.call(document.querySelectorAll('[data-testid=tracklist-row]'));var b=[].slice.call(document.querySelectorAll('[role=row][aria-rowindex]')).filter(function(r){return +r.getAttribute('aria-rowindex')>1&&!r.querySelector('[role=columnheader]')&&!/^(Disque|Disc|CD)\\s*\\d+$/i.test((r.innerText||'').trim())});var c=[].slice.call(document.querySelectorAll('[role=grid] [role=row],[role=treegrid] [role=row]')).filter(function(r){return !r.querySelector('[role=columnheader]')&&!/^(Disque|Disc|CD)\\s*\\d+$/i.test((r.innerText||'').trim())});var m=b.length>a.length?b:a;var best=c.length>m.length?c:m;w.__mlKind=best===c?'grid-row':best===b?'row+rowindex':'testid';return best.filter(IN);}"
             + "var rows=TR();"
             + "var sc=null;if(rows.length){var el=rows[0].parentElement;while(el&&el!==document.body){if(el.scrollHeight>el.clientHeight+20&&/(auto|scroll)/.test(getComputedStyle(el).overflowY)){sc=el;break;}el=el.parentElement;}}"
             + "if(!sc)sc=document.scrollingElement||document.documentElement;"
@@ -5355,6 +5406,7 @@ public final class MelodixNativeUi {
         if (tries == 0) { detailReadT0 = android.os.SystemClock.uptimeMillis(); detailGap = ""; detailGapHref = href; detailPass = 0; }
         if (tok != libToken || !detailOpen) { android.util.Log.i("MelodixNativeUi", "detail read dropped(before) tries=" + tries + " tokStale=" + (tok != libToken) + " detailOpen=" + detailOpen + " href=" + href); diagPlaylistRead(href, "en cours", detailTotalSeen, Math.max(lastN, 0), "lecture interrompue : page quittée ou jeton périmé (before, essai " + tries + ")"); return; }
         lease.tryAcquire("detail", PageLease.USER, now(), 180000); // still reading: the lease stays
+        if (now() < readerHoldUntil) { main.postDelayed(new Runnable() { @Override public void run() { collectTracks(tok, href, tries, lastN, still, idle); } }, 300); return; } // a row is being played: no scroll step meanwhile, not counted as idle
         // The expected path goes into the reader: while the hidden page is briefly elsewhere (a tapped row plays through its track page, then comes back),
         // the reader returns null (a retry) instead of resetting what it has gathered and scrolling back to the top.
         js(scrollReader(href), new ValueCallback<String>() { @Override public void onReceiveValue(String v) { try {
@@ -5440,7 +5492,12 @@ public final class MelodixNativeUi {
             + "var b=sc.scrollTop;sc.scrollTop=b+(ri-(+ref.getAttribute('aria-rowindex')))*Math.max(1,ref.getBoundingClientRect().height);return sc.scrollTop!==b?'seek':'norow';})(__R__,__T__)";
 
     /** A row read with its aria-rowindex: played in place, scrolling the list to it; else the link or the title, as before. */
+    private long readerHoldUntil;
+    /** A tap on a row scrolls the same hidden list to that row (ROW_AT_JS): the read, scrolling it elsewhere every 400 ms, took it back before the double click
+     *  landed, so the row was not found and nothing played. The read waits for the tap to be done, then goes on (rows read are kept). */
+    private void holdReader(long ms) { readerHoldUntil = android.os.SystemClock.uptimeMillis() + ms; }
     private void playRowAt(final int ri, final String title, final String artist, final String href, final int n) {
+        holdReader(7000);
         js(ROW_AT_JS.replace("__R__", String.valueOf(ri)).replace("__T__", JSONObject.quote(title)), new ValueCallback<String>() { @Override public void onReceiveValue(String v) {
             if (v != null && v.contains("\"ok\"")) return;
             if (v != null && v.contains("\"seek\"") && n < 8) { main.postDelayed(new Runnable() { @Override public void run() { playRowAt(ri, title, artist, href, n + 1); } }, 250); return; }
@@ -5450,6 +5507,7 @@ public final class MelodixNativeUi {
 
     /** A track row with no link (Spotify's current markup): play the page's own row with the same title and artist. */
     private void playRowByTitle(final String title, final String artist) {
+        holdReader(5000);
         js("(function(t,u){var rows=(function(){function IN(r){var m=document.querySelector('main');return(!m||m.contains(r))&&!r.closest('nav,aside,[role=navigation],[data-testid=left-sidebar],#Desktop_LeftSidebar_Id')}var a=[].slice.call(document.querySelectorAll('[data-testid=tracklist-row]'));"
             + "var b=[].slice.call(document.querySelectorAll('[role=row][aria-rowindex]')).filter(function(r){return +r.getAttribute('aria-rowindex')>1&&!r.querySelector('[role=columnheader]')&&!/^(Disque|Disc|CD)\\s*\\d+$/i.test((r.innerText||'').trim())});return (b.length>a.length?b:a).filter(IN);})();"
             + "for(var i=0;i<rows.length;i++){var L=(rows[i].innerText||'').split('\\n').map(function(x){return x.trim()}).filter(function(x){return x&&x!=='E'&&!/^\\d+$/.test(x)&&!/^\\d+:\\d\\d$/.test(x)});"
@@ -5460,6 +5518,7 @@ public final class MelodixNativeUi {
     }
 
     private void playTrack(final String href, boolean inDetail) {
+        holdReader(5000);
         final int tok = ++playToken;
         final String h = href.split("\\?")[0];
         if (inDetail) {
@@ -5897,7 +5956,7 @@ public final class MelodixNativeUi {
             String prev = backStack.pop(tab);
             if (prev != null) { scrollRestoreKey = prev; openDetail(prev); return true; } // one level up, swapped in place (no fade), from detailCache when read
             if (detailReading) diagPlaylistRead(detailHref, "en cours", detailTotalSeen, 0, "page quittée par l’utilisateur pendant la lecture"); detailOpen = false; detailReading = false; // leaving a page mid-read abandons that read: its state must not stay "reading"
-            lease.release("detail"); setWebPrerender(false); // a read left mid-way must not keep the hidden page laid out
+            lease.release("detail"); setWebPrerender(false); hideSticky(); // a read left mid-way must not keep the hidden page laid out
             saveNav(); // the page was closed: a relaunch must not reopen it
             playAfterRenderHref = null; // a play asked before the page was read does not follow the user to another screen
             // The root is put back opaque UNDER the page and the page peels away over it: never both semi-transparent at once.
@@ -5936,6 +5995,7 @@ public final class MelodixNativeUi {
         saveScroll();
         backStack.open(tab, href, !detailOpen);
         if (!href.equals(playAfterRenderHref)) playAfterRenderHref = null; // another page: a pending play does not follow it
+        hideSticky(); // a new page starts at its top: no bar until it is scrolled
         detailOpen = true;
         detailHref = href; // BEFORE saveNav: it saved the previous page (or none in a fresh process), so a relaunch restored the wrong page
         saveNav();

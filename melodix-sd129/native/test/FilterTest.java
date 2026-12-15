@@ -833,6 +833,11 @@ public final class FilterTest {
                 && MelodixNativeUi.rangeSteps(20, 30).length == 0, "crossfade length: only the steps inside the page's own range are offered");
         check(MelodixNativeUi.PlayerMetrics.SEEK_PAD_DP >= MelodixNativeUi.PlayerMetrics.THUMB_R_DP * 3 / 2 && MelodixNativeUi.PlayerMetrics.SEEK_PAD_DP <= MelodixNativeUi.PlayerMetrics.MARGIN_DP,
                 "seek bar: the overhang holds the thumb grown 1.5x (never cut at the ends) and stays inside the 24 dp margin");
+        check(MelodixNativeUi.searchGroupOrder(java.util.Arrays.asList("/playlist/", "/album/", "/track/")).equals(java.util.Arrays.asList("/track/", "/album/", "/playlist/"))
+                && MelodixNativeUi.searchGroupOrder(java.util.Arrays.asList("/x/", "/artist/")).equals(java.util.Arrays.asList("/artist/", "/x/"))
+                && "/artist/".equals(MelodixNativeUi.bestKind(java.util.Arrays.asList("/playlist/", "/artist/", "/track/"))) && "/track/".equals(MelodixNativeUi.bestKind(java.util.Arrays.asList("/playlist/", "/track/")))
+                && "playlists".equals(MelodixNativeUi.searchSegOf("/playlist/")) && MelodixNativeUi.searchSegOf("/show/").isEmpty(),
+                "search: Tout lists kinds in Spotify's order (titres, artistes, albums, playlists, podcasts), the best result is an artist first, then a title");
         System.exit(failures == 0 ? 0 : 1);
     }
 }
