@@ -26,6 +26,24 @@ const track = k => ({ uri: 'spotify:track:t' + k, name: 'Song ' + k, artists: { 
   check(JSON.parse(last[1].body).extensions.persistedQuery.sha256Hash === 'H' && last[1].headers.authorization === 'Bearer T' && last[1].credentials === 'include' && v.uri === 'spotify:playlist:abc' && v.limit === 100, 'the page\'s own hash and token are reused; uri, offset and limit replaced');
   const urisSeen = calls.filter(c => c[1] && c[1].body && c[1].body.includes('spotify:playlist:abc')).map(c => JSON.parse(c[1].body).variables.offset);
   check(JSON.stringify(urisSeen) === '[0,40]', 'offsets advance by what was returned: ' + urisSeen);
+  // liked songs: no playlist uri in the page's own request, no announced total: read until the page runs dry
+  const lkBody = JSON.stringify({ operationName: 'fetchLibraryTracks', variables: { offset: 0, limit: 50 }, extensions: { persistedQuery: { sha256Hash: 'L' } } });
+  const noLk = await vm.runInContext(FILL.replace('__U__', '""').replace('__T__', '0'), ctx);
+  check(noLk.absent === 1, 'liked: no request seen yet: nothing replayed');
+  win.fetch = (u, o) => { calls.push([u, o]); const v = JSON.parse(o.body).variables, off = v.offset || 0, items = []; for (let k = off; k < Math.min(95, off + 40); k++) items.push({ track: { data: track(k) } });
+    return Promise.resolve({ ok: true, json: () => Promise.resolve({ data: { me: { library: { tracks: { items } } } } }) }); };
+  win.__mlNet.f = win.fetch; // the page's own fetch (kept by the hook) now serves the liked pages
+  await vm.runInContext('window.fetch', ctx); // hook wrapper stays in place: capture through it
+  vm.runInContext(HOOK, ctx); win.__mlNet.f = win.fetch;
+  const wrapped = vm.runInContext('window.fetch', ctx); void wrapped;
+  win.__mlNet.reqs.lk = { url: 'https://api-partner.spotify.com/pathfinder/v2/query', method: 'POST', headers: { authorization: 'Bearer T' }, body: lkBody };
+  const lk = await vm.runInContext(FILL.replace('__U__', '""').replace('__T__', '0'), ctx);
+  check(lk.n === 95 && lk.items[94].t === 'Song 94' && lk.items[0].t === 'Song 0', 'liked: replayed page after page until empty: ' + lk.n + ' titles');
+  const lastLk = JSON.parse(calls[calls.length - 1][1].body).variables;
+  check(lastLk.uri === undefined && lastLk.limit === 100, 'liked: no uri injected into the page\'s own request');
+  const hk = vm.createContext({ window: { fetch: () => Promise.resolve({}) }, Promise, JSON, Array }); hk.window.window = hk.window; vm.runInContext(HOOK, hk);
+  await hk.window.fetch('https://x/pathfinder/v2/query', { method: 'POST', body: lkBody }); await hk.window.fetch('https://x/pathfinder/v2/query', { method: 'POST', body: JSON.stringify({ operationName: 'queryArtistOverview', variables: { offset: 0 } }) });
+  check(!!hk.window.__mlNet.reqs.lk && !hk.window.__mlNet.reqs.pl && Object.keys(hk.window.__mlNet.reqs).length === 1, 'hook: a library-tracks request is kept as the liked one; unrelated offset requests are ignored');
   win.__mlNet.f = () => Promise.resolve({ ok: false, status: 429 }); let rej = false; try { await vm.runInContext(FILL.replace('__U__', '"spotify:playlist:abc"').replace('__T__', '51'), ctx); } catch (e) { rej = /429/.test(String(e)); }
   check(rej, 'an HTTP error rejects (reported by the engine op, the scroll reader carries on)');
   console.log(failed ? failed + ' FAILED' : 'all ok (MOCK fetch, not Spotify)'); process.exit(failed ? 1 : 0);

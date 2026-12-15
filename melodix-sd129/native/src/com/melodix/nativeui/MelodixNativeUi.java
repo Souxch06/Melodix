@@ -4483,7 +4483,7 @@ public final class MelodixNativeUi {
                 if (unavailable) { toast("Titre indisponible ou fichier local : lecture impossible ici"); return; }
                 if (playsHere) { // taps on the same row while it starts are one tap (each extra press of the row's play button would pause it again)
                     long nowMs = android.os.SystemClock.uptimeMillis();
-                    if (href.equals(lastTapHref) && nowMs - lastTapAt < 2500) return;
+                    if (href.equals(lastTapHref) && nowMs - lastTapAt < 700) return;
                     lastTapHref = href; lastTapAt = nowMs; buzz(v);
                 }
                 if (playsHere) { playCtxHref = detailHref; markTapped(href); } // a row of this page starts it: the big button then shows Pause, the row turns green
@@ -5426,13 +5426,14 @@ public final class MelodixNativeUi {
      *  is read defensively (a field may be named differently) and nothing is used unless it holds more rows than the scroll read found. */
     /** The page's own playlist request (url, headers with its token, body with its persisted query) is kept when the web player makes it (hook installed before a playlist opens);
      *  it is replayed with this playlist's uri, offset and limit 100. Nothing is guessed: no request seen, nothing replayed. Rows are read defensively from any track object in the reply. */
-    static final String NET_HOOK_JS = "(function(){var w=window;if(w.__mlNet)return 'on';if(typeof w.fetch!=='function')return 'nofetch';var f=w.fetch;w.__mlNet={f:f};"
+    static final String NET_HOOK_JS = "(function(){var w=window;if(w.__mlNet)return 'on';if(typeof w.fetch!=='function')return 'nofetch';var f=w.fetch;w.__mlNet={f:f,reqs:{}};"
             + "w.fetch=function(a,o){try{var url=typeof a==='string'?a:(a&&a.url)||'';var body=o&&typeof o.body==='string'?o.body:'';"
-            + "if(body&&/\"offset\"/.test(body)&&/spotify:playlist:/.test(body)){var h={},hh=o.headers;"
+            + "if(body&&/\"offset\"/.test(body)){var kind=/spotify:playlist:/.test(body)?'pl':(/\"operationName\":\"[^\"]*(Library|Collection|Liked|SavedTrack)/i.test(body)&&!/spotify:(album|artist|show)/.test(body)?'lk':'');"
+            + "if(kind){var h={},hh=o.headers;"
             + "if(hh){if(Array.isArray(hh))hh.forEach(function(p){h[p[0]]=p[1]});else if(typeof hh.forEach==='function')hh.forEach(function(v,k){h[k]=v});else for(var k in hh)h[k]=hh[k];}"
-            + "w.__mlNet.req={url:url,method:o.method||'POST',headers:h,body:body};}}catch(e){}"
+            + "w.__mlNet.reqs[kind]={url:url,method:o.method||'POST',headers:h,body:body};}}}catch(e){}"
             + "return f.apply(this,arguments);};return 'on';})()";
-    static final String NET_FILL_JS = "(function(U,T){var N=window.__mlNet,r=N&&N.req;if(!r)return Promise.resolve({absent:1});var b;try{b=JSON.parse(r.body)}catch(e){return Promise.resolve({absent:2})}"
+    static final String NET_FILL_JS = "(function(U,T){var N=window.__mlNet,r=N&&N.reqs&&N.reqs[U?'pl':'lk'];if(!r)return Promise.resolve({absent:1});var b;try{b=JSON.parse(r.body)}catch(e){return Promise.resolve({absent:2})}"
             + "function W(o,g,d){if(!o||typeof o!=='object'||d>14)return;if(typeof o.uri==='string'&&o.uri.indexOf('spotify:track:')===0&&o.name){g.push(o);return;}"
             + "if(Array.isArray(o)){for(var i=0;i<o.length;i++)W(o[i],g,d+1);return;}for(var k in o)W(o[k],g,d+1);}"
             + "function R(t){var ar=((t.artists&&t.artists.items)||t.artists||[]).map(function(a){return a&&(a.name||a.profile&&a.profile.name)||''}).filter(Boolean);"
@@ -5440,9 +5441,9 @@ public final class MelodixNativeUi {
             + "var ms=typeof d==='number'?d:(d.totalMilliseconds||d.milliseconds||t.duration_ms||0);"
             + "return {u:t.uri,t:t.name,s:ar.join(', '),i:im.length?(im[0].url||''):'',x:!!(t.contentRating&&t.contentRating.label==='EXPLICIT'||t.explicit||t.isExplicit),ms:ms,p:t.playability&&t.playability.playable===false?1:0};}"
             + "var all=[];"
-            + "function P(off,k){var c=JSON.parse(JSON.stringify(b));c.variables=c.variables||{};c.variables.uri=U;c.variables.offset=off;c.variables.limit=100;"
+            + "function P(off,k){var c=JSON.parse(JSON.stringify(b));c.variables=c.variables||{};if(U)c.variables.uri=U;c.variables.offset=off;c.variables.limit=100;"
             + "return N.f.call(window,r.url,{method:r.method,headers:r.headers,body:JSON.stringify(c),credentials:'include'}).then(function(x){if(!x.ok)throw new Error('HTTP '+x.status);return x.json()}).then(function(j){var g=[];W(j,g,0);"
-            + "g.forEach(function(t){all.push(R(t))});if(g.length&&(!T||all.length<T)&&k<6)return P(off+g.length,k+1);});}"
+            + "g.forEach(function(t){all.push(R(t))});if(g.length&&(!T||all.length<T)&&k<120)return P(off+g.length,k+1);});}"
             + "return P(0,0).then(function(){if(T&&all.length>T)all=all.slice(0,T);return {n:all.length,tl:T,items:all};});})(__U__,__T__)";
     private final java.util.HashSet<String> apiTried = new java.util.HashSet<String>(), apiDone = new java.util.HashSet<String>(); private boolean apiChecking;
     /** Rows (the page's own shape) from the reduced API reply; the row index is the page's aria-rowindex (first track = 2) so a tap plays it in context. */
@@ -5473,8 +5474,9 @@ public final class MelodixNativeUi {
         return true;
     }
     private void apiRescue(final int tok, final String href, final JSONObject base, final int total, final JSONArray read, final Runnable after) {
-        String uri = uriOf(href);
-        if (uri.isEmpty()) { after.run(); return; }
+        boolean liked = href.equals("/collection/tracks"); // the liked songs page: its own request, no playlist uri to substitute
+        String uri = liked ? "" : uriOf(href);
+        if (uri.isEmpty() && !liked) { after.run(); return; }
         engineOp("/*page*/" + NET_FILL_JS.replace("__U__", JSONObject.quote(uri)).replace("__T__", String.valueOf(total)), new OpDone() { @Override public void done(boolean ok, JSONObject r) {
             boolean used = false;
             try {
@@ -5539,9 +5541,10 @@ public final class MelodixNativeUi {
             if (total > 0 && base.optInt("total", 0) != total) { try { base.put("total", total); } catch (Exception e) { android.util.Log.w("MelodixNativeUi", "total not kept: " + e.getClass().getSimpleName()); } updateDetailMeta(base); }
             JSONArray ms = c.optJSONArray("miss");
             int act = readStep(c.optBoolean("bottom"), nextStill, nextIdle, n, total, ms != null && ms.length() > 0, detailPass);
-            if (total > n && n > 0 && href.startsWith("/playlist/") && items != null && !apiTried.contains(href) && !apiChecking) { // titles are missing: as soon as the page's own request is known, replay it (no waiting for the scroll)
+            final boolean likedPage = href.equals("/collection/tracks");
+            if ((total > n || (likedPage && total == 0)) && n > 0 && (href.startsWith("/playlist/") || likedPage) && items != null && !apiTried.contains(href) && !apiChecking) { // titles are missing: as soon as the page's own request is known, replay it (no waiting for the scroll)
                 apiChecking = true; final JSONObject b2 = base; final JSONArray it2 = items; final int tot2 = total;
-                js("!!(window.__mlNet&&window.__mlNet.req)", new ValueCallback<String>() { @Override public void onReceiveValue(String cv) {
+                js("!!(window.__mlNet&&window.__mlNet.reqs&&window.__mlNet.reqs." + (likedPage ? "lk" : "pl") + ")", new ValueCallback<String>() { @Override public void onReceiveValue(String cv) {
                     apiChecking = false;
                     if (cv != null && cv.contains("true") && tok == libToken && detailOpen && apiTried.add(href)) apiRescue(tok, href, b2, tot2, it2, new Runnable() { @Override public void run() { } });
                 } });
@@ -5598,32 +5601,33 @@ public final class MelodixNativeUi {
 
     /** Plays the list row with this aria-rowindex and title. A virtualised list keeps only the rows near the screen: when the row is
      *  not rendered, the list is scrolled towards it (row height from a rendered row) and 'seek' is returned so the call is repeated. */
-    static final String ROW_AT_JS = "(function(ri,t){function IN(r){var m=document.querySelector('main');return(!m||m.contains(r))&&!r.closest('nav,aside,[role=navigation],[data-testid=left-sidebar],#Desktop_LeftSidebar_Id')}function TR(){return [].slice.call(document.querySelectorAll('[role=row][aria-rowindex],[data-testid=tracklist-row][aria-rowindex]')).filter(IN);}"
+    static final String ROW_AT_JS = "(function(ri,t,d){function IN(r){var m=document.querySelector('main');return(!m||m.contains(r))&&!r.closest('nav,aside,[role=navigation],[data-testid=left-sidebar],#Desktop_LeftSidebar_Id')}function TR(){return [].slice.call(document.querySelectorAll('[role=row][aria-rowindex],[data-testid=tracklist-row][aria-rowindex]')).filter(IN);}"
             + "function LN(r){return (r.innerText||'').split('\\n').map(function(x){return x.trim()}).filter(function(x){return x&&x!=='E'&&!/^\\d+$/.test(x)&&!/^\\d+:\\d\\d$/.test(x)});}"
             + "var rows=TR();for(var i=0;i<rows.length;i++)if(+rows[i].getAttribute('aria-rowindex')===ri){if(LN(rows[i])[0]!==t)return 'mismatch:'+LN(rows[i])[0];var R=rows[i],inner=R.querySelector('[data-testid=tracklist-row]')||R,pb=[].slice.call(R.querySelectorAll('button[aria-label]')).filter(function(b){return /^(Lire|Play|Reproducir|Abspielen)\\b/i.test(b.getAttribute('aria-label')||'')})[0];"
-            + "if(pb){pb.click();return 'ok:btn';}var tg=R.querySelector('a[href^=\"/track/\"]');tg=(tg&&tg.parentElement)||inner;function M(ty,e){e.dispatchEvent(new MouseEvent(ty,{bubbles:true,cancelable:true,view:window,detail:ty==='dblclick'?2:1}))}"
+            + "if(pb&&!d){pb.click();return 'ok:btn';}var tg=R.querySelector('a[href^=\"/track/\"]');tg=(tg&&tg.parentElement)||inner;function M(ty,e){e.dispatchEvent(new MouseEvent(ty,{bubbles:true,cancelable:true,view:window,detail:ty==='dblclick'?2:1}))}"
             + "M('mousedown',tg);M('mouseup',tg);M('click',tg);M('mousedown',tg);M('mouseup',tg);M('click',tg);M('dblclick',tg);return 'ok:dbl';}"
             + "var ref=rows.filter(function(r){return +r.getAttribute('aria-rowindex')>1})[0];if(!ref)return 'norow';"
             + "var sc=ref.parentElement;while(sc&&sc!==document.body){if(sc.scrollHeight>sc.clientHeight+20&&/(auto|scroll)/.test(getComputedStyle(sc).overflowY))break;sc=sc.parentElement;}"
             + "if(!sc||sc===document.body)sc=document.scrollingElement||document.documentElement;"
-            + "var b=sc.scrollTop;sc.scrollTop=b+(ri-(+ref.getAttribute('aria-rowindex')))*Math.max(1,ref.getBoundingClientRect().height);return sc.scrollTop!==b?'seek':'norow';})(__R__,__T__)";
+            + "var b=sc.scrollTop;sc.scrollTop=b+(ri-(+ref.getAttribute('aria-rowindex')))*Math.max(1,ref.getBoundingClientRect().height);return sc.scrollTop!==b?'seek':'norow';})(__R__,__T__,__D__)";
 
     /** A row read with its aria-rowindex: played in place, scrolling the list to it; else the link or the title, as before. */
     private long readerHoldUntil;
     /** A tap on a row scrolls the same hidden list to that row (ROW_AT_JS): the read, scrolling it elsewhere every 400 ms, took it back before the double click
      *  landed, so the row was not found and nothing played. The read waits for the tap to be done, then goes on (rows read are kept). */
     private void holdReader(long ms) { readerHoldUntil = android.os.SystemClock.uptimeMillis() + ms; }
-    private void playRowAt(final int ri, final String title, final String artist, final String href, final int n) {
+    /** Stage 0 presses the row's own play button, stage 1 (if that track is not playing 1.2 s later) clicks the row like a mouse, stage 2 plays it from its own page. */
+    private void playRowAt(final int ri, final String title, final String artist, final String href, final int n) { playRowAt(ri, title, artist, href, n, 0); }
+    private void playRowAt(final int ri, final String title, final String artist, final String href, final int n, final int stage) {
         holdReader(7000);
-        js(ROW_AT_JS.replace("__R__", String.valueOf(ri)).replace("__T__", JSONObject.quote(title)), new ValueCallback<String>() { @Override public void onReceiveValue(String v) {
-            tapDiag(href, "ligne " + ri + " : " + (v == null ? "?" : v.replace("\"", "")));
-            if (v != null && v.contains("\"ok")) { verifyTap(href); return; }
-            if (v != null && v.contains("\"seek\"") && n < 8) { main.postDelayed(new Runnable() { @Override public void run() { playRowAt(ri, title, artist, href, n + 1); } }, 250); return; }
-            if (href.startsWith("/track/")) { playTrack(href, true); verifyTap(href); } else playRowByTitle(title, artist);
+        js(ROW_AT_JS.replace("__R__", String.valueOf(ri)).replace("__T__", JSONObject.quote(title)).replace("__D__", stage > 0 ? "1" : "0"), new ValueCallback<String>() { @Override public void onReceiveValue(String v) {
+            tapDiag(href, "ligne " + ri + " étape " + stage + " : " + (v == null ? "?" : v.replace("\"", "")));
+            if (v != null && v.contains("\"ok")) { verifyTap(href, ri, title, artist, stage); return; }
+            if (v != null && v.contains("\"seek\"") && n < 8) { main.postDelayed(new Runnable() { @Override public void run() { playRowAt(ri, title, artist, href, n + 1, stage); } }, 250); return; }
+            if (href.startsWith("/track/")) { playTrack(href, true); verifyTap(href, ri, title, artist, 2); } else playRowByTitle(title, artist);
         } });
     }
 
-    /** A track row with no link (Spotify's current markup): play the page's own row with the same title and artist. */
     /** A double click on a hidden-page row is not proof of playback: 3 s later, if that track is not the one playing, play it from its own page (the same path as a search result). */
     private int tapToken; private String tapLog = "", lastTapHref = ""; private long lastTapAt;
     /** Diagnostic "Lecture d'un titre": the last steps of the last tap, to tell where a tap that plays nothing is lost. */
@@ -5632,15 +5636,14 @@ public final class MelodixNativeUi {
         if (tapLog.length() > 700) tapLog = tapLog.substring(tapLog.length() - 700);
         diag("Lecture d’un titre", "ok", 1, "touche d’un titre", "", tapLog, "");
     }
-    private void verifyTap(final String href) {
-        if (!href.startsWith("/track/")) return;
+    private void verifyTap(final String href, final int ri, final String title, final String artist, final int stage) {
+        if (!href.startsWith("/track/") || stage >= 2) return;
         final int t = ++tapToken;
         main.postDelayed(new Runnable() { @Override public void run() {
             if (dead() || t != tapToken || Hero.nowPlaying(href, curTrackHref)) return;
-            android.util.Log.i("MelodixNativeUi", "row tap did not start " + href + ": playing it from its own page");
-            tapDiag(href, "2 s après le tap ce titre ne joue pas (lecteur : " + (curTrackHref.isEmpty() ? "aucun lien lu" : curTrackHref) + ") → lecture depuis sa page");
-            playTrack(href, false);
-        } }, 2000);
+            tapDiag(href, "1,2 s après l’étape " + stage + " ce titre ne joue pas (lecteur : " + (curTrackHref.isEmpty() ? "aucun lien lu" : curTrackHref) + ")");
+            if (stage == 0) playRowAt(ri, title, artist, href, 0, 1); else playTrack(href, false); // then: from the track's own page
+        } }, 1200);
     }
     private void playRowByTitle(final String title, final String artist) {
         holdReader(5000);
