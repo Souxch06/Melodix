@@ -1350,6 +1350,11 @@ chip_w=$(grep -oE 'text="Tout"[^>]*bounds="\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' "
 echo "home chip 'Tout' width: ${chip_w:-unreadable} px (default screen)" >> "$out/result.txt"
 if [ -z "$chip_w" ]; then echo "NOT VERIFIED: the home chip row could not be read" >> "$out/result.txt"
 elif [ "$chip_w" -lt 150 ]; then layout_mini_failed=1; echo "FAIL: the home chip 'Tout' is ${chip_w}px wide: its text has no horizontal padding" >> "$out/result.txt"; fi
+# Its height: the view must be the 48 dp touch target that holds the 32 dp pill (pill() insets 8 dp each side). A 32 dp view drew a ~16 dp pill
+# (user's phone screenshot, 2026-12-15). 420 dpi default screen: 48 dp = 126 px.
+chip_h=$(grep -oE 'text="Tout"[^>]*bounds="\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' "$out/ui-native-layout-default-mini.xml" | head -1 | grep -oE '\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' | tr '][,' '  ' | awk '{ print $4 - $2 }')
+echo "home chip 'Tout' height: ${chip_h:-unreadable} px (default screen)" >> "$out/result.txt"
+if [ -n "$chip_h" ] && [ "$chip_h" -lt 120 ]; then layout_mini_failed=1; echo "FAIL: the home chip 'Tout' is ${chip_h}px tall: under the 48 dp that its 32 dp pill needs" >> "$out/result.txt"; fi
 adb shell wm size 720x1280; adb shell wm density 240; sleep 4
 layout_pass small
 adb shell wm size 1280x720; adb shell wm density 240; sleep 4

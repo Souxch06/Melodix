@@ -7051,7 +7051,7 @@ public final class MelodixNativeUi {
                             if (detailQOpen) inner.requestFocus();
                         }
                         LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(dp(Hero.TARGET), dp(Hero.TARGET));
-                        mp.leftMargin = dp(-12);
+                        mp.leftMargin = dp(-6); // -12 put the magnifier's ink past the list's edge, where it was clipped (user's screenshot)
                         innerRow.addView(mag, mp);
                         innerRow.addView(inner, new LinearLayout.LayoutParams(0, dp(40), 1f));
                         innerRow.addView(gap, new LinearLayout.LayoutParams(0, 1, 1f));
@@ -7856,7 +7856,7 @@ public final class MelodixNativeUi {
         HorizontalScrollView hs = new HorizontalScrollView(activity);
         hs.setHorizontalScrollBarEnabled(false);
         LinearLayout row = new LinearLayout(activity);
-        row.setPadding(dp(16), 0, dp(8), dp(4)); // APK: chips 32dp high (library_chip_min_height), 8dp apart; each is a 48 dp touch target (8 dp above and below the pill)
+        row.setPadding(dp(16), 0, dp(8), dp(4)); // APK: chips 32dp high (library_chip_min_height), 8dp apart; each view is a 48 dp touch target around its pill
         String[][] chips = { { "Tout", "" }, { "Musique", "music" }, { "Podcasts", "podcast" } };
         for (final String[] c : chips) {
             boolean on = homeFilter.equals(c[1]);
@@ -7864,13 +7864,14 @@ public final class MelodixNativeUi {
             chip.setGravity(Gravity.CENTER);
             chip.setPadding(dp(16), 0, dp(16), 0); // APK chip_button_horizontal_padding
             styleChip(chip, on);
-            chip.setBackground(new android.graphics.drawable.InsetDrawable(chip.getBackground(), 0, dp(8), 0, dp(8))); // the pill stays 32 dp, the touch target is 48 dp
             chip.setContentDescription("Filtre accueil " + c[0]);
             chip.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
                 homeFilter = c[1];
                 renderHome(parse(lastHome.isEmpty() ? cacheStr("home") : lastHome));
             } });
-            LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(-2, dp(CHIP_H + 16));
+            // pill() already draws a CHIP_H (32 dp) pill centred in a CHIP_TAP (48 dp) view: the view must be 48 dp. At 32 dp (and with a second inset)
+            // the visible pill shrank to about 16 dp: the "too small" chips of the user's screenshot.
+            LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(-2, dp(CHIP_TAP));
             cl.rightMargin = dp(8);
             row.addView(chip, cl);
         }
