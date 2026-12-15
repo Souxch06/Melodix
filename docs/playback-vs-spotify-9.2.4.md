@@ -18,5 +18,9 @@ Method: strings read (bounded, `strings | grep`) in the 14 dex files of the offi
 3. Official: the playlist is the context whatever the path. Melodix: the track-page fallback played in the album context, so "next" differed (fallback now last resort, with a warning).
 4. Official: shuffle/repeat travel inside the play command. Melodix: set afterwards by button clicks.
 
-## Not done (idea, unverified)
-Capture the web player's own play request (same fetch hook as the playlist replay) and replay it with another `skip_to`. Would remove the DOM dependency; needs a first play to be captured and the request shape is not known on this device.
+## Direct play (commit after c7c8641e): observe, replay, fall back
+- The fetch hook (already used for playlist titles) keeps the web player's own *play* request in the page's memory (never in a log). The Diagnostic line "Commande de lecture" shows its redacted shape (URL with ids replaced by `*`, body keys and value types; identifier-like short strings only; no token, device id, uuid or command id). Tested: `test/playlist/direct_play_test.js`.
+- A tap on a track of a playlist or album page first replays that command with `context` = the page's uri, `skip_to.track_uri` = the tapped track, `player_options_override` = the current shuffle / repeat, and a new command id. The reply is reduced to its HTTP status.
+- The old row-click path is not removed: it runs when nothing was captured, when the request fails, and the tap watch (start check, re-press, escalation) still runs after a direct send. Three failures with no confirmed start switch the direct path off for the session.
+- Not known on a device: whether the web player in this engine uses `fetch` for its play command, the real body, and whether a replay is accepted. The Diagnostic line is how to find out. The liked songs page has no context uri here: it keeps the row click.
+- Duplicate tracks in one playlist: `skip_to.track_uri` picks the first occurrence (no index sent, because the page's sort order can differ from the context order).

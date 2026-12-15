@@ -849,6 +849,10 @@ public final class FilterTest {
         try { org.json.JSONArray p1 = new org.json.JSONArray("[{\"t\":\"A\"},{\"t\":\"B\"},{\"t\":\"C\"},{\"t\":\"D\"}]"), p2 = new org.json.JSONArray("[{\"t\":\"A\"},{\"t\":\"B\"},{\"t\":\"C\"}]"), p3 = new org.json.JSONArray("[{\"t\":\"A\"},{\"t\":\"X\"},{\"t\":\"C\"}]"), p4 = new org.json.JSONArray("[{\"t\":\"A\"},{\"t\":\"B\"}]");
               check(MelodixNativeUi.sameOpening(p1, p2) && !MelodixNativeUi.sameOpening(p1, p3) && !MelodixNativeUi.sameOpening(p1, p4) && !MelodixNativeUi.sameOpening(p1, null), "saved copies: two pages opening with the same three titles are flagged (a stale read saved one page's rows under another); fewer than 3 rows or a different title are not");
         } catch (Exception e) { check(false, "sameOpening: " + e); }
+        check(MelodixNativeUi.directEligible("/playlist/abc", "/track/t1") && MelodixNativeUi.directEligible("/album/x", "/track/t1") && !MelodixNativeUi.directEligible("/collection/tracks", "/track/t1") && !MelodixNativeUi.directEligible("/playlist/abc", "/album/y") && !MelodixNativeUi.directEligible(null, "/track/t1"),
+              "direct play: only a track of a playlist or album page (the liked songs context has no uri here, so the row click is used)");
+        check(!MelodixNativeUi.directBreaker(2, 0) && MelodixNativeUi.directBreaker(3, 0) && !MelodixNativeUi.directBreaker(5, 1),
+              "direct play breaker: three failures with no confirmed start switch it off; one confirmed start keeps it on");
         System.exit(failures == 0 ? 0 : 1);
     }
 }
