@@ -3174,11 +3174,11 @@ public final class MelodixNativeUi {
         track.addView(fullProgress, new FrameLayout.LayoutParams(-1, -1));
         FrameLayout hit = new FrameLayout(activity); // 48dp touch area (the touch target size) around the 4dp visible bar and its thumb
         FrameLayout.LayoutParams tkl = new FrameLayout.LayoutParams(-1, dp(3), Gravity.CENTER_VERTICAL); // seekbar_height 3 dp
-        tkl.leftMargin = dp(PlayerMetrics.THUMB_R_DP); tkl.rightMargin = dp(PlayerMetrics.THUMB_R_DP); // room for the thumb at both ends: it is never cut
+        tkl.leftMargin = dp(PlayerMetrics.SEEK_PAD_DP); tkl.rightMargin = dp(PlayerMetrics.SEEK_PAD_DP); // room for the thumb, grown too, at both ends: it is never cut
         hit.addView(track, tkl);
         hit.setContentDescription("Progression");
         fullThumb = new Thumb(activity);
-        hit.addView(fullThumb, new FrameLayout.LayoutParams(-1, dp(18), Gravity.CENTER_VERTICAL)); // 18 dp: room for the 1.5x thumb; touches stay on "hit"
+        hit.addView(fullThumb, new FrameLayout.LayoutParams(-1, dp(24), Gravity.CENTER_VERTICAL)); // 24 dp: the 1.5x thumb is 18 dp, with 3 dp to spare above and below (it filled the 18 dp view exactly: antialiased edges were cut); touches stay on "hit"
         // Seek: drag the thumb; on release SpotiDuck's own progress control (window.actSeek) moves to that point of the track.
         hit.setOnTouchListener(new View.OnTouchListener() {
             @Override public boolean onTouch(View v, MotionEvent e) {
@@ -3186,7 +3186,7 @@ public final class MelodixNativeUi {
                     if (seeking && (e.getActionMasked() == MotionEvent.ACTION_UP || e.getActionMasked() == MotionEvent.ACTION_CANCEL)) { seeking = false; growThumb(false); fullElapsed.setTextColor(0xffb3b3b3); }
                     return true;
                 }
-                double f = Math.max(0, Math.min(1, (e.getX() - dp(PlayerMetrics.THUMB_R_DP)) / Math.max(1, v.getWidth() - dp(2 * PlayerMetrics.THUMB_R_DP))));
+                double f = Math.max(0, Math.min(1, (e.getX() - dp(PlayerMetrics.SEEK_PAD_DP)) / Math.max(1, v.getWidth() - dp(2 * PlayerMetrics.SEEK_PAD_DP))));
                 int a = e.getActionMasked();
                 if (a == MotionEvent.ACTION_DOWN) { seeking = true; fullElapsed.setTextColor(TEXT); v.getParent().requestDisallowInterceptTouchEvent(true); growThumb(true); }
                 if (seeking) paintProgress(f * fullDur, fullDur);
@@ -3198,7 +3198,7 @@ public final class MelodixNativeUi {
         });
         LinearLayout.LayoutParams trl = new LinearLayout.LayoutParams(-1, dp(48));
         trl.topMargin = dp(PlayerMetrics.SEEK_TOP_DP); // the view reaches 6 dp past each margin (room for the thumb): the track itself spans margin to margin
-        trl.leftMargin = -dp(PlayerMetrics.THUMB_R_DP); trl.rightMargin = -dp(PlayerMetrics.THUMB_R_DP);
+        trl.leftMargin = -dp(PlayerMetrics.SEEK_PAD_DP); trl.rightMargin = -dp(PlayerMetrics.SEEK_PAD_DP);
         lower.addView(hit, trl);
         LinearLayout times = new LinearLayout(activity);
         fullElapsed = text("0:00", 12, 0xffb3b3b3, false); // gray_70 (NowPlayingTimestamps)
@@ -8356,18 +8356,18 @@ public final class MelodixNativeUi {
         @Override protected void onDraw(Canvas c) { if (f > 0f) c.drawRect(0, 0, getWidth() * f, getHeight(), p); }
     }
 
-    /** The seek bar's thumb (12 dp circle, 1.5x while touched), drawn at the fraction of the track: its centre runs from 6 dp in to 6 dp short of the right edge. */
+    /** The seek bar's thumb (12 dp circle, 1.5x while touched), drawn at the fraction of the track: its centre runs from 9 dp in to 9 dp short of the right edge (the bar overhangs each margin by 9 dp, so the 1.5x thumb is never cut). */
     static final class Thumb extends View {
-        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG); private float f; float grow = 1f; private final float six;
-        Thumb(Context c) { super(c); p.setColor(TEXT); six = 6f * c.getResources().getDisplayMetrics().density; }
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG); private float f; float grow = 1f; private final float six, nine;
+        Thumb(Context c) { super(c); p.setColor(TEXT); float d = c.getResources().getDisplayMetrics().density; six = 6f * d; nine = 9f * d; p.setShadowLayer(2f * d, 0, d * 0.5f, 0x55000000); setLayerType(LAYER_TYPE_SOFTWARE, null); } // soft shadow: the white disc stays readable over the white played bar
         void setFraction(float x) { x = Math.max(0f, Math.min(1f, x)); if (x != f) { f = x; invalidate(); } }
         void setGrow(float k) { grow = k; invalidate(); }
-        @Override protected void onDraw(Canvas c) { c.drawCircle(six + (getWidth() - 2 * six) * f, getHeight() / 2f, six * grow, p); }
+        @Override protected void onDraw(Canvas c) { c.drawCircle(nine + (getWidth() - 2 * nine) * f, getHeight() / 2f, six * grow, p); }
     }
 
     static final class PlayerMetrics {
         static final int CELL_DP = 48, PLAY_DP = 72, SKIP_GLYPH_DP = 32, SIDE_GLYPH_DP = 24, ROW_DP = 88, ROW_LAND_DP = 72;
-        static final int MARGIN_DP = 24, THUMB_R_DP = 6, GLYPH_DP = 24, HEART_CELL_DP = 48, ROW_OVERHANG_DP = (CELL_DP - GLYPH_DP) / 2;
+        static final int MARGIN_DP = 24, THUMB_R_DP = 6, SEEK_PAD_DP = 9, /* the grown thumb (1.5 x 6 dp): the bar overhangs each margin by this much so it is never cut */ GLYPH_DP = 24, HEART_CELL_DP = 48, ROW_OVERHANG_DP = (CELL_DP - GLYPH_DP) / 2;
         static final int SIDE_DP = MARGIN_DP, TOP_PAD_DP = 8, HEADER_DP = 48, COVER_TOP_DP = 8, TITLE_DP = 56, SEEK_TOP_DP = 8, SEEK_DP = 48, TIMES_DP = 16, BOTTOM_DP = 48;
         /** Gap above the title and height of the controls row, from the screen height in dp: small screens give height to the cover. */
         static int gapDp(int hDp) { return hDp >= 720 ? 24 : hDp >= 600 ? 16 : 8; }
