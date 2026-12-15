@@ -941,6 +941,13 @@ public final class FilterTest {
         } catch (Exception e) { check(false, "listHas: " + e); }
         check(MelodixNativeUi.homeRenderDue(false, 100, 101) && MelodixNativeUi.homeRenderDue(true, 0, 5) && !MelodixNativeUi.homeRenderDue(true, 1000, 3000) && MelodixNativeUi.homeRenderDue(true, 1000, 3500) && MelodixNativeUi.homeRenderDue(true, 5000, 1000),
               "home scan: drawn at once the first time, then at most every 2.5 s (a clock that went back counts as due)");
+        try { org.json.JSONArray liked = new org.json.JSONArray("[{\"t\":\"Talk\",\"s\":\"Yeat\"},{\"t\":\"Same\",\"s\":\"A\"},{\"t\":\"Unknown\",\"s\":\"Z\"},{\"t\":\"Has\",\"s\":\"Y\",\"h\":\"/track/keep\"}]");
+              org.json.JSONArray l1 = new org.json.JSONArray("[{\"t\":\"Talk\",\"s\":\"Yeat\",\"h\":\"/track/t1?x=1\"},{\"t\":\"Same\",\"s\":\"B\",\"h\":\"/track/s1\"},{\"t\":\"Has\",\"s\":\"Y\",\"h\":\"/track/other\"}]");
+              org.json.JSONArray l2 = new org.json.JSONArray("[{\"t\":\"Same\",\"s\":\"C\",\"h\":\"/track/s2\"},{\"t\":\"Album\",\"s\":\"\",\"h\":\"/album/x\"}]");
+              int en = MelodixNativeUi.enrichLinks(liked, java.util.Arrays.asList(l1, l2, null));
+              check(en == 1 && liked.getJSONObject(0).getString("h").equals("/track/t1") && !liked.getJSONObject(1).has("h") && !liked.getJSONObject(2).has("h") && liked.getJSONObject(3).getString("h").equals("/track/keep"),
+                    "liked rows: a link-less row takes the track link of the same title and artist line from other lists (query dropped); a title shared by several songs of other artists, an unknown one and a row that already has a link are left alone");
+        } catch (Exception e) { check(false, "enrichLinks: " + e); }
         System.exit(failures == 0 ? 0 : 1);
     }
 }

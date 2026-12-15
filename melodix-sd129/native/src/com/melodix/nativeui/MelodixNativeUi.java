@@ -7517,10 +7517,34 @@ public final class MelodixNativeUi {
         return true;
     }
     private String detailQ = "", detailQFor = ""; private boolean detailQOpen; // in-page search of the open page, kept across its re-renders
+    /** Gives link-less rows the track link of the same song (same title and artist line) from other lists; a title that is ambiguous across artists is left alone. Returns how many rows got one. */
+    static int enrichLinks(JSONArray rows, java.util.Collection<JSONArray> sources) {
+        java.util.HashMap<String, String> byTitleArtist = new java.util.HashMap<String, String>(), byTitle = new java.util.HashMap<String, String>();
+        java.util.HashSet<String> ambiguous = new java.util.HashSet<String>();
+        for (JSONArray src : sources) for (int i = 0; src != null && i < src.length(); i++) {
+            JSONObject o = src.optJSONObject(i); if (o == null || !o.optString("h").startsWith("/track/") || o.optString("t").isEmpty()) continue;
+            String h = o.optString("h").split("[?#]")[0], t = o.optString("t").toLowerCase(), k = t + "|" + o.optString("s").toLowerCase();
+            byTitleArtist.put(k, h);
+            String prev = byTitle.get(t); if (prev != null && !prev.equals(h)) ambiguous.add(t); byTitle.put(t, h);
+        }
+        int n = 0;
+        for (int i = 0; rows != null && i < rows.length(); i++) {
+            JSONObject r = rows.optJSONObject(i); if (r == null || r.optString("h").startsWith("/track/") || r.optString("t").isEmpty()) continue;
+            String t = r.optString("t").toLowerCase(), h = byTitleArtist.get(t + "|" + r.optString("s").toLowerCase());
+            if (h == null && !ambiguous.contains(t)) h = byTitle.get(t);
+            if (h != null) { try { r.put("h", h); n++; } catch (Exception ignored) { } }
+        }
+        return n;
+    }
     private void renderDetail(final JSONObject o, JSONArray a) {
         if (isShow(detailHref)) { renderShow(o); return; }
         if (isBrowse(detailHref)) { renderBrowse(o); return; }
         if (isQueue(detailHref)) { renderQueue(o); return; }
+        if ("/collection/tracks".equals(detailHref) && a != null) { // liked rows come without track links: the links the app already holds for the same songs give them their heart, menu and play
+            java.util.List<JSONArray> src = new java.util.ArrayList<JSONArray>();
+            for (java.util.Map.Entry<String, JSONObject> e : detailCache.entrySet()) if (e.getValue() != null && !e.getKey().equals("/collection/tracks") && (e.getKey().startsWith("/playlist/") || e.getKey().startsWith("/album/"))) src.add(e.getValue().optJSONArray("items"));
+            int n = enrichLinks(a, src); if (n > 0) android.util.Log.i("MelodixNativeUi", "liked rows: " + n + " track links taken from saved pages");
+        }
         if ("/collection/tracks".equals(detailHref)) { // the liked songs have their own name and cover: never the title/picture of the page the hidden WebView showed a moment before
             try { o.put("name", "Titres lik\u00e9s"); o.put("image", ""); } catch (Exception ignored) { }
         }
