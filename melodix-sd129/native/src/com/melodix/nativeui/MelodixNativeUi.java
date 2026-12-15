@@ -797,8 +797,8 @@ public final class MelodixNativeUi {
     // ---------------------------------------------------------------- stability: contained errors, background, memory
     /** At most one toast per 60 s for contained internal errors. */
     static boolean toastDue(long last, long now) { return last == 0 || now - last >= 60000; }
-    /** Delay before the next state read: 1 s in front; stopped (background, screen off) 3 s while playing or a sleep timer runs, else 10 s. */
-    static long tickDelay(boolean stopped, boolean playing, boolean sleepActive) { return !stopped ? 1000 : (playing || sleepActive) ? 3000 : 10000; }
+    /** Delay before the next state read: 0.5 s in front (a title, a pause or a skip shows within half a second); stopped (background, screen off) 3 s while playing or a sleep timer runs, else 10 s. */
+    static long tickDelay(boolean stopped, boolean playing, boolean sleepActive) { return !stopped ? 500 : (playing || sleepActive) ? 3000 : 10000; }
     /** Bytes of the picture cache to keep for a ComponentCallbacks2 trim level (UI hidden 20, moderate 5, low 10, critical 15, background 40+). */
     static int trimTarget(int level, int max) {
         if (level >= 40 || (level >= 15 && level < 20)) return 0;
@@ -1238,7 +1238,7 @@ public final class MelodixNativeUi {
                         v.animate().translationX(0f).setDuration(180).start();
                         if (e.getActionMasked() == MotionEvent.ACTION_UP && Math.abs(dx) > dp(80)) {
                             buzz(v);
-                            act(dx < 0 ? "window.actSkipForward&&window.actSkipForward()" : "window.actSkipBack&&window.actSkipBack()");
+                            { showSkipGuess(dx < 0 ? 1 : -1); act(dx < 0 ? "window.actSkipForward&&window.actSkipForward()" : "window.actSkipBack&&window.actSkipBack()"); }
                         }
                         drag = false;
                         return true;
@@ -1485,8 +1485,8 @@ public final class MelodixNativeUi {
         }
         // Full player: the same real SpotiDuck state as the mini-player.
         if (animations && !dTitle.equals(String.valueOf(fullTitle.getText())) && fullPane.getVisibility() == View.VISIBLE) {
-            fullTitle.setAlpha(0f); fullArtist.setAlpha(0f);
-            fullTitle.animate().alpha(1f).setDuration(220).start(); fullArtist.animate().alpha(1f).setDuration(220).start();
+            fullTitle.setAlpha(0.35f); fullArtist.setAlpha(0.35f);
+            fullTitle.animate().alpha(1f).setDuration(140).start(); fullArtist.animate().alpha(1f).setDuration(140).start();
         }
         setIfChanged(fullTitle, dTitle);
         setIfChanged(fullArtist, dArtist);
@@ -3129,7 +3129,7 @@ public final class MelodixNativeUi {
                             fullArt.animate().translationX(0f).alpha(1f).setDuration(200).start();
                             if (up && Math.abs(dx) > dp(90)) {
                                 buzz(v);
-                                act(dx < 0 ? "window.actSkipForward&&window.actSkipForward()" : "window.actSkipBack&&window.actSkipBack()");
+                                { showSkipGuess(dx < 0 ? 1 : -1); act(dx < 0 ? "window.actSkipForward&&window.actSkipForward()" : "window.actSkipBack&&window.actSkipBack()"); }
                             }
                         }
                         axis = 0;
@@ -3270,7 +3270,7 @@ public final class MelodixNativeUi {
         prev.setGlyph(PlayerMetrics.SKIP_GLYPH_DP / (float) PlayerMetrics.CELL_DP); // 32 dp glyph in its 48 dp cell
         prev.setContentDescription("Pr\u00e9c\u00e9dent");
         prev.setClickable(true);
-        prev.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { act("window.actSkipBack&&window.actSkipBack()"); } });
+        prev.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { showSkipGuess(-1); act("window.actSkipBack&&window.actSkipBack()"); } });
         fullPlay = new PlayIcon(activity);
         fullPlay.setIconColor(0xff000000);
         fullPlay.setBackground(round(TEXT, PlayerMetrics.PLAY_DP / 2));
@@ -3281,7 +3281,7 @@ public final class MelodixNativeUi {
         next.setGlyph(PlayerMetrics.SKIP_GLYPH_DP / (float) PlayerMetrics.CELL_DP);
         next.setContentDescription("Suivant");
         next.setClickable(true);
-        next.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { act("window.actSkipForward&&window.actSkipForward()"); } });
+        next.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { showSkipGuess(1); act("window.actSkipForward&&window.actSkipForward()"); } });
         fullRepeat = new ToolIcon(activity, "repeat");
         fullRepeat.setScale(PlayerMetrics.REPEAT_SCALE); // 24 dp wide, like shuffle
         fullRepeat.setContentDescription("R\u00e9p\u00e9ter");
@@ -4423,8 +4423,22 @@ public final class MelodixNativeUi {
     /** Paints the playing row green with its equaliser; touches only the rows whose state changes (called when the player's track changes). */
     private String nowShown = "", curTitle = "", optNow = "", optTitle = "", optArtist = "", optCover = ""; private long optUntil;
     /** The tapped row is on both players at once (4 s at most, until the engine reports that track); the sound follows when Spotify starts it. */
-    private void showTapped(String title, String artist, String cover) {
-        optTitle = title; optArtist = artist; optCover = cover == null ? "" : cover; optUntil = android.os.SystemClock.uptimeMillis() + 4000;
+    private void showTapped(String title, String artist, String cover) { showTapped(title, artist, cover, 4000); }
+    /** Skip forward / back inside the list being played (no shuffle, no repeat-one): the neighbouring row of the list shows at once, for 1.2 s at most, until the engine reports the real track. */
+    private void showSkipGuess(int dir) {
+        if (curShuffle || curRepeat == 2 || curTrackHref.isEmpty() || drawnItems == null || playCtxHref == null || !playCtxHref.equals(detailHref)) return;
+        for (int i = 0; i < drawnItems.length(); i++) {
+            JSONObject o = drawnItems.optJSONObject(i);
+            if (o == null || !Hero.sameTrack(o.optString("h"), curTrackHref)) continue;
+            for (int j = i + dir; j >= 0 && j < drawnItems.length(); j += dir) {
+                JSONObject n = drawnItems.optJSONObject(j);
+                if (n != null && n.optString("h").startsWith("/track/") && n.optInt("u", 0) != 1 && !n.optString("t").isEmpty()) { showTapped(n.optString("t"), n.optString("s"), n.optString("i"), 1200); return; }
+            }
+            return;
+        }
+    }
+    private void showTapped(String title, String artist, String cover, long holdMs) {
+        optTitle = title; optArtist = artist; optCover = cover == null ? "" : cover; optUntil = android.os.SystemClock.uptimeMillis() + holdMs;
         if (!curPlaying) { curPlaying = true; holdPlay = optUntil; paintPlaying(true); }
         js(STATE_JS, new ValueCallback<String>() { @Override public void onReceiveValue(String v) {
             JSONObject st = parse(v);
@@ -7737,7 +7751,13 @@ public final class MelodixNativeUi {
                 JSONObject st = parse(v);
                 if (st != null && "open.spotify.com".equals(st.optString("host"))) updateMini(st);
             } });
-        } }, 350);
+        } }, 150);
+        main.postDelayed(new Runnable() { @Override public void run() {
+            js(STATE_JS, new ValueCallback<String>() { @Override public void onReceiveValue(String v) {
+                JSONObject st = parse(v);
+                if (st != null && "open.spotify.com".equals(st.optString("host"))) updateMini(st);
+            } });
+        } }, 450);
         main.postDelayed(new Runnable() { @Override public void run() { // after the hold: the engine's state is what stays on screen
             js(STATE_JS, new ValueCallback<String>() { @Override public void onReceiveValue(String v) {
                 JSONObject st = parse(v);
