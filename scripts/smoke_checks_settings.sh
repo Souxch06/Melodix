@@ -24,6 +24,10 @@ nc_layout_effect() { # $1 dump with layout=list, $2 dump with layout=grid
   local l g; l=$(nc_colcount "$1"); g=$(nc_colcount "$2")
   if [ "${l:-0}" = 0 ] && [ "${g:-0}" = 0 ]; then nc_nv "library layout: no cards in either dump (empty or signed-out library)"; return; fi
   if [ "$g" -gt "$l" ]; then nc_ok "library layout: grid has $g card column(s) against $l in the list"; else nc_nv "library layout: dumps do not tell the layouts apart (list=$l grid=$g)"; fi; }
+nc_layout_toggle() { # $1 library dump after "Liste", $2 after "Grille": the header button must offer the other layout (works on an empty library too)
+  grep -q 'content-desc="Affichage en' "$1" 2>/dev/null && grep -q 'content-desc="Affichage en' "$2" 2>/dev/null || { nc_nv "library layout button: not in the dumps"; return; }
+  if grep -q 'content-desc="Affichage en grille"' "$1" && grep -q 'content-desc="Affichage en liste"' "$2"; then nc_ok "library layout button follows the setting (list offers grid, grid offers list)"
+  else nc_fail "library layout button does not follow the setting (after Liste: $(grep -o 'Affichage en [a-z]*' "$1" | head -1); after Grille: $(grep -o 'Affichage en [a-z]*' "$2" | head -1))"; fi; }
 nc_rows_sane() { # $1 settings root dump read at a big font scale
   grep -q 'text="Paramètres et confidentialité"' "$1" 2>/dev/null || { nc_nv "font scale: settings root not in the dump"; return; }
   local rows empty; rows=$(grep -oE 'content-desc="[^"]+"[^>]*bounds="\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' "$1" | grep -vE 'content-desc="(Retour|Accueil|Rechercher|Bibliothèque)' | wc -l | tr -d ' ')
@@ -100,6 +104,7 @@ nc_layout() {
   nc_settings >/dev/null 2>&1; sleep 3; nc_set_layout Grille || { nc_nv "library layout: grid not selectable"; return 0; }
   native_tap "Retour" >/dev/null 2>&1; sleep 2; native_tap "Bibliothèque" >/dev/null 2>&1; sleep 5; nc_sdump "$out/ui-nc-lib-grid.xml"
   nc_layout_effect "$out/ui-nc-lib-list.xml" "$out/ui-nc-lib-grid.xml"
+  nc_layout_toggle "$out/ui-nc-lib-list.xml" "$out/ui-nc-lib-grid.xml"
   nc_settings >/dev/null 2>&1; sleep 3; nc_set_layout Liste >/dev/null 2>&1 || true; }
 nc_walk_pages() { # "title|kind:regex" of the pages whose switches are walked
   printf '%s\n' 'Thème et accent|content-desc:Thème et accent, [^"]*' 'Lecture|content-desc:Lecture' 'Données et stockage|content-desc:Données et stockage' 'Accueil|text:Sections affichées et leur ordre' 'Accessibilité|content-desc:Accessibilité' 'Contenu et affichage|text:Contenu explicite, Canvas, langue de Spotify'; }
@@ -187,7 +192,7 @@ nc_settings_extra() { # called once, LAST in the smoke. Seven blocks, each with 
   # The main smoke ends with the system app-info page and the normal app in front: start from a clean state, so that "Paramètres" is the Preview's row and not Android's.
   nc_recover
   # exit 137 in earlier runs = this function's own kill -9 at the limit (no memory kill: no lowmemorykiller line in logcat). Every block now logs its duration.
-  for spec in "nc_discover 300" "nc_toggle 420" "nc_verify 420" "nc_reset 150" "nc_hide_shelf 240" "nc_layout 150" "nc_fontscale 90" "nc_intents 240"; do
+  for spec in "nc_discover 300" "nc_toggle 420" "nc_verify 420" "nc_reset 150" "nc_hide_shelf 240" "nc_layout 200" "nc_fontscale 90" "nc_intents 240"; do
     b="${spec% *}"; lim="${spec#* }"; n=$(( $(date +%s) - t0 ))
     if [ "$n" -ge 1680 ]; then nc_nv "$b skipped: the settings checks used their 28 min time budget"; continue; fi
     nc_ensure_fg || { nc_recover; nc_ensure_fg; } || { nc_nv "$b skipped: the Preview is not in the foreground and could not be brought back"; continue; }

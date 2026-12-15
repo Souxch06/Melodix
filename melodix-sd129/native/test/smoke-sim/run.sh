@@ -65,4 +65,6 @@ eq "nc_prefstr reads a stored string" "$(nc_prefstr "$PX" data_saver_mode)" off;
 eq "nc_pref reads a stored boolean (it always returned empty before)" "$(nc_pref "$PX" animations)" false
 expect FAIL nc_persist "data saver" Automatique "Toujours activé" "Toujours activé" "Toujours désactivé"; expect OK nc_persist "data saver" Automatique "Toujours activé" "Toujours activé" "Toujours activé"
 expect OK nc_defaults_back 'data saver' Automatique Automatique "Toujours activé" Automatique; expect FAIL nc_defaults_back 'data saver' Automatique Automatique "Toujours activé" "Toujours activé"
+d '<n content-desc="Affichage en grille"/>' lt1; d '<n content-desc="Affichage en liste"/>' lt2; d '<n text="x"/>' lt3
+expect OK nc_layout_toggle "$out/lt1" "$out/lt2"; expect FAIL nc_layout_toggle "$out/lt1" "$out/lt1"; expect NOT\ VERIFIED nc_layout_toggle "$out/lt3" "$out/lt2"
 echo "failures: $fails"; exit "$fails"

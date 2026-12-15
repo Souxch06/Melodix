@@ -2336,7 +2336,7 @@ public final class MelodixNativeUi {
             @Override public void run() { libSort = prefStr("lib_sort", "recent"); if (libraryPane.getVisibility() == View.VISIBLE) renderLibrary(); }
         }));
         p.addView(choiceRow("Affichage par défaut", new String[] { "Liste", "Grille" }, new String[] { "list", "grid" }, "lib_layout", "list", new Runnable() {
-            @Override public void run() { libGrid = "grid".equals(prefStr("lib_layout", "list")); if (libraryPane.getVisibility() == View.VISIBLE) renderLibrary(); }
+            @Override public void run() { libGrid = "grid".equals(prefStr("lib_layout", "list")); paintLayoutToggle(); if (libraryPane.getVisibility() == View.VISIBLE) renderLibrary(); }
         }));
     }
 
@@ -2427,7 +2427,7 @@ public final class MelodixNativeUi {
         p.addView(actionRow("Réinitialiser les réglages Melodix", "Rend leurs valeurs d’origine aux réglages de ces pages (le moteur n’est pas touché)", true, new Runnable() { @Override public void run() {
             String keepNav = prefStr("nav_state", ""); // the place the user is, not a setting: Réinitialiser must not lose it
             settingsPrefs().edit().clear().putString("nav_state", keepNav).apply();
-            libSort = "recent"; libGrid = false; libFilter = ""; animations = true; applySaver(); showUnplayable = true; GREEN = 0xff1ed760; applyKeepOn(false); rerenderHome(); toast("Réglages réinitialisés"); renderSettings();
+            libSort = "recent"; libGrid = false; paintLayoutToggle(); libFilter = ""; animations = true; applySaver(); showUnplayable = true; GREEN = 0xff1ed760; applyKeepOn(false); rerenderHome(); toast("Réglages réinitialisés"); renderSettings();
         } }));
     }
 
@@ -4405,6 +4405,14 @@ public final class MelodixNativeUi {
     }
 
     // ---------------------------------------------------------------- Library (Spotify's own /collection page, read from the hidden WebView)
+    private ToolIcon libLayoutToggle;
+    /** The header button shows the other layout. It was set only when built and on its own tap, so after "Affichage par défaut" (or Réinitialiser)
+     *  changed the layout it kept offering the wrong one (CI 49434582741 dumps: "Affichage en grille" with the grid setting chosen). */
+    private void paintLayoutToggle() {
+        if (libLayoutToggle == null) return;
+        libLayoutToggle.setKind(libGrid ? "s_list" : "s_grid");
+        libLayoutToggle.setContentDescription(libGrid ? "Affichage en liste" : "Affichage en grille");
+    }
     private LinearLayout buildLibraryPane() {
         LinearLayout p = new LinearLayout(activity);
         p.setOrientation(LinearLayout.VERTICAL);
@@ -4414,13 +4422,12 @@ public final class MelodixNativeUi {
         TextView title = text("Biblioth\u00e8que", 22, TEXT, true);
         title.setPadding(0, dp(8), 0, dp(12));
         head.addView(title, new LinearLayout.LayoutParams(0, -2, 1f));
-        final ToolIcon layoutToggle = new ToolIcon(activity, libGrid ? "s_list" : "s_grid"); // libGrid is read from the prefs in build(), before the panes
+        final ToolIcon layoutToggle = libLayoutToggle = new ToolIcon(activity, libGrid ? "s_list" : "s_grid"); // libGrid is read from the prefs in build(), before the panes
         layoutToggle.setContentDescription(libGrid ? "Affichage en liste" : "Affichage en grille");
         layoutToggle.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
             libGrid = !libGrid;
             settingsPrefs().edit().putString("lib_layout", libGrid ? "grid" : "list").apply();
-            layoutToggle.setKind(libGrid ? "s_list" : "s_grid");
-            layoutToggle.setContentDescription(libGrid ? "Affichage en liste" : "Affichage en grille");
+            paintLayoutToggle();
             renderLibrary();
         } });
         head.addView(layoutToggle, new LinearLayout.LayoutParams(dp(48), dp(48)));
