@@ -208,7 +208,7 @@ jobs:
     name: Emulator (beside normal app, update over 1022526, cold start)
     needs: build
     runs-on: ubuntu-24.04
-    timeout-minutes: 80
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:

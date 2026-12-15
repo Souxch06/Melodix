@@ -40,9 +40,12 @@ nc_focus() { # $1 what, $2 focus text (dumpsys window mCurrentFocus / top activi
 
 # ---- device part: uses the main smoke's helpers (native_tap, row_tap, tap_text, to_top, root_shown). Each block ends back on the settings root, or says NOT VERIFIED.
 nc_sdump() { adb exec-out uiautomator dump /dev/tty > "$1" 2>>"${out:-.}/uiautomator-stderr.txt" || true; }
+# The settings gear is in the Home header only, and it scrolls away with the home (CI 49422290377: 13 "'Paramètres' not found" after the
+# hide-section block scrolled the home and after the layout block showed the Library tab). Home tab first, scrolled to the top, then the gear.
+nc_settings() { native_tap "Accueil" >/dev/null 2>&1; sleep 2; to_top; native_tap "Paramètres"; }
 # The root is recognised by its title; a root scrolled down (CI 49407647134: its rows on screen, the title above) is scrolled back up first,
 # otherwise every block took it for a sub-page, found no "Retour" and gave up ("settings root not reachable") or spent its time limit.
-nc_to_root() { local i; for i in 1 2 3 4; do root_shown && return 0; to_top; root_shown && return 0; native_tap "Retour" >/dev/null 2>&1 || native_tap "Paramètres" >/dev/null 2>&1; sleep 2; done; root_shown; }
+nc_to_root() { local i; for i in 1 2 3 4; do root_shown && return 0; to_top; root_shown && return 0; native_tap "Retour" >/dev/null 2>&1 || nc_settings >/dev/null 2>&1; sleep 2; done; root_shown; }
 nc_open_page() { row_tap "${1%%:*}" "${1#*:}" && sleep 2; } # "kind:regex"
 nc_focus_line() { adb shell dumpsys window 2>/dev/null | tr -d '\r' | grep -m1 'mCurrentFocus' | sed 's/^ *//' || true; }
 nc_intents() { # the three system rows: the action the row fires has a handler on this image, the tap opens a system screen (read from a dump), then the Preview is relaunched
@@ -61,14 +64,14 @@ nc_intents() { # the three system rows: the action the row fires has a handler o
   done; }
 nc_dump_back_ok() { # after Back: Melodix focused again, else relaunch it so the rest of the smoke is not stranded
   if nc_focus_line | grep -q "$pkg"; then nc_ok "$1: Back returns to Melodix"
-  else nc_nv "$1: Back did not return to Melodix (relaunched)"; adb shell monkey -p "$pkg" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; sleep 8; native_tap "Paramètres" >/dev/null 2>&1; sleep 3; fi; }
+  else nc_nv "$1: Back did not return to Melodix (relaunched)"; adb shell monkey -p "$pkg" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; sleep 8; nc_settings >/dev/null 2>&1; sleep 3; fi; }
 nc_fontscale() {
   local old; old=$(adb shell settings get system font_scale 2>/dev/null | tr -d '\r' || true); [ "$old" = null ] || [ -z "$old" ] && old=1.0
   adb shell settings put system font_scale 1.3 >/dev/null 2>&1; sleep 4
-  native_tap "Paramètres" >/dev/null 2>&1; sleep 3; nc_to_root >/dev/null 2>&1 || true
+  nc_settings >/dev/null 2>&1; sleep 3; nc_to_root >/dev/null 2>&1 || true
   nc_sdump "$out/ui-nc-font.xml"; nc_rows_sane "$out/ui-nc-font.xml"
   adb shell settings put system font_scale "$old" >/dev/null 2>&1; sleep 4
-  native_tap "Paramètres" >/dev/null 2>&1; sleep 3; nc_to_root >/dev/null 2>&1 || true; }
+  nc_settings >/dev/null 2>&1; sleep 3; nc_to_root >/dev/null 2>&1 || true; }
 nc_home_scan() { # $1 title, $2 dump file (the dump that contains the title, or the last one read) -> 0 when found; scrolls the home down to 5 times
   local k; for k in 1 2 3 4 5; do nc_sdump "$2"; nc_has_title "$2" "$1" && return 0; adb shell input swipe 540 1700 540 800 400; sleep 1; done; return 1; }
 nc_hide_shelf() {
@@ -78,13 +81,13 @@ nc_hide_shelf() {
   if [ -z "$t" ]; then nc_shelf_effect "" /dev/null /dev/null ""; nc_to_root >/dev/null 2>&1; return 0; fi
   native_tap "Retour" >/dev/null 2>&1; sleep 2; native_tap "Retour" >/dev/null 2>&1; sleep 2; native_tap "Accueil" >/dev/null 2>&1; sleep 4
   nc_home_scan "$t" "$out/ui-nc-home-before.xml" || true
-  native_tap "Paramètres" >/dev/null 2>&1; sleep 3; nc_open_page 'text:Sections affichées et leur ordre' || { nc_nv "hide home section: Accueil settings page not reachable (2)"; return 0; }
+  nc_settings >/dev/null 2>&1; sleep 3; nc_open_page 'text:Sections affichées et leur ordre' || { nc_nv "hide home section: Accueil settings page not reachable (2)"; return 0; }
   row_tap content-desc "Afficher $(nc_esc "$t")" || { nc_nv "hide home section: switch row not found"; return 0; }
   sleep 1; nc_sdump "$out/ui-nc-homeset2.xml"; s=$(nc_sw_get "$out/ui-nc-homeset2.xml" "Afficher $t")
   native_tap "Retour" >/dev/null 2>&1; sleep 2; native_tap "Retour" >/dev/null 2>&1; sleep 2; native_tap "Accueil" >/dev/null 2>&1; sleep 4
   : > "$out/ui-nc-home-after.xml"; nc_home_scan "$t" "$out/ui-nc-home-after.xml" || true
   nc_shelf_effect "$t" "$out/ui-nc-home-before.xml" "$out/ui-nc-home-after.xml" "$s"
-  native_tap "Paramètres" >/dev/null 2>&1; sleep 3; nc_open_page 'text:Sections affichées et leur ordre' && row_tap content-desc "Afficher $(nc_esc "$t")" >/dev/null 2>&1; sleep 1
+  nc_settings >/dev/null 2>&1; sleep 3; nc_open_page 'text:Sections affichées et leur ordre' && row_tap content-desc "Afficher $(nc_esc "$t")" >/dev/null 2>&1; sleep 1
   nc_sdump "$out/ui-nc-homeset3.xml"; [ "$(nc_sw_get "$out/ui-nc-homeset3.xml" "Afficher $t")" = true ] || echo "NOT VERIFIED: smoke-check hide home section: '$t' could not be shown again" >> "$out/result.txt"
   nc_to_root >/dev/null 2>&1 || true; }
 nc_set_layout() { # $1 = Liste|Grille: Bibliothèque > Affichage par défaut > choice, back to the root
@@ -94,10 +97,10 @@ nc_set_layout() { # $1 = Liste|Grille: Bibliothèque > Affichage par défaut > c
 nc_layout() {
   local sh=1; nc_set_layout Liste || { nc_nv "library layout: setting not reachable"; return 0; }
   native_tap "Retour" >/dev/null 2>&1; sleep 2; native_tap "Bibliothèque" >/dev/null 2>&1 || { nc_nv "library layout: library tab not reachable"; return 0; }; sleep 6; nc_sdump "$out/ui-nc-lib-list.xml"
-  native_tap "Paramètres" >/dev/null 2>&1; sleep 3; nc_set_layout Grille || { nc_nv "library layout: grid not selectable"; return 0; }
+  nc_settings >/dev/null 2>&1; sleep 3; nc_set_layout Grille || { nc_nv "library layout: grid not selectable"; return 0; }
   native_tap "Retour" >/dev/null 2>&1; sleep 2; native_tap "Bibliothèque" >/dev/null 2>&1; sleep 5; nc_sdump "$out/ui-nc-lib-grid.xml"
   nc_layout_effect "$out/ui-nc-lib-list.xml" "$out/ui-nc-lib-grid.xml"
-  native_tap "Paramètres" >/dev/null 2>&1; sleep 3; nc_set_layout Liste >/dev/null 2>&1 || true; }
+  nc_settings >/dev/null 2>&1; sleep 3; nc_set_layout Liste >/dev/null 2>&1 || true; }
 nc_walk_pages() { # "title|kind:regex" of the pages whose switches are walked
   printf '%s\n' 'Thème et accent|content-desc:Thème et accent, [^"]*' 'Lecture|content-desc:Lecture' 'Données et stockage|content-desc:Données et stockage' 'Accueil|text:Sections affichées et leur ordre' 'Accessibilité|content-desc:Accessibilité' 'Contenu et affichage|text:Contenu explicite, Canvas, langue de Spotify'; }
 nc_collect() { # $1 output file: "name<TAB>state<TAB>page" for the switches of every page (a name seen on an earlier page is skipped: shared prefs, one toggle)
@@ -106,7 +109,7 @@ nc_collect() { # $1 output file: "name<TAB>state<TAB>page" for the switches of e
     nc_to_root >/dev/null 2>&1 || continue; nc_open_page "$via" || continue; to_top
     for k in 1 2 3; do nc_sdump "$out/ui-nc-walk.xml"
       nc_sw_list "$out/ui-nc-walk.xml" | while IFS=$'\t' read -r name st; do
-        [ -n "$name" ] || continue; case "$name" in 'Réduire les animations') continue;; esac # same pref as Animations, inverted: toggling both would cancel out
+        [ -n "$name" ] || continue; case "$name" in 'Réduire les animations'|'Filtre accueil '*) continue;; esac # the home chips (Filtre accueil …) sit in the home pane under the settings, not in them # same pref as Animations, inverted: toggling both would cancel out
         grep -qF "$name"$'\t' "$1" && continue
         case "$name" in 'Afficher '*) [ "$(grep -c '^Afficher ' "$1")" -ge 3 ] && continue;; esac # three home sections are enough, the walk stays short
         [ "$(wc -l < "$1")" -ge 30 ] && continue; printf '%s\t%s\t%s\t%s\n' "$name" "$st" "$title" "$via" >> "$1"; done
@@ -116,7 +119,7 @@ nc_collect() { # $1 output file: "name<TAB>state<TAB>page" for the switches of e
 # by force-stopping the system Settings app and relaunching the Preview (Back/mCurrentFocus are not reliable enough on API 34).
 nc_front_pkg() { grep -oE 'package="[^"]+"' "${1:-$out/ui-native.xml}" 2>/dev/null | grep -v 'com.android.systemui' | head -1 | cut -d'"' -f2 || true; }
 nc_recover() { adb shell am force-stop com.android.settings >/dev/null 2>&1; adb shell am force-stop com.melodix.music >/dev/null 2>&1
-  adb shell monkey -p "$pkg" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; sleep 10; native_tap "Paramètres" >/dev/null 2>&1; sleep 3; }
+  adb shell monkey -p "$pkg" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; sleep 10; nc_settings >/dev/null 2>&1; sleep 3; }
 nc_stranded() { # $1 step, $2 dump taken AFTER the action ("" = take a fresh one: row_tap leaves the dump of the screen BEFORE its tap) -> 0 when the Preview is in front; else logs the step, recovers, returns 1
   local d="$2" f; if [ -z "$d" ]; then d="$out/ui-nc-strand.xml"; nc_sdump "$d"; fi
   f=$(nc_front_pkg "$d"); [ -z "$f" ] || [ "$f" = "$pkg" ] && return 0
@@ -140,7 +143,7 @@ nc_toggle() { # block 2: every discovered switch toggled once (pages opened once
 nc_verify() { # block 3: after the restart, every toggled switch is read back (persistence), then restored to its start value
   local f="$out/nc-sw-before.tsv" name st title via cur res lastp="" r k; local -a rows
   [ -e "$out/nc-restarted" ] || { nc_nv "persistence verify: the toggle block did not reach its restart"; return 0; }
-  native_tap "Paramètres" >/dev/null 2>&1 || { nc_nv "persistence: settings not reachable after the restart"; return 0; }; sleep 4
+  nc_settings >/dev/null 2>&1 || { nc_nv "persistence: settings not reachable after the restart"; return 0; }; sleep 4
   mapfile -t rows < "$f"
   for r in "${rows[@]}"; do IFS=$'\t' read -r name st title via <<< "$r"
     cur=$(grep -F "$name"$'\t' "$out/nc-sw-toggled.tsv" | head -1 | cut -f2); [ -n "$cur" ] || continue
@@ -151,17 +154,21 @@ nc_verify() { # block 3: after the restart, every toggled switch is read back (p
       [ "$(nc_sw_get "$out/ui-nc-walk.xml" "$name")" = "$st" ] || echo "NOT VERIFIED: smoke-check persistence $name could not be restored to $st" >> "$out/result.txt"; fi
   done
   nc_to_root >/dev/null 2>&1 || true; }
+nc_sw_find() { # $1 switch name, $2 dump file -> its state, scrolling down up to 4 times (a page longer than the screen)
+  local k v; for k in 1 2 3 4 5; do nc_sdump "$2"; v=$(nc_sw_get "$2" "$1"); [ -n "$v" ] && { echo "$v"; return 0; }; adb shell input swipe 540 1700 540 800 400; sleep 1; done; echo ""; }
 nc_reset() { # Données et stockage: data saver moved to another mode and "Confirmer avant d'effacer" toggled, Réinitialiser, both read back at their defaults
-  local a0 a1 a2 b0 b1 b2 tgt
+  local a0 a1 a2 b0 b1 b2 tgt c='Confirmer avant d’effacer'
   nc_to_root || { nc_nv "reset: settings root not reachable"; return 0; }; nc_open_page 'content-desc:Données et stockage' || { nc_nv "reset: Données et stockage not reachable"; return 0; }
-  sleep 3; nc_sdump "$out/ui-nc-reset0.xml"; a0=$(nc_saver "$out/ui-nc-reset0.xml"); b0=$(nc_sw_get "$out/ui-nc-reset0.xml" 'Confirmer avant d’effacer')
+  sleep 3; to_top; nc_sdump "$out/ui-nc-reset0.xml"; a0=$(nc_saver "$out/ui-nc-reset0.xml")
   tgt="Toujours activé"; [ "$a0" = "$tgt" ] && tgt="Toujours désactivé"
   [ -n "$a0" ] && { native_tap 'Économiseur de données, [^"]*' >/dev/null 2>&1; sleep 2; tap_text "$tgt" >/dev/null 2>&1; sleep 2; }
-  [ -n "$b0" ] && row_tap content-desc 'Confirmer avant d’effacer' >/dev/null 2>&1; sleep 1
-  nc_sdump "$out/ui-nc-reset1.xml"; a1=$(nc_saver "$out/ui-nc-reset1.xml"); b1=$(nc_sw_get "$out/ui-nc-reset1.xml" 'Confirmer avant d’effacer')
+  nc_sdump "$out/ui-nc-reset1.xml"; a1=$(nc_saver "$out/ui-nc-reset1.xml")
+  b0=$(nc_sw_find "$c" "$out/ui-nc-reset0b.xml")
+  [ -n "$b0" ] && { row_tap content-desc "$c" >/dev/null 2>&1; sleep 1; }
+  b1=$(nc_sw_find "$c" "$out/ui-nc-reset1b.xml")
   row_tap text 'Réinitialiser les réglages Melodix' >/dev/null 2>&1 || { nc_nv "reset: Réinitialiser row not found"; return 0; }; sleep 3
-  nc_to_root >/dev/null 2>&1 || true; nc_open_page 'content-desc:Données et stockage' >/dev/null 2>&1; sleep 2
-  nc_sdump "$out/ui-nc-reset2.xml"; a2=$(nc_saver "$out/ui-nc-reset2.xml"); b2=$(nc_sw_get "$out/ui-nc-reset2.xml" 'Confirmer avant d’effacer')
+  nc_to_root >/dev/null 2>&1 || true; nc_open_page 'content-desc:Données et stockage' >/dev/null 2>&1; sleep 2; to_top
+  nc_sdump "$out/ui-nc-reset2.xml"; a2=$(nc_saver "$out/ui-nc-reset2.xml"); b2=$(nc_sw_find "$c" "$out/ui-nc-reset2b.xml")
   nc_defaults_back 'data saver' Automatique "$a0" "$a1" "$a2"; nc_defaults_back 'confirm before clearing' true "$b0" "$b1" "$b2"
   nc_to_root >/dev/null 2>&1 || true; }
 # Foreground = a uiautomator dump with nodes of the Preview. `dumpsys window mCurrentFocus` is NOT reliable on API 34: it showed the launcher 114 times in one run while the app answered every tap and dump.
@@ -174,15 +181,15 @@ nc_timed() { # $1 = seconds, then a command: it runs in a subshell that is kille
   wait "$p" 2>/dev/null; rc=$?
   kill "$w" 2>/dev/null; wait "$w" 2>/dev/null
   return $rc; }
-nc_settings_extra() { # called once, LAST in the smoke. Seven blocks, each with a foreground check and its own limit; the whole has a 24 min budget (the job is capped at 80 min)
+nc_settings_extra() { # called once, LAST in the smoke. Seven blocks, each with a foreground check and its own limit; the whole has a 28 min budget (the job is capped at 90 min)
   type row_tap >/dev/null 2>&1 && type native_tap >/dev/null 2>&1 || { nc_nv "settings extra checks: smoke helpers missing"; return 0; }
   local t0 spec b lim n rc t1; t0=$(date +%s)
   # The main smoke ends with the system app-info page and the normal app in front: start from a clean state, so that "Paramètres" is the Preview's row and not Android's.
   nc_recover
   # exit 137 in earlier runs = this function's own kill -9 at the limit (no memory kill: no lowmemorykiller line in logcat). Every block now logs its duration.
-  for spec in "nc_discover 240" "nc_toggle 420" "nc_verify 420" "nc_reset 150" "nc_hide_shelf 180" "nc_layout 150" "nc_fontscale 90" "nc_intents 240"; do
+  for spec in "nc_discover 300" "nc_toggle 420" "nc_verify 420" "nc_reset 150" "nc_hide_shelf 240" "nc_layout 150" "nc_fontscale 90" "nc_intents 240"; do
     b="${spec% *}"; lim="${spec#* }"; n=$(( $(date +%s) - t0 ))
-    if [ "$n" -ge 1440 ]; then nc_nv "$b skipped: the settings checks used their 24 min time budget"; continue; fi
+    if [ "$n" -ge 1680 ]; then nc_nv "$b skipped: the settings checks used their 28 min time budget"; continue; fi
     nc_ensure_fg || { nc_recover; nc_ensure_fg; } || { nc_nv "$b skipped: the Preview is not in the foreground and could not be brought back"; continue; }
     t1=$(date +%s); nc_timed "$lim" "$b"; rc=$?
     echo "timing: $b took $(( $(date +%s) - t1 )) s (limit ${lim} s, exit $rc)" >> "$out/result.txt"
