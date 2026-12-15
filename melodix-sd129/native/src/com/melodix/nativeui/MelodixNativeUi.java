@@ -4481,6 +4481,11 @@ public final class MelodixNativeUi {
             if (unavailable) row.setAlpha(0.45f);
             row.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
                 if (unavailable) { toast("Titre indisponible ou fichier local : lecture impossible ici"); return; }
+                if (playsHere) { // taps on the same row while it starts are one tap (each extra press of the row's play button would pause it again)
+                    long nowMs = android.os.SystemClock.uptimeMillis();
+                    if (href.equals(lastTapHref) && nowMs - lastTapAt < 2500) return;
+                    lastTapHref = href; lastTapAt = nowMs; buzz(v);
+                }
                 if (playsHere) { playCtxHref = detailHref; markTapped(href); } // a row of this page starts it: the big button then shows Pause, the row turns green
                 if (playsHere && rowIndex > 1 && !rowTitle.isEmpty()) playRowAt(rowIndex, rowTitle, rowArtist, href, 0);
                 else if (href.startsWith("/track/")) playTrack(href, playsHere);
@@ -5616,7 +5621,7 @@ public final class MelodixNativeUi {
 
     /** A track row with no link (Spotify's current markup): play the page's own row with the same title and artist. */
     /** A double click on a hidden-page row is not proof of playback: 3 s later, if that track is not the one playing, play it from its own page (the same path as a search result). */
-    private int tapToken; private String tapLog = "";
+    private int tapToken; private String tapLog = "", lastTapHref = ""; private long lastTapAt;
     /** Diagnostic "Lecture d'un titre": the last steps of the last tap, to tell where a tap that plays nothing is lost. */
     private void tapDiag(String href, String step) {
         tapLog = (tapLog.contains(href) ? tapLog + " · " : href + " : ") + step;
@@ -5629,9 +5634,9 @@ public final class MelodixNativeUi {
         main.postDelayed(new Runnable() { @Override public void run() {
             if (dead() || t != tapToken || Hero.nowPlaying(href, curTrackHref)) return;
             android.util.Log.i("MelodixNativeUi", "row tap did not start " + href + ": playing it from its own page");
-            tapDiag(href, "3 s après le tap ce titre ne joue pas (lecteur : " + (curTrackHref.isEmpty() ? "aucun lien lu" : curTrackHref) + ") → lecture depuis sa page");
+            tapDiag(href, "2 s après le tap ce titre ne joue pas (lecteur : " + (curTrackHref.isEmpty() ? "aucun lien lu" : curTrackHref) + ") → lecture depuis sa page");
             playTrack(href, false);
-        } }, 3000);
+        } }, 2000);
     }
     private void playRowByTitle(final String title, final String artist) {
         holdReader(5000);
