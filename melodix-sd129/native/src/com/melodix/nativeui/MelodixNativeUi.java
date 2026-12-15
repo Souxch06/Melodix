@@ -5369,7 +5369,7 @@ public final class MelodixNativeUi {
             + "var r=a.closest('[data-testid=tracklist-row]')||a.closest('[role=row]');if(!r)return 'norow';"
             + "r.dispatchEvent(new MouseEvent('dblclick',{bubbles:true,cancelable:true,view:window}));return 'ok';})(__H__)";
     private static final String TRACK_PAGE_PLAY_JS = "(function(h){if(location.pathname!==h)return 'wrongpage';"
-            + "var b=document.querySelector('[data-testid=play-button]');if(b){b.click();return 'ok';}return 'no-play-button';})(__H__)";
+            + "var b=document.querySelector('main [data-testid=play-button]')||document.querySelector('[data-testid=play-button]');if(b){if(/^(Pause|Mettre en pause)/i.test(b.getAttribute('aria-label')||''))return 'ok';b.click();return 'ok';}return 'no-play-button';})(__H__)";
 
     /** Tapping a track plays it through Spotify's own page (same engine as every play button); the list stays on screen. */
     /** Scrolls a playlist's track list and shows its rows as they appear, until the end of the list (or a bounded number of steps). */
@@ -5591,7 +5591,9 @@ public final class MelodixNativeUi {
      *  not rendered, the list is scrolled towards it (row height from a rendered row) and 'seek' is returned so the call is repeated. */
     static final String ROW_AT_JS = "(function(ri,t){function IN(r){var m=document.querySelector('main');return(!m||m.contains(r))&&!r.closest('nav,aside,[role=navigation],[data-testid=left-sidebar],#Desktop_LeftSidebar_Id')}function TR(){return [].slice.call(document.querySelectorAll('[role=row][aria-rowindex],[data-testid=tracklist-row][aria-rowindex]')).filter(IN);}"
             + "function LN(r){return (r.innerText||'').split('\\n').map(function(x){return x.trim()}).filter(function(x){return x&&x!=='E'&&!/^\\d+$/.test(x)&&!/^\\d+:\\d\\d$/.test(x)});}"
-            + "var rows=TR();for(var i=0;i<rows.length;i++)if(+rows[i].getAttribute('aria-rowindex')===ri){if(LN(rows[i])[0]!==t)return 'mismatch';rows[i].dispatchEvent(new MouseEvent('dblclick',{bubbles:true,cancelable:true,view:window}));return 'ok';}"
+            + "var rows=TR();for(var i=0;i<rows.length;i++)if(+rows[i].getAttribute('aria-rowindex')===ri){if(LN(rows[i])[0]!==t)return 'mismatch:'+LN(rows[i])[0];var R=rows[i],inner=R.querySelector('[data-testid=tracklist-row]')||R,pb=[].slice.call(R.querySelectorAll('button[aria-label]')).filter(function(b){return /^(Lire|Play|Reproducir|Abspielen)\\b/i.test(b.getAttribute('aria-label')||'')})[0];"
+            + "if(pb){pb.click();return 'ok:btn';}var tg=R.querySelector('a[href^=\"/track/\"]');tg=(tg&&tg.parentElement)||inner;function M(ty,e){e.dispatchEvent(new MouseEvent(ty,{bubbles:true,cancelable:true,view:window,detail:ty==='dblclick'?2:1}))}"
+            + "M('mousedown',tg);M('mouseup',tg);M('click',tg);M('mousedown',tg);M('mouseup',tg);M('click',tg);M('dblclick',tg);return 'ok:dbl';}"
             + "var ref=rows.filter(function(r){return +r.getAttribute('aria-rowindex')>1})[0];if(!ref)return 'norow';"
             + "var sc=ref.parentElement;while(sc&&sc!==document.body){if(sc.scrollHeight>sc.clientHeight+20&&/(auto|scroll)/.test(getComputedStyle(sc).overflowY))break;sc=sc.parentElement;}"
             + "if(!sc||sc===document.body)sc=document.scrollingElement||document.documentElement;"
@@ -5605,7 +5607,8 @@ public final class MelodixNativeUi {
     private void playRowAt(final int ri, final String title, final String artist, final String href, final int n) {
         holdReader(7000);
         js(ROW_AT_JS.replace("__R__", String.valueOf(ri)).replace("__T__", JSONObject.quote(title)), new ValueCallback<String>() { @Override public void onReceiveValue(String v) {
-            if (v != null && v.contains("\"ok\"")) { verifyTap(href); return; }
+            tapDiag(href, "ligne " + ri + " : " + (v == null ? "?" : v.replace("\"", "")));
+            if (v != null && v.contains("\"ok")) { verifyTap(href); return; }
             if (v != null && v.contains("\"seek\"") && n < 8) { main.postDelayed(new Runnable() { @Override public void run() { playRowAt(ri, title, artist, href, n + 1); } }, 250); return; }
             if (href.startsWith("/track/")) { playTrack(href, true); verifyTap(href); } else playRowByTitle(title, artist);
         } });
@@ -5613,13 +5616,20 @@ public final class MelodixNativeUi {
 
     /** A track row with no link (Spotify's current markup): play the page's own row with the same title and artist. */
     /** A double click on a hidden-page row is not proof of playback: 3 s later, if that track is not the one playing, play it from its own page (the same path as a search result). */
-    private int tapToken;
+    private int tapToken; private String tapLog = "";
+    /** Diagnostic "Lecture d'un titre": the last steps of the last tap, to tell where a tap that plays nothing is lost. */
+    private void tapDiag(String href, String step) {
+        tapLog = (tapLog.contains(href) ? tapLog + " · " : href + " : ") + step;
+        if (tapLog.length() > 700) tapLog = tapLog.substring(tapLog.length() - 700);
+        diag("Lecture d’un titre", "ok", 1, "touche d’un titre", "", tapLog, "");
+    }
     private void verifyTap(final String href) {
         if (!href.startsWith("/track/")) return;
         final int t = ++tapToken;
         main.postDelayed(new Runnable() { @Override public void run() {
             if (dead() || t != tapToken || Hero.nowPlaying(href, curTrackHref)) return;
             android.util.Log.i("MelodixNativeUi", "row tap did not start " + href + ": playing it from its own page");
+            tapDiag(href, "3 s après le tap ce titre ne joue pas (lecteur : " + (curTrackHref.isEmpty() ? "aucun lien lu" : curTrackHref) + ") → lecture depuis sa page");
             playTrack(href, false);
         } }, 3000);
     }
@@ -6756,7 +6766,7 @@ public final class MelodixNativeUi {
         });
     }
     // ---------------------------------------------------------------- Diagnostic (temporary, read-only): what each screen really received, from where, how long, and why it may be empty.
-    static final String[] DIAG_SCREENS = { "Accueil", "Recherche", "Bibliothèque", "Titres likés", "Playlist", "Album", "Artiste", "File d’attente", "Transitions", "Interne", "Lecture playlist", "Sonde API" };
+    static final String[] DIAG_SCREENS = { "Accueil", "Recherche", "Bibliothèque", "Titres likés", "Playlist", "Album", "Artiste", "File d’attente", "Transitions", "Interne", "Lecture playlist", "Lecture d’un titre", "Sonde API" };
     private final java.util.HashMap<String, JSONObject> diagRecords = new java.util.HashMap<String, JSONObject>();
     private final java.util.HashMap<String, Long> diagStarts = new java.util.HashMap<String, Long>();
     private final java.util.HashMap<String, String> diagHrefs = new java.util.HashMap<String, String>();
