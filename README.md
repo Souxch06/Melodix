@@ -4,6 +4,8 @@
 
 Application Android personnalisée à partir d'un APK. Le dépôt contient l'archive originale, son extraction et le projet Apktool décompilé qui sert aux modifications.
 
+[![OctoCounts](https://api.octocounts.com/badge/Souxch06/Melodix/branch/main)](https://octocounts.com/github/Souxch06/Melodix/tree/main)
+
 ## Versions Preview de test
 
 La dernière release est la **Preview test.3** : [`v1.2.2-test.3-preview`](https://github.com/Souxch06/Melodix/releases/tag/v1.2.2-test.3-preview), construite depuis le commit `576d9fade2d71c75b795a6bdb67300388a26fe2e`. Elle applique le dock mobile Accueil / Recherche / Bibliothèque et le mini-lecteur même lorsque le lecteur Spotify est déplié; le seuil portrait couvre maintenant jusqu'à 820 px CSS. Les titres et pochettes restent ceux du compte Spotify; aucun contenu fictif des maquettes n'est embarqué. L'APK s'appelle `Melodix-Preview-v1.2.2-test3.apk` et son fichier SHA-256 est joint à la release.
