@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wait_extensions_title">Attendre les extensions</string>
+    <string name="wait_extensions_detail">Activé : les extensions sont vérifiées d’abord et Spotify sert si aucune ne fournit le son. Désactivé : Spotify peut jouer pendant la vérification, puis laisse la place à une source disponible. L’enchaînement automatique peut se mettre en pause pendant la vérification. L’ordre des sources est conservé.</string>
+</resources>

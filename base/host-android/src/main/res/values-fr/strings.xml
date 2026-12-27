@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="msp_previous">Précédent</string>
+    <string name="msp_play">Lecture</string>
+    <string name="msp_pause">Pause</string>
+    <string name="msp_next">Suivant</string>
+    <string name="msp_like">Ajouter aux titres likés</string>
+    <string name="msp_unlike">Retirer des titres likés</string>
+    <string name="msp_shuffle_on">Activer l’aléatoire</string>
+    <string name="msp_shuffle_off">Désactiver l’aléatoire</string>
+    <string name="msp_channel_playback">Lecture</string>
+    <string name="msp_back_15">Reculer de 15 secondes</string>
+    <string name="msp_forward_15">Avancer de 15 secondes</string>
+    <string name="msp_repeat">Répéter</string>
+    <string name="msp_repeat_all">Répétition : tout</string>
+    <string name="msp_repeat_one">Répétition : ce titre</string>
+    <string name="msp_repeat_once">Répéter une fois</string>
+</resources>

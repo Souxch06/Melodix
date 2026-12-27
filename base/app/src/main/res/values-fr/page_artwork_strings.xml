@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="action_artwork_provide">Fournir les images d’artistes et d’albums</string>
+    <string name="header_font_artist">Police du nom de l’artiste</string>
+    <string name="header_font_album">Police du titre de l’album</string>
+    <string name="header_font_default">Celle de l’application</string>
+    <string name="header_font_serif">Avec empattements</string>
+    <string name="header_font_sans">Sans empattements</string>
+    <string name="header_font_mono">À chasse fixe</string>
+    <string name="header_font_custom">Police importée</string>
+    <string name="header_font_import">Importer un fichier TTF / OTF…</string>
+    <string name="header_font_importing">Importation…</string>
+    <string name="header_font_invalid">Impossible d’importer cette police. Choisissez un fichier TTF ou OTF valide de 8 Mo maximum.</string>
+</resources>

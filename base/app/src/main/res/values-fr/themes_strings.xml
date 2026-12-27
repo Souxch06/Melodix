@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="themes_detail">Des thèmes de couleurs, comme avec Spicetify : installez-en un et choisissez sa palette</string>
+    <string name="themes_default">Thème de l’application</string>
+    <string name="themes_default_detail">Les couleurs d’origine (et votre couleur d’accentuation)</string>
+    <string name="themes_match">Assortir au fond d’écran</string>
+    <string name="themes_match_detail">Les couleurs d’accentuation, de page, de cartes et de texte suivent votre fond d’écran à chaque changement. Elles remplacent celles du thème choisi ; l’apparence d’une extension reste prioritaire.</string>
+    <string name="themes_match_none">Choisissez un fond d’écran (Paramètres, Fond d’écran) et les couleurs le suivront.</string>
+    <string name="themes_section_pick">Thème</string>
+    <string name="themes_section_scheme">Palette de couleurs</string>
+    <string name="themes_schemes_count">%1$d palettes de couleurs</string>
+    <string name="themes_file">Depuis un fichier</string>
+    <string name="themes_file_detail">Un fichier theme.json de votre téléphone</string>
+    <string name="themes_link">Depuis un lien</string>
+    <string name="themes_link_detail">L’adresse https d’un fichier de thème</string>
+    <string name="themes_link_add">Installer depuis ce lien</string>
+    <string name="themes_install_failed">Thème non installé : %1$s</string>
+    <string name="themes_remove">Supprimer ce thème</string>
+    <string name="themes_note">Un thème définit les couleurs d’accentuation, de page, de cartes et de texte ; il peut aussi régler la taille du texte et masquer des parties de l’application. L’apparence d’une extension s’applique par-dessus. Les pages restent sombres ; le paramètre « fond noir » reste prioritaire et un fond d’écran reste visible. Les thèmes installés sont de simples fichiers : rien n’y est exécuté.</string>
+</resources>

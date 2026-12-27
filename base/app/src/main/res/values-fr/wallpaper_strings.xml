@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wallpaper_detail">Une image ou une vidéo derrière chaque page</string>
+    <string name="wallpaper_value_off">Désactivé</string>
+    <string name="wallpaper_value_picture">Image</string>
+    <string name="wallpaper_value_video">Vidéo</string>
+    <string name="wallpaper_section_source">Choisir</string>
+    <string name="wallpaper_phone">Depuis votre téléphone</string>
+    <string name="wallpaper_phone_detail">Une image ou une vidéo ; elle est copiée dans l’application et s’affiche aussi sans connexion</string>
+    <string name="wallpaper_link_title">Depuis un lien</string>
+    <string name="wallpaper_link_detail">L’adresse https d’une image ou d’une vidéo</string>
+    <string name="wallpaper_link_hint">https://…</string>
+    <string name="wallpaper_link_picture">Utiliser comme image</string>
+    <string name="wallpaper_link_video">Utiliser comme vidéo</string>
+    <string name="wallpaper_link_bad">Ce n’est pas une adresse https d’un site public.</string>
+    <string name="wallpaper_section_packs">Depuis vos extensions</string>
+    <string name="wallpaper_packs_none">Les extensions qui proposent des fonds d’écran les affichent ici.</string>
+    <string name="wallpaper_video_badge">Vidéo</string>
+    <string name="wallpaper_picture_badge">Image</string>
+    <string name="wallpaper_section_dim">Assombrissement</string>
+    <string name="wallpaper_dim">Assombrissement</string>
+    <string name="wallpaper_dim_value">%1$d%%</string>
+    <string name="wallpaper_dim_detail">La couleur de la page recouvre le fond d’écran pour que le texte reste lisible.</string>
+    <string name="wallpaper_remove">Retirer le fond d’écran</string>
+    <string name="wallpaper_note">Les vidéos sont muettes et s’arrêtent quand l’application n’est pas à l’écran ou que l’économiseur d’énergie est activé. Le lecteur et les pochettes en plein écran gardent leur apparence.</string>
+    <string name="wallpaper_hidden_black">Masqué tant que le fond noir est activé.</string>
+    <string name="wallpaper_hidden_extension">Masqué : l’extension d’où vient ce fond d’écran est désactivée.</string>
+    <string name="wallpaper_too_big">Ce fichier est trop lourd (25 Mo pour une image, 250 Mo pour une vidéo).</string>
+    <string name="wallpaper_unsupported">Ce fichier n’est pas une image ou une vidéo que le téléphone peut afficher.</string>
+    <string name="wallpaper_failed">Impossible de lire le fichier.</string>
+</resources>

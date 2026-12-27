@@ -1,1 +1,0 @@
-    topResumedActivity=ActivityRecord{208594668 u0 com.melodix.music/.MainActivity t7}

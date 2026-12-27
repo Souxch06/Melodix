@@ -1,25 +1,31 @@
-# Node development dependencies for behavioral tests.
-node_modules/
-
-# Local Android/Apktool build outputs.
+# build outputs
+build/
 .gradle/
-**/build/
-**/dist/
+.kotlin/
+*.apk
+*.zip
+*.log
+dist/
 local.properties
-
-# Private signing material and generated signing sidecars.
-*.jks
-*.keystore
-*.p12
-*.apk.idsig
-
-# Editor and operating-system files.
-.idea/
-.DS_Store
-Thumbs.db
-
-# Python bytecode from running the diagnostic scripts locally.
+# device captures (logs can contain session data)
+tools/captures/
+base/tools/captures/
 __pycache__/
-*.pyc
-.local-keys/
-melodix-sd129/glass/*.png
+.idea/
+PROMPT-*.md
+# internal working notes (account, device, local paths): kept on the machine, never published
+HANDOFF.md
+ANNEXE-ETAT.txt
+docs/RESTE-A-FAIRE.md
+tools/handoff_state.sh
+REDDIT-*.md
+tools/qa-results/
+.env
+tools/badge-server/.env
+tools/badge-server/data/
+tools/badge-server/logs/
+tools/badge-firebase/.firebase/
+tools/badge-firebase/functions/node_modules/
+tools/badge-firebase/functions/.env
+build_tools/
+!build_tools/.gitkeep

@@ -1,0 +1,13 @@
+# Changelog
+
+## 1.0.0
+
+Première version de Melodix.
+
+- Nom, identifiant (`com.melodix.app`) et icône Melodix, avec 20 icônes au choix.
+- Interface Immersive dès le premier lancement, sans tutoriel.
+- Aléatoire et répétition à côté des boutons précédent / suivant dans le lecteur.
+- Barre du bas : Accueil, Bibliothèque, Effets, Paramètres et Recherche.
+- Boutons de la notification personnalisables, avec un dessin distinct pour chaque état.
+- La pochette reste affichée dans la notification pendant le changement de titre.
+- Traduction française complétée et corrigée.

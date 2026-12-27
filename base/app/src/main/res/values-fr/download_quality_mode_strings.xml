@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="download_quality_mode">Choix de la qualité</string>
+    <string name="download_quality_mode_detail">S’applique aux fichiers proposés par toutes les sources de téléchargement. Les téléchargements existants ne changent pas.</string>
+    <string name="download_quality_require">Exiger la qualité choisie</string>
+    <string name="download_quality_require_detail">FLAC CD : au moins 16 bits / 44,1 kHz. Hi-Res : au moins 24 bits / 44,1 kHz. Le téléchargement échoue si elle n’est pas disponible.</string>
+    <string name="download_quality_prefer">Préférer la qualité choisie</string>
+    <string name="download_quality_prefer_detail">Accepter un fichier de qualité inférieure si celle souhaitée n’est pas disponible. La liste des téléchargements indique le format réel et toute baisse de qualité.</string>
+    <string name="download_quality_unavailable">Aucune source n’a fourni %1$s. Changez la qualité ou le mode de choix pour réessayer.</string>
+    <string name="download_quality_fallback">Sous la qualité choisie : %1$s</string>
+    <string name="download_quality_fallback_count">Sous la qualité choisie : %1$d</string>
+</resources>

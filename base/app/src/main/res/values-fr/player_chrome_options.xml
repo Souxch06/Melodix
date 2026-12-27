@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="chrome_handle">Afficher la poignée du lecteur</string>
+    <string name="chrome_handle_detail">Le geste de balayage reste actif même quand la poignée est masquée</string>
+    <string name="chrome_stats">Raccourci des statistiques</string>
+    <string name="chrome_stats_detail">Affiche les statistiques techniques dans le coin inférieur droit du lecteur</string>
+    <string name="chrome_canvas">Canvas dégagé</string>
+    <string name="chrome_canvas_detail">Masque les commandes pendant la lecture d’un Canvas ; touchez la vidéo pour les afficher</string>
+    <string name="player_cover_fullscreen">Pochette en plein écran</string>
+    <string name="player_cover_fullscreen_detail">La pochette remplit le lecteur ; désactivez pour régler sa taille</string>
+    <string name="player_cover_size">Taille de la pochette</string>
+    <string name="player_cover_size_detail">Réglez la taille de la pochette quand elle n’est pas en plein écran</string>
+</resources>

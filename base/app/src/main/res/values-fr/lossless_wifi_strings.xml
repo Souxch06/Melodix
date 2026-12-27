@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="lossless_wifi_only_title">Sans perte uniquement en Wi-Fi</string>
+    <string name="lossless_wifi_only_detail">Hors Wi-Fi, utiliser l’audio compressé des extensions ou de Spotify. Les sources au format inconnu sont ignorées. Un flux sans perte est rouvert quand le Wi-Fi se coupe. Les fichiers téléchargés ne sont pas concernés.</string>
+</resources>

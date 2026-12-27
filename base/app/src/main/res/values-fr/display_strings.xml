@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="smooth_display_title">Affichage fluide</string>
+    <string name="smooth_display_summary">Demander à l’écran sa fréquence la plus élevée (120 Hz) tant que l’application est ouverte</string>
+    <string name="thermal_guard_title">Refroidir en cas de chauffe</string>
+    <string name="thermal_guard_summary">Quand le téléphone signale qu’il chauffe, l’application passe à 60 Hz et arrête les fonds d’écran vidéo et les pochettes animées jusqu’à ce qu’il refroidisse</string>
+    <string name="thermal_guard_active">Le téléphone chauffe : 60 Hz et animations allégées pour le moment</string>
+</resources>

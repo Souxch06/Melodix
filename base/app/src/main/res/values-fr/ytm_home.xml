@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ytm_pinned">Épinglés</string>
+    <string name="ytm_pin_speed_dial">Épingler à l’accès rapide</string>
+    <string name="ytm_unpin_speed_dial">Retirer de l’accès rapide</string>
+    <string name="ytm_save_library">Ajouter à la bibliothèque</string>
+    <string name="ytm_remove_library">Retirer de la bibliothèque</string>
+    <string name="ytm_unlike">Retirer des titres likés</string>
+    <string name="ytm_open">Ouvrir</string>
+    <string name="ytm_not_interested">Pas intéressé</string>
+    <string name="ytm_load_more_error">Impossible de charger d’autres recommandations</string>
+    <string name="ytm_browse_error">Impossible de charger cette sélection</string>
+    <string name="ytm_playback_failed">YouTube Music n’a pas pu lancer la lecture. Vérifiez votre connexion et votre compte.</string>
+    <string name="ytm_like">J’aime</string>
+    <string name="ytm_dislike">Je n’aime pas</string>
+    <string name="ytm_undislike">Annuler « Je n’aime pas »</string>
+    <string name="ytm_rename_playlist">Renommer la playlist</string>
+    <string name="ytm_delete_playlist">Supprimer la playlist</string>
+    <string name="ytm_save">Enregistrer</string>
+    <string name="ytm_queue_filters_loading">Chargement des recommandations YTM…</string>
+    <string name="ytm_queue_filters_error">Impossible de charger les recommandations YTM</string>
+    <string name="ytm_queue_filters_empty">YTM ne propose pas de filtres de file d’attente pour ce titre</string>
+    <string name="ytm_queue_filter_applied">Recommandations : %1$s</string>
+    <string name="ytm_radio_queue_loading">Chargement des recommandations de la radio…</string>
+    <string name="ytm_continue_after_playlist_title">Continuer après la playlist</string>
+    <string name="ytm_continue_after_playlist_detail">Lit des titres similaires sur YouTube Music après le dernier titre de la playlist. Nécessite la lecture automatique et une connexion Internet.</string>
+</resources>

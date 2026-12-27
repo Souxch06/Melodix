@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="volume_pause_zero_title">Pause à volume zéro</string>
+    <string name="volume_pause_zero_detail">Met la lecture en pause quand le volume multimédia tombe à zéro.</string>
+    <string name="volume_resume_positive_title">Reprendre quand le volume remonte</string>
+    <string name="volume_resume_positive_detail">Reprend la lecture interrompue par le volume à zéro quand vous le remontez.</string>
+</resources>

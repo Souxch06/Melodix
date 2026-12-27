@@ -1,3 +1,0 @@
-listeners installed=8
-styler rows=5 tag=Pop
-tile click received
