@@ -13,11 +13,7 @@ cd base
 sh gradlew testDebugUnitTest test
 ```
 
-La compilation demande beaucoup de mémoire. En cas d'erreur « OutOfMemoryError », ajouter :
-
-```bash
-sh gradlew "-Dorg.gradle.jvmargs=-Xmx8g" -Pkotlin.daemon.jvmargs=-Xmx6g :app:assembleDebug
-```
+La compilation demande environ 6 Go de mémoire libre (réglage dans `base/gradle.properties`).
 
 ## Modules
 | Module | Rôle |
