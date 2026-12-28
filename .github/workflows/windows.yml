@@ -48,8 +48,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           function Install($msi) {
-            $p = Start-Process msiexec -ArgumentList "/i `"$msi`" /qn /norestart" -Wait -PassThru
-            if ($p.ExitCode -ne 0) { throw "install failed ($($p.ExitCode)): $msi" }
+            $log = "$env:RUNNER_TEMP/msi.log"
+            $p = Start-Process msiexec -ArgumentList "/i `"$msi`" /qn /norestart /l*v `"$log`"" -Wait -PassThru
+            if ($p.ExitCode -ne 0) {
+              Get-Content $log | Select-String -Pattern 'Error |error |Return value 3|FindRelatedProducts|RemoveExistingProducts|UPGRADE|downgrade|newer version' | Select-Object -Last 60
+              throw "install failed ($($p.ExitCode)): $msi"
+            }
           }
           function Installed { @(Get-ItemProperty 'HKCU:/Software/Microsoft/Windows/CurrentVersion/Uninstall/*','HKLM:/Software/Microsoft/Windows/CurrentVersion/Uninstall/*' -ErrorAction SilentlyContinue | Where-Object DisplayName -eq 'Melodix') }
           $new = (Get-ChildItem desktop/build/compose/binaries/main/msi/*.msi | Select-Object -First 1).FullName
