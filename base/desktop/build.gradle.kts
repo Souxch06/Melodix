@@ -47,6 +47,7 @@ compose.desktop {
             description = "Melodix music player (GPL-3.0, based on Myspoti)"
             vendor = "Melodix"
             windows {
+                iconFile.set(project.file("melodix.ico"))
                 dirChooser = true
                 perUserInstall = true
                 shortcut = true

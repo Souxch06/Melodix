@@ -1,0 +1,33 @@
+# Builds the Windows installers (.msi and .exe): jpackage only builds them on Windows.
+name: Windows
+
+on:
+  push:
+    branches: [windows]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: base
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v6
+      - name: Installers
+        run: ./gradlew.bat :desktop:packageDistributionForCurrentOS --no-daemon --console=plain
+      - uses: actions/upload-artifact@v7
+        with:
+          name: melodix-windows
+          path: |
+            base/desktop/build/compose/binaries/main/msi/*.msi
+            base/desktop/build/compose/binaries/main/exe/*.exe
+          if-no-files-found: error
