@@ -332,6 +332,13 @@ private fun lookSettings(onLanguage: () -> Unit) = listOf(
 )
 
 private fun playbackSettings() = listOfNotNull(
+    Setting("Passer les sponsors", "sponsorblock publicité podcast") {
+        ToggleRow("Passer les sponsors", "Saute les annonces des podcasts signalées par SponsorBlock", skipSponsors) { skipSponsors = it }
+    },
+    Setting("Titres masqués", "pas intéressé cachés") {
+        val nav = LocalNav.current
+        ActionRow("Titres masqués", "${hiddenSongs().size} titre(s) que vous ne voulez plus entendre") { nav.open(DesktopRoute.Page("hidden") { HiddenPage(it) }) }
+    },
     if (!canStartWithWindows) null else Setting("Lancer au démarrage de Windows", "ouverture automatique session") {
         val scope = rememberCoroutineScope()
         var asked by remember { mutableStateOf(0) }

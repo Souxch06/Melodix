@@ -211,6 +211,7 @@ internal fun AppRoot(account: MyspotiApi, onSignOut: () -> Unit = {}, onLanguage
     }
     val likes = remember(api) { Likes(api, scope) }
     CompositionLocalProvider(LocalNav provides Nav(api, likes, scope) { open(it) }) {
+    PlaybackExtras(api)
     Box(Modifier.fillMaxSize()) {
         WallpaperLayer()
         Box(Modifier.fillMaxSize()) {

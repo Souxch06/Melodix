@@ -3,6 +3,7 @@
 // (album/artist/track), playlists, podcasts, users and extras (lyrics/canvas/credits/radio).
 package com.melodix.desktop
 
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -213,12 +214,15 @@ internal fun TrackRowFull(
             }
         }
     }
-    MediaRow(cover, track.name, track.artists.joinToString(", ") { it.name }, onPlay, playing = playing, number = number, cover = picked, track = track, onRemove = onRemove, menuItems = menuItems) {
+    val dim = if (isHidden(track.uri)) Modifier.alpha(0.4f) else Modifier
+    Box(dim) {
+    MediaRow(cover, track.name, track.artists.joinToString(", ") { it.name }, { playAnyway = track.uri; onPlay() }, playing = playing, number = number, cover = picked, track = track, onRemove = onRemove, menuItems = menuItems) {
         IconButton(onClick = { likes.toggle(track.uri, !liked) }) {
             Image(if (liked) Glyphs.liked else Glyphs.like, if (liked) "Retirer des titres likés" else "Liker", Modifier.size(18.dp), colorFilter = ColorFilter.tint(if (liked) Accent else TextSecondary))
         }
         Text(formatMs(track.durationMs), color = TextSecondary, fontSize = 12.sp)
         if (handle != null) DragHandle(handle)
+    }
     }
 }
 

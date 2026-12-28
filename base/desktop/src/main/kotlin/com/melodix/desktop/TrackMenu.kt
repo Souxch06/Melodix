@@ -115,6 +115,24 @@ internal fun TrackMenu(
         track.artists.filter { it.uri.isNotBlank() }.forEach { a ->
             MenuItem(if (track.artists.size == 1) "Voir l’artiste" else "Voir ${a.name}") { open(DesktopRoute.ArtistDetail(a.uri)) }
         }
+        if (isSong) MenuItem("Signification") { open(DesktopRoute.Page("meaning/${track.uri}") { MeaningPage(track.name, track.artists.joinToString(", ") { it.name }, it) }) }
+        val now = nav.api.player.state.value?.takeIf { it.item?.uri == track.uri }
+        if (now != null) {
+            fun position() = nav.api.player.state.value?.positionAt(System.currentTimeMillis()) ?: 0L
+            when {
+                AbLoop.track != track.uri -> MenuItem("Boucle A-B : marquer le début") { onDismiss(); AbLoop.start(track.uri, position()); notice = "Début marqué : marquez la fin" }
+                AbLoop.to == null -> MenuItem("Boucle A-B : marquer la fin") { onDismiss(); notice = if (AbLoop.end(position())) "Boucle active" else "La fin doit suivre le début" }
+                else -> MenuItem("Arrêter la boucle A-B") { onDismiss(); AbLoop.stop() }
+            }
+        }
+        if (isSong) {
+            val hidden = isHidden(track.uri)
+            MenuItem(if (hidden) "Afficher à nouveau" else "Pas intéressé") {
+                onDismiss(); setHidden(track.asHidden(), !hidden)
+                notice = if (hidden) "Titre affiché à nouveau" else "Titre masqué : il sera passé"
+                if (!hidden && now != null) nav.scope.act { nav.api.player.next() }
+            }
+        }
         MenuItem("Paroles et crédits") { open(DesktopRoute.LyricsDetail(track.uri, track.name, track.artists.joinToString(", ") { it.name })) }
         excluded?.let { out ->
             MenuItem(if (out) "Inclure dans votre profil d’écoute" else "Exclure de votre profil d’écoute") {
