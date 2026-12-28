@@ -12,4 +12,11 @@ class SignInTest {
         assertFalse(mustReload(ready = true, signed = false, cookie = false, sinceLastMs = 20_000), "nobody signed in yet: the form stays")
         assertFalse(mustReload(ready = true, signed = true, cookie = true, sinceLastMs = 20_000))
     }
+
+    @Test fun `the player's script stays out of the sign-in form`() {
+        assertTrue(DesktopSession.onPlayer("https://open.spotify.com/intl-fr/"))
+        assertTrue(DesktopSession.onPlayer(null))
+        assertFalse(DesktopSession.onPlayer("https://accounts.spotify.com/fr/login?continue=x"))
+        assertFalse(DesktopSession.onPlayer("https://accounts.google.com/signin"))
+    }
 }

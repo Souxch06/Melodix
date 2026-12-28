@@ -68,7 +68,10 @@ fun main() {
     if (!instance.claim { showAsked++ }) return
     application {
         val session = remember { DesktopSession() }
-        LaunchedEffect(Unit) { session.start() }
+        LaunchedEffect(Unit) {
+        Runtime.getRuntime().addShutdownHook(Thread { session.close() })
+        session.start()
+    }
         val stage by session.stage.collectAsState()
         val error by session.error.collectAsState()
         val api by session.api.collectAsState()

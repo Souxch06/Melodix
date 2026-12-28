@@ -91,7 +91,7 @@ class DesktopSession(
                     while (isActive) {
                         try {
                             cdp.awaitLoad()
-                            runCatching { spotify.onPageLoaded() }
+                            if (onPlayer(cdp.url())) runCatching { spotify.onPageLoaded() }
                                 .onFailure { log("load inject failed: ${it.message}") }
                         } catch (e: CancellationException) {
                             throw e
@@ -131,7 +131,7 @@ class DesktopSession(
                         }
                         // Keep the bridge in the current page; idempotent (a page that already
                         // has it only re-announces when the host is not ready).
-                        withTimeoutOrNull(5_000) { runCatching { spotify.onPageLoaded() } }
+                        if (onPlayer(cdp.url())) withTimeoutOrNull(5_000) { runCatching { spotify.onPageLoaded() } }
                         // Not signed in: straight to Spotify's sign-in form, once.
                         if (readyNow && !signed && !askedToSignIn && !cookieSignedIn()) {
                             askedToSignIn = true
@@ -166,7 +166,14 @@ class DesktopSession(
                         waitedMs += POLL_MS
                     }
                 }
-                loops = listOf(loadLoop, pollLoop)
+                // The window closed (by the user, or Chrome ended): without it nothing plays, so it is opened again.
+                val watch = scope.launch {
+                    cdp.gone.await()
+                    log("the Chrome window is gone: starting it again")
+                    delay(1_000)
+                    retry()
+                }
+                loops = listOf(loadLoop, pollLoop, watch)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -222,7 +229,10 @@ class DesktopSession(
         }
     }
 
+    private val closed = java.util.concurrent.atomic.AtomicBoolean()
+
     fun close() {
+        if (closed.getAndSet(true)) return
         loops.forEach { it.cancel() }
         // Chrome goes with Melodix: left open it keeps playing, and keeps its profile busy so the next start fails.
         kotlinx.coroutines.runBlocking { withTimeoutOrNull(3_000) { runCatching { host?.closeBrowser() } } }
@@ -231,6 +241,9 @@ class DesktopSession(
     }
 
     internal companion object {
+        /** True where the Web Player lives (an unknown address counts: the page may be mid-load). */
+        fun onPlayer(url: String?) = url == null || url == "about:blank" || url.startsWith("https://open.spotify.com")
+
         /** A ready but anonymous page of a signed-in profile is loaded again, at most every [RELOAD_GAP_MS]. */
         fun mustReload(ready: Boolean, signed: Boolean, cookie: Boolean, sinceLastMs: Long) =
             ready && !signed && cookie && sinceLastMs >= RELOAD_GAP_MS

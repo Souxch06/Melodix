@@ -79,6 +79,12 @@ class CdpHost private constructor(private val socket: WebSocket, private val lis
         })
     }
 
+    /** The address the tab is on now; null when it cannot tell. */
+    suspend fun url(): String? = runCatching {
+        send("Runtime.evaluate", buildJsonObject { put("expression", "location.href"); put("returnByValue", true) })["result"]
+            ?.jsonObject?.get("value")?.jsonPrimitive?.content
+    }.getOrNull()
+
     suspend fun navigate(url: String) { send("Page.navigate", buildJsonObject { put("url", url) }) }
 
     /** Signs the browser out of every site. */
@@ -86,6 +92,9 @@ class CdpHost private constructor(private val socket: WebSocket, private val lis
 
     /** Closes the whole browser, which saves its session first. */
     suspend fun closeBrowser() { send("Browser.close", buildJsonObject {}) }
+
+    /** Done when the tab is gone: its window closed by the user, or the browser ended. */
+    val gone: kotlinx.coroutines.Deferred<Unit> = listener.gone
 
     fun close() = socket.close(1000, null)
 
@@ -96,6 +105,7 @@ class CdpHost private constructor(private val socket: WebSocket, private val lis
         private val ids = AtomicInteger(0)
         private val pending = ConcurrentHashMap<Int, CompletableDeferred<JsonObject>>()
         val opened = CompletableDeferred<Unit>()
+        val gone = CompletableDeferred<Unit>()
         private val loads = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
         val pageLoads: SharedFlow<Unit> = loads
 
@@ -141,6 +151,13 @@ class CdpHost private constructor(private val socket: WebSocket, private val lis
         override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
             opened.completeExceptionally(t)
             pending.values.forEach { it.completeExceptionally(t) }
+            gone.complete(Unit)
+        }
+
+        override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+            webSocket.close(1000, null)
+            pending.values.forEach { it.completeExceptionally(IllegalStateException("the tab is closed")) }
+            gone.complete(Unit)
         }
     }
 
