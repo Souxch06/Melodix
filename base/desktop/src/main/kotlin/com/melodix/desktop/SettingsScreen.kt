@@ -304,6 +304,9 @@ private fun lookSettings(onLanguage: () -> Unit) = listOf(
     Setting("Canvas", "vidéo boucle pochette animation") {
         ToggleRow("Canvas", "La courte vidéo du titre remplace la pochette dans le lecteur", canvasEnabled) { canvasEnabled = it }
     },
+    Setting("Masquer le DJ", "accueil") { ToggleRow("Masquer le DJ", "Le DJ de Spotify ne paraît plus sur l’accueil", hideDj) { hideDj = it } },
+    Setting("Masquer les podcasts", "accueil émissions") { ToggleRow("Masquer les podcasts", "Sur l’accueil", hidePodcasts) { hidePodcasts = it } },
+    Setting("Masquer les livres audio", "accueil") { ToggleRow("Masquer les livres audio", "Sur l’accueil", hideAudiobooks) { hideAudiobooks = it } },
     Setting("Icône de l’application", "logo fenêtre barre des tâches") {
         Column(RowPad, verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Labels("Icône de l’application", "Dans la barre des tâches et la zone de notification quand Melodix est ouvert ; le raccourci du Bureau garde la sienne")

@@ -1,5 +1,7 @@
 package com.melodix.desktop
 
+import app.myspoti.api.MediaCard
+import app.myspoti.api.MediaKind
 import kotlinx.serialization.json.Json
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -34,5 +36,15 @@ class ExtrasTest {
             {"result":{"id":3,"title":"Macarena","artist_names":"Damso"}}]}]}}""")
         assertEquals("3", geniusHit(search, "Macarena - Remastered", "Damso, Autre"))
         assertNull(geniusHit(search, "Inconnu", "Damso"))
+    }
+
+    @Test fun `what Home hides stays hidden, the rest stays`() {
+        fun card(kind: MediaKind, title: String) = MediaCard("spotify:x:1", kind, title, null, emptyList())
+        hidePodcasts = true; hideDj = true
+        assertTrue(leftOut(card(MediaKind.SHOW, "Un podcast")))
+        assertTrue(leftOut(card(MediaKind.PLAYLIST, "DJ")))
+        assertFalse(leftOut(card(MediaKind.PLAYLIST, "DJ set 2024")))
+        assertFalse(leftOut(card(MediaKind.ALBUM, "Album")))
+        hidePodcasts = false; hideDj = false
     }
 }
