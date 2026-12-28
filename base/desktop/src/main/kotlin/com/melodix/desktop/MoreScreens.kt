@@ -2,6 +2,11 @@
 // GPL-3.0. Based on Myspoti. Same shared :api surface as Android, desktop-only UI.
 package com.melodix.desktop
 
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import kotlinx.coroutines.CoroutineScope
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -51,41 +56,42 @@ internal fun LikedScreen(api: SpotifyApi, back: () -> Unit, onOpenLyrics: (Track
     val scope = rememberCoroutineScope()
     var items by remember { mutableStateOf<List<SavedTrack>?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
-    suspend fun load() {
+    val likes = remember { Likes(api, scope) }
+    val current = currentTrackUri(api)
+    LaunchedEffect(Unit) {
         runCatching {
-            val all = mutableListOf<SavedTrack>()
-            var offset = 0
-            while (true) {
-                val page = api.library.likedTracks(offset = offset, limit = 50)
-                all += page.items
-                val next = page.nextOffset ?: break
-                if (next <= offset || all.size >= 500) break
-                offset = next
+            loadPages({ api.library.likedTracks(offset = it, limit = 50) }) { page ->
+                likes.assume(page.map { it.track })
+                items = items.orEmpty() + page
             }
-            items = all
         }.onFailure { error = it.message ?: "Impossible de charger les titres likés" }
     }
-    LaunchedEffect(Unit) { load() }
     val list = items
     when {
-        error != null -> MessageBox(error!!)
-        list == null -> MessageBox("Chargement des titres likés…")
-        else -> LazyColumn(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        list == null -> MessageBox(error ?: "Chargement des titres likés…")
+        else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             item {
-                BackHead("Titres likés", "${list.size} titres", back) {
-                    TextButton(onClick = { scope.launch { runCatching { api.player.play(list.firstOrNull()?.track?.uri ?: "") } } }) { Text("Lire", color = Accent) }
-                }
-                Spacer(Modifier.height(8.dp))
+                CoverHead(
+                    null, "Titres likés", null, "${list.size} titres", back,
+                    onPlay = { scope.launch { runCatching { api.player.play(LIKED_URI) } } },
+                    onShuffle = { scope.launch { playShuffled(api, LIKED_URI) } },
+                    cover = { m ->
+                        Box(m.background(Accent), contentAlignment = Alignment.Center) {
+                            Image(Glyphs.liked, null, Modifier.size(96.dp), colorFilter = ColorFilter.tint(Color.Black))
+                        }
+                    },
+                )
             }
             items(list) { saved ->
                 val track = saved.track
-                TrackRowFull(track, track.uri, 0, true,
-                    onToggleLike = { on -> scope.launch { runCatching { if (on) api.library.add(listOf(track.uri)) else api.library.remove(listOf(track.uri)) } } },
-                    onOpenLyrics = { onOpenLyrics(track) },
-                    onPlay = { scope.launch { runCatching { api.player.play(track.uri) } } },
+                TrackRowFull(track, track.uri in likes.uris, track.uri == current,
+                    onToggleLike = { likes.toggle(track.uri, it) },
+                    onPlay = { scope.launch { runCatching { api.player.play(LIKED_URI, trackUri = track.uri) } } },
                     onQueue = { scope.launch { runCatching { api.player.addToQueue(listOf(track.uri)) } } },
+                    onOpenLyrics = { onOpenLyrics(track) },
                 )
             }
+            error?.let { item { Text("Impossible de charger la suite : $it", color = TextSecondary, modifier = Modifier.padding(Gutter)) } }
         }
     }
 }
@@ -95,6 +101,7 @@ internal fun RecentsScreen(api: SpotifyApi, back: () -> Unit, onOpen: (DesktopRo
     val scope = rememberCoroutineScope()
     var items by remember { mutableStateOf<List<HistoryEntry>?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
+    val current = currentTrackUri(api)
     LaunchedEffect(Unit) {
         runCatching { items = api.users.history() }.onFailure { error = it.message ?: "Impossible de charger les écoutes récentes" }
     }
@@ -102,23 +109,20 @@ internal fun RecentsScreen(api: SpotifyApi, back: () -> Unit, onOpen: (DesktopRo
     when {
         error != null -> MessageBox(error!!)
         list == null -> MessageBox("Chargement des écoutes récentes…")
-        else -> LazyColumn(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            item { BackHead("Écoutés récemment", null, back); Spacer(Modifier.height(8.dp)) }
-            items(list) { entry ->
-                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable {
-                    if (entry.kind == MediaKind.TRACK) scope.launch { runCatching { api.player.play(entry.uri) } }
-                    else onOpen(routeFor(entry.uri, entry.name))
-                }.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    DesktopImage(entry.images.best(200)?.url, Modifier.size(48.dp).clip(RoundedCornerShape(6.dp)))
-                    Spacer(Modifier.width(14.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(entry.name, color = TextPrimary, fontSize = 15.sp, maxLines = 1)
-                        Text(frKind(entry.kind.name), color = TextSecondary, fontSize = 12.sp, maxLines = 1)
-                    }
-                    entry.playedAtMs?.let { Text(remember(it) { java.text.SimpleDateFormat("d MMM").format(java.util.Date(it)) }, color = TextSecondary, fontSize = 12.sp) }
-                }
-            }
+        else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            item { BackHead("Écoutés récemment", null, back) }
+            items(list) { entry -> HistoryRow(api, scope, entry, entry.uri == current, onOpen) }
         }
+    }
+}
+
+@Composable
+private fun HistoryRow(api: SpotifyApi, scope: CoroutineScope, entry: HistoryEntry, playing: Boolean, onOpen: (DesktopRoute) -> Unit) {
+    MediaRow(entry.images.best(200)?.url, entry.name, frKind(entry.kind.name), {
+        if (entry.kind == MediaKind.TRACK) scope.launch { runCatching { api.player.play(entry.uri) } }
+        else onOpen(routeFor(entry.uri, entry.name))
+    }, round = entry.kind == MediaKind.ARTIST, playing = playing) {
+        entry.playedAtMs?.let { Text(remember(it) { java.text.SimpleDateFormat("d MMM", java.util.Locale.FRANCE).format(java.util.Date(it)) }, color = TextSecondary, fontSize = 12.sp) }
     }
 }
 
@@ -130,6 +134,8 @@ internal fun ProfileScreen(api: SpotifyApi, back: () -> Unit, onOpen: (DesktopRo
     var range by remember { mutableStateOf(TimeRange.SHORT_TERM) }
     var history by remember { mutableStateOf<List<HistoryEntry>>(emptyList()) }
     var error by remember { mutableStateOf<String?>(null) }
+    val likes = remember { Likes(api, scope) }
+    val current = currentTrackUri(api)
     LaunchedEffect(Unit) {
         runCatching {
             me = api.users.me()
@@ -140,60 +146,41 @@ internal fun ProfileScreen(api: SpotifyApi, back: () -> Unit, onOpen: (DesktopRo
     LaunchedEffect(range) {
         if (me != null) runCatching { top = api.users.top(range, limit = 20) }
     }
+    LaunchedEffect(top) { top?.let { likes.fetch(it.tracks) } }
     val account = me
     when {
         error != null -> MessageBox(error!!)
         account == null -> MessageBox("Chargement de votre profil…")
-        else -> LazyColumn(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             item {
-                BackHead(account.name, if (account.premium) "Premium" else "Compte gratuit", back)
-                DesktopImage(account.images.best(600)?.url, Modifier.size(160.dp).clip(CircleShape))
-                Spacer(Modifier.height(16.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                CoverHead(account.images.best(600)?.url, account.name, null, if (account.premium) "Premium" else "Compte gratuit", back, round = true)
+                Row(Modifier.padding(horizontal = Gutter), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TimeRange.entries.forEach { r ->
-                        Box(Modifier.clip(RoundedCornerShape(16.dp)).background(if (r == range) Accent else Panel2).clickable { range = r }.padding(horizontal = 14.dp, vertical = 8.dp)) {
-                            Text(when (r) { TimeRange.SHORT_TERM -> "4 semaines"; TimeRange.MEDIUM_TERM -> "6 mois"; TimeRange.LONG_TERM -> "Depuis le début" }, color = if (r == range) androidx.compose.ui.graphics.Color.Black else TextPrimary, fontSize = 13.sp)
-                        }
+                        Chip(when (r) { TimeRange.SHORT_TERM -> "4 semaines"; TimeRange.MEDIUM_TERM -> "6 mois"; TimeRange.LONG_TERM -> "Depuis le début" }, r == range) { range = r }
                     }
                 }
-                Spacer(Modifier.height(16.dp))
-                Text("Vos titres préférés", color = TextPrimary, fontSize = 18.sp)
+                SectionTitle("Vos titres préférés")
             }
             items(top?.tracks.orEmpty()) { track ->
-                TrackRowFull(track, track.uri, 0, false,
-                    onToggleLike = { on -> scope.launch { runCatching { if (on) api.library.add(listOf(track.uri)) else api.library.remove(listOf(track.uri)) } } },
-                    onOpenLyrics = {},
+                TrackRowFull(track, track.uri in likes.uris, track.uri == current,
+                    onToggleLike = { likes.toggle(track.uri, it) },
                     onPlay = { scope.launch { runCatching { api.player.play(track.uri) } } },
                     onQueue = { scope.launch { runCatching { api.player.addToQueue(listOf(track.uri)) } } },
                 )
             }
             top?.artists?.takeIf { it.isNotEmpty() }?.let { artists ->
-                item { Spacer(Modifier.height(12.dp)); Text("Vos artistes préférés", color = TextPrimary, fontSize = 18.sp) }
-                items(artists) { artist ->
-                    Row(Modifier.fillMaxWidth().clickable { onOpen(DesktopRoute.ArtistDetail(artist.uri)) }.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        DesktopImage(artist.images.best(200)?.url, Modifier.size(48.dp).clip(CircleShape))
-                        Spacer(Modifier.width(14.dp)); Text(artist.name, color = TextPrimary, fontSize = 15.sp)
-                    }
-                }
+                item { SectionTitle("Vos artistes préférés") }
+                items(artists) { artist -> ArtistRow(artist) { onOpen(DesktopRoute.ArtistDetail(artist.uri)) } }
             }
             if (history.isNotEmpty()) {
-                item { Spacer(Modifier.height(12.dp)); Text("Écoutés récemment", color = TextPrimary, fontSize = 18.sp) }
-                items(history) { entry ->
-                    Row(Modifier.fillMaxWidth().clickable {
-                        if (entry.kind == MediaKind.TRACK) scope.launch { runCatching { api.player.play(entry.uri) } } else onOpen(routeFor(entry.uri, entry.name))
-                    }.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        DesktopImage(entry.images.best(200)?.url, Modifier.size(44.dp).clip(RoundedCornerShape(6.dp)))
-                        Spacer(Modifier.width(14.dp))
-                        Column {
-                            Text(entry.name, color = TextPrimary, fontSize = 14.sp, maxLines = 1)
-                            Text(entry.kind.name.lowercase(), color = TextSecondary, fontSize = 12.sp)
-                        }
-                    }
-                }
+                item { SectionTitle("Écoutés récemment") }
+                items(history) { entry -> HistoryRow(api, scope, entry, entry.uri == current, onOpen) }
             }
         }
     }
 }
+
+private const val LIKED_URI = "spotify:collection:tracks"
 
 @Composable
 internal fun DevicesPanel(api: SpotifyApi, onClose: () -> Unit) {

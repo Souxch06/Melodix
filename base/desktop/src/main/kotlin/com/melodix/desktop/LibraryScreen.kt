@@ -1,5 +1,13 @@
 package com.melodix.desktop
 
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.SolidColor
+import app.myspoti.api.MediaKind
+import kotlinx.coroutines.CancellationException
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -49,72 +57,62 @@ internal fun LibraryScreen(api: SpotifyApi, onOpen: (DesktopRoute) -> Unit, onOp
     var loadError by remember { mutableStateOf<String?>(null) }
     var filter by remember { mutableStateOf<LibraryFilter>(LibraryFilter.ALL) }
     var newPlaylist by remember { mutableStateOf("") }
+    var reload by remember { mutableStateOf(0) }
     val scope = rememberCoroutineScope()
+    val contextUri = api.player.state.collectAsState().value?.contextUri
 
-    suspend fun load() {
+    LaunchedEffect(api, filter, reload) {
+        items = null
+        loadError = null
         try {
-            items = api.library.items(filter = filter, limit = 100).items
-            loadError = null
+            loadPages({ api.library.items(filter = filter, offset = it, limit = 100) }) { items = items.orEmpty() + it }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             loadError = e.message ?: "Impossible de charger votre bibliothèque"
         }
     }
-    LaunchedEffect(api, filter) { load() }
 
-    val list = items
-    when {
-        loadError != null -> MessageBox(loadError!!)
-        list == null -> MessageBox("Chargement de votre bibliothèque…")
-        else -> LazyColumn(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            item { Text("Bibliothèque", color = TextPrimary, fontSize = 24.sp); Spacer(Modifier.height(12.dp)) }
-            item {
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    LibraryFilter.entries.forEach { f ->
-                        val selected = f == filter
-                        Box(Modifier.clip(RoundedCornerShape(16.dp)).background(if (selected) Accent else Panel2).clickable {
-                            filter = f
-                        }.padding(horizontal = 14.dp, vertical = 8.dp)) {
-                            Text(frKind(f.name), color = if (selected) Color.Black else TextPrimary, fontSize = 13.sp)
-                        }
-                    }
-                }
-                Spacer(Modifier.height(12.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = onOpenLiked) { Text("Titres likés", color = Accent, fontSize = 15.sp) }
-                    Spacer(Modifier.width(12.dp))
-                    Box(Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).background(Panel2).padding(horizontal = 12.dp, vertical = 8.dp)) {
-                        if (newPlaylist.isEmpty()) Text("Nom de la nouvelle playlist", color = TextSecondary, fontSize = 13.sp)
-                        BasicTextField(newPlaylist, { newPlaylist = it }, textStyle = androidx.compose.ui.text.TextStyle(color = TextPrimary, fontSize = 13.sp), singleLine = true, modifier = Modifier.fillMaxWidth())
-                    }
-                    Spacer(Modifier.width(8.dp))
-                    Button(onClick = {
-                        val name = newPlaylist.trim()
-                        if (name.isNotEmpty()) scope.launch {
-                            runCatching { api.playlists.create(name); newPlaylist = ""; load() }
-                        }
-                    }) { Text("Créer") }
-                }
-                Spacer(Modifier.height(12.dp))
-            }
-            items(list) { item ->
-                LibraryRow(item) { onOpen(routeFor(item.uri, item.name)) }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        item { PageTitle("Bibliothèque") }
+        item {
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = Gutter, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                LibraryFilter.entries.forEach { f -> Chip(frKind(f.name), f == filter) { filter = f } }
             }
         }
+        item {
+            Row(Modifier.padding(horizontal = Gutter, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f).clip(CircleShape).background(Panel2).padding(horizontal = 16.dp, vertical = 10.dp)) {
+                    if (newPlaylist.isEmpty()) Text("Nom de la nouvelle playlist", color = TextSecondary, fontSize = 14.sp)
+                    BasicTextField(newPlaylist, { newPlaylist = it }, textStyle = androidx.compose.ui.text.TextStyle(color = TextPrimary, fontSize = 14.sp), cursorBrush = SolidColor(Accent), singleLine = true, modifier = Modifier.fillMaxWidth())
+                }
+                Spacer(Modifier.width(8.dp))
+                Button(onClick = {
+                    val name = newPlaylist.trim()
+                    if (name.isNotEmpty()) scope.launch {
+                        runCatching { api.playlists.create(name); newPlaylist = ""; reload++ }
+                    }
+                }) { Text("Créer") }
+            }
+        }
+        item {
+            MediaRow(null, "Titres likés", "Playlist", onOpenLiked, cover = {
+                Box(Modifier.size(52.dp).clip(RoundedCornerShape(8.dp)).background(Accent), contentAlignment = Alignment.Center) {
+                    Image(Glyphs.liked, null, Modifier.size(24.dp), colorFilter = ColorFilter.tint(Color.Black))
+                }
+            })
+        }
+        items(items.orEmpty()) { item ->
+            LibraryRow(item, playing = item.uri == contextUri) { onOpen(routeFor(item.uri, item.name)) }
+        }
+        val note = loadError ?: if (items == null) "Chargement de votre bibliothèque…" else null
+        if (note != null) item { Text(note, color = TextSecondary, fontSize = 14.sp, modifier = Modifier.padding(Gutter)) }
     }
 }
 
 
 @Composable
-internal fun LibraryRow(item: LibraryItem, onClick: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { onClick() }.padding(10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        CardImage(item.images.best(200)?.url, Modifier.size(48.dp).clip(RoundedCornerShape(6.dp)))
-        Spacer(Modifier.width(14.dp))
-        Column {
-            Text(item.name, color = TextPrimary, fontSize = 15.sp, maxLines = 1)
-            Text(frKind(item.kind.name), color = TextSecondary, fontSize = 12.sp)
-        }
-    }
+internal fun LibraryRow(item: LibraryItem, playing: Boolean = false, onClick: () -> Unit) {
+    val subtitle = listOfNotNull(frKind(item.kind.name), item.subtitle?.takeIf { it.isNotBlank() && it != frKind(item.kind.name) }).joinToString(" · ")
+    MediaRow(item.images.best(200)?.url, item.name, subtitle, onClick, round = item.kind == MediaKind.ARTIST, playing = playing)
 }
