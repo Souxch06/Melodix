@@ -66,6 +66,22 @@ fun findBrowser(): String? {
     return candidates.firstOrNull { it.isNotBlank() && File(it).exists() }
 }
 
+private val portFile = File(DesktopPaths.home, "browser-port.txt")
+private var browserProcess: Process? = null
+
+/** After it was asked to close: the profile is free again (or the browser is made to let go). */
+internal fun awaitBrowserExit() {
+    val p = browserProcess ?: return
+    if (!p.waitFor(5, java.util.concurrent.TimeUnit.SECONDS)) p.destroy()
+}
+
+private fun answers(port: Int): Boolean = runCatching {
+    val conn = java.net.URL("http://127.0.0.1:$port/json/version").openConnection() as java.net.HttpURLConnection
+    conn.connectTimeout = 1_000
+    conn.readTimeout = 1_000
+    conn.responseCode == 200 && "webSocketDebuggerUrl" in conn.inputStream.bufferedReader().readText()
+}.getOrDefault(false)
+
 /**
  * Starts the browser with [DesktopPaths.chromeProfile] and a free debug port, already on the
  * Web Player page. Returns the CDP endpoint (`http://127.0.0.1:<port>`).
@@ -73,6 +89,8 @@ fun findBrowser(): String? {
 fun launchBrowser(): String {
     val browser = findBrowser()
         ?: error("Aucun Chrome ou Edge trouvé. Installez Google Chrome, puis relancez Melodix.")
+    // Still open from a Melodix that was killed: a second one on the same profile would never answer.
+    portFile.takeIf { it.isFile }?.let { runCatching { it.readText().trim().toInt() }.getOrNull() }?.let { if (answers(it)) return "http://127.0.0.1:$it" }
     val port = freePort()
     val args = listOf(
         browser,
@@ -94,18 +112,15 @@ fun launchBrowser(): String {
         "--lang=fr-FR",
         "--app=https://open.spotify.com/",
     )
-    ProcessBuilder(args).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start()
+    browserProcess = ProcessBuilder(args).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start()
     // Wait until the debugging endpoint answers, so CdpHost.connect finds its tab at once.
     val deadline = System.currentTimeMillis() + 30_000
     while (System.currentTimeMillis() < deadline) {
-        try {
-            val conn = java.net.URL("http://127.0.0.1:$port/json/version").openConnection() as java.net.HttpURLConnection
-            conn.connectTimeout = 1_000
-            conn.readTimeout = 1_000
-            if (conn.responseCode == 200) return "http://127.0.0.1:$port"
-        } catch (_: Exception) {
-            Thread.sleep(250)
+        if (answers(port)) {
+            runCatching { portFile.writeText("$port") }
+            return "http://127.0.0.1:$port"
         }
+        Thread.sleep(250)
     }
     error("Chrome est ouvert mais ne répond pas. Fermez les fenêtres Chrome de Melodix et réessayez.")
 }

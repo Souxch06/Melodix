@@ -50,15 +50,13 @@ import kotlinx.coroutines.launch
 internal fun PlayerBar(api: SpotifyApi, onExpand: () -> Unit) {
     val state by api.player.state.collectAsState()
     val scope = rememberCoroutineScope()
-    var likedCurrent by remember { mutableStateOf(false) }
+    val likes = LocalNav.current.likes
+    val likedCurrent = state?.item?.uri in likes.uris
     var nowMs by remember { mutableStateOf(System.currentTimeMillis()) }
     LaunchedEffect(state?.isPaused, state?.item?.uri) {
         while (state != null && !state!!.isPaused && state!!.item != null) { nowMs = System.currentTimeMillis(); delay(500) }
     }
-    LaunchedEffect(state?.item?.uri) {
-        val uri = state?.item?.uri
-        likedCurrent = if (uri.isNullOrBlank()) false else runCatching { api.library.contains(listOf(uri)).firstOrNull() == true }.getOrDefault(false)
-    }
+    LaunchedEffect(state?.item?.uri) { state?.item?.let { likes.fetch(listOf(it.asTrack())) } }
 
     val shape = RoundedCornerShape(28.dp)
     BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
@@ -79,19 +77,17 @@ internal fun PlayerBar(api: SpotifyApi, onExpand: () -> Unit) {
             }
             if (playing != null) {
                 PlayerGlyph(if (likedCurrent) Glyphs.liked else Glyphs.like, "J’aime", active = likedCurrent) {
-                    val uri = playing.uri
-                    likedCurrent = !likedCurrent
-                    scope.launch { runCatching { if (likedCurrent) api.library.add(listOf(uri)) else api.library.remove(listOf(uri)) } }
+                    likes.toggle(playing.uri, !likedCurrent)
                 }
             }
             if (wide) PlayerGlyph(Glyphs.shuffle, "Aléatoire", active = st?.shuffle == true, dot = st?.shuffle == true) {
-                scope.launch { runCatching { api.player.setShuffle(st?.shuffle != true) } }
+                scope.act { api.player.setShuffle(st?.shuffle != true) }
             }
-            if (wide) PlayerGlyph(Glyphs.previous, "Précédent", size = 28) { scope.launch { runCatching { api.player.previous() } } }
+            if (wide) PlayerGlyph(Glyphs.previous, "Précédent", size = 28) { scope.act { api.player.previous() } }
             PlayerGlyph(if (st?.isPaused != false) Glyphs.play else Glyphs.pause, "Lecture ou pause", size = 32) {
-                scope.launch { runCatching { if (st == null || st.isPaused) api.player.resume() else api.player.pause() } }
+                scope.act { if (st == null || st.isPaused) api.player.resume() else api.player.pause() }
             }
-            PlayerGlyph(Glyphs.next, "Suivant", size = 32) { scope.launch { runCatching { api.player.next() } } }
+            PlayerGlyph(Glyphs.next, "Suivant", size = 32) { scope.act { api.player.next() } }
             if (wide) PlayerGlyph(if (repeat == Repeat.TRACK) Glyphs.repeatOne else Glyphs.repeat, "Répétition", active = repeat != Repeat.OFF, dot = repeat != Repeat.OFF) {
                 scope.launch {
                     runCatching {
@@ -103,7 +99,7 @@ internal fun PlayerBar(api: SpotifyApi, onExpand: () -> Unit) {
         if (st != null && playing != null) {
             val duration = playing.durationMs.coerceAtLeast(1)
             ThinBar((st.positionAt(nowMs).toFloat() / duration).coerceIn(0f, 1f), Modifier.fillMaxWidth().padding(horizontal = 8.dp)) { frac ->
-                scope.launch { runCatching { api.player.seek((frac * duration).toLong()) } }
+                scope.act { api.player.seek((frac * duration).toLong()) }
             }
         }
     }

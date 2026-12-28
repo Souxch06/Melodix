@@ -68,6 +68,9 @@ class CdpHost private constructor(private val socket: WebSocket, private val lis
         })
     }
 
+    /** Signs the browser out of every site. */
+    suspend fun clearCookies() { send("Network.clearBrowserCookies", buildJsonObject {}) }
+
     /** Closes the whole browser, which saves its session first. */
     suspend fun closeBrowser() { send("Browser.close", buildJsonObject {}) }
 

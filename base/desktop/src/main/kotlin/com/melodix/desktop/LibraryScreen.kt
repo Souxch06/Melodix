@@ -1,5 +1,8 @@
 package com.melodix.desktop
 
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.DropdownMenu
+import app.myspoti.api.LibrarySort
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.collectAsState
@@ -50,61 +53,81 @@ import app.myspoti.spotify.SpotifyApi
 import kotlinx.coroutines.launch
 
 
+private fun sortLabel(s: LibrarySort) = when (s) {
+    LibrarySort.RECENTS -> "Récents"; LibrarySort.RECENTLY_ADDED -> "Ajoutés récemment"; LibrarySort.ALPHABETICAL -> "Ordre alphabétique"
+    LibrarySort.CREATOR -> "Créateur"; LibrarySort.CUSTOM -> "Ordre personnalisé"
+}
+
+/** The library, or one [folder] of it. */
 @Composable
-internal fun LibraryScreen(api: SpotifyApi, onOpen: (DesktopRoute) -> Unit, onOpenLyrics: (Track) -> Unit, onOpenLiked: () -> Unit) {
-    var items by remember { mutableStateOf<List<LibraryItem>?>(null) }
+internal fun LibraryScreen(api: SpotifyApi, onOpen: (DesktopRoute) -> Unit, onOpenLiked: () -> Unit, folder: DesktopRoute.Folder? = null, onBack: () -> Unit = {}) {
+    var items by remember(folder) { mutableStateOf<List<LibraryItem>?>(null) }
     var loadError by remember { mutableStateOf<String?>(null) }
-    var filter by remember { mutableStateOf<LibraryFilter>(LibraryFilter.ALL) }
+    var filter by remember { mutableStateOf(LibraryFilter.ALL) }
+    var sort by remember { mutableStateOf(LibrarySort.RECENTS) }
+    var sortMenu by remember { mutableStateOf(false) }
+    var query by remember { mutableStateOf("") }
+    var creating by remember { mutableStateOf(false) }
     var newPlaylist by remember { mutableStateOf("") }
     var reload by remember { mutableStateOf(0) }
     val scope = rememberCoroutineScope()
     val contextUri = api.player.state.collectAsState().value?.contextUri
 
-    LaunchedEffect(api, filter, reload) {
+    LaunchedEffect(api, folder, filter, sort, reload) {
         items = null
         loadError = null
         try {
-            loadPages({ api.library.items(filter = filter, offset = it, limit = 100) }) { items = items.orEmpty() + it }
+            loadPages({ api.library.items(filter = filter, sort = sort, folderUri = folder?.uri, offset = it, limit = 100) }) { items = items.orEmpty() + it }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            loadError = e.message ?: "Impossible de charger votre bibliothèque"
+            loadError = "Impossible de charger votre bibliothèque."
         }
     }
+    val shown = items?.filter { it.name.contains(query.trim(), ignoreCase = true) }
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PagePadding, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        item { PageTitle("Bibliothèque") }
         item {
+            if (folder != null) BackHead(folder.name, "Dossier", onBack)
+            else Row(Modifier.padding(end = Gutter), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) { PageTitle("Bibliothèque") }
+                IconButton(onClick = { creating = !creating }) { Image(Glyphs.add, "Nouvelle playlist", Modifier.size(28.dp), colorFilter = ColorFilter.tint(TextPrimary)) }
+            }
+        }
+        if (creating) item {
+            Row(Modifier.padding(horizontal = Gutter, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                TextInput(newPlaylist, "Nom de la nouvelle playlist", Modifier.weight(1f)) { newPlaylist = it }
+                Spacer(Modifier.width(8.dp))
+                Button(enabled = newPlaylist.isNotBlank(), onClick = {
+                    scope.act("Playlist créée") { api.playlists.create(newPlaylist.trim()); newPlaylist = ""; creating = false; reload++ }
+                }) { Text("Créer") }
+            }
+        }
+        if (folder == null) item {
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = Gutter, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 LibraryFilter.entries.forEach { f -> Chip(frKind(f.name), f == filter) { filter = f } }
             }
         }
         item {
-            Row(Modifier.padding(horizontal = Gutter, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.weight(1f).clip(CircleShape).background(Panel2).padding(horizontal = 16.dp, vertical = 10.dp)) {
-                    if (newPlaylist.isEmpty()) Text("Nom de la nouvelle playlist", color = TextSecondary, fontSize = 14.sp)
-                    BasicTextField(newPlaylist, { newPlaylist = it }, textStyle = androidx.compose.ui.text.TextStyle(color = TextPrimary, fontSize = 14.sp), cursorBrush = SolidColor(Accent), singleLine = true, modifier = Modifier.fillMaxWidth())
-                }
-                Spacer(Modifier.width(8.dp))
-                Button(onClick = {
-                    val name = newPlaylist.trim()
-                    if (name.isNotEmpty()) scope.launch {
-                        runCatching { api.playlists.create(name); newPlaylist = ""; reload++ }
+            Row(Modifier.padding(horizontal = Gutter, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                TextInput(query, "Rechercher dans la bibliothèque", Modifier.weight(1f)) { query = it }
+                Box {
+                    TextButton(onClick = { sortMenu = true }) { Text(sortLabel(sort) + " ▾", color = TextSecondary, fontSize = 14.sp) }
+                    DropdownMenu(sortMenu, { sortMenu = false }, containerColor = Panel2) {
+                        LibrarySort.entries.forEach { s -> MenuItem(sortLabel(s)) { sort = s; sortMenu = false } }
                     }
-                }) { Text("Créer") }
+                }
             }
         }
-        item {
-            MediaRow(null, "Titres likés", "Playlist", onOpenLiked, cover = {
-                Box(Modifier.size(52.dp).clip(RoundedCornerShape(8.dp)).background(Accent), contentAlignment = Alignment.Center) {
-                    Image(Glyphs.liked, null, Modifier.size(24.dp), colorFilter = ColorFilter.tint(Color.Black))
-                }
-            })
+        if (folder == null && query.isBlank() && (filter == LibraryFilter.ALL || filter == LibraryFilter.PLAYLISTS)) item {
+            MediaRow(null, "Titres likés", "Playlist", onOpenLiked, cover = { LikedCover(Modifier.size(52.dp).clip(RoundedCornerShape(8.dp)), 24.dp) })
         }
-        items(items.orEmpty()) { item ->
-            LibraryRow(item, playing = item.uri == contextUri) { onOpen(routeFor(item.uri, item.name)) }
+        items(shown.orEmpty().filterNot { it.kind == MediaKind.COLLECTION && it.uri.endsWith(":collection") }) { item ->
+            LibraryRow(item, playing = item.uri == contextUri) {
+                onOpen(if (item.kind == MediaKind.FOLDER) DesktopRoute.Folder(item.uri, item.name) else routeFor(item.uri, item.name))
+            }
         }
-        val note = loadError ?: if (items == null) "Chargement de votre bibliothèque…" else null
+        val note = loadError ?: if (shown == null) "Chargement de votre bibliothèque…" else if (shown.isEmpty()) "Rien à afficher ici." else null
         if (note != null) item { Text(note, color = TextSecondary, fontSize = 14.sp, modifier = Modifier.padding(Gutter)) }
     }
 }

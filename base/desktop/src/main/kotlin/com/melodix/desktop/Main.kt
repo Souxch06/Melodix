@@ -4,6 +4,18 @@
 // are and changes nothing in the Android app.
 package com.melodix.desktop
 
+import kotlinx.coroutines.delay
+import androidx.compose.ui.window.WindowPlacement
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.background
@@ -40,6 +52,11 @@ import app.myspoti.spotify.SpotifyApi
 internal enum class Tab { HOME, SEARCH, LIBRARY, SETTINGS }
 
 
+/** The signed-in window's shortcuts; null on the other screens. */
+internal var appKeys: ((KeyEvent) -> Boolean)? = null
+
+private val windowFile = java.io.File(DesktopPaths.home, "window.txt")
+
 fun main() = application {
     val session = remember { DesktopSession() }
     LaunchedEffect(Unit) { session.start() }
@@ -48,19 +65,23 @@ fun main() = application {
     val api by session.api.collectAsState()
 
     MaterialTheme(colorScheme = melodixScheme, typography = melodixType) {
+        val size = remember { runCatching { windowFile.readText().trim().split(' ').map { it.toInt() } }.getOrNull()?.takeIf { it.size == 2 && it.all { v -> v in 400..8000 } } ?: listOf(1280, 860) }
+        val window = rememberWindowState(width = size[0].dp, height = size[1].dp)
         Window(
+            onKeyEvent = { appKeys?.invoke(it) == true },
             onCloseRequest = {
+                if (window.placement == WindowPlacement.Floating) runCatching { windowFile.writeText("${window.size.width.value.toInt()} ${window.size.height.value.toInt()}") }
                 session.close()
                 exitApplication()
             },
             title = "Melodix",
             icon = androidx.compose.ui.res.painterResource("icon.png"),
-            state = rememberWindowState(width = 1280.dp, height = 860.dp),
+            state = window,
         ) {
             Box(Modifier.fillMaxSize().background(Bg)) {
                 when {
                     stage == SessionStage.FAILED -> ErrorScreen(error ?: "Erreur inconnue") { session.retry() }
-                    stage == SessionStage.READY && api != null -> AppRoot(api!!)
+                    stage == SessionStage.READY && api != null -> AppRoot(api!!, onSignOut = { session.signOut() })
                     else -> SplashScreen(note = when (stage) {
                         SessionStage.STARTING_CHROME -> "Ouverture de Chrome…"
                         SessionStage.WAITING_SIGN_IN -> "En attente du lecteur web…\nConnectez-vous dans la petite fenêtre qui s’est ouverte :\nelle se rangera toute seule."
@@ -105,11 +126,12 @@ internal fun ErrorScreen(message: String, onRetry: () -> Unit) {
 
 
 @Composable
-internal fun AppRoot(api: SpotifyApi) {
+internal fun AppRoot(api: SpotifyApi, onSignOut: () -> Unit = {}) {
     var tab by remember { mutableStateOf(Tab.HOME) }
     var route by remember { mutableStateOf<DesktopRoute>(DesktopRoute.Home) }
     var backStack by remember { mutableStateOf<List<DesktopRoute>>(emptyList()) }
     fun open(r: DesktopRoute) {
+        if (r == route) return
         backStack = backStack + route
         route = r
         tab = when (r) {
@@ -121,31 +143,49 @@ internal fun AppRoot(api: SpotifyApi) {
         }
     }
     fun back() {
-        val prev = backStack.lastOrNull() ?: DesktopRoute.Home
-        backStack = backStack.dropLast(1)
-        route = prev
+        val prev = backStack.lastOrNull() ?: return
+        open(prev)
+        backStack = backStack.dropLast(2)
     }
-    fun openLyricsFor(track: Track) = open(DesktopRoute.LyricsDetail(track.uri, track.name, track.artists.joinToString(", ") { it.name }))
     var fullPlayer by remember { mutableStateOf(false) }
     val playing by api.player.state.collectAsState()
     val cover = playing?.item?.imageUrl
     LaunchedEffect(cover) {
         val picture = cover?.let { loadCover(it) } ?: return@LaunchedEffect
-        coverAccent = accentFrom(IntArray(picture.width * picture.height).also { picture.readPixels(it) })
+        coverAccent = accentFrom(picture)
     }
+    val scope = rememberCoroutineScope()
+    DisposableEffect(api) {
+        appKeys = { e ->
+            when {
+                e.type != KeyEventType.KeyDown -> false
+                e.key == Key.Escape -> { if (fullPlayer) fullPlayer = false else back(); true }
+                e.isCtrlPressed && e.key == Key.F -> { fullPlayer = false; open(DesktopRoute.Search); true }
+                typing -> false
+                e.key == Key.Spacebar -> { scope.act { if (api.player.state.value?.isPaused == false) api.player.pause() else api.player.resume() }; true }
+                e.isCtrlPressed && e.key == Key.DirectionRight -> { scope.act { api.player.next() }; true }
+                e.isCtrlPressed && e.key == Key.DirectionLeft -> { scope.act { api.player.previous() }; true }
+                else -> false
+            }
+        }
+        onDispose { appKeys = null }
+    }
+    val likes = remember(api) { Likes(api, scope) }
+    CompositionLocalProvider(LocalNav provides Nav(api, likes, scope) { open(it) }) {
     Box(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxSize()) {
                 when (val r = route) {
-                    DesktopRoute.Home -> HomeScreen(api, onOpen = { open(it) }, onOpenLyrics = { openLyricsFor(it) })
-                    DesktopRoute.Search -> SearchScreen(api, onOpen = { open(it) }, onOpenLyrics = { openLyricsFor(it) })
-                    DesktopRoute.Library -> LibraryScreen(api, onOpen = { open(it) }, onOpenLyrics = { openLyricsFor(it) }, onOpenLiked = { open(DesktopRoute.Liked) })
-                    DesktopRoute.Liked -> LikedScreen(api, back = { back() }, onOpenLyrics = { openLyricsFor(it) })
+                    DesktopRoute.Home -> HomeScreen(api, onOpen = { open(it) })
+                    DesktopRoute.Search -> SearchScreen(api, onOpen = { open(it) })
+                    DesktopRoute.Library -> LibraryScreen(api, onOpen = { open(it) }, onOpenLiked = { open(DesktopRoute.Liked) })
+                    is DesktopRoute.Folder -> LibraryScreen(api, onOpen = { open(it) }, onOpenLiked = {}, folder = r, onBack = { back() })
+                    DesktopRoute.Liked -> LikedScreen(api, back = { back() })
                     DesktopRoute.Recents -> RecentsScreen(api, back = { back() }, onOpen = { open(it) })
-                    DesktopRoute.Settings -> SettingsScreen(onOpen = { open(it) })
+                    DesktopRoute.Settings -> SettingsScreen(onOpen = { open(it) }, onSignOut = onSignOut)
                     DesktopRoute.Profile -> ProfileScreen(api, back = { back() }, onOpen = { open(it) })
-                    is DesktopRoute.AlbumDetail -> AlbumScreen(api, r.uri, onBack = { back() }, onOpenLyrics = { openLyricsFor(it) })
-                    is DesktopRoute.TrackList -> PlaylistScreen(api, r.uri, r.title, onBack = { back() }, onOpenLyrics = { openLyricsFor(it) }, onOpenTrackList = { u, t -> open(routeFor(u, t)) })
-                    is DesktopRoute.ArtistDetail -> ArtistScreen(api, r.uri, onBack = { back() }, onOpen = { open(it) }, onOpenLyrics = { openLyricsFor(it) })
+                    is DesktopRoute.AlbumDetail -> AlbumScreen(api, r.uri, onBack = { back() })
+                    is DesktopRoute.TrackList -> PlaylistScreen(api, r.uri, r.title, onBack = { back() })
+                    is DesktopRoute.ArtistDetail -> ArtistScreen(api, r.uri, onBack = { back() }, onOpen = { open(it) })
                     is DesktopRoute.ShowDetail -> ShowScreen(api, r.uri, onBack = { back() })
                     is DesktopRoute.AudiobookDetail -> AudiobookScreen(api, r.uri, onBack = { back() })
                     is DesktopRoute.UserDetail -> UserScreen(api, r.uri, onBack = { back() }, onOpen = { open(it) })
@@ -164,5 +204,13 @@ internal fun AppRoot(api: SpotifyApi) {
         }
         }
     if (fullPlayer) FullPlayer(api, onClose = { fullPlayer = false })
+    notice?.let { text ->
+        LaunchedEffect(text) { delay(2_500); notice = null }
+        Text(
+            text, color = Color.Black, fontSize = 14.sp,
+            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = BarsRoom).background(Color.White, CircleShape).padding(horizontal = 18.dp, vertical = 10.dp),
+        )
+    }
+    }
     }
 }

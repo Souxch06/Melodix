@@ -51,11 +51,11 @@ import app.myspoti.spotify.SpotifyApi
 import kotlinx.coroutines.launch
 
 @Composable
-internal fun LikedScreen(api: SpotifyApi, back: () -> Unit, onOpenLyrics: (Track) -> Unit) {
+internal fun LikedScreen(api: SpotifyApi, back: () -> Unit) {
     val scope = rememberCoroutineScope()
     var items by remember { mutableStateOf<List<SavedTrack>?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
-    val likes = remember { Likes(api, scope) }
+    val likes = LocalNav.current.likes
     val current = currentTrackUri(api)
     LaunchedEffect(Unit) {
         runCatching {
@@ -72,22 +72,15 @@ internal fun LikedScreen(api: SpotifyApi, back: () -> Unit, onOpenLyrics: (Track
             item {
                 CoverHead(
                     null, "Titres likés", null, "${list.size} titres", back,
-                    onPlay = { scope.launch { runCatching { api.player.play(LIKED_URI) } } },
+                    onPlay = { scope.act { api.player.play(LIKED_URI) } },
                     onShuffle = { scope.launch { playShuffled(api, LIKED_URI) } },
-                    cover = { m ->
-                        Box(m.background(Accent), contentAlignment = Alignment.Center) {
-                            Image(Glyphs.liked, null, Modifier.size(96.dp), colorFilter = ColorFilter.tint(Color.Black))
-                        }
-                    },
+                    cover = { LikedCover(it, 96.dp) },
                 )
             }
             items(list) { saved ->
                 val track = saved.track
-                TrackRowFull(track, track.uri in likes.uris, track.uri == current,
-                    onToggleLike = { likes.toggle(track.uri, it) },
-                    onPlay = { scope.launch { runCatching { api.player.play(LIKED_URI, trackUri = track.uri) } } },
-                    onQueue = { scope.launch { runCatching { api.player.addToQueue(listOf(track.uri)) } } },
-                    onOpenLyrics = { onOpenLyrics(track) },
+                TrackRowFull(track, track.uri == current,
+                    onPlay = { scope.act { api.player.play(LIKED_URI, trackUri = track.uri) } },
                 )
             }
             error?.let { item { Text("Impossible de charger la suite : $it", color = TextSecondary, modifier = Modifier.padding(Gutter)) } }
@@ -118,7 +111,7 @@ internal fun RecentsScreen(api: SpotifyApi, back: () -> Unit, onOpen: (DesktopRo
 @Composable
 private fun HistoryRow(api: SpotifyApi, scope: CoroutineScope, entry: HistoryEntry, playing: Boolean, onOpen: (DesktopRoute) -> Unit) {
     MediaRow(entry.images.best(200)?.url, entry.name, frKind(entry.kind.name), {
-        if (entry.kind == MediaKind.TRACK) scope.launch { runCatching { api.player.play(entry.uri) } }
+        if (entry.kind == MediaKind.TRACK) scope.act { api.player.play(entry.uri) }
         else onOpen(routeFor(entry.uri, entry.name))
     }, round = entry.kind == MediaKind.ARTIST, playing = playing) {
         entry.playedAtMs?.let { Text(remember(it) { java.text.SimpleDateFormat("d MMM", java.util.Locale.FRANCE).format(java.util.Date(it)) }, color = TextSecondary, fontSize = 12.sp) }
@@ -133,7 +126,7 @@ internal fun ProfileScreen(api: SpotifyApi, back: () -> Unit, onOpen: (DesktopRo
     var range by remember { mutableStateOf(TimeRange.SHORT_TERM) }
     var history by remember { mutableStateOf<List<HistoryEntry>>(emptyList()) }
     var error by remember { mutableStateOf<String?>(null) }
-    val likes = remember { Likes(api, scope) }
+    val likes = LocalNav.current.likes
     val current = currentTrackUri(api)
     LaunchedEffect(Unit) {
         runCatching {
@@ -161,10 +154,8 @@ internal fun ProfileScreen(api: SpotifyApi, back: () -> Unit, onOpen: (DesktopRo
                 SectionTitle("Vos titres préférés")
             }
             items(top?.tracks.orEmpty()) { track ->
-                TrackRowFull(track, track.uri in likes.uris, track.uri == current,
-                    onToggleLike = { likes.toggle(track.uri, it) },
-                    onPlay = { scope.launch { runCatching { api.player.play(track.uri) } } },
-                    onQueue = { scope.launch { runCatching { api.player.addToQueue(listOf(track.uri)) } } },
+                TrackRowFull(track, track.uri == current,
+                    onPlay = { scope.act { api.player.play(track.uri) } },
                 )
             }
             top?.artists?.takeIf { it.isNotEmpty() }?.let { artists ->
@@ -195,7 +186,7 @@ internal fun DevicesPanel(api: SpotifyApi, onClose: () -> Unit) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Appareils (Spotify Connect)", color = TextPrimary, fontSize = 14.sp)
             Spacer(Modifier.weight(1f))
-            TextButton(onClick = { scope.launch { runCatching { api.devices.refresh() } } }) { Text("Actualiser", color = Accent) }
+            TextButton(onClick = { scope.act { api.devices.refresh() } }) { Text("Actualiser", color = Accent) }
             TextButton(onClick = onClose) { Text("Fermer", color = TextSecondary) }
         }
         error?.let { Text(it, color = TextSecondary, fontSize = 12.sp) }
@@ -218,7 +209,7 @@ internal fun DevicesPanel(api: SpotifyApi, onClose: () -> Unit) {
                 if (vol != null) {
                     Slider(value = vol.coerceIn(0f, 1f), onValueChange = { nv ->
                         volumes = volumes + (device.id to nv)
-                        scope.launch { runCatching { api.devices.setVolume(device.id, nv.toDouble()) } }
+                        scope.act { api.devices.setVolume(device.id, nv.toDouble()) }
                     }, modifier = Modifier.width(110.dp))
                 }
             }

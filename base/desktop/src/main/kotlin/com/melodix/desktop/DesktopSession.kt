@@ -165,16 +165,30 @@ class DesktopSession(
     }
 
     /** Re-runs the whole start sequence (used by the error screen's Retry button). */
-    fun retry() {
+    fun retry() = restart {}
+
+    /** Forgets the Spotify sign-in of this PC and starts again at the sign-in window. */
+    fun signOut() = restart {
+        runCatching { host?.clearCookies() }.onFailure { log("sign out failed: ${it.message}") }
+        homeFeeds.clear()
+        homeAvatar = null
+    }
+
+    private fun restart(before: suspend () -> Unit) {
         loops.forEach { it.cancel() }
         loops = emptyList()
         _error.value = null
         _stage.value = SessionStage.STARTING_CHROME
-        host?.close()
-        host = null
-        endpoint = null
-        _api.value = null
-        start()
+        scope.launch {
+            before()
+            withTimeoutOrNull(3_000) { runCatching { host?.closeBrowser() } }
+            withContext(Dispatchers.IO) { awaitBrowserExit() }
+            host?.close()
+            host = null
+            endpoint = null
+            _api.value = null
+            start()
+        }
     }
 
     fun close() {

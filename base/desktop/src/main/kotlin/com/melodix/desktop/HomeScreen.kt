@@ -59,11 +59,11 @@ import kotlinx.coroutines.launch
 // Kept outside the screen: going back to Home shows the same filter and feed at once.
 internal val homeFeeds = mutableMapOf<HomeFilter, HomeFeed>()
 private var homeFilter = HomeFilter.ALL
-private var homeAvatar: String? = null
+internal var homeAvatar: String? = null
 
 
 @Composable
-internal fun HomeScreen(api: SpotifyApi, onOpen: (DesktopRoute) -> Unit, onOpenLyrics: (Track) -> Unit) {
+internal fun HomeScreen(api: SpotifyApi, onOpen: (DesktopRoute) -> Unit) {
     var filter by remember { mutableStateOf(homeFilter) }
     var feed by remember { mutableStateOf(homeFeeds[filter]) }
     var failed by remember { mutableStateOf(false) }
@@ -94,7 +94,7 @@ internal fun HomeScreen(api: SpotifyApi, onOpen: (DesktopRoute) -> Unit, onOpenL
         onLiked = { onOpen(DesktopRoute.Liked) },
         onCard = { card ->
             when {
-                card.kind == MediaKind.TRACK || card.kind == MediaKind.EPISODE -> scope.launch { runCatching { api.player.play(card.uri) } }
+                card.kind == MediaKind.TRACK || card.kind == MediaKind.EPISODE -> scope.act { api.player.play(card.uri) }
                 card.isLiked() -> onOpen(DesktopRoute.Liked)
                 else -> onOpen(routeFor(card.uri, card.title))
             }
@@ -188,9 +188,7 @@ private fun ShortcutGrid(tiles: List<MediaCard?>, onLiked: () -> Unit, onCard: (
                         ) {
                             val cover = Modifier.size(56.dp).clip(RoundedCornerShape(10.dp))
                             if (card == null) {
-                                Box(cover.background(Brush.linearGradient(listOf(Color(0xFF4A00E0), Color(0xFFC0E8D8)))), contentAlignment = Alignment.Center) {
-                                    Image(Glyphs.liked, null, Modifier.size(22.dp), colorFilter = ColorFilter.tint(Color.White))
-                                }
+                                LikedCover(cover, 22.dp)
                             } else {
                                 CardImage(card.images.best(300)?.url, cover)
                             }

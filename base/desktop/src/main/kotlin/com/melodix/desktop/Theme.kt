@@ -70,7 +70,7 @@ internal val melodixType = Typography().run {
 
 /** What a page leaves free at its end: the mini player and the tab bar float over it. */
 internal val BarsRoom = 170.dp
-internal val PagePadding = PaddingValues(top = 16.dp, bottom = BarsRoom)
+internal val PagePadding = PaddingValues(bottom = BarsRoom)
 
 internal fun frKind(name: String): String = when (name) {
     "ALL" -> "Tout"; "PLAYLIST", "PLAYLISTS" -> "Playlists"; "ALBUM", "ALBUMS" -> "Albums"; "ARTIST", "ARTISTS" -> "Artistes"

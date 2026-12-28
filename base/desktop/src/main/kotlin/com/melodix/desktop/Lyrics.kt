@@ -1,5 +1,9 @@
 package com.melodix.desktop
 
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -78,12 +82,16 @@ internal fun LyricsBody(api: SpotifyApi, trackUri: Uri, modifier: Modifier) {
                     contentPadding = if (follow) PaddingValues(top = maxHeight * 0.3f, bottom = maxHeight * 0.6f) else PaddingValues(),
                 ) {
                     itemsIndexed(l.lines) { i, line ->
+                        val words = line.words
                         Text(
-                            line.text.ifBlank { "♪" },
+                            if (i != current || words.isNullOrEmpty()) AnnotatedString(line.text.ifBlank { "♪" })
+                            else buildAnnotatedString {
+                                words.forEach { w -> withStyle(SpanStyle(Color.White.copy(alpha = if (w.startMs <= pos) 1f else 0.4f))) { append(w.text) } }
+                            },
                             color = if (!follow || i == current) Color.White else Color.White.copy(alpha = 0.4f),
                             fontSize = 26.sp, lineHeight = 33.sp, fontWeight = FontWeight.Bold,
                             modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
-                                .clickable(enabled = follow) { scope.launch { runCatching { api.player.seek(line.startMs) } } }
+                                .clickable(enabled = follow) { scope.act { api.player.seek(line.startMs) } }
                                 .padding(horizontal = 8.dp, vertical = 8.dp),
                         )
                     }

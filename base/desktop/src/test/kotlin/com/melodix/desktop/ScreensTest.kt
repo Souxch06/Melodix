@@ -1,5 +1,11 @@
 package com.melodix.desktop
 
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.LazyColumn
+import app.myspoti.api.Track
+import app.myspoti.api.ArtistRef
+import app.myspoti.api.AlbumRef
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -9,6 +15,9 @@ import androidx.compose.ui.InternalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.toComposeImageBitmap
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.unit.Density
 import app.myspoti.api.HomeFeed
@@ -36,7 +45,12 @@ import java.io.File
 class ScreensTest {
     private class FakeHost : BridgeHost {
         override val messages = MutableSharedFlow<String>(extraBufferCapacity = 64)
-        override suspend fun evaluate(script: String) {}
+        val sent = java.util.concurrent.CopyOnWriteArrayList<String>()
+        override suspend fun evaluate(script: String) {
+            sent += script
+            val id = Regex("""Myspoti\.call\((\d+),""").find(script)?.groupValues?.get(1) ?: return
+            messages.emit("""{"type":"result","id":$id,"ok":true,"value":null}""")
+        }
     }
 
     private fun cover(rgb: Int, size: Int = 300) = java.awt.image.BufferedImage(size, size, java.awt.image.BufferedImage.TYPE_INT_RGB).also { img ->
@@ -96,8 +110,49 @@ class ScreensTest {
         for ((name, x) in listOf("library" to 604f, "settings" to 725f, "search" to 829f)) { click(x, 757f); shots += shot(name) }
         click(400f, 670f)
         shots += shot("player")
+        click(850f, 580f)
+        shots += shot("menu")
+        fun press(key: Key) = appKeys!!(KeyEvent(key, KeyEventType.KeyDown))
+        press(Key.Escape)
+        assertTrue(shots.none { it === shots.last() && it.contentEquals(shot("closed")) }, "Escape closes the player")
+        typing = false
+        host.sent.clear()
+        assertTrue(press(Key.Spacebar))
+        shot("closed")
+        assertTrue(host.sent.any { "player.resume" in it || "player.play" in it }, "space resumes: ${host.sent}")
+        typing = true
+        assertEquals(false, press(Key.Spacebar), "a space typed in a field stays there")
         assertEquals(shots.size, shots.map { it.contentHashCode() }.distinct().size, "each click shows another screen")
         scene.close()
+        scope.cancel()
+    }
+
+    @OptIn(InternalComposeUiApi::class)
+    @Test fun `a playlist page draws, wide and narrow`() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val offline = okhttp3.OkHttpClient.Builder().addInterceptor { throw java.io.IOException("offline") }.build()
+        val api = SpotifyApi(FakeHost(), scope, offline)
+        covers["test:cover"] = cover(0xD8452E)
+        val songs = List(9) { Track("spotify:track:$it", "Un titre numéro $it", 200_000L + it * 7000, listOf(ArtistRef("spotify:artist:1", "Artiste")), AlbumRef("spotify:album:1", "Album", listOf(Image("test:cover", 300)))) }
+        val nav = Nav(api, Likes(api, scope).apply { assume(songs.take(3)) }, scope) {}
+        for ((name, width) in listOf("playlist" to 1280, "playlist-narrow" to 480)) {
+            val scene = ImageComposeScene(width, 800, Density(1f)) {
+                MaterialTheme(colorScheme = melodixScheme, typography = melodixType) {
+                    CompositionLocalProvider(LocalNav provides nav) {
+                        LazyColumn(Modifier.fillMaxSize().background(Bg)) {
+                            item { CoverHead("test:cover", "Ma playlist", "Souxch", "9 titres", {}, {}, {}) }
+                            items(songs) { TrackRowFull(it, it == songs[1], {}) }
+                        }
+                    }
+                }
+            }
+            var frame = 0L
+            repeat(20) { scene.render(frame); frame += 16_000_000; Thread.sleep(10) }
+            val png = scene.render(frame).encodeToData(EncodedImageFormat.PNG)!!.bytes
+            File("build/screens").apply { mkdirs() }.resolve("$name.png").writeBytes(png)
+            assertTrue(png.size > 10_000, "the page is not empty")
+            scene.close()
+        }
         scope.cancel()
     }
 }

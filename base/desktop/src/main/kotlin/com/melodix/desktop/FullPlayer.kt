@@ -57,7 +57,7 @@ internal fun FullPlayer(api: SpotifyApi, onClose: () -> Unit) {
                 return@Column
             }
             Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(32.dp, Alignment.CenterHorizontally)) {
-                if (wide || panel == null) Controls(api, Modifier.weight(1f, fill = false).widthIn(max = 460.dp).fillMaxHeight())
+                if (wide || panel == null) Controls(api, onClose, Modifier.weight(1f, fill = false).widthIn(max = 460.dp).fillMaxHeight())
                 panel?.let { p ->
                     Box(Modifier.weight(1f).widthIn(max = 640.dp).fillMaxHeight()) {
                         when (p) {
@@ -79,20 +79,21 @@ internal fun FullPlayer(api: SpotifyApi, onClose: () -> Unit) {
 
 /** Cover, title and like, progress, transport and volume. */
 @Composable
-private fun Controls(api: SpotifyApi, modifier: Modifier) {
+private fun Controls(api: SpotifyApi, onClose: () -> Unit, modifier: Modifier) {
     val state by api.player.state.collectAsState()
     val scope = rememberCoroutineScope()
     val st = state ?: return
     val item = st.item ?: return
     var nowMs by remember { mutableStateOf(System.currentTimeMillis()) }
-    var liked by remember(item.uri) { mutableStateOf(false) }
+    val nav = LocalNav.current
+    val liked = item.uri in nav.likes.uris
+    var menu by remember { mutableStateOf(false) }
     var volume by remember { mutableStateOf<Double?>(null) }
     LaunchedEffect(st.isPaused, item.uri) {
         nowMs = System.currentTimeMillis()
         while (!st.isPaused) { delay(500); nowMs = System.currentTimeMillis() }
     }
     LaunchedEffect(item.uri) {
-        liked = runCatching { api.library.contains(listOf(item.uri)).firstOrNull() == true }.getOrDefault(false)
         volume = runCatching { api.player.volume() }.getOrNull()
     }
     val duration = item.durationMs.coerceAtLeast(1)
@@ -105,19 +106,21 @@ private fun Controls(api: SpotifyApi, modifier: Modifier) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(item.name, color = TextPrimary, fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(item.artists.joinToString(", ") { it.name }, color = Color.White.copy(alpha = 0.7f), fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(item.artists.joinToString(", ") { it.name }, color = Color.White.copy(alpha = 0.7f), fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.clickable(enabled = item.artists.firstOrNull()?.uri?.isNotBlank() == true) { onClose(); nav.open(DesktopRoute.ArtistDetail(item.artists.first().uri)) })
             }
             RoundIcon(if (liked) Glyphs.liked else Glyphs.like, if (liked) "Retirer de vos titres likés" else "J’aime", liked) {
-                val was = liked
-                liked = !was
-                scope.launch {
-                    runCatching { if (was) api.library.remove(listOf(item.uri)) else api.library.add(listOf(item.uri)) }.onFailure { liked = was }
-                }
+                nav.likes.toggle(item.uri, !liked)
+            }
+            Spacer(Modifier.width(10.dp))
+            Box {
+                RoundIcon(Glyphs.more, "Plus d’options") { menu = true }
+                TrackMenu(item.asTrack(), menu, { menu = false }, onOpened = onClose)
             }
         }
         Spacer(Modifier.height(8.dp))
         ThinBar((position.toFloat() / duration).coerceIn(0f, 1f), Modifier.fillMaxWidth()) { f ->
-            scope.launch { runCatching { api.player.seek((f * duration).toLong()) } }
+            scope.act { api.player.seek((f * duration).toLong()) }
         }
         Row(Modifier.fillMaxWidth()) {
             Text(formatMs(position), color = TextSecondary, fontSize = 11.sp)
@@ -125,12 +128,12 @@ private fun Controls(api: SpotifyApi, modifier: Modifier) {
             Text("-" + formatMs(duration - position), color = TextSecondary, fontSize = 11.sp)
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            PlayerGlyph(Glyphs.shuffle, "Aléatoire", active = st.shuffle, dot = st.shuffle) { scope.launch { runCatching { api.player.setShuffle(!st.shuffle) } } }
-            PlayerGlyph(Glyphs.previous, "Précédent", size = 40) { scope.launch { runCatching { api.player.previous() } } }
+            PlayerGlyph(Glyphs.shuffle, "Aléatoire", active = st.shuffle, dot = st.shuffle) { scope.act { api.player.setShuffle(!st.shuffle) } }
+            PlayerGlyph(Glyphs.previous, "Précédent", size = 40) { scope.act { api.player.previous() } }
             PlayerGlyph(if (st.isPaused) Glyphs.play else Glyphs.pause, "Lecture ou pause", size = 56) {
-                scope.launch { runCatching { if (st.isPaused) api.player.resume() else api.player.pause() } }
+                scope.act { if (st.isPaused) api.player.resume() else api.player.pause() }
             }
-            PlayerGlyph(Glyphs.next, "Suivant", size = 40) { scope.launch { runCatching { api.player.next() } } }
+            PlayerGlyph(Glyphs.next, "Suivant", size = 40) { scope.act { api.player.next() } }
             PlayerGlyph(if (repeat == Repeat.TRACK) Glyphs.repeatOne else Glyphs.repeat, "Répétition", active = repeat != Repeat.OFF, dot = repeat != Repeat.OFF) {
                 scope.launch {
                     runCatching { api.player.setRepeat(when (repeat) { Repeat.OFF -> Repeat.CONTEXT; Repeat.CONTEXT -> Repeat.TRACK; Repeat.TRACK -> Repeat.OFF }) }
@@ -142,7 +145,7 @@ private fun Controls(api: SpotifyApi, modifier: Modifier) {
                 Image(Icons.volumeDown, null, Modifier.size(16.dp), colorFilter = ColorFilter.tint(TextSecondary))
                 ThinBar(v.toFloat().coerceIn(0f, 1f), Modifier.weight(1f).padding(horizontal = 10.dp).semantics { contentDescription = "Volume" }) { nv ->
                     volume = nv.toDouble()
-                    scope.launch { runCatching { api.player.setVolume(nv.toDouble()) } }
+                    scope.act { api.player.setVolume(nv.toDouble()) }
                 }
                 Image(Icons.volumeUp, null, Modifier.size(18.dp), colorFilter = ColorFilter.tint(TextSecondary))
             }
@@ -172,7 +175,7 @@ private fun QueueList(api: SpotifyApi) {
 private fun QueueRow(api: SpotifyApi, track: NowPlaying) {
     val scope = rememberCoroutineScope()
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { scope.launch { runCatching { api.player.skipTo(track) } } }.padding(6.dp),
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { scope.act { api.player.skipTo(track) } }.padding(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         CardImage(track.imageUrl, Modifier.size(44.dp).clip(RoundedCornerShape(6.dp)))

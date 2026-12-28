@@ -1,5 +1,20 @@
 package com.melodix.desktop
 
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.input.pointer.PointerButton
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.material3.IconButton
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.onClick
+import androidx.compose.foundation.PointerMatcher
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.RowScope
@@ -47,7 +62,7 @@ internal val Gutter = 20.dp
 
 @Composable
 internal fun PageTitle(text: String) {
-    Text(text, color = TextPrimary, fontSize = 34.sp, fontWeight = FontWeight.Bold, maxLines = 2, modifier = Modifier.padding(horizontal = Gutter, vertical = 8.dp))
+    Text(text, color = TextPrimary, fontSize = 34.sp, fontWeight = FontWeight.Bold, maxLines = 2, modifier = Modifier.padding(start = Gutter, end = Gutter, top = 20.dp, bottom = 8.dp))
 }
 
 
@@ -97,7 +112,8 @@ internal fun currentTrackUri(api: SpotifyApi): Uri? {
 }
 
 
-/** The airy row every list shares; [playing] lights it in the accent colour. */
+/** The airy row every list shares; [playing] lights it in the accent colour, [track] gives it the song menu (⋮ or right click). */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 internal fun MediaRow(
     imageUrl: String?,
@@ -108,10 +124,14 @@ internal fun MediaRow(
     playing: Boolean = false,
     number: Int? = null,
     cover: (@Composable () -> Unit)? = null,
+    track: Track? = null,
+    onRemove: (() -> Unit)? = null,
     trailing: @Composable RowScope.() -> Unit = {},
 ) {
+    var menu by remember { mutableStateOf(false) }
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+            .then(if (track == null) Modifier else Modifier.onClick(matcher = PointerMatcher.mouse(PointerButton.Secondary)) { menu = true })
             .background(if (playing) Accent.copy(alpha = 0.12f) else Color.Transparent)
             .clickable { onClick() }.padding(horizontal = Gutter, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -132,13 +152,17 @@ internal fun MediaRow(
             }
         }
         trailing()
+        if (track != null) Box {
+            IconButton(onClick = { menu = true }) { Image(Glyphs.more, "Plus d’options", Modifier.size(20.dp), colorFilter = ColorFilter.tint(TextSecondary)) }
+            TrackMenu(track, menu, { menu = false }, onRemove)
+        }
     }
 }
 
 
 @Composable
 internal fun TrackRow(track: Track, playing: Boolean = false, onClick: () -> Unit) {
-    MediaRow(track.album?.images?.best(200)?.url, track.name, track.artists.joinToString(", ") { it.name }, onClick, playing = playing) {
+    MediaRow(track.album?.images?.best(200)?.url, track.name, track.artists.joinToString(", ") { it.name }, onClick, playing = playing, track = track) {
         Text(formatMs(track.durationMs), color = TextSecondary, fontSize = 12.sp)
     }
 }
@@ -172,4 +196,29 @@ internal fun formatMs(ms: Long): String {
     val m = totalSec / 60
     val s = totalSec % 60
     return "%d:%02d".format(m, s)
+}
+
+
+/** The one text field: [hint] until something is typed. While it has the focus the keyboard shortcuts stay off. */
+@Composable
+internal fun TextInput(value: String, hint: String, modifier: Modifier = Modifier, onChange: (String) -> Unit) {
+    DisposableEffect(Unit) { onDispose { typing = false } }
+    Box(modifier.clip(CircleShape).background(Panel2).padding(horizontal = 18.dp, vertical = 12.dp)) {
+        if (value.isEmpty()) Text(hint, color = TextSecondary, fontSize = 15.sp)
+        BasicTextField(
+            value, onChange, singleLine = true, cursorBrush = SolidColor(Accent),
+            textStyle = melodixType.bodyLarge.copy(color = TextPrimary, fontSize = 15.sp),
+            modifier = Modifier.fillMaxWidth().onFocusChanged { typing = it.isFocused }.semantics { contentDescription = hint },
+        )
+    }
+}
+
+internal var typing = false
+
+/** The phone's Liked Songs cover. */
+@Composable
+internal fun LikedCover(modifier: Modifier, heart: Dp) {
+    Box(modifier.background(Brush.linearGradient(listOf(Color(0xFF4A00E0), Color(0xFFC0E8D8)))), contentAlignment = Alignment.Center) {
+        Image(Glyphs.liked, null, Modifier.size(heart), colorFilter = ColorFilter.tint(Color.White))
+    }
 }

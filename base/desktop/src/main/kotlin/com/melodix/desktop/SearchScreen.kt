@@ -1,5 +1,7 @@
 package com.melodix.desktop
 
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.FocusRequester
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import androidx.compose.runtime.LaunchedEffect
@@ -38,12 +40,13 @@ import kotlinx.coroutines.launch
 
 
 @Composable
-internal fun SearchScreen(api: SpotifyApi, onOpen: (DesktopRoute) -> Unit, onOpenLyrics: (Track) -> Unit) {
+internal fun SearchScreen(api: SpotifyApi, onOpen: (DesktopRoute) -> Unit) {
     var query by remember { mutableStateOf("") }
     var results by remember { mutableStateOf<SearchResults?>(null) }
     var loading by remember { mutableStateOf(false) }
     var kind by remember { mutableStateOf("ALL") }
     val scope = rememberCoroutineScope()
+    val focus = remember { FocusRequester() }
     val current = currentTrackUri(api)
 
     // As on the phone: it searches as you type, once the typing pauses; a new letter drops the search under way.
@@ -56,25 +59,10 @@ internal fun SearchScreen(api: SpotifyApi, onOpen: (DesktopRoute) -> Unit, onOpe
         loading = false
     }
 
-    Column(Modifier.fillMaxSize().padding(top = 16.dp)) {
+    Column(Modifier.fillMaxSize()) {
         PageTitle("Recherche")
-        Row(Modifier.padding(horizontal = Gutter), verticalAlignment = Alignment.CenterVertically) {
-            // A text field whose placeholder shows until the user types.
-            androidx.compose.foundation.layout.Box(
-                Modifier.weight(1f).clip(RoundedCornerShape(24.dp)).background(Panel2)
-                    .padding(horizontal = 18.dp, vertical = 12.dp),
-            ) {
-                if (query.isEmpty()) Text("Que souhaitez-vous écouter ?", color = TextSecondary, fontSize = 15.sp)
-                BasicTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    textStyle = androidx.compose.ui.text.TextStyle(color = TextPrimary, fontSize = 15.sp, fontFamily = melodixType.bodyLarge.fontFamily),
-                    cursorBrush = SolidColor(Accent),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-        }
+        TextInput(query, "Que souhaitez-vous écouter ?", Modifier.padding(horizontal = Gutter).fillMaxWidth().focusRequester(focus)) { query = it }
+        LaunchedEffect(Unit) { focus.requestFocus() }
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = Gutter, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             for (k in listOf("ALL", "TRACK", "ARTISTS", "ALBUMS", "PLAYLISTS")) Chip(if (k == "TRACK") "Titres" else frKind(k), k == kind) { kind = k }
         }
@@ -87,7 +75,7 @@ internal fun SearchScreen(api: SpotifyApi, onOpen: (DesktopRoute) -> Unit, onOpe
                     if ((kind == "ALL" || kind == "TRACK") && r.tracks.items.isNotEmpty()) {
                         item { SectionTitle("Titres") }
                         items(r.tracks.items) { track ->
-                            TrackRow(track, playing = track.uri == current) { scope.launch { runCatching { api.player.play(track.uri) } } }
+                            TrackRow(track, playing = track.uri == current) { scope.act { api.player.play(track.uri) } }
                         }
                     }
                     if ((kind == "ALL" || kind == "ALBUMS") && r.albums.items.isNotEmpty()) {

@@ -56,3 +56,5 @@ internal fun CardImage(url: String?, modifier: Modifier = Modifier) {
         Box(modifier.background(Panel2))
     }
 }
+
+internal fun accentFrom(picture: ImageBitmap) = accentFrom(IntArray(picture.width * picture.height).also { picture.readPixels(it) })

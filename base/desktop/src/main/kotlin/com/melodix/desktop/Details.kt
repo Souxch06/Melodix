@@ -3,6 +3,7 @@
 // (album/artist/track), playlists, podcasts, users and extras (lyrics/canvas/credits/radio).
 package com.melodix.desktop
 
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.IconButton
@@ -79,6 +80,7 @@ sealed interface DesktopRoute {
     data object Recents : DesktopRoute
     data object Profile : DesktopRoute
     data object Settings : DesktopRoute
+    data class Folder(val uri: Uri, val name: String) : DesktopRoute
     data class TrackList(val uri: Uri, val title: String, val subtitle: String? = null) : DesktopRoute
     data class AlbumDetail(val uri: Uri) : DesktopRoute
     data class ArtistDetail(val uri: Uri) : DesktopRoute
@@ -86,17 +88,6 @@ sealed interface DesktopRoute {
     data class AudiobookDetail(val uri: Uri) : DesktopRoute
     data class UserDetail(val uri: Uri) : DesktopRoute
     data class LyricsDetail(val trackUri: Uri, val title: String, val artist: String) : DesktopRoute
-}
-
-internal fun kindOf(uri: Uri): String = when {
-    uri.startsWith("spotify:album:") -> "Album"
-    uri.startsWith("spotify:artist:") -> "Artist"
-    uri.startsWith("spotify:playlist:") -> "Playlist"
-    uri.startsWith("spotify:show:") -> "Podcast"
-    uri.startsWith("spotify:audiobook:") -> "Audiobook"
-    uri.startsWith("spotify:user:") -> "Profile"
-    uri.startsWith("spotify:track:") -> "Song"
-    else -> "Ouvrir"
 }
 
 /** A playable context opened from a card/row: the right detail screen for its kind. */
@@ -111,7 +102,7 @@ fun routeFor(uri: Uri, title: String): DesktopRoute = when {
 
 @Composable
 internal fun BackHead(title: String, subtitle: String?, onBack: () -> Unit, actions: @Composable () -> Unit = {}) {
-    Column(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+    Column(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 8.dp)) {
         Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = onBack) { Text("← Retour", color = TextSecondary) }
             Spacer(Modifier.weight(1f))
@@ -136,7 +127,12 @@ internal fun CoverHead(
     cover: (@Composable (Modifier) -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
-    Column(Modifier.fillMaxWidth().padding(bottom = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    var wash by remember(imageUrl) { mutableStateOf(Color.Transparent) }
+    LaunchedEffect(imageUrl) { wash = imageUrl?.let { loadCover(it) }?.let { accentFrom(it) }?.copy(alpha = 0.40f) ?: Color.Transparent }
+    Column(
+        Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(wash, Color.Transparent))).padding(top = 12.dp, bottom = 16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
             TextButton(onClick = onBack) { Text("← Retour", color = TextSecondary) }
         }
@@ -175,44 +171,38 @@ internal class Likes(private val api: SpotifyApi, private val scope: CoroutineSc
 
     fun toggle(uri: Uri, on: Boolean) {
         uris = if (on) uris + uri else uris - uri
-        scope.launch { runCatching { if (on) api.library.add(listOf(uri)) else api.library.remove(listOf(uri)) } }
+        scope.launch {
+            runCatching { if (on) api.library.add(listOf(uri)) else api.library.remove(listOf(uri)) }.onFailure {
+                uris = if (on) uris - uri else uris + uri
+                notice = "Impossible de modifier vos titres likés."
+            }
+        }
     }
 }
 
 @Composable
 internal fun DesktopImage(url: String?, modifier: Modifier = Modifier) = CardImage(url, modifier)
 
-/** A track row: plays the row in its context; like/lyrics/queue via the small buttons. */
+/** A song's row: the heart and its length; the rest is in its menu. */
 @Composable
-internal fun TrackRowFull(
-    track: Track,
-    liked: Boolean,
-    playing: Boolean,
-    onToggleLike: (Boolean) -> Unit,
-    onPlay: () -> Unit,
-    onQueue: () -> Unit,
-    onOpenLyrics: (() -> Unit)? = null,
-    number: Int? = null,
-    onRemove: (() -> Unit)? = null,
-) {
-    MediaRow(track.album?.images?.best(200)?.url, track.name, track.artists.joinToString(", ") { it.name }, onPlay, playing = playing, number = number) {
-        IconButton(onClick = { onToggleLike(!liked) }) {
+internal fun TrackRowFull(track: Track, playing: Boolean, onPlay: () -> Unit, number: Int? = null, onRemove: (() -> Unit)? = null) {
+    val likes = LocalNav.current.likes
+    val liked = track.uri in likes.uris
+    MediaRow(track.album?.images?.best(200)?.url, track.name, track.artists.joinToString(", ") { it.name }, onPlay, playing = playing, number = number, track = track, onRemove = onRemove) {
+        IconButton(onClick = { likes.toggle(track.uri, !liked) }) {
             Image(if (liked) Glyphs.liked else Glyphs.like, if (liked) "Retirer des titres likés" else "Liker", Modifier.size(18.dp), colorFilter = ColorFilter.tint(if (liked) Accent else TextSecondary))
         }
-        onOpenLyrics?.let { TextButton(onClick = it) { Text("Paroles", color = TextSecondary, fontSize = 12.sp) } }
-        TextButton(onClick = onQueue) { Text("+ File", color = TextSecondary, fontSize = 12.sp) }
-        onRemove?.let { TextButton(onClick = it) { Text("Retirer", color = TextSecondary, fontSize = 12.sp) } }
         Text(formatMs(track.durationMs), color = TextSecondary, fontSize = 12.sp)
     }
 }
 
 @Composable
-internal fun AlbumScreen(api: SpotifyApi, uri: Uri, onBack: () -> Unit, onOpenLyrics: (Track) -> Unit) {
+internal fun AlbumScreen(api: SpotifyApi, uri: Uri, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     var album by remember(uri) { mutableStateOf<Album?>(null) }
     var tracks by remember(uri) { mutableStateOf<List<Track>?>(null) }
     var error by remember(uri) { mutableStateOf<String?>(null) }
-    val likes = remember(uri) { Likes(api, scope) }
+    val likes = LocalNav.current.likes
     var saved by remember(uri) { mutableStateOf(false) }
     val current = currentTrackUri(api)
     LaunchedEffect(uri) {
@@ -231,7 +221,7 @@ internal fun AlbumScreen(api: SpotifyApi, uri: Uri, onBack: () -> Unit, onOpenLy
                 CoverHead(
                     a.images.best(600)?.url, a.name, a.artists.joinToString(", ") { it.name },
                     listOfNotNull(frKind(a.type.uppercase()), a.releaseDate, a.label).joinToString(" · "), onBack,
-                    onPlay = { scope.launch { runCatching { api.player.play(uri) } } },
+                    onPlay = { scope.act { api.player.play(uri) } },
                     onShuffle = { scope.launch { playShuffled(api, uri) } },
                 ) {
                     TextButton(onClick = {
@@ -243,11 +233,8 @@ internal fun AlbumScreen(api: SpotifyApi, uri: Uri, onBack: () -> Unit, onOpenLy
                 }
             }
             itemsIndexed(list) { index, track ->
-                TrackRowFull(track, track.uri in likes.uris, track.uri == current,
-                    onToggleLike = { likes.toggle(track.uri, it) },
-                    onPlay = { scope.launch { runCatching { api.player.play(uri, index = index) } } },
-                    onQueue = { scope.launch { runCatching { api.player.addToQueue(listOf(track.uri)) } } },
-                    onOpenLyrics = { onOpenLyrics(track) },
+                TrackRowFull(track, track.uri == current,
+                    onPlay = { scope.act { api.player.play(uri, index = index) } },
                     number = index + 1,
                 )
             }
@@ -259,14 +246,13 @@ internal fun AlbumScreen(api: SpotifyApi, uri: Uri, onBack: () -> Unit, onOpenLy
 @Composable
 internal fun PlaylistScreen(
     api: SpotifyApi, uri: Uri, title: String, onBack: () -> Unit,
-    onOpenLyrics: (Track) -> Unit, onOpenTrackList: (Uri, String) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     var playlist by remember(uri) { mutableStateOf<Playlist?>(null) }
     var tracks by remember(uri) { mutableStateOf<List<Track>?>(null) }
     var error by remember(uri) { mutableStateOf<String?>(null) }
     var complete by remember(uri) { mutableStateOf(false) }
-    val likes = remember(uri) { Likes(api, scope) }
+    val likes = LocalNav.current.likes
     var saved by remember(uri) { mutableStateOf(false) }
     var newName by remember(uri) { mutableStateOf("") }
     var showRename by remember(uri) { mutableStateOf(false) }
@@ -290,7 +276,7 @@ internal fun PlaylistScreen(
                 CoverHead(
                     p.images.best(600)?.url, p.name.ifBlank { title }, p.owner,
                     listOfNotNull("${p.trackCount} titres", p.description?.takeIf { it.isNotBlank() }).joinToString("\n"), onBack,
-                    onPlay = { scope.launch { runCatching { api.player.play(uri) } } },
+                    onPlay = { scope.act { api.player.play(uri) } },
                     onShuffle = { scope.launch { playShuffled(api, uri) } },
                 ) {
                     TextButton(onClick = {
@@ -303,14 +289,10 @@ internal fun PlaylistScreen(
                 }
                 if (showRename) {
                     Row(Modifier.padding(horizontal = Gutter), verticalAlignment = Alignment.CenterVertically) {
-                        androidx.compose.foundation.text.BasicTextField(
-                            value = newName, onValueChange = { newName = it },
-                            textStyle = androidx.compose.ui.text.TextStyle(color = TextPrimary, fontSize = 14.sp),
-                            modifier = Modifier.weight(1f).background(Panel2, CircleShape).padding(horizontal = 16.dp, vertical = 10.dp),
-                        )
+                        TextInput(newName, "Nouveau nom", Modifier.weight(1f)) { newName = it }
                         TextButton(onClick = {
                             scope.launch {
-                                runCatching { api.playlists.rename(uri, newName.trim()); playlist = api.playlists.playlist(uri) }
+                                if (newName.isNotBlank()) runCatching { api.playlists.rename(uri, newName.trim()); playlist = api.playlists.playlist(uri) }.onFailure { notice = "Impossible de renommer la playlist." }
                                 showRename = false
                             }
                         }) { Text("Enregistrer", color = Accent) }
@@ -318,11 +300,8 @@ internal fun PlaylistScreen(
                 }
             }
             itemsIndexed(list) { index, track ->
-                TrackRowFull(track, track.uri in likes.uris, track.uri == current,
-                    onToggleLike = { likes.toggle(track.uri, it) },
-                    onPlay = { scope.launch { runCatching { api.player.play(uri, index = index) } } },
-                    onQueue = { scope.launch { runCatching { api.player.addToQueue(listOf(track.uri)) } } },
-                    onOpenLyrics = { onOpenLyrics(track) },
+                TrackRowFull(track, track.uri == current,
+                    onPlay = { scope.act { api.player.play(uri, index = index) } },
                     // Only once everything is in: removing shifts the offsets still to be paged.
                     onRemove = track.uid?.takeIf { p.editable && complete }?.let { uid ->
                         {
@@ -339,12 +318,12 @@ internal fun PlaylistScreen(
 }
 
 @Composable
-internal fun ArtistScreen(api: SpotifyApi, uri: Uri, onBack: () -> Unit, onOpen: (DesktopRoute) -> Unit, onOpenLyrics: (Track) -> Unit) {
+internal fun ArtistScreen(api: SpotifyApi, uri: Uri, onBack: () -> Unit, onOpen: (DesktopRoute) -> Unit) {
     val scope = rememberCoroutineScope()
     var page by remember(uri) { mutableStateOf<ArtistPage?>(null) }
     var error by remember(uri) { mutableStateOf<String?>(null) }
     var following by remember(uri) { mutableStateOf(false) }
-    val likes = remember(uri) { Likes(api, scope) }
+    val likes = LocalNav.current.likes
     val current = currentTrackUri(api)
     LaunchedEffect(uri) {
         runCatching {
@@ -360,7 +339,7 @@ internal fun ArtistScreen(api: SpotifyApi, uri: Uri, onBack: () -> Unit, onOpen:
             item {
                 CoverHead(
                     pg.headerImages.best(800)?.url ?: pg.artist.images.best(600)?.url, pg.artist.name, null, pg.biography, onBack,
-                    onPlay = { scope.launch { runCatching { api.player.play(uri) } } },
+                    onPlay = { scope.act { api.player.play(uri) } },
                     onShuffle = { scope.launch { playShuffled(api, uri) } },
                     round = true,
                 ) {
@@ -374,11 +353,8 @@ internal fun ArtistScreen(api: SpotifyApi, uri: Uri, onBack: () -> Unit, onOpen:
                 SectionTitle("Populaires")
             }
             items(pg.topTracks) { tt ->
-                TrackRowFull(tt.track, tt.track.uri in likes.uris, tt.track.uri == current,
-                    onToggleLike = { likes.toggle(tt.track.uri, it) },
-                    onPlay = { scope.launch { runCatching { api.player.play(tt.track.uri) } } },
-                    onQueue = { scope.launch { runCatching { api.player.addToQueue(listOf(tt.track.uri)) } } },
-                    onOpenLyrics = { onOpenLyrics(tt.track) },
+                TrackRowFull(tt.track, tt.track.uri == current,
+                    onPlay = { scope.act { api.player.play(tt.track.uri) } },
                 )
             }
             if (pg.popularReleases.isNotEmpty()) {
@@ -416,7 +392,7 @@ internal fun ShowScreen(api: SpotifyApi, uri: Uri, onBack: () -> Unit) {
         s == null || list == null -> MessageBox(error ?: "Chargement…")
         else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PagePadding, verticalArrangement = Arrangement.spacedBy(2.dp)) {
             item {
-                CoverHead(s.images.best(600)?.url, s.name, s.publisher, s.description, onBack, onPlay = { scope.launch { runCatching { api.player.play(uri) } } }) {
+                CoverHead(s.images.best(600)?.url, s.name, s.publisher, s.description, onBack, onPlay = { scope.act { api.player.play(uri) } }) {
                     TextButton(onClick = {
                         scope.launch {
                             saved = !saved
@@ -427,8 +403,8 @@ internal fun ShowScreen(api: SpotifyApi, uri: Uri, onBack: () -> Unit) {
             }
             items(list) { ep ->
                 val info = "${ep.releaseDate ?: ""} · ${formatMs(ep.durationMs)}${if (ep.played) " · Écouté" else ""}"
-                MediaRow(ep.images.best(200)?.url, ep.name, info, { scope.launch { runCatching { api.player.play(ep.uri) } } }, playing = ep.uri == current) {
-                    TextButton(onClick = { scope.launch { runCatching { api.podcasts.setEpisodeSaved(ep.uri, true) } } }) { Text("Enregistrer", color = TextSecondary, fontSize = 12.sp) }
+                MediaRow(ep.images.best(200)?.url, ep.name, info, { scope.act { api.player.play(ep.uri) } }, playing = ep.uri == current) {
+                    TextButton(onClick = { scope.act { api.podcasts.setEpisodeSaved(ep.uri, true) } }) { Text("Enregistrer", color = TextSecondary, fontSize = 12.sp) }
                 }
             }
             error?.let { item { Text("Impossible de charger la suite : $it", color = TextSecondary, modifier = Modifier.padding(Gutter)) } }
@@ -455,10 +431,10 @@ internal fun AudiobookScreen(api: SpotifyApi, uri: Uri, onBack: () -> Unit) {
         b == null || list == null -> MessageBox(error ?: "Chargement…")
         else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PagePadding, verticalArrangement = Arrangement.spacedBy(2.dp)) {
             item {
-                CoverHead(b.images.best(600)?.url, b.name, b.narrators.joinToString(", "), "${b.chapterCount} chapitres", onBack, onPlay = { scope.launch { runCatching { api.player.play(uri) } } })
+                CoverHead(b.images.best(600)?.url, b.name, b.narrators.joinToString(", "), "${b.chapterCount} chapitres", onBack, onPlay = { scope.act { api.player.play(uri) } })
             }
             itemsIndexed(list) { index, ch ->
-                MediaRow(null, ch.name, formatMs(ch.durationMs), { scope.launch { runCatching { api.player.play(ch.uri) } } }, playing = ch.uri == current, number = index + 1)
+                MediaRow(null, ch.name, formatMs(ch.durationMs), { scope.act { api.player.play(ch.uri) } }, playing = ch.uri == current, number = index + 1)
             }
             error?.let { item { Text("Impossible de charger la suite : $it", color = TextSecondary, modifier = Modifier.padding(Gutter)) } }
         }
