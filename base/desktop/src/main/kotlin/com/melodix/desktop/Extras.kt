@@ -127,8 +127,8 @@ internal fun PlaybackExtras(api: MyspotiApi) {
 
 private val web by lazy { OkHttpClient.Builder().callTimeout(12, java.util.concurrent.TimeUnit.SECONDS).build() }
 
-private suspend fun fetch(url: String): Pair<Int, String>? = withContext(Dispatchers.IO) {
-    runCatching { web.newCall(Request.Builder().url(url).header("User-Agent", "Melodix").build()).execute().use { it.code to it.body.string() } }.getOrNull()
+private suspend fun fetch(url: String, agent: String = "Melodix"): Pair<Int, String>? = withContext(Dispatchers.IO) {
+    runCatching { web.newCall(Request.Builder().url(url).header("User-Agent", agent).build()).execute().use { it.code to it.body.string() } }.getOrNull()
 }
 
 /** SponsorBlock is asked by a 4-character hash prefix: it does not learn which episode this is. */
@@ -160,7 +160,8 @@ internal fun geniusHit(search: JsonElement, title: String, artist: String): Stri
 }
 
 private suspend fun geniusJson(path: String): JsonElement? =
-    fetch("https://genius.com/api/$path")?.takeIf { it.first == 200 }?.let { runCatching { Json.parseToJsonElement(it.second) }.getOrNull() }
+    // Genius turns away clients that do not look like a browser.
+    fetch("https://genius.com/api/$path", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36")?.takeIf { it.first == 200 }?.let { runCatching { Json.parseToJsonElement(it.second) }.getOrNull() }
 
 /** Sends Genius the title and artist only. Null: it has nothing on this song. */
 internal suspend fun meaningOf(title: String, artist: String): Meaning? {
