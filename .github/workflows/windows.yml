@@ -51,7 +51,9 @@ jobs:
             $log = "$env:RUNNER_TEMP/msi.log"
             $p = Start-Process msiexec -ArgumentList "/i `"$msi`" /qn /norestart /l*v `"$log`"" -Wait -PassThru
             if ($p.ExitCode -ne 0) {
-              Get-Content $log | Select-String -Pattern 'Error |error |Return value 3|FindRelatedProducts|RemoveExistingProducts|UPGRADE|downgrade|newer version' | Select-Object -Last 60
+              Get-Content $log | Select-String -Pattern 'Error |error |Return value 3|FindRelatedProducts|RemoveExistingProducts|UPGRADE|downgrade|newer version' | Select-Object -Last 60 | ForEach-Object { Write-Host $_.Line }
+              New-Item -ItemType Directory -Force smoke | Out-Null
+              Copy-Item $log smoke/msi.log
               throw "install failed ($($p.ExitCode)): $msi"
             }
           }
