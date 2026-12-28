@@ -108,7 +108,7 @@ internal val TextPrimary = Color(0xFFFFFFFF)
 internal val TextSecondary = Color(0xFFB3B3B3)
 internal val melodixScheme get() = darkColorScheme(primary = Accent, background = Bg, surface = Panel)
 
-internal enum class Tab { HOME, SEARCH, LIBRARY }
+internal enum class Tab { HOME, SEARCH, LIBRARY, SETTINGS }
 
 fun main() = application {
     val session = remember { DesktopSession() }
@@ -183,6 +183,7 @@ internal fun AppRoot(api: SpotifyApi) {
             DesktopRoute.Home -> Tab.HOME
             DesktopRoute.Search -> Tab.SEARCH
             DesktopRoute.Library, DesktopRoute.Liked -> Tab.LIBRARY
+            DesktopRoute.Settings -> Tab.SETTINGS
             else -> tab
         }
     }
@@ -192,23 +193,17 @@ internal fun AppRoot(api: SpotifyApi) {
         route = prev
     }
     fun openLyricsFor(track: Track) = open(DesktopRoute.LyricsDetail(track.uri, track.name, track.artists.joinToString(", ") { it.name }))
+    var fullPlayer by remember { mutableStateOf(false) }
+    Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.weight(1f).fillMaxWidth()) {
-            SideNav(tab, route, { picked ->
-                tab = picked
-                when (picked) {
-                    Tab.HOME -> open(DesktopRoute.Home)
-                    Tab.SEARCH -> open(DesktopRoute.Search)
-                    Tab.LIBRARY -> open(DesktopRoute.Library)
-                }
-            }, { r -> open(r) })
-            Box(Modifier.weight(1f).fillMaxHeight()) {
+        Box(Modifier.weight(1f).fillMaxWidth()) {
                 when (val r = route) {
                     DesktopRoute.Home -> HomeScreen(api, onOpen = { open(it) }, onOpenLyrics = { openLyricsFor(it) })
                     DesktopRoute.Search -> SearchScreen(api, onOpen = { open(it) }, onOpenLyrics = { openLyricsFor(it) })
                     DesktopRoute.Library -> LibraryScreen(api, onOpen = { open(it) }, onOpenLyrics = { openLyricsFor(it) }, onOpenLiked = { open(DesktopRoute.Liked) })
                     DesktopRoute.Liked -> LikedScreen(api, back = { back() }, onOpenLyrics = { openLyricsFor(it) })
                     DesktopRoute.Recents -> RecentsScreen(api, back = { back() }, onOpen = { open(it) })
+                    DesktopRoute.Settings -> SettingsScreen(onOpen = { open(it) })
                     DesktopRoute.Profile -> ProfileScreen(api, back = { back() }, onOpen = { open(it) })
                     is DesktopRoute.AlbumDetail -> AlbumScreen(api, r.uri, onBack = { back() }, onOpenLyrics = { openLyricsFor(it) })
                     is DesktopRoute.TrackList -> PlaylistScreen(api, r.uri, r.title, onBack = { back() }, onOpenLyrics = { openLyricsFor(it) }, onOpenTrackList = { u, t -> open(routeFor(u, t)) })
@@ -218,50 +213,62 @@ internal fun AppRoot(api: SpotifyApi) {
                     is DesktopRoute.UserDetail -> UserScreen(api, r.uri, onBack = { back() }, onOpen = { open(it) })
                     is DesktopRoute.LyricsDetail -> LyricsScreen(api, r.trackUri, r.title, r.artist, onBack = { back() })
                 }
-            }
         }
-        PlayerBar(api, onOpenLyrics = { t ->
+        PlayerBar(api, onExpand = { fullPlayer = true }, onOpenLyrics = { t ->
             open(DesktopRoute.LyricsDetail(t.uri, t.name, t.artists.joinToString(", ") { it.name }))
         })
+        BottomBar(tab) { picked ->
+            tab = picked
+            open(when (picked) { Tab.HOME -> DesktopRoute.Home; Tab.SEARCH -> DesktopRoute.Search; Tab.LIBRARY -> DesktopRoute.Library; Tab.SETTINGS -> DesktopRoute.Settings })
+        }
+    }
+    if (fullPlayer) FullPlayer(api, onClose = { fullPlayer = false }, onLyrics = { t -> fullPlayer = false; openLyricsFor(t) })
+    }
+}
+
+/** The phone's floating tab bar: a pill, and the search circle beside it. */
+@Composable
+private fun BottomBar(tab: Tab, onPick: (Tab) -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.clip(CircleShape).background(Panel2).padding(6.dp)) {
+            for ((t, label, glyph) in listOf(Triple(Tab.HOME, "Accueil", Glyphs.home), Triple(Tab.LIBRARY, "Bibliothèque", Glyphs.library), Triple(Tab.SETTINGS, "Paramètres", Glyphs.settings))) {
+                TabItem(label, glyph, tab == t) { onPick(t) }
+            }
+        }
+        Spacer(Modifier.width(10.dp))
+        Box(Modifier.clip(CircleShape).background(Panel2).padding(6.dp)) { TabItem("Recherche", Glyphs.search, tab == Tab.SEARCH) { onPick(Tab.SEARCH) } }
     }
 }
 
 @Composable
-internal fun SideNav(tab: Tab, route: DesktopRoute, onPick: (Tab) -> Unit, onOpenRoute: (DesktopRoute) -> Unit = {}) {
+private fun TabItem(label: String, glyph: ImageVector, selected: Boolean, onClick: () -> Unit) {
+    val color = if (selected) Accent else TextSecondary
     Column(
-        Modifier.width(220.dp).fillMaxHeight().background(Panel).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        Modifier.clip(CircleShape).background(if (selected) Color.White.copy(alpha = 0.12f) else Color.Transparent)
+            .clickable { onClick() }.padding(horizontal = 22.dp, vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text("Melodix", color = Accent, fontSize = 24.sp, fontWeight = FontWeight.Bold)
-        NavItem("Accueil", tab == Tab.HOME && route is DesktopRoute.Home) { onPick(Tab.HOME) }
-        NavItem("Recherche", tab == Tab.SEARCH && route is DesktopRoute.Search) { onPick(Tab.SEARCH) }
-        NavItem("Bibliothèque", tab == Tab.LIBRARY) { onPick(Tab.LIBRARY) }
-        Spacer(Modifier.height(8.dp))
-        NavItem("Titres likés", route is DesktopRoute.Liked) { onOpenRoute(DesktopRoute.Liked) }
-        NavItem("Écoutés récemment", route is DesktopRoute.Recents) { onOpenRoute(DesktopRoute.Recents) }
-        NavItem("Mon profil", route is DesktopRoute.Profile) { onOpenRoute(DesktopRoute.Profile) }
-        Spacer(Modifier.weight(1f))
-        Text("Couleur", color = TextSecondary, fontSize = 12.sp)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Image(glyph, null, Modifier.size(22.dp), colorFilter = ColorFilter.tint(color))
+        Text(label, color = color, fontSize = 11.sp)
+    }
+}
+
+@Composable
+private fun SettingsScreen(onOpen: (DesktopRoute) -> Unit) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(32.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Text("Paramètres", color = TextPrimary, fontSize = 32.sp, fontWeight = FontWeight.Bold)
+        SectionTitle("Couleur d’accentuation")
+        Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             Accents.forEachIndexed { i, c ->
-                Box(Modifier.size(26.dp).clip(CircleShape).background(c)
-                    .border(2.dp, if (c == Accent) TextPrimary else Color.Transparent, CircleShape)
+                Box(Modifier.size(40.dp).clip(CircleShape).background(c)
+                    .border(3.dp, if (c == Accent) TextPrimary else Color.Transparent, CircleShape)
                     .semantics { contentDescription = listOf("Vert", "Bleu", "Violet", "Rose", "Orange")[i] }
                     .clickable { chooseAccent(c) })
             }
         }
-    }
-}
-
-@Composable
-private fun NavItem(label: String, selected: Boolean, onClick: () -> Unit) {
-    Box(
-        Modifier.fillMaxWidth().clip(CircleShape)
-            .background(if (selected) Color.White.copy(alpha = 0.12f) else Color.Transparent)
-            .clickable { onClick() }
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-    ) {
-        Text(label, color = if (selected) Accent else TextSecondary, fontSize = 15.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal)
+        SectionTitle("Mon compte")
+        TextButton(onClick = { onOpen(DesktopRoute.Profile) }) { Text("Mon profil", color = Accent, fontSize = 15.sp) }
+        TextButton(onClick = { onOpen(DesktopRoute.Recents) }) { Text("Écoutés récemment", color = Accent, fontSize = 15.sp) }
     }
 }
 
@@ -552,7 +559,7 @@ private fun ArtistRow(artist: Artist, onClick: () -> Unit) {
 }
 
 @Composable
-private fun PlayerBar(api: SpotifyApi, onOpenLyrics: (Track) -> Unit) {
+private fun PlayerBar(api: SpotifyApi, onExpand: () -> Unit, onOpenLyrics: (Track) -> Unit) {
     val state by api.player.state.collectAsState()
     val queue by api.player.queue.collectAsState()
     val scope = rememberCoroutineScope()
@@ -579,7 +586,7 @@ private fun PlayerBar(api: SpotifyApi, onOpenLyrics: (Track) -> Unit) {
         val repeat = st?.repeat ?: Repeat.OFF
         Row(verticalAlignment = Alignment.CenterVertically) {
             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                CardImage(playing?.imageUrl, Modifier.size(56.dp).clip(RoundedCornerShape(10.dp)))
+                CardImage(playing?.imageUrl, Modifier.size(56.dp).clip(RoundedCornerShape(10.dp)).clickable { onExpand() }.semantics { contentDescription = "Ouvrir le lecteur" })
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f, fill = false)) {
                     Text(playing?.name ?: "Rien en lecture", color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1)
@@ -670,7 +677,7 @@ private fun PlayerBar(api: SpotifyApi, onOpenLyrics: (Track) -> Unit) {
 
 /** A thin bar, clicked to seek or set. */
 @Composable
-private fun ThinBar(value: Float, modifier: Modifier, onSet: (Float) -> Unit) {
+internal fun ThinBar(value: Float, modifier: Modifier, onSet: (Float) -> Unit) {
     val set by rememberUpdatedState(onSet)
     Box(
         modifier.height(20.dp).pointerInput(Unit) { detectTapGestures { set((it.x / size.width).coerceIn(0f, 1f)) } },
@@ -682,7 +689,7 @@ private fun ThinBar(value: Float, modifier: Modifier, onSet: (Float) -> Unit) {
 }
 
 @Composable
-private fun PlayerGlyph(glyph: ImageVector, label: String, size: Int = 24, active: Boolean = true, dot: Boolean = false, onClick: () -> Unit) {
+internal fun PlayerGlyph(glyph: ImageVector, label: String, size: Int = 24, active: Boolean = true, dot: Boolean = false, onClick: () -> Unit) {
     Column(
         Modifier.padding(horizontal = 6.dp).clip(CircleShape).clickable { onClick() }.padding(8.dp)
             .semantics { contentDescription = label },

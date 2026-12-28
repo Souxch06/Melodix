@@ -71,6 +71,7 @@ sealed interface DesktopRoute {
     data object Liked : DesktopRoute
     data object Recents : DesktopRoute
     data object Profile : DesktopRoute
+    data object Settings : DesktopRoute
     data class TrackList(val uri: Uri, val title: String, val subtitle: String? = null) : DesktopRoute
     data class AlbumDetail(val uri: Uri) : DesktopRoute
     data class ArtistDetail(val uri: Uri) : DesktopRoute
