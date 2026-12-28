@@ -40,6 +40,8 @@ internal object Prefs {
         states.forEach { (key, s) -> s.first.value = s.second(values.getProperty(key)) }
     }
 
+    @Synchronized fun copy(): Properties = Properties().also { it.putAll(values) }
+
     @Synchronized fun state(key: String, read: (String?) -> Any): MutableState<Any> =
         states.getOrPut(key) { mutableStateOf(read(values.getProperty(key))) to read }.first
 }
@@ -61,4 +63,25 @@ internal fun <T : Any> pref(key: String, default: T): ReadWriteProperty<Any?, T>
             Prefs.set(key, value)
         }
     }
+}
+
+/** Accounts, window sizes and the wallpaper (a file of this PC) stay out of a backup, whatever part of the app wrote them. */
+private val personal = Regex("token|secret|password|cookie|session|auth|account|login|user|api.?key|^window\\.|^wallpaper$", RegexOption.IGNORE_CASE)
+private const val BACKUP_MARK = "melodix.backup"
+
+internal fun writeBackup(file: File, from: Properties = Prefs.copy()) {
+    val out = Properties()
+    from.forEach { (k, v) -> if (!personal.containsMatchIn(k as String)) out[k] = v }
+    out[BACKUP_MARK] = "1"
+    file.outputStream().use { out.store(it, "Réglages de Melodix") }
+}
+
+/** The settings [file] holds, with this PC's own accounts and window kept; null when it is not a Melodix backup. */
+internal fun readBackup(file: File, now: Properties = Prefs.copy()): Properties? {
+    val saved = runCatching { Properties().apply { file.inputStream().use { load(it) } } }.getOrNull() ?: return null
+    if (saved.remove(BACKUP_MARK) == null) return null
+    val out = Properties()
+    saved.forEach { (k, v) -> if (!personal.containsMatchIn(k as String)) out[k] = v }
+    now.forEach { (k, v) -> if (personal.containsMatchIn(k as String)) out[k] = v }
+    return out
 }

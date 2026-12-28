@@ -111,8 +111,8 @@ fun launchBrowser(): String {
         "--disable-background-timer-throttling",
         "--disable-backgrounding-occluded-windows",
         "--disable-renderer-backgrounding",
-        // Spotify's own titles (greeting, shelves) in French.
-        "--lang=fr-FR",
+        // The language of Spotify's own titles (greeting, shelves).
+        "--lang=${spotifyLanguage.ifEmpty { java.util.Locale.getDefault().toLanguageTag() }}",
         "--app=https://open.spotify.com/",
     )
     browserProcess = ProcessBuilder(args).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start()

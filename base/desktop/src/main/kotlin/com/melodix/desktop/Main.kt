@@ -46,7 +46,11 @@ import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import app.myspoti.api.Track
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.window.isTraySupported
 import app.myspoti.api.MyspotiApi
+import app.myspoti.spotify.SpotifyApi
 
 
 internal enum class Tab { HOME, SEARCH, LIBRARY, EFFECTS, SETTINGS }
@@ -58,36 +62,61 @@ internal var appKeys: ((KeyEvent) -> Boolean)? = null
 private var windowWidth by pref("window.width", 1280)
 private var windowHeight by pref("window.height", 860)
 
-fun main() = application {
-    val session = remember { DesktopSession() }
-    LaunchedEffect(Unit) { session.start() }
-    val stage by session.stage.collectAsState()
-    val error by session.error.collectAsState()
-    val api by session.api.collectAsState()
+fun main() {
+    var showAsked by mutableStateOf(0)
+    val instance = SingleInstance(DesktopPaths.home)
+    if (!instance.claim { showAsked++ }) return
+    application {
+        val session = remember { DesktopSession() }
+        LaunchedEffect(Unit) { session.start() }
+        val stage by session.stage.collectAsState()
+        val error by session.error.collectAsState()
+        val api by session.api.collectAsState()
+        var shown by remember { mutableStateOf(true) }
+        var frame by remember { mutableStateOf<java.awt.Window?>(null) }
+        val windowState = rememberWindowState(width = windowWidth.coerceIn(400, 8000).dp, height = windowHeight.coerceIn(400, 8000).dp)
+        fun quit() {
+            if (windowState.placement == WindowPlacement.Floating) { windowWidth = windowState.size.width.value.toInt(); windowHeight = windowState.size.height.value.toInt() }
+            instance.closing()
+            listenCounter.on(null, System.currentTimeMillis())
+            currentPlayer?.let { p -> kotlinx.coroutines.runBlocking { saveVolume(p) } }
+            session.close()
+            exitApplication()
+        }
+        LaunchedEffect(showAsked) {
+            if (showAsked == 0) return@LaunchedEffect
+            shown = true
+            windowState.isMinimized = false
+            delay(100)
+            // Windows only lets the program in front give its place: on top for an instant, then back to normal.
+            frame?.apply { isAlwaysOnTop = true; toFront(); requestFocus(); isAlwaysOnTop = false }
+        }
+        Background(onShow = { showAsked++ }, onQuit = ::quit)
 
-    MaterialTheme(colorScheme = melodixScheme, typography = melodixType) {
-        val window = rememberWindowState(width = windowWidth.coerceIn(400, 8000).dp, height = windowHeight.coerceIn(400, 8000).dp)
-        Window(
-            onKeyEvent = { appKeys?.invoke(it) == true },
-            onCloseRequest = {
-                if (window.placement == WindowPlacement.Floating) { windowWidth = window.size.width.value.toInt(); windowHeight = window.size.height.value.toInt() }
-                session.close()
-                exitApplication()
-            },
-            title = "Melodix",
-            icon = androidx.compose.ui.res.painterResource("icon.png"),
-            state = window,
-        ) {
-            Box(Modifier.fillMaxSize().background(Bg)) {
-                when {
-                    stage == SessionStage.FAILED -> ErrorScreen(error ?: "Erreur inconnue") { session.retry() }
-                    stage == SessionStage.READY && api != null -> AppRoot(api!!, onSignOut = { session.signOut() })
-                    else -> SplashScreen(note = when (stage) {
-                        SessionStage.STARTING_CHROME -> "Ouverture de Chrome…"
-                        SessionStage.WAITING_SIGN_IN -> "En attente du lecteur web…\nConnectez-vous dans la petite fenêtre qui s’est ouverte :\nelle se rangera toute seule."
-                        SessionStage.CONNECTING -> "Connexion…"
-                        else -> "Chargement…"
-                    })
+        MaterialTheme(colorScheme = melodixScheme, typography = melodixType) {
+            Window(
+                onKeyEvent = { appKeys?.invoke(it) == true },
+                onCloseRequest = { if (closeToTray && isTraySupported) shown = false else quit() },
+                visible = shown,
+                title = "Melodix",
+                icon = appIcon(),
+                state = windowState,
+            ) {
+                DisposableEffect(window) { frame = window; onDispose { frame = null } }
+                val density = LocalDensity.current
+                CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale * textScale)) {
+                    Box(Modifier.fillMaxSize().background(Bg)) {
+                        when {
+                            stage == SessionStage.FAILED -> ErrorScreen(error ?: "Erreur inconnue") { session.retry() }
+                            stage == SessionStage.READY && api != null -> AppRoot(api!!, onSignOut = { session.signOut() }, onLanguage = { session.changeLanguage() }, onQuit = ::quit)
+                            else -> SplashScreen(note = when (stage) {
+                                SessionStage.STARTING_CHROME -> "Ouverture de Chrome…"
+                                SessionStage.WAITING_SIGN_IN -> "En attente du lecteur web…\nConnectez-vous dans la petite fenêtre qui s’est ouverte :\nelle se rangera toute seule."
+                                SessionStage.CONNECTING -> "Connexion…"
+                                else -> "Chargement…"
+                            })
+                        }
+                    }
                 }
             }
         }
@@ -126,7 +155,7 @@ internal fun ErrorScreen(message: String, onRetry: () -> Unit) {
 
 
 @Composable
-internal fun AppRoot(account: MyspotiApi, onSignOut: () -> Unit = {}) {
+internal fun AppRoot(account: MyspotiApi, onSignOut: () -> Unit = {}, onLanguage: () -> Unit = {}, onQuit: () -> Unit = {}) {
     val scope = rememberCoroutineScope()
     val api = remember(account) { DesktopApi(account, scope) }
     var tab by remember { mutableStateOf(Tab.HOME) }
@@ -157,7 +186,12 @@ internal fun AppRoot(account: MyspotiApi, onSignOut: () -> Unit = {}) {
         val picture = cover?.let { loadCover(it) } ?: return@LaunchedEffect
         coverAccent = accentFrom(picture)
     }
+    LaunchedEffect(api) { restorePlayback(api, api.player) }
+    // The web player's own levels; the setting and a restored backup both act at once.
+    LaunchedEffect(account, streamingQuality) { (account as? SpotifyApi)?.player?.setAudioQuality(streamingQuality) }
+    LaunchedEffect(Unit) { if (appVersion != null) runCatching { checkUpdate() }.getOrNull()?.let { notice = "Melodix ${it.version} est disponible : Paramètres, Mises à jour" } }
     DisposableEffect(api) {
+        currentPlayer = api.player
         appKeys = { e ->
             when {
                 e.type != KeyEventType.KeyDown -> false
@@ -170,11 +204,12 @@ internal fun AppRoot(account: MyspotiApi, onSignOut: () -> Unit = {}) {
                 else -> false
             }
         }
-        onDispose { appKeys = null }
+        onDispose { appKeys = null; currentPlayer = null }
     }
     val likes = remember(api) { Likes(api, scope) }
     CompositionLocalProvider(LocalNav provides Nav(api, likes, scope) { open(it) }) {
     Box(Modifier.fillMaxSize()) {
+        WallpaperLayer()
         Box(Modifier.fillMaxSize()) {
                 when (val r = route) {
                     DesktopRoute.Home -> HomeScreen(api, onOpen = { open(it) })
@@ -185,7 +220,7 @@ internal fun AppRoot(account: MyspotiApi, onSignOut: () -> Unit = {}) {
                     DesktopRoute.Recents -> RecentsScreen(api, back = { back() }, onOpen = { open(it) })
                     is DesktopRoute.Page -> androidx.compose.runtime.key(r.key) { r.content { back() } }
                     DesktopRoute.Effects -> EffectsScreen()
-                    DesktopRoute.Settings -> SettingsScreen(onOpen = { open(it) }, onSignOut = onSignOut)
+                    DesktopRoute.Settings -> SettingsScreen(onSignOut, onLanguage, onQuit)
                     DesktopRoute.Profile -> ProfileScreen(api, back = { back() }, onOpen = { open(it) })
                     is DesktopRoute.AlbumDetail -> AlbumScreen(api, r.uri, onBack = { back() })
                     is DesktopRoute.TrackList -> PlaylistScreen(api, r.uri, r.title, onBack = { back() })

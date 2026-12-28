@@ -100,6 +100,7 @@ class ScreensTest {
         }
         shot("start")
         host.messages.emit("""{"type":"ready"}""")
+        shot("ready") // The app asks the page for its state (none here) before the one below comes.
         host.messages.emit(
             """{"type":"state","state":{"track":{"kind":"track","uri":"spotify:track:A","uid":"u","name":"Titre d’essai","durationMs":215000,
               |"image":"test:cover","artists":[{"uri":"spotify:artist:1","name":"Artiste"}]},"contextUri":"spotify:playlist:C","next":null,

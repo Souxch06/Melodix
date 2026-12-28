@@ -23,6 +23,9 @@ import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 
+/** The language of what Spotify writes (shelves, greeting); empty: Windows' own. */
+internal var spotifyLanguage by pref("spotify.language", "")
+
 enum class SessionStage { STARTING_CHROME, WAITING_SIGN_IN, CONNECTING, READY, FAILED }
 
 class DesktopSession(
@@ -66,7 +69,7 @@ class DesktopSession(
                 val spotify = SpotifyApi(
                     host = cdp,
                     scope = scope,
-                    language = java.util.Locale.getDefault().language,
+                    language = spotifyLanguage.ifEmpty { java.util.Locale.getDefault().language },
                     deviceId = DesktopPaths.deviceId,
                 )
                 _api.value = spotify
@@ -166,6 +169,9 @@ class DesktopSession(
 
     /** Re-runs the whole start sequence (used by the error screen's Retry button). */
     fun retry() = restart {}
+
+    /** The language of Spotify's titles goes with the page and every request: both start again with it. */
+    fun changeLanguage() = restart { homeFeeds.clear() }
 
     /** Forgets the Spotify sign-in of this PC and starts again at the sign-in window. */
     fun signOut() = restart {
