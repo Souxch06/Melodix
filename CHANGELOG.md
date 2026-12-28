@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.2
+
+- « Exporter un rapport de diagnostic » est disponible en interface Immersive (Paramètres → Données et batterie).
+
 ## 1.0.1
 
 - « Ajouter à la playlist » d'un fichier du téléphone ne reste plus bloqué sur « Chargement des playlists… ».

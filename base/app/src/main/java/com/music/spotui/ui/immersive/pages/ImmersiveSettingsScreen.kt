@@ -1257,6 +1257,20 @@ private fun DataPage(back: () -> Unit) {
                 )
             }
         }
+        // The report a tester hands over; only the Classic settings had it.
+        immersiveGroup("diagnostic") {
+            row {
+                ImmersiveGroupRow(
+                    stringResource(R.string.diagnostic_export_title), detail = stringResource(R.string.diagnostic_export_detail),
+                    chevron = true,
+                    onClick = {
+                        val file = runCatching { app.myspoti.host.android.DiagnosticReport.export(ctx) }.getOrNull()
+                        if (file != null) shareDiagnosticReport(ctx, file)
+                        else android.widget.Toast.makeText(ctx, ctx.getString(R.string.diagnostic_export_failed), android.widget.Toast.LENGTH_SHORT).show()
+                    },
+                )
+            }
+        }
     }
 }
 
