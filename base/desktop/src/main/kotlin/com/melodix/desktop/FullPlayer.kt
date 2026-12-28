@@ -36,7 +36,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
@@ -70,8 +69,8 @@ internal fun FullPlayer(api: MyspotiApi, onClose: () -> Unit) {
     // Clicks must not reach the page underneath.
     BoxWithConstraints(Modifier.fillMaxSize().clickable(indication = null, interactionSource = remember { MutableInteractionSource() }) {}.background(Bg)) {
         val wide = maxWidth >= 900.dp
-        // The cover, blurred across the window, gives the background its colours.
-        CardImage(item?.imageUrl, Modifier.fillMaxSize().blur(90.dp))
+        // The cover's colours behind everything.
+        CoverWash(item?.imageUrl, Modifier.fillMaxSize())
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.5f)))
         Column(Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             RoundIcon(PlayerIcons.down, "Fermer le lecteur", onClick = onClose)
