@@ -85,6 +85,8 @@ class DesktopSession(
                 //    the landing page must never strand the UI on the waiting screen, nor
                 //    open the app for an anonymous page. READY only when the page is ready
                 //    AND its token belongs to a signed-in user (as MyspotiRuntime does).
+                val hidden = signedInMarker.exists()
+                if (hidden) runCatching { cdp.minimizeWindow() }
                 val loadLoop = scope.launch {
                     while (isActive) {
                         try {
@@ -103,6 +105,7 @@ class DesktopSession(
                     var waitedMs = 0L
                     var askedToSignIn = false
                     var reloadedAtMs = 0L
+                    var shown = !hidden
                     while (isActive && _stage.value != SessionStage.READY) {
                         val readyNow = spotify.ready.value
                         var signed = false
@@ -114,11 +117,18 @@ class DesktopSession(
                         if (readyNow && signed) {
                             log("page ready and signed in after ${waitedMs / 1000} s")
                             _stage.value = SessionStage.READY
+                            runCatching { signedInMarker.createNewFile() }
                             // Signed in: the Chrome window has done its part.
                             runCatching { cdp.minimizeWindow() }.onFailure { log("minimize failed: ${it.message}") }
                             break
                         }
                         if (_stage.value != SessionStage.WAITING_SIGN_IN) _stage.value = SessionStage.WAITING_SIGN_IN
+                        // The account is gone after all (signed out elsewhere, or expired): the form must be seen.
+                        if (!shown && waitedMs >= 6_000 && !cookieSignedIn()) {
+                            shown = true
+                            signedInMarker.delete()
+                            runCatching { cdp.showWindow() }.onFailure { log("show failed: ${it.message}") }
+                        }
                         // Keep the bridge in the current page; idempotent (a page that already
                         // has it only re-announces when the host is not ready).
                         withTimeoutOrNull(5_000) { runCatching { spotify.onPageLoaded() } }
@@ -190,6 +200,7 @@ class DesktopSession(
 
     /** Forgets the Spotify sign-in of this PC and starts again at the sign-in window. */
     fun signOut() = restart {
+        signedInMarker.delete()
         runCatching { host?.clearCookies() }.onFailure { log("sign out failed: ${it.message}") }
         forgetAccount()
     }

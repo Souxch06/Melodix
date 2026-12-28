@@ -68,6 +68,17 @@ class CdpHost private constructor(private val socket: WebSocket, private val lis
         })
     }
 
+    /** Brings the tab's window back where the user can see it. */
+    suspend fun showWindow() {
+        val window = send("Browser.getWindowForTarget", buildJsonObject {})["windowId"] ?: return
+        // Two calls: Chrome refuses a position together with a change of state.
+        send("Browser.setWindowBounds", buildJsonObject { put("windowId", window); put("bounds", buildJsonObject { put("windowState", "normal") }) })
+        send("Browser.setWindowBounds", buildJsonObject {
+            put("windowId", window)
+            put("bounds", buildJsonObject { put("left", 120); put("top", 80); put("width", 520); put("height", 760) })
+        })
+    }
+
     suspend fun navigate(url: String) { send("Page.navigate", buildJsonObject { put("url", url) }) }
 
     /** Signs the browser out of every site. */

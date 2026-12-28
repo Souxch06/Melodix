@@ -67,6 +67,8 @@ fun findBrowser(): String? {
 }
 
 private val portFile = File(DesktopPaths.home, "browser-port.txt")
+/** Written once an account is connected: the next starts keep the sign-in window out of sight. */
+internal val signedInMarker = File(DesktopPaths.home, "signed-in")
 private var browserProcess: Process? = null
 
 /** After it was asked to close: the profile is free again (or the browser is made to let go). */
@@ -106,6 +108,8 @@ fun launchBrowser(): String {
         // but the flag is what keeps the endpoint reachable at all on current builds.
         "--remote-allow-origins=*",
         "--window-size=520,760",
+        // Signed in before: the window has nothing to ask, it opens out of sight (shown if it must).
+        *(if (signedInMarker.exists()) arrayOf("--window-position=-32000,-32000") else emptyArray()),
         // A bare window (no tabs, no address bar): it looks like part of Melodix and is only
         // used to sign in, then minimised. It keeps playing there, so no background throttling.
         "--disable-background-timer-throttling",
