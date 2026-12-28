@@ -98,7 +98,7 @@ internal fun PlayerBar(api: MyspotiApi, onExpand: () -> Unit) {
                 }
             }
             if (playing != null) {
-                PlayerGlyph(if (likedCurrent) Glyphs.liked else Glyphs.like, "J’aime", active = likedCurrent) {
+                PlayerGlyph(if (likedCurrent) Glyphs.liked else Glyphs.like, "J’aime", active = likedCurrent, dot = likedCurrent) {
                     likes.toggle(playing.uri, !likedCurrent)
                 }
             }

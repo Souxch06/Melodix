@@ -1,5 +1,8 @@
 package com.melodix.desktop
 
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.launch
@@ -45,16 +48,29 @@ internal fun AddToPlaylistMenu(uris: List<Uri>, expanded: Boolean, onDismiss: ()
     val nav = LocalNav.current
     var playlists by remember(expanded) { mutableStateOf<List<Playlist>?>(null) }
     var naming by remember { mutableStateOf(false) }
-    LaunchedEffect(expanded) {
-        if (expanded) playlists = runCatching { nav.api.playlists.editable() }.getOrElse { notice = "Impossible de charger vos playlists."; emptyList() }
+    var failed by remember(expanded) { mutableStateOf(false) }
+    var attempt by remember { mutableStateOf(0) }
+    LaunchedEffect(expanded, attempt) {
+        if (!expanded) return@LaunchedEffect
+        failed = false
+        playlists = twice { nav.api.playlists.editable() }
+        failed = playlists == null
     }
     DropdownMenu(expanded, onDismiss, Modifier.heightIn(max = 420.dp), shape = RoundedCornerShape(14.dp), containerColor = Panel2) {
         if (onBack != null) MenuItem("‹ Retour", onBack)
         MenuItem("Nouvelle playlist…") { onDismiss(); naming = true }
         val list = playlists
-        if (list == null) DropdownMenuItem(text = { Text("Chargement…", color = TextSecondary, fontSize = 14.sp) }, onClick = {}, enabled = false)
+        if (list == null && failed) MenuItem("Impossible de charger · Réessayer") { attempt++ }
+        else if (list == null) DropdownMenuItem(text = { Text("Chargement…", color = TextSecondary, fontSize = 14.sp) }, onClick = {}, enabled = false)
         list?.forEach { p ->
-            MenuItem(p.name) { onDismiss(); nav.scope.act("Ajouté à « ${p.name} »") { nav.api.playlists.addTracks(p.uri, uris); onAdded() } }
+            MenuItem(p.name) {
+                onDismiss()
+                nav.scope.act {
+                    val added = addMissing(nav.api.playlists, p.uri, uris)
+                    notice = if (added == 0) "Déjà dans « ${p.name} »" else "Ajouté à « ${p.name} »"
+                    if (added > 0) onAdded()
+                }
+            }
         }
     }
     if (naming) NamePanel("Nouvelle playlist", "Nom de la playlist", "", "Créer", { naming = false }) { name ->
@@ -114,6 +130,33 @@ internal fun TrackMenu(
     if (sharing) CodePanel(track.uri, track.name) { sharing = false }
 }
 
+/**
+ * [read] with a second try: just after a start or a reload the page is not ready yet and the first
+ * call fails at once. Null when both failed, which is not the same as an empty answer.
+ */
+internal suspend fun <T> twice(timeoutMs: Long = 15_000, pauseMs: Long = 1_500, read: suspend () -> T): T? {
+    repeat(2) { attempt ->
+        val got = withTimeoutOrNull(timeoutMs) {
+            try { Result.success(read()) } catch (e: CancellationException) { throw e } catch (e: Exception) { Result.failure(e) }
+        }
+        got?.getOrNull()?.let { return it }
+        if (attempt == 0) delay(pauseMs)
+    }
+    return null
+}
+
+/** Adds what [playlist] does not hold yet and says how many; unreadable, everything goes as asked. */
+internal suspend fun addMissing(playlists: app.myspoti.api.Playlists, playlist: Uri, uris: List<Uri>): Int {
+    val there = twice(30_000) {
+        val found = mutableSetOf<Uri>()
+        loadPages({ playlists.tracks(playlist, offset = it, limit = 100) }) { page -> found += page.map { it.uri } }
+        found
+    }.orEmpty()
+    val missing = uris.filterNot { it in there }
+    if (missing.isNotEmpty()) playlists.addTracks(playlist, missing)
+    return missing.size
+}
+
 /** The row ids of [track] in [playlist]; empty when it is not there. */
 internal suspend fun rowsOf(playlists: app.myspoti.api.Playlists, playlist: Uri, track: Uri): List<String> {
     val found = mutableListOf<String>()
@@ -127,15 +170,21 @@ internal fun RemoveFromPlaylistMenu(track: Uri, expanded: Boolean, onDismiss: ()
     val nav = LocalNav.current
     var holding by remember(expanded) { mutableStateOf<List<Pair<Playlist, List<String>>>>(emptyList()) }
     var searching by remember(expanded) { mutableStateOf(true) }
+    var unread by remember(expanded) { mutableStateOf(0) }
     LaunchedEffect(expanded) {
         if (!expanded) return@LaunchedEffect
         // Each playlist has to be read: a few at a time, each shown as soon as it is known.
         val gate = Semaphore(4)
         runCatching {
-            val all = nav.api.playlists.editable()
+            val all = checkNotNull(twice { nav.api.playlists.editable() })
             coroutineScope {
                 all.forEach { p ->
-                    launch { gate.withPermit { val rows = runCatching { rowsOf(nav.api.playlists, p.uri, track) }.getOrDefault(emptyList()); if (rows.isNotEmpty()) holding = holding + (p to rows) } }
+                    launch {
+                        gate.withPermit {
+                            val rows = twice(30_000) { rowsOf(nav.api.playlists, p.uri, track) }
+                            if (rows == null) unread++ else if (rows.isNotEmpty()) holding = holding + (p to rows)
+                        }
+                    }
                 }
             }
         }.onFailure { notice = "Impossible de charger vos playlists." }
@@ -146,7 +195,12 @@ internal fun RemoveFromPlaylistMenu(track: Uri, expanded: Boolean, onDismiss: ()
         holding.forEach { (p, rows) ->
             MenuItem(p.name) { onDismiss(); nav.scope.act("Retiré de « ${p.name} »") { nav.api.playlists.removeTracks(p.uri, rows) } }
         }
-        val note = if (searching) "Recherche dans vos playlists…" else if (holding.isEmpty()) "Dans aucune de vos playlists" else null
+        val note = when {
+            searching -> "Recherche dans vos playlists…"
+            unread > 0 -> "$unread playlist(s) illisible(s) : réessayez"
+            holding.isEmpty() -> "Dans aucune de vos playlists"
+            else -> null
+        }
         if (note != null) DropdownMenuItem(text = { Text(note, color = TextSecondary, fontSize = 14.sp) }, onClick = {}, enabled = false)
     }
 }

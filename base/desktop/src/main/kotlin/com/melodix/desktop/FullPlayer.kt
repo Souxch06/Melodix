@@ -95,7 +95,7 @@ internal fun FullPlayer(api: MyspotiApi, onClose: () -> Unit) {
                 RoundIcon(PlayerIcons.lyrics, "Paroles", panel == PlayerPanel.LYRICS) { toggle(PlayerPanel.LYRICS) }
                 RoundIcon(PlayerIcons.devices, "Appareils", panel == PlayerPanel.DEVICES) { toggle(PlayerPanel.DEVICES) }
                 RoundIcon(PlayerIcons.queue, "File d’attente", panel == PlayerPanel.QUEUE) { toggle(PlayerPanel.QUEUE) }
-                SleepButton(api.player) { label, active, open -> RoundIcon(MoreGlyphs.timer, label, active, open) }
+                SleepButton(api.player) { label, active, open -> RoundIcon(MoreGlyphs.timer, label, active, onClick = open) }
                 if (item.isSpoken) SpeedButton(api.player, state?.speed ?: 1.0)
                 else RoundIcon(MoreGlyphs.people, "Jam") { onClose(); nav.open(JamPage) }
             }
@@ -138,7 +138,7 @@ private fun Controls(api: MyspotiApi, onClose: () -> Unit, modifier: Modifier) {
                 Text(item.artists.joinToString(", ") { it.name }, color = Color.White.copy(alpha = 0.7f), fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.clickable(enabled = item.artists.firstOrNull()?.uri?.isNotBlank() == true) { onClose(); nav.open(DesktopRoute.ArtistDetail(item.artists.first().uri)) })
             }
-            RoundIcon(if (liked) Glyphs.liked else Glyphs.like, if (liked) "Retirer de vos titres likés" else "J’aime", liked) {
+            RoundIcon(if (liked) Glyphs.liked else Glyphs.like, if (liked) "Retirer de vos titres likés" else "J’aime", liked, solid = liked) {
                 nav.likes.toggle(item.uri, !liked)
             }
             Spacer(Modifier.width(10.dp))
@@ -194,12 +194,12 @@ private fun SpeedButton(player: Player, speed: Double) {
 }
 
 @Composable
-private fun RoundIcon(glyph: ImageVector, label: String, active: Boolean = false, onClick: () -> Unit) {
+private fun RoundIcon(glyph: ImageVector, label: String, active: Boolean = false, solid: Boolean = false, onClick: () -> Unit) {
     Box(
-        Modifier.clip(CircleShape).background(Color.White.copy(alpha = if (active) 0.22f else 0.08f)).clickable { onClick() }.padding(10.dp)
+        Modifier.clip(CircleShape).background(if (solid) Accent else Color.White.copy(alpha = if (active) 0.22f else 0.08f)).clickable { onClick() }.padding(10.dp)
             .semantics { contentDescription = label },
     ) {
-        Image(glyph, null, Modifier.size(20.dp), colorFilter = ColorFilter.tint(Color.White))
+        Image(glyph, null, Modifier.size(20.dp), colorFilter = ColorFilter.tint(if (solid) Color.Black else Color.White))
     }
 }
 
