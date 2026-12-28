@@ -1,5 +1,6 @@
 package app.myspoti.spotify
 
+import app.myspoti.api.LocalFile
 import app.myspoti.api.Image
 import app.myspoti.api.canonicalUri
 import app.myspoti.api.Library
@@ -212,7 +213,15 @@ class SpotifyPlaylists(private val gql: Gql, private val bridge: Bridge, private
             "uri" to uri, "offset" to offset, "limit" to limit, "includeEpisodeContentRatingsV2" to true,
         )).entity("data.playlistV2", "fetchPlaylistContents")
         val content = p.at("content")
-        val items = content.list("items").mapNotNull { playlistItem(it.at("itemV2.data"), it.str("uid"))?.copy(addedAt = it.str("addedAt.isoString")) }
+        val rows = content.list("items")
+        val items = rows.mapNotNull { playlistItem(it.at("itemV2.data"), it.str("uid"))?.copy(addedAt = it.str("addedAt.isoString")) }
+        // For the diagnostic report: phone files "missing" from a playlist (shapes only, no names).
+        val local = items.count { LocalFile.isLocal(it.uri) }
+        if (local > 0 || items.size < rows.size) {
+            val skipped = rows.filter { playlistItem(it.at("itemV2.data")) == null }
+                .map { "${it.str("itemV2.__typename")}/${it.str("itemV2.data.__typename")}/${it.str("itemV2.data.uri")?.substringBeforeLast(':')?.take(20)}" }
+            bridge.logger?.invoke("playlist rows ${rows.size} at $offset: local $local, skipped ${skipped.size} ${skipped.distinct().take(5)}")
+        }
         val total = content.int("totalCount") ?: items.size
         return Page(items, offset, total, (offset + limit).takeIf { it < total })
     }

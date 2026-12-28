@@ -554,6 +554,15 @@ fun AddLocalToPlaylistSheet(track: LocalTrack, onDismiss: () -> Unit) {
                 SheetRow(Icons.AutoMirrored.Filled.PlaylistAdd, stringResource(R.string.add_to_playlist_new_playlist_button_text),
                     stringResource(R.string.local_playlist_subtitle)) { creating = true }
             }
+            item(key = "liked") {
+                val liked = stringResource(R.string.collection_liked_songs_title)
+                PickRow(name = liked, detail = stringResource(R.string.local_added_section), cover = null) {
+                    if (LocalPlaylists.additions[LocalPlaylists.LIKED].orEmpty().none { it.uri == track.uri.toString() }) {
+                        LocalPlaylists.addToSpotify(LocalPlaylists.LIKED, track)
+                    }
+                    added(liked)
+                }
+            }
             items(LocalPlaylists.list(), key = { "l:" + it.id }) { p ->
                 PickRow(name = p.name, detail = stringResource(R.string.local_playlist_subtitle), cover = null) {
                     LocalPlaylists.add(p.id, track); added(p.name)

@@ -588,6 +588,39 @@ private fun ImmersiveContextContent(navController: NavController, vm: ContextVie
             }
             val numbered = p.type == "album"
             // While a song is moved: the rows in the order under the finger.
+            // Phone files added to this list on this phone (the catalogue can't hold them). Liked
+            // Songs has them first: under hundreds of rows they would not be found.
+            fun phoneFiles() {
+                val playlistId = p.uri.substringAfterLast(":")
+                val additions = LocalPlaylists.additions[playlistId].orEmpty()
+                if (additions.isNotEmpty()) {
+                    item(key = "local-header") { SectionHeader(stringResource(R.string.local_added_section), modifier = Modifier.padding(top = 14.dp)) }
+                    itemsIndexed(additions, key = { _, item -> "local:${item.key}" }) { index, item ->
+                        val track = item.toTrack()
+                        ImmersiveListRow(
+                            title = item.title,
+                            subtitle = item.artist,
+                            imageUrl = item.artUri,
+                            round = false,
+                            playing = LocalPlayer.active.value && np.uri == "local:${track.id}",
+                            onClick = { LocalPlayer.play(additions.map { it.toTrack() }, index, context = p.name) },
+                            trailing = {
+                                Icon(
+                                    Icons.Rounded.Close,
+                                    contentDescription = stringResource(R.string.immersive_detail_remove_local),
+                                    tint = Immersive.TextSecondary,
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .clip(CircleShape)
+                                        .immersiveClickable(onClick = { LocalPlaylists.removeFromSpotify(playlistId, item.key) })
+                                        .padding(8.dp),
+                                )
+                            },
+                        )
+                    }
+                }
+            }
+            if (p.type == "liked" && find.isBlank() && selectedGenre == null) phoneFiles()
             val (listed, keys) = drag.order?.takeIf { reordering }?.let { o -> o to o.map(PlaylistReorder::key) } ?: shown
             itemsIndexed(listed, key = { i, _ -> keys[i] }) { index, song ->
                 Column(if (reordering) movableRow(drag, song, Immersive.Raised) else Modifier) {
@@ -626,37 +659,7 @@ private fun ImmersiveContextContent(navController: NavController, vm: ContextVie
                     if (index < rows.lastIndex) ImmersiveRowDivider(if (numbered) NumberedDividerInset else ImmersiveRowDividerInset)
                 }
             }
-            // Phone files added to this playlist on this phone (the catalogue can't hold them).
-            if (p.type == "playlist") {
-                val playlistId = p.uri.substringAfterLast(":")
-                val additions = LocalPlaylists.additions[playlistId].orEmpty()
-                if (additions.isNotEmpty()) {
-                    item(key = "local-header") { SectionHeader(stringResource(R.string.local_added_section), modifier = Modifier.padding(top = 14.dp)) }
-                    itemsIndexed(additions, key = { _, item -> "local:${item.key}" }) { index, item ->
-                        val track = item.toTrack()
-                        ImmersiveListRow(
-                            title = item.title,
-                            subtitle = item.artist,
-                            imageUrl = item.artUri,
-                            round = false,
-                            playing = LocalPlayer.active.value && np.uri == "local:${track.id}",
-                            onClick = { LocalPlayer.play(additions.map { it.toTrack() }, index, context = p.name) },
-                            trailing = {
-                                Icon(
-                                    Icons.Rounded.Close,
-                                    contentDescription = stringResource(R.string.immersive_detail_remove_local),
-                                    tint = Immersive.TextSecondary,
-                                    modifier = Modifier
-                                        .size(36.dp)
-                                        .clip(CircleShape)
-                                        .immersiveClickable(onClick = { LocalPlaylists.removeFromSpotify(playlistId, item.key) })
-                                        .padding(8.dp),
-                                )
-                            },
-                        )
-                    }
-                }
-            }
+            if (p.type == "playlist") phoneFiles()
             // "Recommended songs", as under an own playlist in the official apps (an empty one too).
             if (p.type == "playlist" && vm.editableContext.value && find.isBlank() && !p.isBlend) immersiveRecommended(vm, p, context, currentSongId)
             // An album: "More like this", albums close to its first song.
