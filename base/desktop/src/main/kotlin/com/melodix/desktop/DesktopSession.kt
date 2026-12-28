@@ -102,6 +102,7 @@ class DesktopSession(
                 val pollLoop = scope.launch {
                     var waitedMs = 0L
                     var askedToSignIn = false
+                    var reloadedAtMs = 0L
                     while (isActive && _stage.value != SessionStage.READY) {
                         val readyNow = spotify.ready.value
                         var signed = false
@@ -134,6 +135,19 @@ class DesktopSession(
                             runCatching {
                                 cdp.evaluate("if (location.href.startsWith('https://accounts.spotify.com')) location.href = 'https://open.spotify.com/';")
                             }
+                        }
+                        // The account is connected (its cookie is there) but our page still says nobody is: it was
+                        // loaded before the sign-in, or the sign-in went through another window. It never
+                        // learns by itself: load the player again.
+                        val cookie = !signed && cookieSignedIn()
+                        if (mustReload(readyNow, signed, cookie, waitedMs - reloadedAtMs)) {
+                            reloadedAtMs = waitedMs
+                            log("signed in but the page is not: loading the player again")
+                            runCatching {
+                                spotify.forgetAccount()
+                                spotify.onPageStarting()
+                                cdp.navigate("https://open.spotify.com/")
+                            }.onFailure { log("reload failed: ${it.message}") }
                         }
                         if (waitedMs % 10_000L == 0L) {
                             log("poll ${waitedMs / 1000} s: ready=$readyNow signedHint=${spotify.signedInHint()} cookie=${cookieSignedIn()} targets=${targetUrls()}")
@@ -205,7 +219,12 @@ class DesktopSession(
         scope.cancel()
     }
 
-    private companion object {
+    internal companion object {
+        /** A ready but anonymous page of a signed-in profile is loaded again, at most every [RELOAD_GAP_MS]. */
+        fun mustReload(ready: Boolean, signed: Boolean, cookie: Boolean, sinceLastMs: Long) =
+            ready && !signed && cookie && sinceLastMs >= RELOAD_GAP_MS
+
+        private const val RELOAD_GAP_MS = 12_000L
         const val POLL_MS = 2_000L
     }
 }

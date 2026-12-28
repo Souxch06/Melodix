@@ -42,6 +42,7 @@ dependencies {
 
 tasks.test {
     useJUnitPlatform()
+    maxHeapSize = "2g"
     // The reason of a failure in the build log, not only its class.
     testLogging { exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
     // The tests keep their settings out of the real folder.

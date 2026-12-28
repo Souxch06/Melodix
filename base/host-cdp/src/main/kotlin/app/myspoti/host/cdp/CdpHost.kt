@@ -68,6 +68,8 @@ class CdpHost private constructor(private val socket: WebSocket, private val lis
         })
     }
 
+    suspend fun navigate(url: String) { send("Page.navigate", buildJsonObject { put("url", url) }) }
+
     /** Signs the browser out of every site. */
     suspend fun clearCookies() { send("Network.clearBrowserCookies", buildJsonObject {}) }
 

@@ -1,0 +1,15 @@
+package com.melodix.desktop
+
+import com.melodix.desktop.DesktopSession.Companion.mustReload
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+
+class SignInTest {
+    @Test fun `an anonymous page of a signed-in profile is loaded again, not in a loop`() {
+        assertTrue(mustReload(ready = true, signed = false, cookie = true, sinceLastMs = 20_000))
+        assertFalse(mustReload(ready = true, signed = false, cookie = true, sinceLastMs = 2_000), "it gets time to load")
+        assertFalse(mustReload(ready = true, signed = false, cookie = false, sinceLastMs = 20_000), "nobody signed in yet: the form stays")
+        assertFalse(mustReload(ready = true, signed = true, cookie = true, sinceLastMs = 20_000))
+    }
+}
