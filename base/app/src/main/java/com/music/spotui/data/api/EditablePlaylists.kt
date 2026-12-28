@@ -35,6 +35,8 @@ object EditablePlaylists {
     private val shown = java.util.concurrent.ConcurrentHashMap<String, List<EditablePlaylist>>()
     /** Playlist uri → the library's cover, kept so the library is walked again only for a new playlist. */
     private val covers = java.util.concurrent.ConcurrentHashMap<String, String>()
+    // The page may never answer (not loaded, offline): without a bound the pickers said "Loading" for good.
+    private const val LOAD_MS = 15_000L
     private const val ALL = "all"
     private const val ROOT = "root"
 
@@ -104,7 +106,7 @@ object EditablePlaylists {
      */
     suspend fun loadWithCovers(): List<EditablePlaylist> {
         // Not read (offline, the page reloading): the last list rather than none.
-        val list = load().ifEmpty { return cachedWithCovers().orEmpty() }
+        val list = kotlinx.coroutines.withTimeoutOrNull(LOAD_MS) { load() }.orEmpty().ifEmpty { return cachedWithCovers().orEmpty() }
         if (list.any { it.imageUrl == null && !covers.containsKey("spotify:playlist:${it.id}") }) covers.putAll(libraryCovers())
         return list.map { if (it.imageUrl != null) it else it.copy(imageUrl = covers["spotify:playlist:${it.id}"]) }
             .also { keep(ALL, it) }

@@ -1229,6 +1229,20 @@ private fun ContextContent(navController: NavController, vm: ContextViewModel, p
             Text(stringResource(R.string.playlist_reorder_hint), color = AppMuted, fontSize = 13.sp,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
         }
+        // Phone files added to this list on this phone (Spotify can't hold them). Liked Songs has
+        // them first: under hundreds of rows they would not be found.
+        fun phoneFiles() {
+            val playlistId = p.uri.substringAfterLast(":")
+            val additions = com.music.spotui.data.local.LocalPlaylists.additions[playlistId].orEmpty()
+            if (additions.isNotEmpty()) {
+                item(key = "local-header") {
+                    Text(stringResource(R.string.local_added_section), color = AppText, fontSize = 18.sp, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(16.dp, 20.dp, 16.dp, 4.dp))
+                }
+                localItems(additions, p.name) { com.music.spotui.data.local.LocalPlaylists.removeFromSpotify(playlistId, it.key) }
+            }
+        }
+        if (p.type == "liked" && find.isBlank() && selectedGenre == null) phoneFiles()
         // While a song is moved: the rows in the order under the finger.
         val (listed, keys) = drag.order?.takeIf { reordering }?.let { o -> o to o.map(PlaylistReorder::key) } ?: shown
         itemsIndexed(listed, key = { i, _ -> keys[i] }) { _, song ->
@@ -1247,18 +1261,7 @@ private fun ContextContent(navController: NavController, vm: ContextViewModel, p
         }
         // "Recommended songs", as under an own playlist in the official apps (an empty one too).
         if (p.type == "playlist" && vm.editableContext.value && find.isBlank() && !p.isBlend) recommendedItems(vm, p, ctx, currentSongId)
-        // Phone files added to this Spotify playlist on this phone (Spotify can't hold them).
-        if (p.type == "playlist") {
-            val playlistId = p.uri.substringAfterLast(":")
-            val additions = com.music.spotui.data.local.LocalPlaylists.additions[playlistId].orEmpty()
-            if (additions.isNotEmpty()) {
-                item {
-                    Text(stringResource(R.string.local_added_section), color = AppText, fontSize = 18.sp, fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(16.dp, 20.dp, 16.dp, 4.dp))
-                }
-                localItems(additions, p.name) { com.music.spotui.data.local.LocalPlaylists.removeFromSpotify(playlistId, it.key) }
-            }
-        }
+        if (p.type == "playlist") phoneFiles()
         // An album: Spotify's "More like this", albums close to its first song.
         // Under an album's songs: its release date, label and copyright lines.
         if (p.type == "album" && p.footer.isNotEmpty() && find.isBlank()) item(key = "album-footer") {

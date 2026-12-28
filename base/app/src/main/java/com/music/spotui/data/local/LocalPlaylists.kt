@@ -48,6 +48,8 @@ data class LocalPlaylist(val id: String, val name: String, val items: List<Local
  */
 object LocalPlaylists {
     private const val VERSION = 1
+    /** [additions] key of Liked Songs ("spotify:collection:tracks"). */
+    const val LIKED = "tracks"
     private lateinit var file: File
     private val lock = Any()
 
