@@ -103,6 +103,9 @@ fun routeFor(uri: Uri, title: String): DesktopRoute = when {
     uri.startsWith("spotify:show:") -> DesktopRoute.ShowDetail(uri)
     uri.startsWith("spotify:audiobook:") -> DesktopRoute.AudiobookDetail(uri)
     uri.startsWith("spotify:user:") -> DesktopRoute.UserDetail(uri)
+    uri.startsWith("spotify:episode:") || uri.startsWith("spotify:chapter:") -> episodePage(uri)
+    uri.startsWith("spotify:genre:") || uri.startsWith("spotify:page:") -> categoryPage(uri, title)
+    uri.endsWith(":your-episodes") -> savedEpisodesPage
     else -> DesktopRoute.TrackList(uri, title)
 }
 

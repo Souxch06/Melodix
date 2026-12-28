@@ -79,7 +79,7 @@ class ScreensTest {
         colours.forEachIndexed { i, c -> covers["test:$i"] = cover(c) }
         covers["test:cover"] = cover(0x2E6FD8)
         fun card(i: Int, name: String) = MediaCard("spotify:playlist:$i", MediaKind.PLAYLIST, name, "Spotify", listOf(Image("test:${i % colours.size}", 640)))
-        homeFeeds[HomeFilter.ALL] = HomeFeed("Bonsoir", HomeFilter.entries, listOf(
+        homeFeeds[HomeFilter.ALL.facet] = HomeFeed("Bonsoir", HomeFilter.entries, listOf(
             Shelf(null, null, List(7) { card(it, "Playlist $it") }, 7),
             Shelf(null, "Conçu pour vous", List(8) { card(it, "Mix $it") }, 8),
             Shelf(null, "Écoutés récemment", List(8) { card(it, "Album $it") }, 8),
