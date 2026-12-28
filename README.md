@@ -160,7 +160,7 @@ cd base
 | `docs/` | [Wiki](docs/wiki/README.md) et documentation technique |
 | `tools/` | Scripts de test et utilitaires |
 
-Voir le [guide du développeur](docs/wiki/developpement.md), [CONTRIBUTING](CONTRIBUTING.md) et la [politique de sécurité](SECURITY.md).
+Voir le [guide du développeur](docs/wiki/developpement.md), [CONTRIBUTING](.github/CONTRIBUTING.md) et la [politique de sécurité](.github/SECURITY.md).
 
 ## 📄 Licence
 
