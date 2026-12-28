@@ -2,8 +2,14 @@ package com.melodix.desktop
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.border
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -25,30 +31,44 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 
+/** The phone's translucent capsule (tab bar, mini player). */
+internal fun Modifier.barGlass(shape: Shape): Modifier =
+    clip(shape).background(Color(0xFF2C2C34).copy(alpha = 0.88f)).border(1.dp, Color.White.copy(alpha = 0.12f), shape)
+
+
 /** The phone's floating tab bar: a pill, and the search circle beside it. */
 @Composable
 internal fun BottomBar(tab: Tab, onPick: (Tab) -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-        Row(Modifier.clip(CircleShape).background(Panel2).padding(6.dp)) {
-            for ((t, label, glyph) in listOf(Triple(Tab.HOME, "Accueil", Glyphs.home), Triple(Tab.LIBRARY, "Bibliothèque", Glyphs.library), Triple(Tab.SETTINGS, "Paramètres", Glyphs.settings))) {
-                TabItem(label, glyph, tab == t) { onPick(t) }
+    Box(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 12.dp), contentAlignment = Alignment.Center) {
+        Row(Modifier.widthIn(max = 440.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.weight(1f).barGlass(CircleShape).padding(6.dp)) {
+                for ((t, label, glyph) in listOf(Triple(Tab.HOME, "Accueil", Glyphs.home), Triple(Tab.LIBRARY, "Bibliothèque", Glyphs.library), Triple(Tab.SETTINGS, "Paramètres", Glyphs.settings))) {
+                    TabItem(label, glyph, tab == t, Modifier.weight(1f)) { onPick(t) }
+                }
+            }
+            Spacer(Modifier.width(10.dp))
+            val search = tab == Tab.SEARCH
+            Box(
+                Modifier.size(62.dp).barGlass(CircleShape).selectable(search, role = Role.Tab) { onPick(Tab.SEARCH) }
+                    .semantics { contentDescription = "Recherche" },
+                contentAlignment = Alignment.Center,
+            ) {
+                Image(Glyphs.search, null, Modifier.size(24.dp), colorFilter = ColorFilter.tint(if (search) Accent else Color.White.copy(alpha = 0.65f)))
             }
         }
-        Spacer(Modifier.width(10.dp))
-        Box(Modifier.clip(CircleShape).background(Panel2).padding(6.dp)) { TabItem("Recherche", Glyphs.search, tab == Tab.SEARCH) { onPick(Tab.SEARCH) } }
     }
 }
 
 
 @Composable
-internal fun TabItem(label: String, glyph: ImageVector, selected: Boolean, onClick: () -> Unit) {
-    val color = if (selected) Accent else TextSecondary
+private fun TabItem(label: String, glyph: ImageVector, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val color = if (selected) Accent else Color.White.copy(alpha = 0.65f)
     Column(
-        Modifier.clip(CircleShape).background(if (selected) Color.White.copy(alpha = 0.12f) else Color.Transparent)
-            .clickable { onClick() }.padding(horizontal = 22.dp, vertical = 6.dp),
+        modifier.clip(CircleShape).background(if (selected) Color.White.copy(alpha = 0.12f) else Color.Transparent)
+            .selectable(selected, role = Role.Tab) { onClick() }.padding(vertical = 7.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Image(glyph, null, Modifier.size(22.dp), colorFilter = ColorFilter.tint(color))
-        Text(label, color = color, fontSize = 11.sp)
+        Text(label, color = color, fontSize = 10.sp, lineHeight = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, modifier = Modifier.padding(top = 2.dp))
     }
 }
