@@ -941,4 +941,5 @@
     <string name="playlists_retry">Réessayer</string>
     <string name="already_in_playlist">Déjà dans %1$s</string>
     <string name="playlist_check_failed">Impossible de vérifier %1$s. Réessayez.</string>
+    <string name="update_confirm">Confirmer l’installation</string>
 </resources>

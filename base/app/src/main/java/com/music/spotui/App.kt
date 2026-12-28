@@ -248,7 +248,8 @@ private fun UpdatePrompt() {
             if (s.onlyByHand) s.message else res.getString(app.myspoti.engine.R.string.update_failed, s.message)
         com.music.spotui.data.api.AppUpdater.State.Idle -> null
     }
-    val busy = state is com.music.spotui.data.api.AppUpdater.State.Downloading || state == com.music.spotui.data.api.AppUpdater.State.Installing
+    // Only the download holds the buttons: an install waits for Android, which may never answer.
+    val busy = state is com.music.spotui.data.api.AppUpdater.State.Downloading
     val byHand = (state as? com.music.spotui.data.api.AppUpdater.State.Failed)?.onlyByHand == true
     UpdateDialog(
         version = r.version,
@@ -257,6 +258,7 @@ private fun UpdatePrompt() {
         progress = (state as? com.music.spotui.data.api.AppUpdater.State.Downloading)?.progress,
         button = res.getString(when (state) {
             com.music.spotui.data.api.AppUpdater.State.NeedsPermission -> app.myspoti.engine.R.string.update_allow
+            com.music.spotui.data.api.AppUpdater.State.Installing -> app.myspoti.engine.R.string.update_confirm
             is com.music.spotui.data.api.AppUpdater.State.Failed ->
                 if (byHand) app.myspoti.engine.R.string.sys_update_open_page else app.myspoti.engine.R.string.update_retry
             else -> app.myspoti.engine.R.string.version_sunsetting_dialog_cta_update
@@ -264,6 +266,8 @@ private fun UpdatePrompt() {
         onUpdate = {
             when {
                 busy -> Unit
+                // Android's screen again, or the whole install anew when there is none.
+                state == com.music.spotui.data.api.AppUpdater.State.Installing -> if (!updater.confirm(context)) start()
                 // A release without an APK for this app, or one Android refused over it: its page.
                 r.apkUrl.isBlank() || byHand -> {
                     updater.reset()

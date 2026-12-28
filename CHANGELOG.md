@@ -3,6 +3,7 @@
 ## 1.0.3
 
 - Interface Immersive : les boutons aléatoire et répétition reprennent ceux du mode Classique.
+- Mise à jour dans l’application : plus de blocage sur « Installation… », la confirmation Android peut être rouverte, et les réponses sont notées dans le diagnostic.
 
 ## 1.0.2
 

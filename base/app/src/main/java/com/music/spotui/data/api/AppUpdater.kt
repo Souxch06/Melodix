@@ -1,5 +1,6 @@
 package com.music.spotui.data.api
 
+import app.myspoti.host.android.AppLog
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -42,6 +43,16 @@ object AppUpdater {
     val state: StateFlow<State> = _state
 
     private const val ACTION = "app.myspoti.UPDATE_STATUS"
+    /** Android's confirmation screen for the install under way, kept to be opened again. */
+    @Volatile private var confirmation: Intent? = null
+
+    /** Opens that screen again; false when there is none to open. */
+    fun confirm(context: Context): Boolean {
+        val screen = confirmation ?: return false
+        return runCatching { context.startActivity(screen.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            .onFailure { AppLog.d("update: the confirmation screen did not open: ${it.message}") }.isSuccess
+    }
+
     private val http by lazy {
         OkHttpClient.Builder().connectTimeout(20, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS).build()
     }
@@ -113,6 +124,9 @@ object AppUpdater {
     private suspend fun install(context: Context, apk: File) = withContext(Dispatchers.IO) {
         _state.value = State.Installing
         val installer = context.packageManager.packageInstaller
+        // An attempt left waiting would hold its copy of the APK, and answer in place of this one.
+        confirmation = null
+        installer.mySessions.forEach { runCatching { installer.abandonSession(it.sessionId) } }
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
             setAppPackageName(context.packageName)
             setSize(apk.length())
@@ -135,6 +149,7 @@ object AppUpdater {
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE,
                 )
                 session.commit(callback.intentSender)
+                AppLog.d("update: ${apk.length()} bytes handed to Android's installer")
                 committed = true
             }
         } finally {
@@ -146,12 +161,15 @@ object AppUpdater {
     /** The installer's answer: ask the user to confirm, or report the failure. */
     class StatusReceiver : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            when (val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
+            val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
+            AppLog.d("update: installer status $status ${intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE).orEmpty()}")
+            if (status != PackageInstaller.STATUS_PENDING_USER_ACTION) confirmation = null
+            when (status) {
                 PackageInstaller.STATUS_PENDING_USER_ACTION -> {
                     @Suppress("DEPRECATION")
-                    val confirm = if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
+                    confirmation = if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
                         else intent.getParcelableExtra(Intent.EXTRA_INTENT)
-                    confirm?.let { context.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                    confirm(context)
                 }
                 // On success this process is replaced by the new version.
                 PackageInstaller.STATUS_SUCCESS -> _state.value = State.Idle
