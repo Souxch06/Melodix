@@ -937,4 +937,8 @@
     <string name="login_error_copied">Erreur copiée</string>
     <string name="context_menu_remove_from_a_playlist">Retirer d\'une playlist</string>
     <string name="remove_from_playlist_hint">Seules les playlists qui contiennent ce titre sont affichées.</string>
+    <string name="playlists_load_failed">Impossible de charger vos playlists.</string>
+    <string name="playlists_retry">Réessayer</string>
+    <string name="already_in_playlist">Déjà dans %1$s</string>
+    <string name="playlist_check_failed">Impossible de vérifier %1$s. Réessayez.</string>
 </resources>

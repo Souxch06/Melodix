@@ -30,4 +30,14 @@ class EditablePlaylistsTest {
         assertFalse(LibraryEdits.listedButNotSaved(p, setOf(p), listOf(entry(p))))
         assertFalse(LibraryEdits.listedButNotSaved(p, emptySet(), listOf(entry("spotify:playlist:q"))))
     }
+
+    @Test fun aReadThatFailsOnceIsTriedAgainAndNeverPassesForEmpty() = kotlinx.coroutines.runBlocking {
+        var calls = 0
+        assertEquals("ok", EditablePlaylists.twice(pauseMs = 1) { if (++calls == 1) error("not ready") else "ok" })
+        calls = 0
+        assertNull(EditablePlaylists.twice(pauseMs = 1) { calls++; error("offline") })
+        assertEquals(2, calls)
+        // A read that never answers is cut, not waited for.
+        assertNull(EditablePlaylists.twice(timeoutMs = 20, pauseMs = 1) { kotlinx.coroutines.awaitCancellation() })
+    }
 }

@@ -560,8 +560,12 @@ fun AddLocalToPlaylistSheet(track: LocalTrack, onDismiss: () -> Unit) {
     val context = LocalContext.current
     var spotifyLists by remember { mutableStateOf(com.music.spotui.data.api.EditablePlaylists.cachedWithCovers()) }
     var creating by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        spotifyLists = com.music.spotui.data.api.EditablePlaylists.loadWithCovers()
+    var failed by remember { mutableStateOf(false) }
+    var attempt by remember { mutableStateOf(0) }
+    LaunchedEffect(attempt) {
+        failed = false
+        com.music.spotui.data.api.EditablePlaylists.loadWithCovers { spotifyLists = it }?.let { spotifyLists = it }
+        failed = spotifyLists == null
     }
     fun added(name: String) {
         Toast.makeText(context, context.getString(R.string.local_added_to, name), Toast.LENGTH_SHORT).show()
@@ -601,8 +605,9 @@ fun AddLocalToPlaylistSheet(track: LocalTrack, onDismiss: () -> Unit) {
                 }
             }
             when (val lists = spotifyLists) {
-                null -> item { Text(stringResource(R.string.loading_playlists), color = Color.Gray, fontSize = 14.sp, modifier = Modifier.padding(20.dp, 12.dp)) }
-                else -> if (lists.isEmpty()) item { Text(stringResource(R.string.library_error), color = Color.Gray, fontSize = 14.sp, modifier = Modifier.padding(20.dp, 12.dp)) }
+                null -> if (failed) item { com.music.spotui.ui.components.PlaylistsFailed { attempt++ } }
+                    else item { Text(stringResource(R.string.loading_playlists), color = Color.Gray, fontSize = 14.sp, modifier = Modifier.padding(20.dp, 12.dp)) }
+                else -> if (lists.isEmpty()) item { Text(stringResource(R.string.add_to_playlist_empty), color = Color.Gray, fontSize = 14.sp, modifier = Modifier.padding(20.dp, 12.dp)) }
                 else items(lists, key = { "s:" + it.id }) { p ->
                     PickRow(name = p.name, detail = stringResource(R.string.local_added_section), cover = p.imageUrl) {
                         LocalPlaylists.addToSpotify(p.id, track); added(p.name)

@@ -939,4 +939,8 @@
     <string name="lyrics_button_detail">On the lyrics screen</string>
     <string name="context_menu_remove_from_a_playlist">Remove from a playlist</string>
     <string name="remove_from_playlist_hint">Only the playlists holding this song are listed.</string>
+    <string name="playlists_load_failed">Couldn\'t load your playlists.</string>
+    <string name="playlists_retry">Try again</string>
+    <string name="already_in_playlist">Already in %1$s</string>
+    <string name="playlist_check_failed">Couldn\'t check %1$s. Try again.</string>
 </resources>

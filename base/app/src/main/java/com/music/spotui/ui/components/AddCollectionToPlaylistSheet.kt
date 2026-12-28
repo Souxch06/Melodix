@@ -75,7 +75,13 @@ fun AddCollectionToPlaylistSheet(sourceUri: String, title: String, onDismiss: ()
     var query by remember { mutableStateOf("") }
     var reading by remember { mutableStateOf(false) }
     var asking by remember { mutableStateOf<Pair<EditablePlaylist, MergePlan>?>(null) }
-    LaunchedEffect(Unit) { playlists = EditablePlaylists.loadWithCovers() }
+    var failed by remember { mutableStateOf(false) }
+    var attempt by remember { mutableStateOf(0) }
+    LaunchedEffect(attempt) {
+        failed = false
+        EditablePlaylists.loadWithCovers { playlists = it }?.let { playlists = it }
+        failed = playlists == null
+    }
     val shown = remember(playlists, query) {
         playlists.orEmpty().filter { "spotify:playlist:${it.id}" != sourceUri && matchesFind(query, it.name) }
     }
@@ -141,6 +147,7 @@ fun AddCollectionToPlaylistSheet(sourceUri: String, title: String, onDismiss: ()
             val likedName = stringResource(R.string.collection_liked_songs_title)
             if (!reading && matchesFind(query, likedName)) LikedPickRow(likedName) { pickLiked() }
             when {
+                list == null && failed && !reading -> PlaylistsFailed { attempt++ }
                 list == null || reading -> Text(
                     stringResource(if (reading) R.string.add_collection_reading else R.string.loading_playlists),
                     color = AppMuted, fontSize = 14.sp, modifier = Modifier.padding(20.dp, 12.dp),

@@ -1,5 +1,6 @@
 package com.music.spotui.ui.components
 
+import kotlinx.coroutines.launch
 import com.music.spotui.ui.theme.tone
 import com.music.spotui.ui.theme.AppText
 import com.music.spotui.ui.theme.AppMuted
@@ -81,10 +82,13 @@ fun AddToPlaylistSheet(
     // The last list at once, read again behind it.
     var playlists by remember { mutableStateOf(EditablePlaylists.cachedWithCovers()) }
     var query by remember { mutableStateOf("") }
-    LaunchedEffect(Unit) {
+    var failed by remember { mutableStateOf(false) }
+    var attempt by remember { mutableStateOf(0) }
+    LaunchedEffect(attempt) {
         // Folders flattened: adding to a playlist does not need the folder tree.
-        // Bounded, as in the "Saved in" sheet: the last list shows rather than "Loading playlists" for long.
-        playlists = kotlinx.coroutines.withTimeoutOrNull(PICKER_LOAD_MS) { EditablePlaylists.loadWithCovers() } ?: playlists ?: emptyList()
+        failed = false
+        kotlinx.coroutines.withTimeoutOrNull(PICKER_LOAD_MS) { EditablePlaylists.loadWithCovers { playlists = it } }?.let { playlists = it }
+        failed = playlists == null
     }
     // Filtered in one pass; accent-insensitive like the other "find" fields of the app.
     val shown = remember(playlists, query) {
@@ -93,13 +97,14 @@ fun AddToPlaylistSheet(
 
     fun addTo(playlist: EditablePlaylist) {
         onDismiss()
-        SpotifySync.addTrackToPlaylist(context, playlist.id, song.spotifyTrackId) { ok ->
-            // The write runs on the main dispatcher already; posted anyway so the toast
-            // survives the sheet's teardown.
-            Handler(Looper.getMainLooper()).post {
-                val text = if (ok) context.getString(R.string.local_added_to, playlist.name)
-                else context.getString(R.string.playlist_change_refused)
-                Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
+        val appContext = context.applicationContext
+        // The write runs on the main dispatcher already; posted anyway so the toast survives the sheet's teardown.
+        fun say(text: String) = Handler(Looper.getMainLooper()).post { Toast.makeText(appContext, text, Toast.LENGTH_SHORT).show() }
+        app.myspoti.host.android.MyspotiRuntime.scope.launch {
+            // Never twice by accident: the playlist is looked at first (unreadable, the add goes through as asked).
+            if (SpotifySync.playlistTrackIds(appContext, playlist.id)?.contains(song.spotifyTrackId) == true) say(appContext.getString(R.string.already_in_playlist, playlist.name))
+            else SpotifySync.addTrackToPlaylist(appContext, playlist.id, song.spotifyTrackId) { ok ->
+                say(if (ok) appContext.getString(R.string.local_added_to, playlist.name) else appContext.getString(R.string.playlist_change_refused))
             }
         }
     }
@@ -127,6 +132,7 @@ fun AddToPlaylistSheet(
             )
             val list = playlists
             when {
+                list == null && failed -> PlaylistsFailed { attempt++ }
                 list == null -> Text(
                     stringResource(R.string.loading_playlists),
                     color = androidx.compose.ui.graphics.Color.Gray, fontSize = 14.sp,

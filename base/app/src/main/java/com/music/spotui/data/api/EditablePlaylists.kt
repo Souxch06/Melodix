@@ -90,26 +90,48 @@ object EditablePlaylists {
     suspend fun ids(): Set<String> {
         val now = System.currentTimeMillis()
         ids?.takeIf { now - idsAt < IDS_TTL_MS }?.let { return it }
-        return runCatching { load().mapTo(HashSet()) { it.id } }.getOrNull()?.also { ids = it; idsAt = now } ?: ids.orEmpty()
+        return loadOrNull()?.mapTo(HashSet()) { it.id }?.also { ids = it; idsAt = now } ?: ids.orEmpty()
     }
 
-    /** The user's own and collaborative playlists, in library order, folders flattened. */
-    suspend fun load(): List<EditablePlaylist> =
-        runCatching { MyspotiRuntime.api.playlists.editable() }.getOrDefault(emptyList()).map {
-            EditablePlaylist(it.uri.substringAfterLast(':'), it.name, it.trackCount, it.images.best(160)?.url)
+    /**
+     * [read] with a second try: just after a start or a reload the page is not ready yet and the
+     * first call fails at once ("the bridge is not in this page"). Null when both failed.
+     */
+    internal suspend fun <T> twice(timeoutMs: Long = LOAD_MS, pauseMs: Long = 1_500, read: suspend () -> T): T? {
+        repeat(2) { attempt ->
+            val got = kotlinx.coroutines.withTimeoutOrNull(timeoutMs) {
+                try { Result.success(read()) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { Result.failure(e) }
+            }
+            got?.getOrNull()?.let { return it }
+            if (attempt == 0) kotlinx.coroutines.delay(pauseMs)
         }
+        return null
+    }
+
+    private suspend fun editableOrNull() = twice { MyspotiRuntime.api.playlists.editable() }
+
+    /** The user's own and collaborative playlists, in library order, folders flattened; null when they could not be read. */
+    suspend fun loadOrNull(): List<EditablePlaylist>? = editableOrNull()?.map {
+        EditablePlaylist(it.uri.substringAfterLast(':'), it.name, it.trackCount, it.images.best(160)?.url)
+    }
+
+    suspend fun load(): List<EditablePlaylist> = loadOrNull().orEmpty()
 
     /**
      * [load] for the pickers that show covers. Reported: "Add to another playlist" showed grey
      * squares. Spotify's playlist list has no cover for a playlist without one of its own (the
      * mosaic of its albums); the library has it, so those are read from there, folders walked.
      */
-    suspend fun loadWithCovers(): List<EditablePlaylist> {
-        // Not read (offline, the page reloading): the last list rather than none.
-        val list = kotlinx.coroutines.withTimeoutOrNull(LOAD_MS) { load() }.orEmpty().ifEmpty { return cachedWithCovers().orEmpty() }
-        if (list.any { it.imageUrl == null && !covers.containsKey("spotify:playlist:${it.id}") }) covers.putAll(libraryCovers())
-        return list.map { if (it.imageUrl != null) it else it.copy(imageUrl = covers["spotify:playlist:${it.id}"]) }
-            .also { keep(ALL, it) }
+    suspend fun loadWithCovers(onList: (List<EditablePlaylist>) -> Unit = {}): List<EditablePlaylist>? {
+        // Not read (offline, the page reloading): the last list, or null so the picker can say so and offer to retry.
+        val list = loadOrNull() ?: return cachedWithCovers()
+        fun covered() = list.map { if (it.imageUrl != null) it else it.copy(imageUrl = covers["spotify:playlist:${it.id}"]) }
+        if (list.any { it.imageUrl == null && !covers.containsKey("spotify:playlist:${it.id}") }) {
+            // Shown at once: walking the library for the covers takes seconds more.
+            onList(covered())
+            covers.putAll(libraryCovers())
+        }
+        return covered().also { keep(ALL, it) }
     }
 
     /** Playlist uri → cover, as the library shows them, folders included. */
@@ -144,9 +166,9 @@ object EditablePlaylists {
      * can change, with their covers (Spotify's playlist list has none for mosaic covers;
      * the library has them). Falls back to [load] when the library cannot be read.
      */
-    suspend fun level(folderUri: String?): List<EditablePlaylist> {
+    suspend fun level(folderUri: String?): List<EditablePlaylist>? {
         val api = MyspotiRuntime.api
-        val editable = runCatching { api.playlists.editable() }.getOrNull()?.associateBy { it.uri } ?: return cachedLevel(folderUri) ?: load()
+        val editable = editableOrNull()?.associateBy { it.uri } ?: return cachedLevel(folderUri)
         val items = ArrayList<app.myspoti.api.LibraryItem>()
         var cut = false
         val read = runCatching {
@@ -164,7 +186,8 @@ object EditablePlaylists {
                 offset = page.nextOffset ?: return@runCatching
             }
         }
-        if (read.isFailure && items.isEmpty()) return cachedLevel(folderUri) ?: if (folderUri == null) load() else emptyList()
+        // The library could not be walked: the flat list at the top, nothing for a folder.
+        if (read.isFailure && items.isEmpty()) return cachedLevel(folderUri) ?: if (folderUri == null) loadOrNull() else null
         val list = items.mapNotNull { item ->
             when (item.kind) {
                 MediaKind.FOLDER -> EditablePlaylist(item.uri, item.name, item.count ?: 0, null, folderUri = item.uri)

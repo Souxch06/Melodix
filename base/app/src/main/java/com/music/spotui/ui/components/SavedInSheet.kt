@@ -1,5 +1,7 @@
 package com.music.spotui.ui.components
 
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.sync.withPermit
 import com.music.spotui.ui.theme.tone
 import com.music.spotui.ui.theme.AppText
@@ -97,6 +99,7 @@ fun SavedInSheet(
     val liked = com.music.spotui.di.rememberTrackSaved(song.spotifyTrackId)
     var playlists by remember { mutableStateOf<List<com.music.spotui.data.api.EditablePlaylist>?>(null) }
     // playlistId → does it contain this track (filled lazily per row).
+    val scope = rememberCoroutineScope()
     val membership = remember { mutableStateMapOf<String, Boolean>() }
     // Removing asks about every playlist: a few at a time.
     val gate = remember { kotlinx.coroutines.sync.Semaphore(4) }
@@ -106,12 +109,18 @@ fun SavedInSheet(
     val folders = remember { androidx.compose.runtime.mutableStateListOf<Pair<String, String>>() }
     val folder = folders.lastOrNull()
 
-    LaunchedEffect(folder?.first) {
+    var failed by remember { mutableStateOf(false) }
+    var attempt by remember { mutableStateOf(0) }
+    LaunchedEffect(folder?.first, attempt) {
         // Only playlists the user can change (theirs and collaborative ones), level by level: the
-        // last list of the level at once, read again behind it.
-        // Bounded: a slow page never leaves the sheet on "Loading playlists" (reported), the last list, or the quick one, is shown.
-        playlists = com.music.spotui.data.api.EditablePlaylists.cachedLevel(folder?.first)
-        playlists = kotlinx.coroutines.withTimeoutOrNull(PICKER_LOAD_MS) { com.music.spotui.data.api.EditablePlaylists.level(folder?.first) } ?: playlists ?: com.music.spotui.data.api.EditablePlaylists.load()
+        // last list of the level at once, read again behind it. Every read is bounded.
+        val lists = com.music.spotui.data.api.EditablePlaylists
+        failed = false
+        playlists = lists.cachedLevel(folder?.first)
+        // Nothing kept yet: the flat list first (quick), the folders when the library is read.
+        if (playlists == null && folder == null) playlists = lists.loadOrNull()
+        kotlinx.coroutines.withTimeoutOrNull(PICKER_LOAD_MS) { lists.level(folder?.first) }?.let { playlists = it }
+        failed = playlists == null
     }
     androidx.activity.compose.BackHandler(enabled = folders.isNotEmpty()) { folders.removeAt(folders.lastIndex) }
 
@@ -119,7 +128,12 @@ fun SavedInSheet(
         val name = newName.trim().ifBlank { context.getString(R.string.my_playlist) }
         creating = false
         newName = ""
-        SpotifySync.createPlaylistWithTrack(context, name, song.spotifyTrackId, folderUri = folder?.first)
+        val appContext = context.applicationContext
+        SpotifySync.createPlaylistWithTrack(context, name, song.spotifyTrackId, folderUri = folder?.first) { ok ->
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                android.widget.Toast.makeText(appContext, if (ok) appContext.getString(R.string.local_added_to, name) else appContext.getString(R.string.playlist_change_refused), android.widget.Toast.LENGTH_SHORT).show()
+            }
+        }
         onDismiss()
     }
 
@@ -229,7 +243,7 @@ fun SavedInSheet(
             }
 
             when (val list = playlists) {
-                null -> Text(stringResource(R.string.loading_playlists), color = Color.Gray, fontSize = 14.sp, modifier = Modifier.padding(20.dp, 12.dp))
+                null -> if (failed) PlaylistsFailed { attempt++ } else Text(stringResource(R.string.loading_playlists), color = Color.Gray, fontSize = 14.sp, modifier = Modifier.padding(20.dp, 12.dp))
                 // Said, rather than Liked Songs alone looking like all there is (reported in the Immersive look).
                 emptyList<com.music.spotui.data.api.EditablePlaylist>() -> if (folder == null) Text(stringResource(R.string.add_to_playlist_empty),
                     color = Color.Gray, fontSize = 14.sp, modifier = Modifier.padding(20.dp, 12.dp))
@@ -246,8 +260,8 @@ fun SavedInSheet(
                         LaunchedEffect(pl.id, song.spotifyTrackId) {
                             if (membership[pl.id] == null && song.spotifyTrackId.isNotBlank()) {
                                 membership[pl.id] = gate.withPermit {
-                                    withContext(Dispatchers.IO) { SpotifySync.playlistTrackIds(context, pl.id).contains(song.spotifyTrackId) }
-                                }
+                                    withContext(Dispatchers.IO) { SpotifySync.playlistTrackIds(context, pl.id)?.contains(song.spotifyTrackId) }
+                                } ?: return@LaunchedEffect
                             }
                         }
                         val saved = membership[pl.id] == true
@@ -270,6 +284,15 @@ fun SavedInSheet(
                             },
                         ) {
                             if (song.spotifyTrackId.isBlank()) return@SavedInRow
+                            // Not checked yet: adding now could put the song in twice.
+                            if (membership[pl.id] == null) {
+                                scope.launch {
+                                    val ids = withContext(Dispatchers.IO) { SpotifySync.playlistTrackIds(context, pl.id) }
+                                    if (ids == null) android.widget.Toast.makeText(context, context.getString(R.string.playlist_check_failed, pl.name), android.widget.Toast.LENGTH_SHORT).show()
+                                    else membership[pl.id] = song.spotifyTrackId in ids
+                                }
+                                return@SavedInRow
+                            }
                             membership[pl.id] = !saved
                             // Refused by Spotify: back to the real state, and say so.
                             // Done or refused: say it, so nobody has to open the playlist to check.
