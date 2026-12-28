@@ -44,12 +44,18 @@ internal fun canvasFrames(url: String, trace: (String) -> Unit = {}): Flow<Image
     var ticker: Timeline? = null
     runCatching {
         fx
-        Platform.runLater {
+        // Windows' decoder sometimes refuses a good clip on a first try: it gets two more.
+        fun start(attempt: Int) {
             runCatching {
                 val clip = MediaPlayer(Media(url)).apply { isMute = true; cycleCount = MediaPlayer.INDEFINITE; play() }
                 player = clip
-                clip.onError = Runnable { trace("error: ${clip.error}"); close() }
                 clip.statusProperty().addListener { _, _, now -> trace("status $now") }
+                clip.onError = Runnable {
+                    trace("try $attempt, error: ${clip.error}")
+                    ticker?.stop()
+                    clip.dispose()
+                    if (attempt < 3) Platform.runLater { start(attempt + 1) } else close()
+                }
                 val view = MediaView(clip).apply { fitHeight = 640.0; isPreserveRatio = true }
                 ticker = Timeline(KeyFrame(Duration.millis(66.0), {
                     if (clip.media.width > 0 && clip.currentTime.greaterThan(Duration.ZERO)) {
@@ -62,8 +68,9 @@ internal fun canvasFrames(url: String, trace: (String) -> Unit = {}): Flow<Image
                         trySend(org.jetbrains.skia.Image.makeRaster(info, bytes, w * 4).toComposeImageBitmap())
                     }
                 })).apply { cycleCount = Animation.INDEFINITE; play() }
-            }.onFailure { trace("start failed: $it"); close() }
+            }.onFailure { trace("try $attempt failed: $it"); close() }
         }
+        Platform.runLater { start(1) }
     }.onFailure { trace("toolkit failed: $it"); close() }
     awaitClose { runCatching { Platform.runLater { ticker?.stop(); player?.dispose() } } }
 }.conflate()
