@@ -1,5 +1,7 @@
 package com.melodix.desktop
 
+import javafx.scene.Scene
+import javafx.scene.Group
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -57,6 +59,8 @@ internal fun canvasFrames(url: String, trace: (String) -> Unit = {}): Flow<Image
                     if (attempt < 3) Platform.runLater { start(attempt + 1) } else close()
                 }
                 val view = MediaView(clip).apply { fitHeight = 640.0; isPreserveRatio = true }
+                // Never shown, but a view outside any scene keeps its first picture for good.
+                Scene(Group(view))
                 ticker = Timeline(KeyFrame(Duration.millis(66.0), {
                     if (clip.media.width > 0 && clip.currentTime.greaterThan(Duration.ZERO)) {
                         val shot = view.snapshot(null, null)

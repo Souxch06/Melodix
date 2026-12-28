@@ -1,5 +1,7 @@
 package com.melodix.desktop
 
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.async
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -59,6 +61,11 @@ import kotlinx.coroutines.sync.withLock
 /** A row's own id in its playlist: the same song twice is two rows. */
 private val Track.rowId get() = uid ?: uri
 
+/** The last playlists opened, as they were then. */
+private val seenPlaylists = object : LinkedHashMap<Uri, Pair<Playlist, List<Track>>>(16, 0.75f, true) {
+    override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Uri, Pair<Playlist, List<Track>>>) = size > 12
+}
+
 /** The songs whose title, artist or album holds [query]. */
 internal fun List<Track>.matching(query: String): List<Track> {
     val q = query.trim()
@@ -78,8 +85,9 @@ internal fun PlaylistScreen(
     val nav = LocalNav.current
     val likes = nav.likes
     val scope = rememberCoroutineScope()
-    var playlist by remember(uri) { mutableStateOf<Playlist?>(null) }
-    var tracks by remember(uri) { mutableStateOf<List<Track>?>(null) }
+    val seen = remember(uri) { seenPlaylists[uri] }
+    var playlist by remember(uri) { mutableStateOf(seen?.first) }
+    var tracks by remember(uri) { mutableStateOf(seen?.second) }
     var error by remember(uri) { mutableStateOf<String?>(null) }
     // Only once everything is in may rows change: that shifts the offsets still to be paged.
     var complete by remember(uri) { mutableStateOf(false) }
@@ -100,12 +108,22 @@ internal fun PlaylistScreen(
 
     LaunchedEffect(uri) {
         try {
-            playlist = api.playlists.playlist(uri)
-            saved = runCatching { api.library.contains(listOf(uri)).firstOrNull() == true }.getOrDefault(false)
-            mine = runCatching { api.users.me().uri == playlist?.ownerUri }.getOrDefault(false)
-            tracks = null
-            loadPages({ api.playlists.tracks(uri, offset = it, limit = 200) }) { tracks = tracks.orEmpty() + it; likes.fetch(it) }
+            // What was there last time stays on screen until the whole new list is in.
+            var fresh = emptyList<Track>()
+            coroutineScope {
+                // All at once, and nothing secondary holds the songs back: each question to Spotify takes its time.
+                val header = async { api.playlists.playlist(uri).also { playlist = it } }
+                launch { saved = runCatching { api.library.contains(listOf(uri)).firstOrNull() == true }.getOrDefault(false) }
+                launch { mine = runCatching { api.users.me().uri == header.await().ownerUri }.getOrDefault(false) }
+                loadPages({ api.playlists.tracks(uri, offset = it, limit = 100) }) { page ->
+                    fresh = fresh + page
+                    if (seen == null) tracks = fresh
+                    launch { likes.fetch(page) }
+                }
+            }
+            tracks = fresh
             complete = true
+            playlist?.let { seenPlaylists[uri] = it to fresh }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -116,7 +134,7 @@ internal fun PlaylistScreen(
 
     val p = playlist
     val list = tracks
-    if (p == null || list == null) { MessageBox(error ?: "Chargement…"); return }
+    if (p == null || list == null) { LoadingPage(title, error, onBack); return }
 
     /** Shows [rows] at once and sends the change; refused, the page goes back to what Spotify has. Edits go one at a time, in order. */
     fun edit(rows: List<Track>, done: String?, action: suspend () -> Unit) {

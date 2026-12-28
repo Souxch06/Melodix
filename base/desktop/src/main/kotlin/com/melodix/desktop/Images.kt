@@ -22,9 +22,24 @@ import java.net.URL
 
 
 /** Covers already decoded: scrolling and going back show them at once. */
-internal val covers = java.util.Collections.synchronizedMap(object : LinkedHashMap<String, ImageBitmap>(64, 0.75f, true) {
-    override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ImageBitmap>) = size > 200
-})
+internal val covers: MutableMap<String, ImageBitmap> = java.util.Collections.synchronizedMap(CoverMemory(96L shl 20))
+
+/** The covers least recently shown leave once the decoded pictures weigh more than [maxBytes]. */
+internal class CoverMemory(private val maxBytes: Long) : LinkedHashMap<String, ImageBitmap>(64, 0.75f, true) {
+    private var bytes = 0L
+    private fun weight(b: ImageBitmap) = 4L * b.width * b.height
+
+    override fun put(key: String, value: ImageBitmap): ImageBitmap? {
+        val old = super.put(key, value)
+        bytes += weight(value) - (old?.let(::weight) ?: 0)
+        val eldest = entries.iterator()
+        while (bytes > maxBytes && size > 1) { bytes -= weight(eldest.next().value); eldest.remove() }
+        return old
+    }
+
+    override fun remove(key: String): ImageBitmap? = super.remove(key)?.also { bytes -= weight(it) }
+    override fun clear() { super.clear(); bytes = 0 }
+}
 
 
 /** As the Android app does: Spotify also names covers by id, which no web request understands. */
@@ -101,4 +116,11 @@ internal fun CardImage(url: String?, modifier: Modifier = Modifier) {
     }
 }
 
-internal fun accentFrom(picture: ImageBitmap) = accentFrom(IntArray(picture.width * picture.height).also { picture.readPixels(it) })
+/** Off the drawing thread, on one pixel in [step] each way: the colour is the same and nothing freezes. */
+internal suspend fun accentFrom(picture: ImageBitmap) = withContext(Dispatchers.Default) {
+    val all = IntArray(picture.width * picture.height).also { picture.readPixels(it) }
+    val step = maxOf(1, minOf(picture.width, picture.height) / 48)
+    accentFrom(IntArray((picture.height / step) * (picture.width / step)) { i ->
+        all[(i / (picture.width / step)) * step * picture.width + (i % (picture.width / step)) * step]
+    })
+}

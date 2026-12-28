@@ -69,7 +69,7 @@ internal fun AlbumScreen(api: MyspotiApi, uri: Uri, onBack: () -> Unit) {
     }
     val a = album
     val list = tracks
-    if (a == null || list == null) { MessageBox(error ?: "Chargement…"); return }
+    if (a == null || list == null) { LoadingPage("Album", error, onBack); return }
     val artist = a.artists.firstOrNull()
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PagePadding, verticalArrangement = Arrangement.spacedBy(2.dp)) {
         item {

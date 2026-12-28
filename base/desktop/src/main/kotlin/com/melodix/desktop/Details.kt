@@ -225,3 +225,12 @@ internal fun TrackRowFull(
 
 @Suppress("unused")
 private val extrasTypeHint: TrackExtras? = null
+
+/** A page not there yet: its name and the way back, never a bare wait. */
+@Composable
+internal fun LoadingPage(title: String, error: String?, onBack: () -> Unit) {
+    Column(Modifier.fillMaxSize()) {
+        BackHead(title, null, onBack)
+        MessageBox(error ?: "Chargement…")
+    }
+}
