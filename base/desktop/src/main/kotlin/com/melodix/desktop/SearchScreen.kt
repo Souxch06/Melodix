@@ -1,5 +1,6 @@
 package com.melodix.desktop
 
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -129,6 +130,14 @@ internal fun SearchScreen(api: MyspotiApi, onOpen: (DesktopRoute) -> Unit) {
             }
         }
         if (asked.isEmpty()) return@Column SearchStart(api, onOpen)
+        val link = pastedUri(asked)
+        if (link != null) {
+            val playable = link.startsWith("spotify:track:") || link.startsWith("spotify:episode:")
+            val scope = rememberCoroutineScope()
+            return@Column MediaRow(null, if (playable) "Lire ce lien Spotify" else "Ouvrir ce lien Spotify", linkKind(link), {
+                if (playable) scope.act { api.player.play(link) } else onOpen(routeFor(link, "Playlist"))
+            })
+        }
         val suggestions = rememberLoad(asked) { api.search.suggestions(asked, 6) }.value.orEmpty().filter { !it.equals(asked, ignoreCase = true) }
         if (suggestions.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = Gutter).padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             for (term in suggestions) Row(
@@ -300,4 +309,8 @@ private fun ResultRow(api: MyspotiApi, result: Any) {
             CardRow(card, onClick = { noteOpened(card); nav.openCard(card) })
         }
     }
+}
+
+private fun linkKind(uri: String): String = when (uri.split(':')[1]) {
+    "track" -> "Titre"; "album" -> "Album"; "artist" -> "Artiste"; "show" -> "Podcast"; "episode" -> "Épisode"; "audiobook" -> "Livre audio"; "user" -> "Profil"; else -> "Playlist"
 }

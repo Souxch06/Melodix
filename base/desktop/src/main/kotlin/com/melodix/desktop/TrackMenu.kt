@@ -1,5 +1,9 @@
 package com.melodix.desktop
 
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.coroutineScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -66,6 +70,7 @@ internal fun TrackMenu(
 ) {
     val nav = LocalNav.current
     var picking by remember(expanded) { mutableStateOf(false) }
+    var removing by remember(expanded) { mutableStateOf(false) }
     var sharing by remember { mutableStateOf(false) }
     var excluded by remember(expanded) { mutableStateOf<Boolean?>(null) }
     val isSong = track.uri.startsWith("spotify:track:")
@@ -74,12 +79,13 @@ internal fun TrackMenu(
     LaunchedEffect(expanded) {
         if (expanded && isSong) excluded = runCatching { nav.api.extras.isExcludedFromTaste(listOf(track.uri)).firstOrNull() }.getOrNull()
     }
-    DropdownMenu(expanded && !picking, onDismiss, Modifier.heightIn(max = 420.dp), shape = RoundedCornerShape(14.dp), containerColor = Panel2) {
+    DropdownMenu(expanded && !picking && !removing, onDismiss, Modifier.heightIn(max = 420.dp), shape = RoundedCornerShape(14.dp), containerColor = Panel2) {
         val liked = track.uri in nav.likes.uris
         MenuItem(if (liked) "Retirer des titres likés" else "Ajouter aux titres likés") { onDismiss(); nav.likes.toggle(track.uri, !liked) }
         MenuItem("Ajouter à une playlist ›") { picking = true }
         items.forEach { (label, action) -> MenuItem(label) { onDismiss(); action() } }
         onRemove?.let { MenuItem("Retirer de cette playlist") { onDismiss(); it() } }
+        if (onRemove == null && isSong) MenuItem("Retirer d’une playlist ›") { removing = true }
         MenuItem("Lire ensuite") { run("À lire ensuite") { nav.api.player.playNext(listOf(track.uri)) } }
         MenuItem("Ajouter à la file d’attente") { run("Ajouté à la file d’attente") { nav.api.player.addToQueue(listOf(track.uri)) } }
         MenuItem("Radio du titre") {
@@ -104,7 +110,45 @@ internal fun TrackMenu(
         }
     }
     AddToPlaylistMenu(listOf(track.uri), expanded && picking, onDismiss, onBack = { picking = false })
+    RemoveFromPlaylistMenu(track.uri, expanded && removing, onDismiss, onBack = { removing = false })
     if (sharing) CodePanel(track.uri, track.name) { sharing = false }
+}
+
+/** The row ids of [track] in [playlist]; empty when it is not there. */
+internal suspend fun rowsOf(playlists: app.myspoti.api.Playlists, playlist: Uri, track: Uri): List<String> {
+    val found = mutableListOf<String>()
+    loadPages({ playlists.tracks(playlist, offset = it, limit = 100) }) { page -> found += page.filter { it.uri == track }.mapNotNull { it.uid } }
+    return found
+}
+
+/** Only the playlists holding the song: a click takes it out. */
+@Composable
+internal fun RemoveFromPlaylistMenu(track: Uri, expanded: Boolean, onDismiss: () -> Unit, onBack: () -> Unit) {
+    val nav = LocalNav.current
+    var holding by remember(expanded) { mutableStateOf<List<Pair<Playlist, List<String>>>>(emptyList()) }
+    var searching by remember(expanded) { mutableStateOf(true) }
+    LaunchedEffect(expanded) {
+        if (!expanded) return@LaunchedEffect
+        // Each playlist has to be read: a few at a time, each shown as soon as it is known.
+        val gate = Semaphore(4)
+        runCatching {
+            val all = nav.api.playlists.editable()
+            coroutineScope {
+                all.forEach { p ->
+                    launch { gate.withPermit { val rows = runCatching { rowsOf(nav.api.playlists, p.uri, track) }.getOrDefault(emptyList()); if (rows.isNotEmpty()) holding = holding + (p to rows) } }
+                }
+            }
+        }.onFailure { notice = "Impossible de charger vos playlists." }
+        searching = false
+    }
+    DropdownMenu(expanded, onDismiss, Modifier.heightIn(max = 420.dp), shape = RoundedCornerShape(14.dp), containerColor = Panel2) {
+        MenuItem("‹ Retour", onBack)
+        holding.forEach { (p, rows) ->
+            MenuItem(p.name) { onDismiss(); nav.scope.act("Retiré de « ${p.name} »") { nav.api.playlists.removeTracks(p.uri, rows) } }
+        }
+        val note = if (searching) "Recherche dans vos playlists…" else if (holding.isEmpty()) "Dans aucune de vos playlists" else null
+        if (note != null) DropdownMenuItem(text = { Text(note, color = TextSecondary, fontSize = 14.sp) }, onClick = {}, enabled = false)
+    }
 }
 
 /** Spotify's own picture of [uri]'s code, to scan with the Spotify app's camera. */
