@@ -18,7 +18,7 @@
 
 ## 📑 Sommaire
 
-[Fonctionnalités](#-fonctionnalités) · [Aperçu](#-aperçu) · [Personnalisation](#-personnalisation) · [Installation](#-installation) · [Questions fréquentes](#-questions-fréquentes) · [Développement](#️-développement) · [Licence](#-licence)
+[Fonctionnalités](#-fonctionnalités) · [Classique ou Immersive](#-deux-interfaces--classique-ou-immersive) · [Personnalisation](#-personnalisation) · [Installation](#-installation) · [Questions fréquentes](#-questions-fréquentes) · [Développement](#️-développement) · [Licence](#-licence)
 
 ## ✨ Fonctionnalités
 
@@ -50,13 +50,26 @@
 - Android Auto, widget d'accueil et lecteur flottant
 - Android TV ; montre Wear OS et version Windows à compiler vous-même
 
-## 👀 Aperçu
+## 🌓 Deux interfaces : Classique ou Immersive
+
+Melodix démarre en **Immersive**. On change à tout moment dans **Paramètres → Apparence**.
 
 <div align="center">
 
-**Le lecteur** : aléatoire et répétition à portée de pouce
+| Classique | Immersive |
+|:---:|:---:|
+| Fond sombre, barre de 3 onglets en bas | Barre flottante : Accueil, Bibliothèque, Effets, Paramètres, Recherche |
+| Bouton lecture rond, aléatoire et répétition aux extrémités | Pochette en grand, couleurs de l'album, mode actif signalé par un point |
 
-<img src="assets/screenshots/lecteur.png" width="360" alt="Commandes du lecteur">
+**Accueil** (Classique à gauche, Immersive à droite)
+
+<img src="assets/screenshots/modes-accueil.png" width="560" alt="Accueil en mode Classique et en mode Immersive">
+
+**Lecteur** (Classique à gauche, Immersive à droite)
+
+<img src="assets/screenshots/modes-lecteur.png" width="560" alt="Lecteur en mode Classique et en mode Immersive">
+
+<sub>Images générées par les tests, avec des titres factices et sans pochettes.</sub>
 
 </div>
 
