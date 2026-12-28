@@ -90,7 +90,7 @@ internal fun EffectsScreen() {
     val nav = LocalNav.current
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = BarsRoom)) {
         PageTitle("Effets")
-        Note("Pour vos fichiers locaux et la radio, que Melodix joue lui-même. Les titres de Spotify passent par son lecteur web, dont Melodix ne peut pas atteindre le son : rien ici ne les modifie, sauf la vitesse des podcasts.")
+        EffectNote("Pour vos fichiers locaux et la radio, que Melodix joue lui-même. Les titres de Spotify passent par son lecteur web, dont Melodix ne peut pas atteindre le son : rien ici ne les modifie, sauf la vitesse des podcasts.")
 
         SectionTitle("Égaliseur")
         val gains = curve(eqCurve)
@@ -101,7 +101,7 @@ internal fun EffectsScreen() {
             fun set(i: Int, db: Float) { eqCurve = gains.toMutableList().also { it[i] = db }.joinToString(",") }
             BANDS.forEachIndexed { i, band -> SliderRow(band, gains[i], -12f..12f, 0.5f, { decibels(it) }) { set(i, it) } }
             SliderRow("Préampli", gains[10], -12f..12f, 0.5f, { decibels(it) }) { set(10, it) }
-            Note("Baisse ou monte l’ensemble. Une hausse proche de la pleine échelle est retenue par un limiteur plutôt qu’écrêtée.")
+            EffectNote("Baisse ou monte l’ensemble. Une hausse proche de la pleine échelle est retenue par un limiteur plutôt qu’écrêtée.")
         }
 
         SectionTitle("Audio spatial")
@@ -109,11 +109,11 @@ internal fun EffectsScreen() {
         if (spatialOn) SliderRow("Largeur", spatialWidth, 1.1f..2.5f, 0.05f, { "${(it * 100).roundToInt()} %" }) { spatialWidth = it }
 
         SectionTitle("Fondu enchaîné")
-        Note("La fin d’un fichier local s’efface pendant que le suivant monte.")
+        EffectNote("La fin d’un fichier local s’efface pendant que le suivant monte.")
         Chips(listOf(0, 2, 4, 6, 8, 12).map(::fadeLabel), fadeLabel(crossfade)) { label -> crossfade = listOf(0, 2, 4, 6, 8, 12).first { fadeLabel(it) == label } }
 
         SectionTitle("Vitesse et silences")
-        Note("La hauteur du son ne change pas. Vaut aussi pour l’épisode de podcast que Spotify est en train de lire ; la radio reste à 1×.")
+        EffectNote("La hauteur du son ne change pas. Vaut aussi pour l’épisode de podcast que Spotify est en train de lire ; la radio reste à 1×.")
         val speeds = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)
         Chips(speeds.map { "${number(it)}×" }, "${number(effectSpeed)}×") { label ->
             val speed = speeds.first { "${number(it)}×" == label }
@@ -129,7 +129,7 @@ private fun fadeLabel(seconds: Int) = if (seconds == 0) "Désactivé" else "$sec
 private fun decibels(v: Float) = (if (v > 0) "+" else "") + number(v) + " dB"
 
 @Composable
-private fun Note(text: String) =
+private fun EffectNote(text: String) =
     Text(text, color = TextSecondary, fontSize = 13.sp, lineHeight = 18.sp, modifier = Modifier.widthIn(max = 760.dp).padding(horizontal = Gutter, vertical = 6.dp))
 
 @Composable

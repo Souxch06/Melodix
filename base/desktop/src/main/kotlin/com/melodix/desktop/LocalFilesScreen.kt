@@ -66,7 +66,7 @@ internal fun LocalFilesScreen(onBack: () -> Unit) {
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PagePadding) {
         item {
-            BackHead("Fichiers locaux", songs?.let { "${it.size} ${if (it.size > 1) "titres" else "titre"}" }, onBack) {
+            BackHead("Fichiers locaux", songs?.takeIf { folders.isNotEmpty() }?.let { "${it.size} ${if (it.size > 1) "titres" else "titre"}" }, onBack) {
                 if (folders.isNotEmpty()) Chip("Dossiers", showFolders) { showFolders = !showFolders }
             }
         }

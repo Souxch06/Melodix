@@ -104,8 +104,6 @@ internal fun Nav.openCard(card: MediaCard) {
     }
 }
 
-internal suspend fun setSaved(api: MyspotiApi, uri: Uri, on: Boolean) = if (on) api.library.add(listOf(uri)) else api.library.remove(listOf(uri))
-
 /** The button that keeps [uri] (an artist, a podcast, a book) in the library, in the words that suit it. */
 @Composable
 internal fun SavePill(uri: Uri, add: String, added: String) {

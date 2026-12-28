@@ -39,6 +39,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.myspoti.api.LocalFile
 import app.myspoti.api.Album
 import app.myspoti.api.MyspotiApi
 import app.myspoti.api.Playlist
@@ -159,6 +160,8 @@ internal fun PlaylistScreen(
 
     fun play(track: Track?) = scope.act {
         when {
+            // Spotify cannot play a file of one's computer: Melodix plays its own copy.
+            track != null && LocalFile.isLocal(track.uri) -> if (!api.player.playLocalMatch(track)) notice = "Ce fichier n’est pas dans vos dossiers de musique."
             ownOrder && track == null -> api.player.play(uri)
             ownOrder -> api.player.play(uri, index = list.indexOfFirst { it === track }.coerceAtLeast(0))
             else -> api.player.play(uri, trackUri = (track ?: sorted.firstOrNull())?.uri, order = sorted.map { it.uri })

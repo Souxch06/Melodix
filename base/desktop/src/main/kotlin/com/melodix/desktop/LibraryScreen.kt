@@ -183,6 +183,7 @@ internal fun LibraryScreen(api: MyspotiApi, onOpen: (DesktopRoute) -> Unit, onOp
             if (libraryGrid) CoverTile(null, "Titres likés", "Playlist", Modifier.clip(TileShape).clickable(onClick = onOpenLiked), cover = { LikedCover(it, 48.dp) })
             else MediaRow(null, "Titres likés", "Playlist", onOpenLiked, cover = { LikedCover(Modifier.size(52.dp).clip(RoundedCornerShape(8.dp)), 24.dp) })
         }
+        if (liked) item { LibraryExtras() }
         items(shown.orEmpty()) { item ->
             val open = { onOpen(if (item.kind == MediaKind.FOLDER) DesktopRoute.Folder(item.uri, item.name) else routeFor(item.uri, item.name)) }
             val menu = @Composable { expanded: Boolean, dismiss: () -> Unit ->
