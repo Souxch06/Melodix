@@ -1,61 +1,72 @@
 package com.melodix.desktop
 
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.input.pointer.PointerButton
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.material3.IconButton
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.onClick
-import androidx.compose.foundation.PointerMatcher
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.PointerMatcher
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
-import app.myspoti.api.Page
-import app.myspoti.api.Uri
-import app.myspoti.api.MyspotiApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.onClick
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.Button
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerButton
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.myspoti.api.Album
 import app.myspoti.api.Artist
+import app.myspoti.api.MyspotiApi
+import app.myspoti.api.Page
 import app.myspoti.api.Playlist
 import app.myspoti.api.Track
+import app.myspoti.api.Uri
 import app.myspoti.api.best
-
 
 internal val Gutter = 20.dp
 
@@ -112,7 +123,7 @@ internal fun currentTrackUri(api: MyspotiApi): Uri? {
 }
 
 
-/** The airy row every list shares; [playing] lights it in the accent colour, [track] gives it the song menu (⋮ or right click). */
+/** The airy row every list shares; [playing] lights it in the accent colour, [track] gives it the song menu (⋮ or right click), [ownMenu] another one. */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 internal fun MediaRow(
@@ -126,12 +137,15 @@ internal fun MediaRow(
     cover: (@Composable () -> Unit)? = null,
     track: Track? = null,
     onRemove: (() -> Unit)? = null,
+    menuItems: List<Pair<String, () -> Unit>> = emptyList(),
+    ownMenu: (@Composable (expanded: Boolean, onDismiss: () -> Unit) -> Unit)? = null,
     trailing: @Composable RowScope.() -> Unit = {},
 ) {
     var menu by remember { mutableStateOf(false) }
+    val hasMenu = track != null || ownMenu != null
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-            .then(if (track == null) Modifier else Modifier.onClick(matcher = PointerMatcher.mouse(PointerButton.Secondary)) { menu = true })
+            .then(if (!hasMenu) Modifier else Modifier.onClick(matcher = PointerMatcher.mouse(PointerButton.Secondary)) { menu = true })
             .background(if (playing) Accent.copy(alpha = 0.12f) else Color.Transparent)
             .clickable { onClick() }.padding(horizontal = Gutter, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -152,9 +166,9 @@ internal fun MediaRow(
             }
         }
         trailing()
-        if (track != null) Box {
+        if (hasMenu) Box {
             IconButton(onClick = { menu = true }) { Image(Glyphs.more, "Plus d’options", Modifier.size(20.dp), colorFilter = ColorFilter.tint(TextSecondary)) }
-            TrackMenu(track, menu, { menu = false }, onRemove)
+            if (ownMenu != null) ownMenu(menu) { menu = false } else TrackMenu(track!!, menu, { menu = false }, onRemove, menuItems)
         }
     }
 }
@@ -201,14 +215,18 @@ internal fun formatMs(ms: Long): String {
 
 /** The one text field: [hint] until something is typed. While it has the focus the keyboard shortcuts stay off. */
 @Composable
-internal fun TextInput(value: String, hint: String, modifier: Modifier = Modifier, onChange: (String) -> Unit) {
+internal fun TextInput(value: String, hint: String, modifier: Modifier = Modifier, onEnter: (() -> Unit)? = null, autoFocus: Boolean = false, onChange: (String) -> Unit) {
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { if (autoFocus) focus.requestFocus() }
     DisposableEffect(Unit) { onDispose { typing = false } }
     Box(modifier.clip(CircleShape).background(Panel2).padding(horizontal = 18.dp, vertical = 12.dp)) {
         if (value.isEmpty()) Text(hint, color = TextSecondary, fontSize = 15.sp)
         BasicTextField(
             value, onChange, singleLine = true, cursorBrush = SolidColor(Accent),
             textStyle = melodixType.bodyLarge.copy(color = TextPrimary, fontSize = 15.sp),
-            modifier = Modifier.fillMaxWidth().onFocusChanged { typing = it.isFocused }.semantics { contentDescription = hint },
+            modifier = Modifier.fillMaxWidth().focusRequester(focus)
+                .onPreviewKeyEvent { e -> (onEnter != null && e.key == Key.Enter).also { if (it && e.type == KeyEventType.KeyDown) onEnter!!() } }
+                .onFocusChanged { typing = it.isFocused }.semantics { contentDescription = hint },
         )
     }
 }

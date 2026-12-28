@@ -189,137 +189,33 @@ internal class Likes(private val api: MyspotiApi, private val scope: CoroutineSc
 @Composable
 internal fun DesktopImage(url: String?, modifier: Modifier = Modifier) = CardImage(url, modifier)
 
-/** A song's row: the heart and its length; the rest is in its menu. */
+/**
+ * A song's row: the heart and its length; the rest is in its menu. [selected]: a tick before the cover while
+ * rows are being picked. [handle] moves the row.
+ */
 @Composable
-internal fun TrackRowFull(track: Track, playing: Boolean, onPlay: () -> Unit, number: Int? = null, onRemove: (() -> Unit)? = null) {
+internal fun TrackRowFull(
+    track: Track, playing: Boolean, onPlay: () -> Unit, number: Int? = null, onRemove: (() -> Unit)? = null,
+    menuItems: List<Pair<String, () -> Unit>> = emptyList(), selected: Boolean? = null, handle: Modifier? = null,
+) {
     val likes = LocalNav.current.likes
     val liked = track.uri in likes.uris
-    MediaRow(track.album?.images?.best(200)?.url, track.name, track.artists.joinToString(", ") { it.name }, onPlay, playing = playing, number = number, track = track, onRemove = onRemove) {
+    val cover = track.album?.images?.best(200)?.url
+    val picked: (@Composable () -> Unit)? = if (selected == null) null else {
+        {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Image(if (selected) MoreGlyphs.checked else MoreGlyphs.unchecked, if (selected) "Sélectionné" else "Non sélectionné", Modifier.size(24.dp), colorFilter = ColorFilter.tint(if (selected) Accent else TextSecondary))
+                Spacer(Modifier.width(14.dp))
+                CardImage(cover, Modifier.size(52.dp).clip(RoundedCornerShape(8.dp)))
+            }
+        }
+    }
+    MediaRow(cover, track.name, track.artists.joinToString(", ") { it.name }, onPlay, playing = playing, number = number, cover = picked, track = track, onRemove = onRemove, menuItems = menuItems) {
         IconButton(onClick = { likes.toggle(track.uri, !liked) }) {
             Image(if (liked) Glyphs.liked else Glyphs.like, if (liked) "Retirer des titres likés" else "Liker", Modifier.size(18.dp), colorFilter = ColorFilter.tint(if (liked) Accent else TextSecondary))
         }
         Text(formatMs(track.durationMs), color = TextSecondary, fontSize = 12.sp)
-    }
-}
-
-@Composable
-internal fun AlbumScreen(api: MyspotiApi, uri: Uri, onBack: () -> Unit) {
-    val scope = rememberCoroutineScope()
-    var album by remember(uri) { mutableStateOf<Album?>(null) }
-    var tracks by remember(uri) { mutableStateOf<List<Track>?>(null) }
-    var error by remember(uri) { mutableStateOf<String?>(null) }
-    val likes = LocalNav.current.likes
-    var saved by remember(uri) { mutableStateOf(false) }
-    val current = currentTrackUri(api)
-    LaunchedEffect(uri) {
-        runCatching {
-            album = api.catalog.album(uri)
-            saved = runCatching { api.library.contains(listOf(uri)).firstOrNull() == true }.getOrDefault(false)
-            loadPages({ api.catalog.albumTracks(uri, offset = it, limit = 200) }) { tracks = tracks.orEmpty() + it; likes.fetch(it) }
-        }.onFailure { error = it.message ?: "Impossible de charger cet album" }
-    }
-    val a = album
-    val list = tracks
-    when {
-        a == null || list == null -> MessageBox(error ?: "Chargement…")
-        else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PagePadding, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            item {
-                CoverHead(
-                    a.images.best(600)?.url, a.name, a.artists.joinToString(", ") { it.name },
-                    listOfNotNull(frKind(a.type.uppercase()), a.releaseDate, a.label).joinToString(" · "), onBack,
-                    onPlay = { scope.act { api.player.play(uri) } },
-                    onShuffle = { scope.launch { playShuffled(api, uri) } },
-                ) {
-                    TextButton(onClick = {
-                        scope.launch {
-                            saved = !saved
-                            runCatching { if (saved) api.library.add(listOf(uri)) else api.library.remove(listOf(uri)) }
-                        }
-                    }) { Text(if (saved) "Enregistré ✓" else "Enregistrer l’album", color = if (saved) Accent else TextSecondary) }
-                }
-            }
-            itemsIndexed(list) { index, track ->
-                TrackRowFull(track, track.uri == current,
-                    onPlay = { scope.act { api.player.play(uri, index = index) } },
-                    number = index + 1,
-                )
-            }
-            error?.let { item { Text("Impossible de charger la suite : $it", color = TextSecondary, modifier = Modifier.padding(Gutter)) } }
-        }
-    }
-}
-
-@Composable
-internal fun PlaylistScreen(
-    api: MyspotiApi, uri: Uri, title: String, onBack: () -> Unit,
-) {
-    val scope = rememberCoroutineScope()
-    var playlist by remember(uri) { mutableStateOf<Playlist?>(null) }
-    var tracks by remember(uri) { mutableStateOf<List<Track>?>(null) }
-    var error by remember(uri) { mutableStateOf<String?>(null) }
-    var complete by remember(uri) { mutableStateOf(false) }
-    val likes = LocalNav.current.likes
-    var saved by remember(uri) { mutableStateOf(false) }
-    var newName by remember(uri) { mutableStateOf("") }
-    var showRename by remember(uri) { mutableStateOf(false) }
-    val current = currentTrackUri(api)
-
-    LaunchedEffect(uri) {
-        runCatching {
-            playlist = api.playlists.playlist(uri)
-            saved = runCatching { api.library.contains(listOf(uri)).firstOrNull() == true }.getOrDefault(false)
-            loadPages({ api.playlists.tracks(uri, offset = it, limit = 200) }) { tracks = tracks.orEmpty() + it; likes.fetch(it) }
-            complete = true
-        }.onFailure { error = it.message ?: "Impossible de charger cette playlist" }
-    }
-
-    val p = playlist
-    val list = tracks
-    when {
-        p == null || list == null -> MessageBox(error ?: "Chargement…")
-        else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PagePadding, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            item {
-                CoverHead(
-                    p.images.best(600)?.url, p.name.ifBlank { title }, p.owner,
-                    listOfNotNull("${p.trackCount} titres", p.description?.takeIf { it.isNotBlank() }).joinToString("\n"), onBack,
-                    onPlay = { scope.act { api.player.play(uri) } },
-                    onShuffle = { scope.launch { playShuffled(api, uri) } },
-                ) {
-                    TextButton(onClick = {
-                        scope.launch {
-                            saved = !saved
-                            runCatching { if (saved) api.library.add(listOf(uri)) else api.library.remove(listOf(uri)) }
-                        }
-                    }) { Text(if (saved) "Dans la bibliothèque ✓" else "Ajouter à la bibliothèque", color = if (saved) Accent else TextSecondary) }
-                    if (p.editable) TextButton(onClick = { showRename = !showRename }) { Text("Renommer", color = TextSecondary) }
-                }
-                if (showRename) {
-                    Row(Modifier.padding(horizontal = Gutter), verticalAlignment = Alignment.CenterVertically) {
-                        TextInput(newName, "Nouveau nom", Modifier.weight(1f)) { newName = it }
-                        TextButton(onClick = {
-                            scope.launch {
-                                if (newName.isNotBlank()) runCatching { api.playlists.rename(uri, newName.trim()); playlist = api.playlists.playlist(uri) }.onFailure { notice = "Impossible de renommer la playlist." }
-                                showRename = false
-                            }
-                        }) { Text("Enregistrer", color = Accent) }
-                    }
-                }
-            }
-            itemsIndexed(list) { index, track ->
-                TrackRowFull(track, track.uri == current,
-                    onPlay = { scope.act { api.player.play(uri, index = index) } },
-                    // Only once everything is in: removing shifts the offsets still to be paged.
-                    onRemove = track.uid?.takeIf { p.editable && complete }?.let { uid ->
-                        {
-                            scope.launch {
-                                runCatching { api.playlists.removeTracks(uri, listOf(uid)); tracks = tracks.orEmpty().filter { it.uid != uid } }
-                            }
-                        }
-                    },
-                )
-            }
-            error?.let { item { Text("Impossible de charger la suite : $it", color = TextSecondary, modifier = Modifier.padding(Gutter)) } }
-        }
+        if (handle != null) DragHandle(handle)
     }
 }
 

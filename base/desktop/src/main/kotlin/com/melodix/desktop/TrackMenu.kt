@@ -1,6 +1,13 @@
 package com.melodix.desktop
 
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.onClick
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -12,39 +19,66 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.application
 import app.myspoti.api.Playlist
 import app.myspoti.api.Track
+import app.myspoti.api.Uri
 
 @Composable
 internal fun MenuItem(label: String, onClick: () -> Unit) =
     DropdownMenuItem(text = { Text(label, color = TextPrimary, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }, onClick = onClick)
 
-/** The phone's song menu. [onOpened] runs before a page opens (the full player closes itself). */
+/**
+ * Adds [uris] to one of the account's playlists, or to a new one named here. [onBack]: the menu it opened from.
+ * It stays composed while closed, as the name is asked after the menu has gone.
+ */
 @Composable
-internal fun TrackMenu(track: Track, expanded: Boolean, onDismiss: () -> Unit, onRemove: (() -> Unit)? = null, onOpened: () -> Unit = {}) {
+internal fun AddToPlaylistMenu(uris: List<Uri>, expanded: Boolean, onDismiss: () -> Unit, onBack: (() -> Unit)? = null, onAdded: () -> Unit = {}) {
     val nav = LocalNav.current
-    var picking by remember(expanded) { mutableStateOf(false) }
     var playlists by remember(expanded) { mutableStateOf<List<Playlist>?>(null) }
-    fun run(done: String? = null, action: suspend () -> Unit) { onDismiss(); nav.scope.act(done, action) }
-    fun open(route: DesktopRoute) { onDismiss(); onOpened(); nav.open(route) }
-    LaunchedEffect(picking) {
-        if (picking) playlists = runCatching { nav.api.playlists.editable() }.getOrElse { notice = "Impossible de charger vos playlists."; emptyList() }
+    var naming by remember { mutableStateOf(false) }
+    LaunchedEffect(expanded) {
+        if (expanded) playlists = runCatching { nav.api.playlists.editable() }.getOrElse { notice = "Impossible de charger vos playlists."; emptyList() }
     }
     DropdownMenu(expanded, onDismiss, Modifier.heightIn(max = 420.dp), shape = RoundedCornerShape(14.dp), containerColor = Panel2) {
-        if (picking) {
-            MenuItem("‹ Retour") { picking = false }
-            val list = playlists
-            if (list == null) MenuItem("Chargement…") {}
-            else if (list.isEmpty()) MenuItem("Aucune playlist modifiable") {}
-            list?.forEach { p -> MenuItem(p.name) { run("Ajouté à « ${p.name} »") { nav.api.playlists.addTracks(p.uri, listOf(track.uri)) } } }
-            return@DropdownMenu
+        if (onBack != null) MenuItem("‹ Retour", onBack)
+        MenuItem("Nouvelle playlist…") { onDismiss(); naming = true }
+        val list = playlists
+        if (list == null) DropdownMenuItem(text = { Text("Chargement…", color = TextSecondary, fontSize = 14.sp) }, onClick = {}, enabled = false)
+        list?.forEach { p ->
+            MenuItem(p.name) { onDismiss(); nav.scope.act("Ajouté à « ${p.name} »") { nav.api.playlists.addTracks(p.uri, uris); onAdded() } }
         }
+    }
+    if (naming) NamePanel("Nouvelle playlist", "Nom de la playlist", "", "Créer", { naming = false }) { name ->
+        nav.scope.act("Ajouté à « $name »") { nav.api.playlists.addTracks(nav.api.playlists.create(name), uris); onAdded() }
+    }
+}
+
+/** The phone's song menu. [items] come first: what the page itself can do with the row. [onOpened] runs before a page opens (the full player closes itself). */
+@Composable
+internal fun TrackMenu(
+    track: Track, expanded: Boolean, onDismiss: () -> Unit, onRemove: (() -> Unit)? = null,
+    items: List<Pair<String, () -> Unit>> = emptyList(), onOpened: () -> Unit = {},
+) {
+    val nav = LocalNav.current
+    var picking by remember(expanded) { mutableStateOf(false) }
+    var sharing by remember { mutableStateOf(false) }
+    var excluded by remember(expanded) { mutableStateOf<Boolean?>(null) }
+    val isSong = track.uri.startsWith("spotify:track:")
+    fun run(done: String? = null, action: suspend () -> Unit) { onDismiss(); nav.scope.act(done, action) }
+    fun open(route: DesktopRoute) { onDismiss(); onOpened(); nav.open(route) }
+    LaunchedEffect(expanded) {
+        if (expanded && isSong) excluded = runCatching { nav.api.extras.isExcludedFromTaste(listOf(track.uri)).firstOrNull() }.getOrNull()
+    }
+    DropdownMenu(expanded && !picking, onDismiss, Modifier.heightIn(max = 420.dp), shape = RoundedCornerShape(14.dp), containerColor = Panel2) {
         val liked = track.uri in nav.likes.uris
         MenuItem(if (liked) "Retirer des titres likés" else "Ajouter aux titres likés") { onDismiss(); nav.likes.toggle(track.uri, !liked) }
         MenuItem("Ajouter à une playlist ›") { picking = true }
+        items.forEach { (label, action) -> MenuItem(label) { onDismiss(); action() } }
         onRemove?.let { MenuItem("Retirer de cette playlist") { onDismiss(); it() } }
         MenuItem("Lire ensuite") { run("À lire ensuite") { nav.api.player.playNext(listOf(track.uri)) } }
         MenuItem("Ajouter à la file d’attente") { run("Ajouté à la file d’attente") { nav.api.player.addToQueue(listOf(track.uri)) } }
@@ -59,11 +93,27 @@ internal fun TrackMenu(track: Track, expanded: Boolean, onDismiss: () -> Unit, o
             MenuItem(if (track.artists.size == 1) "Voir l’artiste" else "Voir ${a.name}") { open(DesktopRoute.ArtistDetail(a.uri)) }
         }
         MenuItem("Paroles et crédits") { open(DesktopRoute.LyricsDetail(track.uri, track.name, track.artists.joinToString(", ") { it.name })) }
-        if (track.uri.startsWith("spotify:track:")) MenuItem("Copier le lien") {
-            run("Lien copié") {
-                val link = java.awt.datatransfer.StringSelection("https://open.spotify.com/track/" + track.uri.substringAfterLast(':'))
-                java.awt.Toolkit.getDefaultToolkit().systemClipboard.setContents(link, null)
+        excluded?.let { out ->
+            MenuItem(if (out) "Inclure dans votre profil d’écoute" else "Exclure de votre profil d’écoute") {
+                run(if (out) "Inclus dans votre profil d’écoute" else "Exclu de votre profil d’écoute") { nav.api.extras.setExcludedFromTaste(track.uri, !out) }
             }
         }
+        if (isSong) {
+            MenuItem("Copier le lien") { run("Lien copié") { putOnClipboard(webAddress(track.uri)) } }
+            MenuItem("Afficher le Spotify Code") { onDismiss(); sharing = true }
+        }
+    }
+    AddToPlaylistMenu(listOf(track.uri), expanded && picking, onDismiss, onBack = { picking = false })
+    if (sharing) CodePanel(track.uri, track.name) { sharing = false }
+}
+
+/** Spotify's own picture of [uri]'s code, to scan with the Spotify app's camera. */
+@Composable
+internal fun CodePanel(uri: Uri, name: String, onDismiss: () -> Unit) {
+    val nav = LocalNav.current
+    PanelDialog(name, onDismiss, "Copier le lien", onConfirm = { onDismiss(); nav.scope.act("Lien copié") { putOnClipboard(webAddress(uri)) } }) {
+        CardImage("https://scannables.scdn.co/uri/plain/png/000000/white/640/$uri", Modifier.fillMaxWidth().aspectRatio(4f).clip(RoundedCornerShape(12.dp)))
+        Spacer(Modifier.height(10.dp))
+        Text("À scanner depuis la recherche de l’application Spotify.", color = TextSecondary, fontSize = 13.sp)
     }
 }

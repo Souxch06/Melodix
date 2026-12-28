@@ -5,14 +5,34 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.onClick
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
@@ -29,9 +49,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.myspoti.api.NowPlaying
-import app.myspoti.api.Repeat
 import app.myspoti.api.MyspotiApi
+import app.myspoti.api.Player
+import app.myspoti.api.Repeat
+import java.io.File
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -44,6 +65,7 @@ internal fun FullPlayer(api: MyspotiApi, onClose: () -> Unit) {
     var panel by remember { mutableStateOf<PlayerPanel?>(null) }
     fun toggle(p: PlayerPanel) { panel = if (panel == p) null else p }
     val item = state?.item
+    val nav = LocalNav.current
     // Clicks must not reach the page underneath.
     BoxWithConstraints(Modifier.fillMaxSize().clickable(indication = null, interactionSource = remember { MutableInteractionSource() }) {}.background(Bg)) {
         val wide = maxWidth >= 900.dp
@@ -51,7 +73,7 @@ internal fun FullPlayer(api: MyspotiApi, onClose: () -> Unit) {
         CardImage(item?.imageUrl, Modifier.fillMaxSize().blur(90.dp))
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.5f)))
         Column(Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            RoundIcon(Icons.down, "Fermer le lecteur", onClick = onClose)
+            RoundIcon(PlayerIcons.down, "Fermer le lecteur", onClick = onClose)
             if (item == null) {
                 Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { Text("Rien en lecture", color = TextSecondary) }
                 return@Column
@@ -62,16 +84,19 @@ internal fun FullPlayer(api: MyspotiApi, onClose: () -> Unit) {
                     Box(Modifier.weight(1f).widthIn(max = 640.dp).fillMaxHeight()) {
                         when (p) {
                             PlayerPanel.LYRICS -> LyricsBody(api, item.uri, Modifier.fillMaxSize())
-                            PlayerPanel.DEVICES -> Column(Modifier.verticalScroll(rememberScrollState())) { DevicesPanel(api) { panel = null } }
-                            PlayerPanel.QUEUE -> QueueList(api)
+                            PlayerPanel.DEVICES -> DevicesSheet(api)
+                            PlayerPanel.QUEUE -> QueuePanel(api)
                         }
                     }
                 }
             }
             Row(Modifier.widthIn(max = 460.dp).fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                RoundIcon(Icons.lyrics, "Paroles", panel == PlayerPanel.LYRICS) { toggle(PlayerPanel.LYRICS) }
-                RoundIcon(Icons.devices, "Appareils", panel == PlayerPanel.DEVICES) { toggle(PlayerPanel.DEVICES) }
-                RoundIcon(Icons.queue, "File d’attente", panel == PlayerPanel.QUEUE) { toggle(PlayerPanel.QUEUE) }
+                RoundIcon(PlayerIcons.lyrics, "Paroles", panel == PlayerPanel.LYRICS) { toggle(PlayerPanel.LYRICS) }
+                RoundIcon(PlayerIcons.devices, "Appareils", panel == PlayerPanel.DEVICES) { toggle(PlayerPanel.DEVICES) }
+                RoundIcon(PlayerIcons.queue, "File d’attente", panel == PlayerPanel.QUEUE) { toggle(PlayerPanel.QUEUE) }
+                SleepButton(api.player) { label, active, open -> RoundIcon(MoreGlyphs.timer, label, active, open) }
+                if (item.isSpoken) SpeedButton(api.player, state?.speed ?: 1.0)
+                else RoundIcon(MoreGlyphs.people, "Jam") { onClose(); nav.open(JamPage) }
             }
         }
     }
@@ -119,7 +144,7 @@ private fun Controls(api: MyspotiApi, onClose: () -> Unit, modifier: Modifier) {
             }
         }
         Spacer(Modifier.height(8.dp))
-        ThinBar((position.toFloat() / duration).coerceIn(0f, 1f), Modifier.fillMaxWidth()) { f ->
+        ThinBar((position.toFloat() / duration).coerceIn(0f, 1f), Modifier.fillMaxWidth(), "Position dans le titre", step = 5_000f / duration) { f ->
             scope.act { api.player.seek((f * duration).toLong()) }
         }
         Row(Modifier.fillMaxWidth()) {
@@ -129,60 +154,37 @@ private fun Controls(api: MyspotiApi, onClose: () -> Unit, modifier: Modifier) {
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             PlayerGlyph(Glyphs.shuffle, "Aléatoire", active = st.shuffle, dot = st.shuffle) { scope.act { api.player.setShuffle(!st.shuffle) } }
-            PlayerGlyph(Glyphs.previous, "Précédent", size = 40) { scope.act { api.player.previous() } }
+            if (item.isSpoken) Skip15(api.player, forward = false, size = 40)
+            else PlayerGlyph(Glyphs.previous, "Précédent", size = 40) { scope.act { api.player.previous() } }
             PlayerGlyph(if (st.isPaused) Glyphs.play else Glyphs.pause, "Lecture ou pause", size = 56) {
                 scope.act { if (st.isPaused) api.player.resume() else api.player.pause() }
             }
-            PlayerGlyph(Glyphs.next, "Suivant", size = 40) { scope.act { api.player.next() } }
+            if (item.isSpoken) Skip15(api.player, forward = true, size = 40)
+            else PlayerGlyph(Glyphs.next, "Suivant", size = 40) { scope.act { api.player.next() } }
             PlayerGlyph(if (repeat == Repeat.TRACK) Glyphs.repeatOne else Glyphs.repeat, "Répétition", active = repeat != Repeat.OFF, dot = repeat != Repeat.OFF) {
                 scope.launch {
                     runCatching { api.player.setRepeat(when (repeat) { Repeat.OFF -> Repeat.CONTEXT; Repeat.CONTEXT -> Repeat.TRACK; Repeat.TRACK -> Repeat.OFF }) }
                 }
             }
         }
-        volume?.let { v ->
-            Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Image(Icons.volumeDown, null, Modifier.size(16.dp), colorFilter = ColorFilter.tint(TextSecondary))
-                ThinBar(v.toFloat().coerceIn(0f, 1f), Modifier.weight(1f).padding(horizontal = 10.dp).semantics { contentDescription = "Volume" }) { nv ->
-                    volume = nv.toDouble()
-                    scope.act { api.player.setVolume(nv.toDouble()) }
-                }
-                Image(Icons.volumeUp, null, Modifier.size(18.dp), colorFilter = ColorFilter.tint(TextSecondary))
-            }
-        }
+        volume?.let { v -> VolumeRow(v.toFloat(), Modifier.padding(top = 8.dp)) { api.player.setVolume(it.toDouble()) } }
     }
 }
 
+/** The speed of a podcast or a book. */
 @Composable
-private fun QueueList(api: MyspotiApi) {
-    val queue by api.player.queue.collectAsState()
-    val queued = queue?.queued.orEmpty()
-    val nextUp = queue?.nextUp.orEmpty()
-    if (queued.isEmpty() && nextUp.isEmpty()) {
-        MessageBox("La file d’attente est vide.")
-        return
-    }
-    LazyColumn(Modifier.fillMaxSize()) {
-        for ((title, list) in listOf("File d’attente" to queued, "À suivre" to nextUp)) {
-            if (list.isEmpty()) continue
-            item { Text(title, color = TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(vertical = 8.dp)) }
-            items(list) { QueueRow(api, it) }
-        }
-    }
-}
-
-@Composable
-private fun QueueRow(api: MyspotiApi, track: NowPlaying) {
+private fun SpeedButton(player: Player, speed: Double) {
     val scope = rememberCoroutineScope()
-    Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { scope.act { api.player.skipTo(track) } }.padding(6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        CardImage(track.imageUrl, Modifier.size(44.dp).clip(RoundedCornerShape(6.dp)))
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(track.name, color = TextPrimary, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(track.artists.joinToString(", ") { it.name }, color = TextSecondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    var open by remember { mutableStateOf(false) }
+    fun label(s: Double) = (if (s % 1.0 == 0.0) "${s.toInt()}" else "%.1f".format(java.util.Locale.FRANCE, s)) + "×"
+    Box {
+        Text(
+            label(speed), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold,
+            modifier = Modifier.clip(CircleShape).background(Color.White.copy(alpha = if (speed != 1.0) 0.22f else 0.08f)).clickable { open = true }.padding(horizontal = 14.dp, vertical = 9.dp)
+                .semantics { contentDescription = "Vitesse de lecture : ${label(speed)}" },
+        )
+        DropdownMenu(open, { open = false }, shape = RoundedCornerShape(14.dp), containerColor = Panel2) {
+            for (s in listOf(0.5, 0.8, 1.0, 1.2, 1.5, 2.0, 3.0)) MenuItem((if (s == speed) "✓ " else "") + label(s)) { open = false; scope.act { player.setSpeed(s) } }
         }
     }
 }
@@ -197,8 +199,8 @@ private fun RoundIcon(glyph: ImageVector, label: String, active: Boolean = false
     }
 }
 
-/** Material Icons paths (Apache-2.0) that only this screen draws. */
-private object Icons {
+/** Material Icons paths (Apache-2.0) of the player. */
+internal object PlayerIcons {
     private fun icon(path: String) = ImageVector.Builder(defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f)
         .addPath(addPathNodes(path), fill = SolidColor(Color.White)).build()
 
