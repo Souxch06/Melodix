@@ -59,6 +59,15 @@ class CdpHost private constructor(private val socket: WebSocket, private val lis
         send("Page.reload", buildJsonObject {})
     }
 
+    /** Puts the tab's window out of the way; it keeps playing. */
+    suspend fun minimizeWindow() {
+        val window = send("Browser.getWindowForTarget", buildJsonObject {})["windowId"] ?: return
+        send("Browser.setWindowBounds", buildJsonObject {
+            put("windowId", window)
+            put("bounds", buildJsonObject { put("windowState", "minimized") })
+        })
+    }
+
     fun close() = socket.close(1000, null)
 
     private suspend fun send(method: String, params: JsonObject): JsonObject = listener.send(socket, method, params)

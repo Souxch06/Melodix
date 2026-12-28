@@ -80,8 +80,13 @@ fun launchBrowser(): String {
         // Newer Chrome refuses the debug port on the default profile dir; ours is dedicated,
         // but the flag is what keeps the endpoint reachable at all on current builds.
         "--remote-allow-origins=*",
-        "--window-size=1280,860",
-        "https://open.spotify.com/",
+        "--window-size=520,760",
+        // A bare window (no tabs, no address bar): it looks like part of Melodix and is only
+        // used to sign in, then minimised. It keeps playing there, so no background throttling.
+        "--disable-background-timer-throttling",
+        "--disable-backgrounding-occluded-windows",
+        "--disable-renderer-backgrounding",
+        "--app=https://open.spotify.com/",
     )
     ProcessBuilder(args).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start()
     // Wait until the debugging endpoint answers, so CdpHost.connect finds its tab at once.

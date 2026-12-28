@@ -96,6 +96,7 @@ class DesktopSession(
                 }
                 val pollLoop = scope.launch {
                     var waitedMs = 0L
+                    var askedToSignIn = false
                     while (isActive && _stage.value != SessionStage.READY) {
                         val readyNow = spotify.ready.value
                         var signed = false
@@ -107,12 +108,19 @@ class DesktopSession(
                         if (readyNow && signed) {
                             log("page ready and signed in after ${waitedMs / 1000} s")
                             _stage.value = SessionStage.READY
+                            // Signed in: the Chrome window has done its part.
+                            runCatching { cdp.minimizeWindow() }.onFailure { log("minimize failed: ${it.message}") }
                             break
                         }
                         if (_stage.value != SessionStage.WAITING_SIGN_IN) _stage.value = SessionStage.WAITING_SIGN_IN
                         // Keep the bridge in the current page; idempotent (a page that already
                         // has it only re-announces when the host is not ready).
                         withTimeoutOrNull(5_000) { runCatching { spotify.onPageLoaded() } }
+                        // Not signed in: straight to Spotify's sign-in form, once.
+                        if (readyNow && !signed && !askedToSignIn && !cookieSignedIn()) {
+                            askedToSignIn = true
+                            runCatching { cdp.evaluate("location.href = 'https://accounts.spotify.com/login?continue=https%3A%2F%2Fopen.spotify.com%2F';") }
+                        }
                         // Signed in (the sp_dc cookie is in the profile) but our page is not
                         // the player yet (still on the sign-in page, or sign-in finished in
                         // another tab): send this page to the player; the load loop and the

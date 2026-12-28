@@ -127,7 +127,7 @@ fun main() = application {
                     stage == SessionStage.READY && api != null -> AppRoot(api!!)
                     else -> SplashScreen(note = when (stage) {
                         SessionStage.STARTING_CHROME -> "Ouverture de Chrome…"
-                        SessionStage.WAITING_SIGN_IN -> "En attente du lecteur web…\nConnectez-vous dans la fenêtre Chrome qui s’est ouverte."
+                        SessionStage.WAITING_SIGN_IN -> "En attente du lecteur web…\nConnectez-vous dans la petite fenêtre qui s’est ouverte :\nelle se rangera toute seule."
                         SessionStage.CONNECTING -> "Connexion…"
                         else -> "Chargement…"
                     })
