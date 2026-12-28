@@ -1,10 +1,8 @@
 <div align="center">
 
-<img src="assets/melodix_logo.png" width="128" height="128" alt="Logo Melodix">
+<img src="assets/screenshots/banniere.png" alt="Melodix : Spotify et YouTube Music sur Android">
 
-# Melodix
-
-**Votre musique Spotify ou YouTube Music, à votre façon.**
+**Votre musique, à votre façon.**
 
 [![Version](https://img.shields.io/github/v/release/Souxch06/Melodix?label=version&color=1ED760)](https://github.com/Souxch06/Melodix/releases/latest)
 ![Android 10+](https://img.shields.io/badge/Android-10%2B-3DDC84?logo=android&logoColor=white)
