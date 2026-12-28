@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.3
+
+- Interface Immersive : les boutons aléatoire et répétition reprennent ceux du mode Classique.
+
 ## 1.0.2
 
 - « Exporter un rapport de diagnostic » est disponible en interface Immersive (Paramètres → Données et batterie).

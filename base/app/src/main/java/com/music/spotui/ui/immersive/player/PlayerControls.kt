@@ -887,7 +887,8 @@ internal fun TransportRow(
 @Composable
 internal fun ShuffleToggle(enabled: Boolean, smart: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     ModeToggle(
-        icon = if (smart) Icons.Rounded.AutoAwesome else BitChordPlayerIcons.Shuffle,
+        // The Classic player's glyphs, asked for in both looks.
+        icon = painterResource(if (smart) R.drawable.ic_shuffle_smart_active else R.drawable.ic_player_shuffle),
         contentDescription = stringResource(
             when {
                 smart -> R.string.smart_shuffle_title
@@ -896,6 +897,7 @@ internal fun ShuffleToggle(enabled: Boolean, smart: Boolean, onClick: () -> Unit
             },
         ),
         active = enabled,
+        dot = true,
         onClick = onClick,
         modifier = modifier,
     )
@@ -905,9 +907,9 @@ internal fun ShuffleToggle(enabled: Boolean, smart: Boolean, onClick: () -> Unit
 internal fun RepeatToggle(mode: Int, onClick: () -> Unit, modifier: Modifier = Modifier) {
     ModeToggle(
         icon = when (mode) {
-            ImmersiveRepeat.ONE -> Icons.Rounded.RepeatOne
-            ImmersiveRepeat.ONCE -> RepeatIcons.once
-            else -> BitChordPlayerIcons.Repeat
+            ImmersiveRepeat.ONE -> rememberVectorPainter(com.music.spotui.ui.screens.PlayerIcons.repeatOne)
+            ImmersiveRepeat.ONCE -> rememberVectorPainter(RepeatIcons.once)
+            else -> rememberVectorPainter(com.music.spotui.ui.screens.PlayerIcons.repeat)
         },
         contentDescription = stringResource(
             when (mode) {
@@ -923,9 +925,9 @@ internal fun RepeatToggle(mode: Int, onClick: () -> Unit, modifier: Modifier = M
     )
 }
 
-/** Shuffle / repeat beside the skips: a bare glyph, dimmed when off, with a dot under it when on. */
+/** Shuffle / repeat beside the skips, as the Classic player shows them: accent when on, shuffle with a dot. */
 @Composable
-private fun ModeToggle(icon: ImageVector, contentDescription: String, active: Boolean, onClick: () -> Unit, modifier: Modifier) {
+private fun ModeToggle(icon: Painter, contentDescription: String, active: Boolean, onClick: () -> Unit, modifier: Modifier, dot: Boolean = false) {
     val tint = LocalPlayerTint.current
     Box(
         modifier = modifier
@@ -937,8 +939,9 @@ private fun ModeToggle(icon: ImageVector, contentDescription: String, active: Bo
             .semantics { this.contentDescription = contentDescription },
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, contentDescription = null, tint = tint.copy(alpha = if (active) 1f else 0.55f), modifier = Modifier.size(26.dp))
-        if (active) Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 2.dp).size(4.dp).background(tint, CircleShape))
+        val color = if (active) com.music.spotui.ui.theme.AppAccent else tint
+        Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(28.dp))
+        if (active && dot) Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 2.dp).size(4.dp).background(color, CircleShape))
     }
 }
 

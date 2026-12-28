@@ -1797,7 +1797,7 @@ private val PLAYER_BASE = Color(0xFF0F1114)
  * Glyphs drawn to look like the official player's (outlined, round-capped strokes). Material's
  * own repeat / queue / check differ in shape, and the app may not ship Spotify's artwork.
  */
-private object PlayerIcons {
+internal object PlayerIcons {
     private fun stroked(name: String, w: Float = 2f, build: androidx.compose.ui.graphics.vector.PathBuilder.() -> Unit): ImageVector =
         ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f).apply {
             path(
