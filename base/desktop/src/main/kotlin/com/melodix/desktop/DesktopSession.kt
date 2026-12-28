@@ -176,8 +176,7 @@ class DesktopSession(
     /** Forgets the Spotify sign-in of this PC and starts again at the sign-in window. */
     fun signOut() = restart {
         runCatching { host?.clearCookies() }.onFailure { log("sign out failed: ${it.message}") }
-        homeFeeds.clear()
-        homeAvatar = null
+        forgetAccount()
     }
 
     private fun restart(before: suspend () -> Unit) {
