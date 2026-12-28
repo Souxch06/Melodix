@@ -3,8 +3,10 @@ package com.melodix.desktop
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -68,57 +70,69 @@ internal fun PlayerBar(api: SpotifyApi, onExpand: () -> Unit, onOpenLyrics: (Tra
         volume = runCatching { api.player.volume() }.getOrNull()
     }
 
-    Column(
-        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp).clip(RoundedCornerShape(24.dp))
-            .background(Panel2).padding(horizontal = 20.dp, vertical = 10.dp),
-    ) {
+    val shape = RoundedCornerShape(28.dp)
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
+    val wide = maxWidth >= 600.dp
+    Column(Modifier.widthIn(max = 760.dp).fillMaxWidth().barGlass(shape).padding(horizontal = 12.dp, vertical = 6.dp)) {
         val st = state
         val playing = st?.item
         val repeat = st?.repeat ?: Repeat.OFF
+        // The phone's capsule (cover, title, play, next), with the controls a wide window has room for.
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                CardImage(playing?.imageUrl, Modifier.size(56.dp).clip(RoundedCornerShape(10.dp)).clickable { onExpand() }.semantics { contentDescription = "Ouvrir le lecteur" })
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f, fill = false)) {
-                    Text(playing?.name ?: "Rien en lecture", color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                    Text(playing?.artists?.joinToString(", ") { it.name } ?: "Choisissez un titre", color = TextSecondary, fontSize = 13.sp, maxLines = 1)
-                }
-                if (playing != null) {
-                    Spacer(Modifier.width(10.dp))
-                    PlayerGlyph(if (likedCurrent) Glyphs.liked else Glyphs.like, "J’aime", active = likedCurrent) {
-                        val uri = playing.uri
-                        likedCurrent = !likedCurrent
-                        scope.launch { runCatching { if (likedCurrent) api.library.add(listOf(uri)) else api.library.remove(listOf(uri)) } }
-                    }
+            Row(Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).clickable { onExpand() }.semantics { contentDescription = "Ouvrir le lecteur" }, verticalAlignment = Alignment.CenterVertically) {
+                CardImage(playing?.imageUrl, Modifier.size(44.dp).clip(RoundedCornerShape(8.dp)))
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(playing?.name ?: "Rien en lecture", color = TextPrimary, fontSize = 15.sp, lineHeight = 19.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(playing?.artists?.joinToString(", ") { it.name } ?: "Choisissez un titre", color = TextSecondary, fontSize = 13.sp, lineHeight = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
-            // Shuffle, previous, play, next, repeat: the phone's row.
-            PlayerGlyph(Glyphs.shuffle, "Aléatoire", active = st?.shuffle == true, dot = st?.shuffle == true) {
+            if (playing != null) {
+                PlayerGlyph(if (likedCurrent) Glyphs.liked else Glyphs.like, "J’aime", active = likedCurrent) {
+                    val uri = playing.uri
+                    likedCurrent = !likedCurrent
+                    scope.launch { runCatching { if (likedCurrent) api.library.add(listOf(uri)) else api.library.remove(listOf(uri)) } }
+                }
+            }
+            if (wide) PlayerGlyph(Glyphs.shuffle, "Aléatoire", active = st?.shuffle == true, dot = st?.shuffle == true) {
                 scope.launch { runCatching { api.player.setShuffle(st?.shuffle != true) } }
             }
-            PlayerGlyph(Glyphs.previous, "Précédent", size = 30) { scope.launch { runCatching { api.player.previous() } } }
-            PlayerGlyph(if (st?.isPaused != false) Glyphs.play else Glyphs.pause, "Lecture ou pause", size = 40) {
+            if (wide) PlayerGlyph(Glyphs.previous, "Précédent", size = 28) { scope.launch { runCatching { api.player.previous() } } }
+            PlayerGlyph(if (st?.isPaused != false) Glyphs.play else Glyphs.pause, "Lecture ou pause", size = 32) {
                 scope.launch { runCatching { if (st == null || st.isPaused) api.player.resume() else api.player.pause() } }
             }
-            PlayerGlyph(Glyphs.next, "Suivant", size = 30) { scope.launch { runCatching { api.player.next() } } }
-            PlayerGlyph(if (repeat == Repeat.TRACK) Glyphs.repeatOne else Glyphs.repeat, "Répétition", active = repeat != Repeat.OFF, dot = repeat != Repeat.OFF) {
+            PlayerGlyph(Glyphs.next, "Suivant", size = 32) { scope.launch { runCatching { api.player.next() } } }
+            if (wide) PlayerGlyph(if (repeat == Repeat.TRACK) Glyphs.repeatOne else Glyphs.repeat, "Répétition", active = repeat != Repeat.OFF, dot = repeat != Repeat.OFF) {
                 scope.launch {
                     runCatching {
                         api.player.setRepeat(when (repeat) { Repeat.OFF -> Repeat.CONTEXT; Repeat.CONTEXT -> Repeat.TRACK; Repeat.TRACK -> Repeat.OFF })
                     }
                 }
             }
-            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-                if (playing != null) TextButtonSmall("Paroles") {
-                    onOpenLyrics(Track(playing.uri, playing.name, playing.durationMs, playing.artists, album = playing.album))
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            val current = st?.takeIf { it.item != null }
+            if (current != null) {
+                val item = current.item!!
+                val duration = item.durationMs.coerceAtLeast(1)
+                val pos = current.positionAt(nowMs).coerceIn(0, duration)
+                Text(formatMs(pos), color = TextSecondary, fontSize = 11.sp)
+                ThinBar((pos.toFloat() / duration.toFloat()).coerceIn(0f, 1f), Modifier.weight(1f).padding(horizontal = 8.dp)) { frac ->
+                    scope.launch { runCatching { api.player.seek((frac * duration).toLong()) } }
                 }
-                TextButtonSmall("File") { showQueue = !showQueue }
-                TextButtonSmall("Appareils") { showDevices = !showDevices }
-                volume?.let { v ->
-                    ThinBar(v.toFloat().coerceIn(0f, 1f), Modifier.width(110.dp)) { nv ->
-                        volume = nv.toDouble()
-                        scope.launch { runCatching { api.player.setVolume(nv.toDouble()) } }
-                    }
+                Text(formatMs(duration), color = TextSecondary, fontSize = 11.sp)
+            } else {
+                Spacer(Modifier.weight(1f))
+            }
+            if (playing != null) TextButtonSmall("Paroles") {
+                onOpenLyrics(Track(playing.uri, playing.name, playing.durationMs, playing.artists, album = playing.album))
+            }
+            TextButtonSmall("File") { showQueue = !showQueue }
+            TextButtonSmall("Appareils") { showDevices = !showDevices }
+            if (wide) volume?.let { v ->
+                ThinBar(v.toFloat().coerceIn(0f, 1f), Modifier.width(90.dp)) { nv ->
+                    volume = nv.toDouble()
+                    scope.launch { runCatching { api.player.setVolume(nv.toDouble()) } }
                 }
             }
         }
@@ -149,20 +163,7 @@ internal fun PlayerBar(api: SpotifyApi, onExpand: () -> Unit, onOpenLyrics: (Tra
         if (showDevices) {
             DevicesPanel(api) { showDevices = false }
         }
-        val current = st?.takeIf { it.item != null }
-        if (current != null) {
-            val item = current.item!!
-            val duration = item.durationMs.coerceAtLeast(1)
-            val pos = current.positionAt(nowMs).coerceIn(0, duration)
-            val shown = (pos.toFloat() / duration.toFloat()).coerceIn(0f, 1f)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(formatMs(pos), color = TextSecondary, fontSize = 11.sp)
-                ThinBar(shown, Modifier.weight(1f).padding(horizontal = 10.dp)) { frac ->
-                    scope.launch { runCatching { api.player.seek((frac * duration).toLong()) } }
-                }
-                Text(formatMs(duration), color = TextSecondary, fontSize = 11.sp)
-            }
-        }
+    }
     }
 }
 
