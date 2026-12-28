@@ -1,5 +1,6 @@
 package com.melodix.desktop
 
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -126,7 +127,10 @@ private fun Controls(api: MyspotiApi, onClose: () -> Unit, modifier: Modifier) {
     val repeat = st.repeat
 
     Column(modifier, verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-        CardImage(item.imageUrl, Modifier.weight(1f, fill = false).aspectRatio(1f).shadow(24.dp, RoundedCornerShape(18.dp)).clip(RoundedCornerShape(18.dp)))
+        val canvas = canvasFrame(api, item.uri)
+        val sleeve = Modifier.weight(1f, fill = false).aspectRatio(if (canvas == null) 1f else 9f / 16f, matchHeightConstraintsFirst = canvas != null)
+            .shadow(24.dp, RoundedCornerShape(18.dp)).clip(RoundedCornerShape(18.dp))
+        if (canvas == null) CardImage(item.imageUrl, sleeve) else Image(canvas, null, sleeve, contentScale = ContentScale.Crop)
         Spacer(Modifier.height(20.dp))
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {

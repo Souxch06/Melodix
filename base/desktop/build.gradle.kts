@@ -30,6 +30,10 @@ dependencies {
     implementation(compose.foundation)
     implementation(libs.coroutines.swing)
     implementation(libs.okhttp)
+    // Decodes the Canvas clips. The jars hold native code, one per system.
+    val os = System.getProperty("os.name")
+    val fx = if (os.startsWith("Windows")) "win" else if (os.startsWith("Mac")) "mac" else "linux"
+    for (part in listOf("base", "graphics", "media")) implementation("org.openjfx:javafx-$part:21.0.5:$fx")
 
     testImplementation(platform(libs.junit.bom))
     testImplementation(libs.junit.jupiter)

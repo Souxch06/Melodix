@@ -24,7 +24,8 @@ jobs:
           java-version: "21"
       - uses: gradle/actions/setup-gradle@v6
       - name: Installers
-        run: ./gradlew.bat :desktop:createDistributable :desktop:packageDistributionForCurrentOS --no-daemon --console=plain
+        # CanvasTest only runs on Windows: it is where the video codecs have to work.
+        run: ./gradlew.bat :desktop:test --tests com.melodix.desktop.CanvasTest :desktop:createDistributable :desktop:packageDistributionForCurrentOS --no-daemon --console=plain
       - name: Smoke test
         shell: pwsh
         run: |

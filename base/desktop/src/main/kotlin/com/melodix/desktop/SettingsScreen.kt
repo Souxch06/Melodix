@@ -272,6 +272,9 @@ private fun lookSettings(onLanguage: () -> Unit) = listOf(
     Setting("Réduire les animations", "mouvement accessibilité") {
         ToggleRow("Réduire les animations", "Les paroles passent d’une ligne à l’autre sans glisser", reduceMotion) { reduceMotion = it }
     },
+    Setting("Canvas", "vidéo boucle pochette animation") {
+        ToggleRow("Canvas", "La courte vidéo du titre remplace la pochette dans le lecteur", canvasEnabled) { canvasEnabled = it }
+    },
     Setting("Icône de l’application", "logo fenêtre barre des tâches") {
         Column(RowPad, verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Labels("Icône de l’application", "Dans la barre des tâches et la zone de notification quand Melodix est ouvert ; le raccourci du Bureau garde la sienne")
