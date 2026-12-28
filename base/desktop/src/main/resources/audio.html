@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="fr"><meta charset="utf-8"><title>Melodix</title>
+<script>
+// Melodix's own sound (local files, radio), driven by LocalAudio.kt through load/play/pause/seek/volume/effects.
+const BANDS = [31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000]
+const ctx = new AudioContext()
+const db = v => Math.pow(10, v / 20)
+const node = (kind, set) => { const n = ctx['create' + kind](); set && set(n); return n }
+const glide = (param, to, seconds = 0.05) => {
+  const now = ctx.currentTime
+  param.cancelScheduledValues(now); param.setValueAtTime(param.value, now); param.linearRampToValueAtTime(to, now + seconds)
+}
+const post = (t, more) => window.melodixPost && melodixPost(JSON.stringify({ t, uid: decks[cur].uid, ...more }))
+
+// mix -> (equaliser) -> (stereo width) -> master -> speakers; a stage that is off is not in the way.
+const mix = node('Gain', n => { n.channelCount = 2; n.channelCountMode = 'explicit' })
+const meter = node('Analyser'); mix.connect(meter)
+const preamp = node('Gain')
+const bands = BANDS.map((hz, i) => node('BiquadFilter', n => {
+  n.type = i == 0 ? 'lowshelf' : i == 9 ? 'highshelf' : 'peaking'; n.frequency.value = hz; n.Q.value = 1.41; n.gain.value = 0
+}))
+// A boost near full scale is held rather than clipped; the gain takes back the compressor's own make-up.
+const limiter = node('DynamicsCompressor', n => { n.threshold.value = -1; n.knee.value = 0; n.ratio.value = 20; n.attack.value = 0.001; n.release.value = 0.2 })
+const makeup = node('Gain', n => { n.gain.value = 0.936 })
+bands.reduce((from, to) => (from.connect(to), to), preamp).connect(limiter).connect(makeup)
+const split = node('ChannelSplitter', n => {}), merge = ctx.createChannelMerger(2)
+const own = [0, 1].map(() => node('Gain')), cross = [0, 1].map(() => node('Gain'))
+for (const c of [0, 1]) { split.connect(own[c], c); own[c].connect(merge, 0, c); split.connect(cross[c], 1 - c); cross[c].connect(merge, 0, c) }
+const master = node('Gain'); master.connect(ctx.destination)
+mix.connect(master)
+
+let fx = { eq: null, width: null, rate: 1, silence: false, fade: 0 }, cur = 0, quiet = 0, idle = 0
+const deck = () => {
+  const el = new Audio(), gain = node('Gain'), d = { el, gain, uid: null, live: false, near: false, stop: 0 }
+  el.preload = 'auto'; el.preservesPitch = true
+  ctx.createMediaElementSource(el).connect(gain); gain.connect(mix)
+  const mine = () => decks[cur] === d && d.uid !== null
+  const state = () => mine() && post('state', {
+    paused: el.paused, waiting: !el.paused && el.readyState < 3, pos: el.currentTime, dur: isFinite(el.duration) ? el.duration : 0, rate: el.playbackRate,
+  })
+  for (const e of ['play', 'playing', 'waiting', 'seeked', 'ratechange', 'durationchange']) el.addEventListener(e, state)
+  // The end of a song pauses it too: that is told by 'ended'.
+  el.addEventListener('pause', () => el.ended || state())
+  el.addEventListener('ended', () => mine() && post('ended'))
+  el.addEventListener('error', () => mine() && el.error && post('error', { why: el.error.message }))
+  el.addEventListener('timeupdate', () => {
+    if (!mine() || d.live || d.near || !fx.fade || !(el.duration > 2 * fx.fade)) return
+    if ((el.duration - el.currentTime) / fx.rate <= fx.fade) { d.near = true; post('near') }
+  })
+  return d
+}
+const decks = [deck(), deck()]
+const empty = d => { d.uid = null; d.el.pause(); d.el.removeAttribute('src'); d.el.load() }
+const rate = d => { d.el.defaultPlaybackRate = d.el.playbackRate = d.live ? 1 : fx.rate }
+const wake = () => { clearTimeout(idle); return ctx.resume() }
+// Nothing playing: the sound card is let go.
+const rest = () => { clearTimeout(idle); idle = setTimeout(() => ctx.suspend(), 1000) }
+
+function load(o) {
+  const old = decks[cur], d = decks[cur = 1 - cur], fade = o.fade && !old.el.paused ? fx.fade : 0
+  clearTimeout(old.stop); clearTimeout(d.stop)
+  if (fade) { glide(old.gain.gain, 0, fade); old.stop = setTimeout(() => empty(old), fade * 1000) } else empty(old)
+  Object.assign(d, { uid: o.uid, live: o.live, near: false })
+  d.el.src = o.url; rate(d)
+  if (o.pos) d.el.currentTime = o.pos
+  d.gain.gain.cancelScheduledValues(0); d.gain.gain.value = fade ? 0 : 1
+  if (fade) glide(d.gain.gain, 1, fade)
+  if ('mediaSession' in navigator) navigator.mediaSession.metadata = new MediaMetadata({ title: o.title, artist: o.artist })
+  play()
+}
+// A refused play() is told by the element's own error.
+function play() { wake(); decks[cur].el.play().catch(() => {}) }
+function pause() { decks.forEach(d => d.el.pause()); rest() }
+// Radio: the stream is dropped, or it would go on from the past.
+function stop() { decks.forEach(d => { clearTimeout(d.stop); empty(d) }); rest() }
+function seek(s) { const d = decks[cur]; d.near = false; d.el.currentTime = s }
+function volume(v, seconds) { glide(master.gain, v, seconds) }
+
+function effects(next) {
+  fx = next
+  mix.disconnect(); makeup.disconnect(); merge.disconnect()
+  mix.connect(meter)
+  let from = mix
+  if (fx.eq) {
+    fx.eq.forEach((v, i) => glide(bands[i].gain, v)); glide(preamp.gain, db(fx.preamp))
+    from.connect(preamp); from = makeup
+  }
+  if (fx.width) {
+    // Mid/side: the sides times the width, the centre as it was.
+    own.forEach(g => glide(g.gain, (1 + fx.width) / 2)); cross.forEach(g => glide(g.gain, (1 - fx.width) / 2))
+    from.connect(split); from = merge
+  }
+  from.connect(master)
+  decks.forEach(rate)
+}
+
+const samples = new Float32Array(meter.fftSize)
+setInterval(() => {
+  const d = decks[cur]
+  if (!fx.silence || d.live || d.el.paused || d.el.readyState < 3) return
+  meter.getFloatTimeDomainData(samples)
+  quiet = samples.every(v => Math.abs(v) < 0.001) ? quiet + 1 : 0
+  // Half a second without a sound: hurried through until there is one.
+  const want = quiet > 12 ? 4 : fx.rate
+  if (d.el.playbackRate != want) d.el.playbackRate = want
+}, 40)
+
+if ('mediaSession' in navigator) {
+  navigator.mediaSession.setActionHandler('nexttrack', () => post('next'))
+  navigator.mediaSession.setActionHandler('previoustrack', () => post('previous'))
+}
+</script></html>

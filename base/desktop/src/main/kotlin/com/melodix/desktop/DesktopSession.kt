@@ -58,6 +58,7 @@ class DesktopSession(
                 _stage.value = SessionStage.STARTING_CHROME
                 val ep = withContext(Dispatchers.IO) { launchBrowser() }
                 endpoint = ep
+                LocalAudio.browser = ep
                 log("chrome up at $ep")
 
                 _stage.value = SessionStage.CONNECTING

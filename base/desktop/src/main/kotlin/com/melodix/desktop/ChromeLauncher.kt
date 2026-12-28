@@ -111,6 +111,8 @@ fun launchBrowser(): String {
         "--disable-background-timer-throttling",
         "--disable-backgrounding-occluded-windows",
         "--disable-renderer-backgrounding",
+        // Melodix's own sound starts in a page nobody clicks in.
+        "--autoplay-policy=no-user-gesture-required",
         // Spotify's own titles (greeting, shelves) in French.
         "--lang=fr-FR",
         "--app=https://open.spotify.com/",

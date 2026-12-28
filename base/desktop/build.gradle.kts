@@ -47,7 +47,7 @@ compose.desktop {
         mainClass = "com.melodix.desktop.MainKt"
         nativeDistributions {
             // From :desktop:suggestRuntimeModules; the installed app runs on a cut-down Java.
-            modules("java.instrument", "jdk.unsupported")
+            modules("java.instrument", "jdk.unsupported", "jdk.httpserver")
             targetFormats(
                 org.jetbrains.compose.desktop.application.dsl.TargetFormat.Msi,
                 org.jetbrains.compose.desktop.application.dsl.TargetFormat.Exe,
