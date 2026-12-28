@@ -43,6 +43,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -80,10 +82,25 @@ import java.net.URL
 internal val Bg = Color(0xFF121212)
 internal val Panel = Color(0xFF1A1A1A)
 internal val Panel2 = Color(0xFF232323)
-internal val Accent = Color(0xFF1ED760)
+/** The same five colours as the phone's icons; the choice is kept in Melodix's folder. */
+internal val Accents = listOf(0xFF1ED760, 0xFF509BF5, 0xFFAF7AF6, 0xFFF573A0, 0xFFFF9E3D).map { Color(it) }
+private val accentFile = java.io.File(DesktopPaths.home, "accent.txt")
+internal var Accent by mutableStateOf(Accents.getOrElse(runCatching { accentFile.readText().trim().toInt() }.getOrDefault(0)) { Accents[0] })
+    private set
+
+internal fun chooseAccent(color: Color) {
+    Accent = color
+    runCatching { accentFile.writeText(Accents.indexOf(color).toString()) }
+}
+
+internal fun frKind(name: String): String = when (name) {
+    "ALL" -> "Tout"; "PLAYLIST", "PLAYLISTS" -> "Playlists"; "ALBUM", "ALBUMS" -> "Albums"; "ARTIST", "ARTISTS" -> "Artistes"
+    "SHOW", "SHOWS", "PODCASTS" -> "Podcasts"; "AUDIOBOOK", "AUDIOBOOKS" -> "Livres audio"; "TRACK" -> "Titre"; "FOLDER" -> "Dossier"; "COLLECTION" -> "Collection"
+    else -> name.lowercase().replaceFirstChar { it.titlecase() }
+}
 internal val TextPrimary = Color(0xFFFFFFFF)
 internal val TextSecondary = Color(0xFFB3B3B3)
-internal val melodixScheme = darkColorScheme(primary = Accent, background = Bg, surface = Panel)
+internal val melodixScheme get() = darkColorScheme(primary = Accent, background = Bg, surface = Panel)
 
 internal enum class Tab { HOME, SEARCH, LIBRARY }
 
@@ -101,17 +118,18 @@ fun main() = application {
                 exitApplication()
             },
             title = "Melodix",
+            icon = androidx.compose.ui.res.painterResource("icon.png"),
             state = rememberWindowState(width = 1280.dp, height = 860.dp),
         ) {
             Box(Modifier.fillMaxSize().background(Bg)) {
                 when {
-                    stage == SessionStage.FAILED -> ErrorScreen(error ?: "Unknown error") { session.retry() }
+                    stage == SessionStage.FAILED -> ErrorScreen(error ?: "Erreur inconnue") { session.retry() }
                     stage == SessionStage.READY && api != null -> AppRoot(api!!)
                     else -> SplashScreen(note = when (stage) {
-                        SessionStage.STARTING_CHROME -> "Starting Chrome…"
-                        SessionStage.WAITING_SIGN_IN -> "Waiting for the Web Player…\nSign in inside the Chrome window that opened."
-                        SessionStage.CONNECTING -> "Connecting…"
-                        else -> "Loading…"
+                        SessionStage.STARTING_CHROME -> "Ouverture de Chrome…"
+                        SessionStage.WAITING_SIGN_IN -> "En attente du lecteur web…\nConnectez-vous dans la fenêtre Chrome qui s’est ouverte."
+                        SessionStage.CONNECTING -> "Connexion…"
+                        else -> "Chargement…"
                     })
                 }
             }
@@ -139,11 +157,11 @@ private fun ErrorScreen(message: String, onRetry: () -> Unit) {
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text("Melodix could not start", color = TextPrimary, fontSize = 20.sp)
+        Text("Melodix n’a pas pu démarrer", color = TextPrimary, fontSize = 20.sp)
         Spacer(Modifier.height(12.dp))
         Text(message, color = TextSecondary, fontSize = 14.sp)
         Spacer(Modifier.height(20.dp))
-        Button(onClick = onRetry) { Text("Try again") }
+        Button(onClick = onRetry) { Text("Réessayer") }
     }
 }
 
@@ -209,13 +227,23 @@ internal fun SideNav(tab: Tab, route: DesktopRoute, onPick: (Tab) -> Unit, onOpe
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text("Melodix", color = Accent, fontSize = 20.sp)
-        NavItem("Home", tab == Tab.HOME && route is DesktopRoute.Home) { onPick(Tab.HOME) }
-        NavItem("Search", tab == Tab.SEARCH && route is DesktopRoute.Search) { onPick(Tab.SEARCH) }
-        NavItem("Your Library", tab == Tab.LIBRARY) { onPick(Tab.LIBRARY) }
+        NavItem("Accueil", tab == Tab.HOME && route is DesktopRoute.Home) { onPick(Tab.HOME) }
+        NavItem("Recherche", tab == Tab.SEARCH && route is DesktopRoute.Search) { onPick(Tab.SEARCH) }
+        NavItem("Bibliothèque", tab == Tab.LIBRARY) { onPick(Tab.LIBRARY) }
         Spacer(Modifier.height(8.dp))
-        NavItem("Liked Songs", route is DesktopRoute.Liked) { onOpenRoute(DesktopRoute.Liked) }
-        NavItem("Recently played", route is DesktopRoute.Recents) { onOpenRoute(DesktopRoute.Recents) }
-        NavItem("My profile", route is DesktopRoute.Profile) { onOpenRoute(DesktopRoute.Profile) }
+        NavItem("Titres likés", route is DesktopRoute.Liked) { onOpenRoute(DesktopRoute.Liked) }
+        NavItem("Écoutés récemment", route is DesktopRoute.Recents) { onOpenRoute(DesktopRoute.Recents) }
+        NavItem("Mon profil", route is DesktopRoute.Profile) { onOpenRoute(DesktopRoute.Profile) }
+        Spacer(Modifier.weight(1f))
+        Text("Couleur", color = TextSecondary, fontSize = 12.sp)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Accents.forEachIndexed { i, c ->
+                Box(Modifier.size(26.dp).clip(CircleShape).background(c)
+                    .border(2.dp, if (c == Accent) TextPrimary else Color.Transparent, CircleShape)
+                    .semantics { contentDescription = listOf("Vert", "Bleu", "Violet", "Rose", "Orange")[i] }
+                    .clickable { chooseAccent(c) })
+            }
+        }
     }
 }
 
@@ -240,7 +268,7 @@ private fun HomeScreen(api: SpotifyApi, onOpen: (DesktopRoute) -> Unit, onOpenLy
         try {
             feed = api.home.feed()
         } catch (e: Exception) {
-            loadError = e.message ?: "Could not load Home"
+            loadError = e.message ?: "Impossible de charger l’accueil"
         }
     }
     val scope = rememberCoroutineScope()
@@ -262,7 +290,7 @@ private fun HomeScreen(api: SpotifyApi, onOpen: (DesktopRoute) -> Unit, onOpenLy
 
     when {
         loadError != null -> MessageBox(loadError!!)
-        feed == null -> MessageBox("Loading Home…")
+        feed == null -> MessageBox("Chargement de l’accueil…")
         else -> {
             val f = feed!!
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp)) {
@@ -326,7 +354,7 @@ private fun SearchScreen(api: SpotifyApi, onOpen: (DesktopRoute) -> Unit, onOpen
                 Modifier.weight(1f).clip(RoundedCornerShape(24.dp)).background(Panel2)
                     .padding(horizontal = 18.dp, vertical = 12.dp),
             ) {
-                if (text.isEmpty()) Text("What do you want to listen to?", color = TextSecondary, fontSize = 15.sp)
+                if (text.isEmpty()) Text("Que souhaitez-vous écouter ?", color = TextSecondary, fontSize = 15.sp)
                 BasicTextField(
                     value = text,
                     onValueChange = { text = it; query = it; if (it.isBlank()) results = null },
@@ -339,17 +367,17 @@ private fun SearchScreen(api: SpotifyApi, onOpen: (DesktopRoute) -> Unit, onOpen
                 )
             }
             Spacer(Modifier.width(12.dp))
-            Button(onClick = { runSearch() }) { Text("Search") }
+            Button(onClick = { runSearch() }) { Text("Rechercher") }
         }
         Spacer(Modifier.height(16.dp))
         when {
-            loading -> MessageBox("Searching…")
-            query.isNotBlank() && results == null -> MessageBox("No results, or search failed.")
+            loading -> MessageBox("Recherche…")
+            query.isNotBlank() && results == null -> MessageBox("Aucun résultat, ou la recherche a échoué.")
             results != null -> {
                 val r = results!!
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     if (r.tracks.items.isNotEmpty()) {
-                        item { SectionTitle("Songs") }
+                        item { SectionTitle("Titres") }
                         items(r.tracks.items) { track ->
                             TrackRow(track) { scope.launch { runCatching { api.player.play(track.uri) } } }
                         }
@@ -367,7 +395,7 @@ private fun SearchScreen(api: SpotifyApi, onOpen: (DesktopRoute) -> Unit, onOpen
                         }
                     }
                     if (r.artists.items.isNotEmpty()) {
-                        item { SectionTitle("Artists") }
+                        item { SectionTitle("Artistes") }
                         items(r.artists.items) { artist ->
                             ArtistRow(artist) { onOpen(DesktopRoute.ArtistDetail(artist.uri)) }
                         }
@@ -396,7 +424,7 @@ private fun LibraryScreen(api: SpotifyApi, onOpen: (DesktopRoute) -> Unit, onOpe
             items = api.library.items(filter = filter, limit = 100).items
             loadError = null
         } catch (e: Exception) {
-            loadError = e.message ?: "Could not load your library"
+            loadError = e.message ?: "Impossible de charger votre bibliothèque"
         }
     }
     LaunchedEffect(api, filter) { load() }
@@ -404,9 +432,9 @@ private fun LibraryScreen(api: SpotifyApi, onOpen: (DesktopRoute) -> Unit, onOpe
     val list = items
     when {
         loadError != null -> MessageBox(loadError!!)
-        list == null -> MessageBox("Loading your library…")
+        list == null -> MessageBox("Chargement de votre bibliothèque…")
         else -> LazyColumn(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            item { Text("Your Library", color = TextPrimary, fontSize = 24.sp); Spacer(Modifier.height(12.dp)) }
+            item { Text("Bibliothèque", color = TextPrimary, fontSize = 24.sp); Spacer(Modifier.height(12.dp)) }
             item {
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     LibraryFilter.entries.forEach { f ->
@@ -414,16 +442,16 @@ private fun LibraryScreen(api: SpotifyApi, onOpen: (DesktopRoute) -> Unit, onOpe
                         Box(Modifier.clip(RoundedCornerShape(16.dp)).background(if (selected) Accent else Panel2).clickable {
                             filter = f
                         }.padding(horizontal = 14.dp, vertical = 8.dp)) {
-                            Text(f.name.lowercase().replaceFirstChar { it.titlecase() }, color = if (selected) Color.Black else TextPrimary, fontSize = 13.sp)
+                            Text(frKind(f.name), color = if (selected) Color.Black else TextPrimary, fontSize = 13.sp)
                         }
                     }
                 }
                 Spacer(Modifier.height(12.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = onOpenLiked) { Text("Liked Songs", color = Accent, fontSize = 15.sp) }
+                    TextButton(onClick = onOpenLiked) { Text("Titres likés", color = Accent, fontSize = 15.sp) }
                     Spacer(Modifier.width(12.dp))
                     Box(Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).background(Panel2).padding(horizontal = 12.dp, vertical = 8.dp)) {
-                        if (newPlaylist.isEmpty()) Text("New playlist name", color = TextSecondary, fontSize = 13.sp)
+                        if (newPlaylist.isEmpty()) Text("Nom de la nouvelle playlist", color = TextSecondary, fontSize = 13.sp)
                         BasicTextField(newPlaylist, { newPlaylist = it }, textStyle = androidx.compose.ui.text.TextStyle(color = TextPrimary, fontSize = 13.sp), singleLine = true, modifier = Modifier.fillMaxWidth())
                     }
                     Spacer(Modifier.width(8.dp))
@@ -432,7 +460,7 @@ private fun LibraryScreen(api: SpotifyApi, onOpen: (DesktopRoute) -> Unit, onOpe
                         if (name.isNotEmpty()) scope.launch {
                             runCatching { api.playlists.create(name); newPlaylist = ""; load() }
                         }
-                    }) { Text("Create") }
+                    }) { Text("Créer") }
                 }
                 Spacer(Modifier.height(12.dp))
             }
@@ -453,7 +481,7 @@ private fun LibraryRow(item: LibraryItem, onClick: () -> Unit) {
         Spacer(Modifier.width(14.dp))
         Column {
             Text(item.name, color = TextPrimary, fontSize = 15.sp, maxLines = 1)
-            Text(item.kind.name.lowercase(), color = TextSecondary, fontSize = 12.sp)
+            Text(frKind(item.kind.name), color = TextSecondary, fontSize = 12.sp)
         }
     }
 }
@@ -542,8 +570,8 @@ private fun PlayerBar(api: SpotifyApi, onOpenLyrics: (Track) -> Unit) {
             CardImage(item?.imageUrl, Modifier.size(52.dp).clip(RoundedCornerShape(6.dp)))
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(item?.name ?: "Nothing playing", color = TextPrimary, fontSize = 14.sp, maxLines = 1)
-                Text(item?.artists?.joinToString(", ") { it.name } ?: "Pick a song to start", color = TextSecondary, fontSize = 12.sp, maxLines = 1)
+                Text(item?.name ?: "Rien en lecture", color = TextPrimary, fontSize = 14.sp, maxLines = 1)
+                Text(item?.artists?.joinToString(", ") { it.name } ?: "Choisissez un titre", color = TextSecondary, fontSize = 12.sp, maxLines = 1)
             }
             CtrlButton(if (st?.isPaused != false) "▶" else "❚❚") {
                 scope.launch {
@@ -558,7 +586,7 @@ private fun PlayerBar(api: SpotifyApi, onOpenLyrics: (Track) -> Unit) {
             CtrlButton("⏭") { scope.launch { runCatching { api.player.next() } } }
             Spacer(Modifier.width(16.dp))
             // Working shuffle toggle (was a label before).
-            TextButtonSmall(if (st?.shuffle == true) "Shuffle on" else "Shuffle") {
+            TextButtonSmall(if (st?.shuffle == true) "Aléatoire activé" else "Aléatoire") {
                 scope.launch { runCatching { api.player.setShuffle(st?.shuffle != true) } }
             }
             val playingItem = item
@@ -568,12 +596,12 @@ private fun PlayerBar(api: SpotifyApi, onOpenLyrics: (Track) -> Unit) {
                     likedCurrent = !likedCurrent
                     scope.launch { runCatching { if (likedCurrent) api.library.add(listOf(uri)) else api.library.remove(listOf(uri)) } }
                 }
-                TextButtonSmall("Lyrics") {
+                TextButtonSmall("Paroles") {
                     onOpenLyrics(Track(playingItem.uri, playingItem.name, playingItem.durationMs, playingItem.artists, album = playingItem.album))
                 }
             }
-            TextButtonSmall("Queue") { showQueue = !showQueue }
-            TextButtonSmall("Devices") { showDevices = !showDevices }
+            TextButtonSmall("File") { showQueue = !showQueue }
+            TextButtonSmall("Appareils") { showDevices = !showDevices }
             volume?.let { v ->
                 Slider(value = v.toFloat().coerceIn(0f, 1f), onValueChange = { nv ->
                     scope.launch { runCatching { api.player.setVolume(nv.toDouble()) } }
@@ -584,21 +612,21 @@ private fun PlayerBar(api: SpotifyApi, onOpenLyrics: (Track) -> Unit) {
             val q = queue
             Spacer(Modifier.height(6.dp))
             Column(Modifier.fillMaxWidth().heightIn(max = 220.dp).verticalScroll(rememberScrollState())) {
-                Text("Queue", color = TextPrimary, fontSize = 14.sp)
+                Text("File d’attente", color = TextPrimary, fontSize = 14.sp)
                 q?.queued.orEmpty().forEach { np ->
                     Row(Modifier.fillMaxWidth().clickable { scope.launch { runCatching { api.player.skipTo(np) } } }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(np.name, color = TextPrimary, fontSize = 13.sp, maxLines = 1)
                             Text(np.artists.joinToString(", ") { it.name }, color = TextSecondary, fontSize = 11.sp, maxLines = 1)
                         }
-                        TextButton(onClick = { scope.launch { runCatching { api.player.skipTo(np) } } }) { Text("Play", color = Accent, fontSize = 12.sp) }
+                        TextButton(onClick = { scope.launch { runCatching { api.player.skipTo(np) } } }) { Text("Lire", color = Accent, fontSize = 12.sp) }
                     }
                 }
                 q?.nextUp.orEmpty().forEach { np ->
                     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(np.name, color = TextSecondary, fontSize = 13.sp, maxLines = 1)
-                            Text("Next up · ${np.artists.joinToString(", ") { it.name }}", color = TextSecondary, fontSize = 11.sp, maxLines = 1)
+                            Text("À suivre · ${np.artists.joinToString(", ") { it.name }}", color = TextSecondary, fontSize = 11.sp, maxLines = 1)
                         }
                     }
                 }
@@ -633,7 +661,7 @@ private fun PlayerBar(api: SpotifyApi, onOpenLyrics: (Track) -> Unit) {
             Row {
                 TextButtonSmall("-10s") { scope.launch { runCatching { api.player.seek((pos - 10_000).coerceAtLeast(0)) } } }
                 TextButtonSmall("+10s") { scope.launch { runCatching { api.player.seek((pos + 10_000).coerceAtMost(duration)) } } }
-                TextButtonSmall(if (current.repeat == Repeat.TRACK) "Repeat: track" else if (current.repeat == Repeat.CONTEXT) "Repeat: all" else "Repeat: off") {
+                TextButtonSmall(if (current.repeat == Repeat.TRACK) "Répéter : titre" else if (current.repeat == Repeat.CONTEXT) "Répéter : tout" else "Répétition") {
                     scope.launch {
                         runCatching {
                             api.player.setRepeat(

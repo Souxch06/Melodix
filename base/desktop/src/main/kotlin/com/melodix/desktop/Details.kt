@@ -88,7 +88,7 @@ internal fun kindOf(uri: Uri): String = when {
     uri.startsWith("spotify:audiobook:") -> "Audiobook"
     uri.startsWith("spotify:user:") -> "Profile"
     uri.startsWith("spotify:track:") -> "Song"
-    else -> "Open"
+    else -> "Ouvrir"
 }
 
 /** A playable context opened from a card/row: the right detail screen for its kind. */
@@ -105,7 +105,7 @@ fun routeFor(uri: Uri, title: String): DesktopRoute = when {
 internal fun BackHead(title: String, subtitle: String?, onBack: () -> Unit, actions: @Composable () -> Unit = {}) {
     Column(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = onBack) { Text("← Back", color = TextSecondary) }
+            TextButton(onClick = onBack) { Text("← Retour", color = TextSecondary) }
             Spacer(Modifier.weight(1f))
             actions()
         }
@@ -152,10 +152,10 @@ internal fun TrackRowFull(
             Text(track.artists.joinToString(", ") { it.name }, color = TextSecondary, fontSize = 12.sp, maxLines = 1)
         }
         TextButton(onClick = { onToggleLike(!liked) }) {
-            Text(if (liked) "♥ Liked" else "♡ Like", color = if (liked) Accent else TextSecondary, fontSize = 12.sp)
+            Text(if (liked) "♥ Liké" else "♡ Liker", color = if (liked) Accent else TextSecondary, fontSize = 12.sp)
         }
-        TextButton(onClick = onOpenLyrics) { Text("Lyrics", color = TextSecondary, fontSize = 12.sp) }
-        TextButton(onClick = onQueue) { Text("+ Queue", color = TextSecondary, fontSize = 12.sp) }
+        TextButton(onClick = onOpenLyrics) { Text("Paroles", color = TextSecondary, fontSize = 12.sp) }
+        TextButton(onClick = onQueue) { Text("+ File", color = TextSecondary, fontSize = 12.sp) }
         Text(formatMs(track.durationMs), color = TextSecondary, fontSize = 12.sp)
     }
 }
@@ -176,12 +176,12 @@ internal fun AlbumScreen(api: SpotifyApi, uri: Uri, onBack: () -> Unit, onOpenLy
             saved = runCatching { api.library.contains(listOf(uri)).firstOrNull() == true }.getOrDefault(false)
             val got = runCatching { api.library.contains(page.items.map { it.uri }) }.getOrNull()
             if (got != null) liked = page.items.filterIndexed { i, _ -> got.getOrNull(i) == true }.map { it.uri }.toSet()
-        }.onFailure { error = it.message ?: "Could not load this album" }
+        }.onFailure { error = it.message ?: "Impossible de charger cet album" }
     }
     val a = album
     when {
         error != null -> MessageBox(error!!)
-        a == null || tracks == null -> MessageBox("Loading…")
+        a == null || tracks == null -> MessageBox("Chargement…")
         else -> LazyColumn(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             item {
                 BackHead(a.name, "${a.type} · ${a.releaseDate ?: ""} · ${a.artists.joinToString(", ") { it.name }}", onBack) {
@@ -190,8 +190,8 @@ internal fun AlbumScreen(api: SpotifyApi, uri: Uri, onBack: () -> Unit, onOpenLy
                             saved = !saved
                             runCatching { if (saved) api.library.add(listOf(uri)) else api.library.remove(listOf(uri)) }
                         }
-                    }) { Text(if (saved) "Saved ✓" else "Save album", color = if (saved) Accent else TextSecondary) }
-                    TextButton(onClick = { scope.launch { runCatching { api.player.play(uri) } } }) { Text("Play", color = Accent) }
+                    }) { Text(if (saved) "Enregistré ✓" else "Enregistrer l’album", color = if (saved) Accent else TextSecondary) }
+                    TextButton(onClick = { scope.launch { runCatching { api.player.play(uri) } } }) { Text("Lire", color = Accent) }
                 }
                 DesktopImage(a.images.best(600)?.url, Modifier.size(220.dp).clip(RoundedCornerShape(12.dp)))
                 Spacer(Modifier.height(16.dp))
@@ -235,23 +235,23 @@ internal fun PlaylistScreen(
         val got = runCatching { api.library.contains(page.items.map { it.uri }) }.getOrNull()
         if (got != null) liked = page.items.filterIndexed { i, _ -> got.getOrNull(i) == true }.map { it.uri }.toSet()
     }
-    LaunchedEffect(uri) { runCatching { load() }.onFailure { error = it.message ?: "Could not load this playlist" } }
+    LaunchedEffect(uri) { runCatching { load() }.onFailure { error = it.message ?: "Impossible de charger cette playlist" } }
 
     val p = playlist
     when {
         error != null -> MessageBox(error!!)
-        p == null || tracks == null -> MessageBox("Loading…")
+        p == null || tracks == null -> MessageBox("Chargement…")
         else -> LazyColumn(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             item {
-                BackHead(p.name.ifBlank { title }, "${p.trackCount} songs${p.owner?.let { " · $it" } ?: ""}${p.description?.let { "\n$it" } ?: ""}", onBack) {
+                BackHead(p.name.ifBlank { title }, "${p.trackCount} titres${p.owner?.let { " · $it" } ?: ""}${p.description?.let { "\n$it" } ?: ""}", onBack) {
                     TextButton(onClick = {
                         scope.launch {
                             saved = !saved
                             runCatching { if (saved) api.library.add(listOf(uri)) else api.library.remove(listOf(uri)) }
                         }
-                    }) { Text(if (saved) "In library ✓" else "Add to library", color = if (saved) Accent else TextSecondary) }
-                    TextButton(onClick = { scope.launch { runCatching { api.player.play(uri) } } }) { Text("Play", color = Accent) }
-                    if (p.editable) TextButton(onClick = { showRename = !showRename }) { Text("Rename", color = TextSecondary) }
+                    }) { Text(if (saved) "Dans la bibliothèque ✓" else "Ajouter à la bibliothèque", color = if (saved) Accent else TextSecondary) }
+                    TextButton(onClick = { scope.launch { runCatching { api.player.play(uri) } } }) { Text("Lire", color = Accent) }
+                    if (p.editable) TextButton(onClick = { showRename = !showRename }) { Text("Renommer", color = TextSecondary) }
                 }
                 if (showRename) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -265,7 +265,7 @@ internal fun PlaylistScreen(
                                 runCatching { api.playlists.rename(uri, newName.trim()); load() }
                                 showRename = false
                             }
-                        }) { Text("Save", color = Accent) }
+                        }) { Text("Enregistrer", color = Accent) }
                     }
                 }
                 DesktopImage(p.images.best(600)?.url, Modifier.size(220.dp).clip(RoundedCornerShape(12.dp)))
@@ -286,7 +286,7 @@ internal fun PlaylistScreen(
                     if (p.editable && track.uid != null) {
                         TextButton(onClick = {
                             scope.launch { runCatching { api.playlists.removeTracks(uri, listOf(track.uid!!)); load() } }
-                        }) { Text("Remove from playlist", color = TextSecondary, fontSize = 11.sp) }
+                        }) { Text("Retirer de la playlist", color = TextSecondary, fontSize = 11.sp) }
                     }
                 }
             }
@@ -304,12 +304,12 @@ internal fun ArtistScreen(api: SpotifyApi, uri: Uri, onBack: () -> Unit, onOpen:
         runCatching {
             page = api.catalog.artistPage(uri)
             following = runCatching { api.users.isFollowing(listOf(uri)).firstOrNull() == true }.getOrDefault(false)
-        }.onFailure { error = it.message ?: "Could not load this artist" }
+        }.onFailure { error = it.message ?: "Impossible de charger cet artiste" }
     }
     val pg = page
     when {
         error != null -> MessageBox(error!!)
-        pg == null -> MessageBox("Loading…")
+        pg == null -> MessageBox("Chargement…")
         else -> LazyColumn(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             item {
                 BackHead(pg.artist.name, pg.biography ?: "", onBack) {
@@ -318,12 +318,12 @@ internal fun ArtistScreen(api: SpotifyApi, uri: Uri, onBack: () -> Unit, onOpen:
                             following = !following
                             runCatching { if (following) api.users.follow(listOf(uri)) else api.users.unfollow(listOf(uri)) }
                         }
-                    }) { Text(if (following) "Following ✓" else "Follow", color = if (following) Accent else TextSecondary) }
-                    TextButton(onClick = { scope.launch { runCatching { api.player.play(uri) } } }) { Text("Play", color = Accent) }
+                    }) { Text(if (following) "Abonné ✓" else "Suivre", color = if (following) Accent else TextSecondary) }
+                    TextButton(onClick = { scope.launch { runCatching { api.player.play(uri) } } }) { Text("Lire", color = Accent) }
                 }
                 DesktopImage(pg.headerImages.best(800)?.url ?: pg.artist.images.best(600)?.url, Modifier.size(220.dp).clip(CircleShape))
                 Spacer(Modifier.height(16.dp))
-                Text("Popular", color = TextPrimary, fontSize = 18.sp)
+                Text("Populaires", color = TextPrimary, fontSize = 18.sp)
             }
             items(pg.topTracks) { tt ->
                 TrackRowFull(tt.track, uri, pg.topTracks.indexOf(tt), false,
@@ -334,7 +334,7 @@ internal fun ArtistScreen(api: SpotifyApi, uri: Uri, onBack: () -> Unit, onOpen:
                 )
             }
             if (pg.popularReleases.isNotEmpty()) {
-                item { Spacer(Modifier.height(12.dp)); Text("Releases", color = TextPrimary, fontSize = 18.sp) }
+                item { Spacer(Modifier.height(12.dp)); Text("Sorties", color = TextPrimary, fontSize = 18.sp) }
                 items(pg.popularReleases) { album ->
                     Row(Modifier.fillMaxWidth().clickable { onOpen(DesktopRoute.AlbumDetail(album.uri)) }.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
                         DesktopImage(album.images.best(200)?.url, Modifier.size(48.dp).clip(RoundedCornerShape(6.dp)))
@@ -344,7 +344,7 @@ internal fun ArtistScreen(api: SpotifyApi, uri: Uri, onBack: () -> Unit, onOpen:
                 }
             }
             if (pg.related.isNotEmpty()) {
-                item { Spacer(Modifier.height(12.dp)); Text("Fans also like", color = TextPrimary, fontSize = 18.sp) }
+                item { Spacer(Modifier.height(12.dp)); Text("Les fans aiment aussi", color = TextPrimary, fontSize = 18.sp) }
                 items(pg.related) { artist ->
                     Row(Modifier.fillMaxWidth().clickable { onOpen(DesktopRoute.ArtistDetail(artist.uri)) }.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
                         DesktopImage(artist.images.best(200)?.url, Modifier.size(48.dp).clip(CircleShape))
@@ -368,12 +368,12 @@ internal fun ShowScreen(api: SpotifyApi, uri: Uri, onBack: () -> Unit) {
             show = api.podcasts.show(uri)
             episodes = api.podcasts.episodes(uri, limit = 100).items
             saved = runCatching { api.library.contains(listOf(uri)).firstOrNull() == true }.getOrDefault(false)
-        }.onFailure { error = it.message ?: "Could not load this show" }
+        }.onFailure { error = it.message ?: "Impossible de charger ce podcast" }
     }
     val s = show
     when {
         error != null -> MessageBox(error!!)
-        s == null || episodes == null -> MessageBox("Loading…")
+        s == null || episodes == null -> MessageBox("Chargement…")
         else -> LazyColumn(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             item {
                 BackHead(s.name, "${s.publisher}${s.description?.let { "\n$it" } ?: ""}", onBack) {
@@ -382,8 +382,8 @@ internal fun ShowScreen(api: SpotifyApi, uri: Uri, onBack: () -> Unit) {
                             saved = !saved
                             runCatching { if (saved) api.library.add(listOf(uri)) else api.library.remove(listOf(uri)) }
                         }
-                    }) { Text(if (saved) "Saved ✓" else "Save show", color = if (saved) Accent else TextSecondary) }
-                    TextButton(onClick = { scope.launch { runCatching { api.player.play(uri) } } }) { Text("Play latest", color = Accent) }
+                    }) { Text(if (saved) "Enregistré ✓" else "Suivre le podcast", color = if (saved) Accent else TextSecondary) }
+                    TextButton(onClick = { scope.launch { runCatching { api.player.play(uri) } } }) { Text("Dernier épisode", color = Accent) }
                 }
                 DesktopImage(s.images.best(600)?.url, Modifier.size(220.dp).clip(RoundedCornerShape(12.dp)))
                 Spacer(Modifier.height(16.dp))
@@ -396,10 +396,10 @@ internal fun ShowScreen(api: SpotifyApi, uri: Uri, onBack: () -> Unit) {
                     Spacer(Modifier.width(14.dp))
                     Column(Modifier.weight(1f)) {
                         Text(ep.name, color = TextPrimary, fontSize = 15.sp, maxLines = 2)
-                        Text("${ep.releaseDate ?: ""} · ${formatMs(ep.durationMs)}${if (ep.played) " · Played" else ""}", color = TextSecondary, fontSize = 12.sp)
+                        Text("${ep.releaseDate ?: ""} · ${formatMs(ep.durationMs)}${if (ep.played) " · Écouté" else ""}", color = TextSecondary, fontSize = 12.sp)
                         ep.description?.let { Text(it, color = TextSecondary, fontSize = 12.sp, maxLines = 3) }
                     }
-                    TextButton(onClick = { scope.launch { runCatching { api.podcasts.setEpisodeSaved(ep.uri, true) } } }) { Text("Save ep.", color = TextSecondary, fontSize = 12.sp) }
+                    TextButton(onClick = { scope.launch { runCatching { api.podcasts.setEpisodeSaved(ep.uri, true) } } }) { Text("Enregistrer", color = TextSecondary, fontSize = 12.sp) }
                 }
             }
         }
@@ -416,16 +416,16 @@ internal fun AudiobookScreen(api: SpotifyApi, uri: Uri, onBack: () -> Unit) {
         runCatching {
             book = api.podcasts.audiobook(uri)
             chapters = api.podcasts.chapters(uri, limit = 200).items
-        }.onFailure { error = it.message ?: "Could not load this audiobook" }
+        }.onFailure { error = it.message ?: "Impossible de charger ce livre audio" }
     }
     val b = book
     when {
         error != null -> MessageBox(error!!)
-        b == null || chapters == null -> MessageBox("Loading…")
+        b == null || chapters == null -> MessageBox("Chargement…")
         else -> LazyColumn(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             item {
-                BackHead(b.name, "${b.chapterCount} chapters · narrated by ${b.narrators.joinToString(", ")}", onBack) {
-                    TextButton(onClick = { scope.launch { runCatching { api.player.play(uri) } } }) { Text("Play", color = Accent) }
+                BackHead(b.name, "${b.chapterCount} chapitres · lu par ${b.narrators.joinToString(", ")}", onBack) {
+                    TextButton(onClick = { scope.launch { runCatching { api.player.play(uri) } } }) { Text("Lire", color = Accent) }
                 }
                 Spacer(Modifier.height(8.dp))
             }
@@ -446,18 +446,18 @@ internal fun UserScreen(api: SpotifyApi, uri: Uri, onBack: () -> Unit, onOpen: (
     var profile by remember(uri) { mutableStateOf<UserProfile?>(null) }
     var error by remember(uri) { mutableStateOf<String?>(null) }
     LaunchedEffect(uri) {
-        runCatching { profile = api.users.profile(uri) }.onFailure { error = it.message ?: "Could not load this profile" }
+        runCatching { profile = api.users.profile(uri) }.onFailure { error = it.message ?: "Impossible de charger ce profil" }
     }
     val p = profile
     when {
         error != null -> MessageBox(error!!)
-        p == null -> MessageBox("Loading…")
+        p == null -> MessageBox("Chargement…")
         else -> LazyColumn(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             item {
-                BackHead(p.name, "${p.followers ?: 0} followers", onBack)
+                BackHead(p.name, "${p.followers ?: 0} abonnés", onBack)
                 DesktopImage(p.images.best(300)?.url, Modifier.size(160.dp).clip(CircleShape))
                 Spacer(Modifier.height(16.dp))
-                if (p.publicPlaylists.isNotEmpty()) Text("Public playlists", color = TextPrimary, fontSize = 18.sp)
+                if (p.publicPlaylists.isNotEmpty()) Text("Playlists publiques", color = TextPrimary, fontSize = 18.sp)
             }
             items(p.publicPlaylists) { pl ->
                 Row(Modifier.fillMaxWidth().clickable { onOpen(routeFor(pl.uri, pl.name)) }.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -492,17 +492,17 @@ internal fun LyricsScreen(api: SpotifyApi, trackUri: Uri, title: String, artist:
     val l = lyrics
     Column(Modifier.fillMaxSize().padding(24.dp)) {
         BackHead(title, artist, onBack) {
-            TextButton(onClick = { showCredits = !showCredits }) { Text("Credits", color = TextSecondary) }
+            TextButton(onClick = { showCredits = !showCredits }) { Text("Crédits", color = TextSecondary) }
         }
         when {
-            error != null && l == null -> MessageBox("Could not load lyrics: $error")
-            l == null -> MessageBox("Loading lyrics…")
-            l.lines.isEmpty() -> MessageBox("No lyrics for this song.")
+            error != null && l == null -> MessageBox("Impossible de charger les paroles : $error")
+            l == null -> MessageBox("Chargement des paroles…")
+            l.lines.isEmpty() -> MessageBox("Pas de paroles pour ce titre.")
             else -> {
                 val pos = state?.positionAt(nowMs) ?: 0L
                 LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     item {
-                        Text(if (l.synced) "Synced lyrics" else "Lyrics", color = TextSecondary, fontSize = 12.sp)
+                        Text(if (l.synced) "Paroles synchronisées" else "Paroles", color = TextSecondary, fontSize = 12.sp)
                         l.provider?.let { Text(it, color = TextSecondary, fontSize = 12.sp) }
                         if (showCredits && credits != null) Text(credits!!, color = TextSecondary, fontSize = 12.sp)
                     }

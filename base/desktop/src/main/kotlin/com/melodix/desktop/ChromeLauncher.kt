@@ -68,7 +68,7 @@ fun findBrowser(): String? {
  */
 fun launchBrowser(): String {
     val browser = findBrowser()
-        ?: error("No Chrome/Chromium/Edge found. Install Google Chrome, then start Melodix again.")
+        ?: error("Aucun Chrome ou Edge trouvé. Installez Google Chrome, puis relancez Melodix.")
     val port = freePort()
     val args = listOf(
         browser,
@@ -96,5 +96,5 @@ fun launchBrowser(): String {
             Thread.sleep(250)
         }
     }
-    error("Chrome started but its debug port did not open. Close any Melodix Chrome window and try again.")
+    error("Chrome est ouvert mais ne répond pas. Fermez les fenêtres Chrome de Melodix et réessayez.")
 }

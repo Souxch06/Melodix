@@ -63,17 +63,17 @@ internal fun LikedScreen(api: SpotifyApi, back: () -> Unit, onOpenLyrics: (Track
                 offset = next
             }
             items = all
-        }.onFailure { error = it.message ?: "Could not load Liked Songs" }
+        }.onFailure { error = it.message ?: "Impossible de charger les titres likés" }
     }
     LaunchedEffect(Unit) { load() }
     val list = items
     when {
         error != null -> MessageBox(error!!)
-        list == null -> MessageBox("Loading Liked Songs…")
+        list == null -> MessageBox("Chargement des titres likés…")
         else -> LazyColumn(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             item {
-                BackHead("Liked Songs", "${list.size} songs", back) {
-                    TextButton(onClick = { scope.launch { runCatching { api.player.play(list.firstOrNull()?.track?.uri ?: "") } } }) { Text("Play", color = Accent) }
+                BackHead("Titres likés", "${list.size} titres", back) {
+                    TextButton(onClick = { scope.launch { runCatching { api.player.play(list.firstOrNull()?.track?.uri ?: "") } } }) { Text("Lire", color = Accent) }
                 }
                 Spacer(Modifier.height(8.dp))
             }
@@ -96,14 +96,14 @@ internal fun RecentsScreen(api: SpotifyApi, back: () -> Unit, onOpen: (DesktopRo
     var items by remember { mutableStateOf<List<HistoryEntry>?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) {
-        runCatching { items = api.users.history() }.onFailure { error = it.message ?: "Could not load recents" }
+        runCatching { items = api.users.history() }.onFailure { error = it.message ?: "Impossible de charger les écoutes récentes" }
     }
     val list = items
     when {
         error != null -> MessageBox(error!!)
-        list == null -> MessageBox("Loading recently played…")
+        list == null -> MessageBox("Chargement des écoutes récentes…")
         else -> LazyColumn(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            item { BackHead("Recently played", null, back); Spacer(Modifier.height(8.dp)) }
+            item { BackHead("Écoutés récemment", null, back); Spacer(Modifier.height(8.dp)) }
             items(list) { entry ->
                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable {
                     if (entry.kind == MediaKind.TRACK) scope.launch { runCatching { api.player.play(entry.uri) } }
@@ -113,7 +113,7 @@ internal fun RecentsScreen(api: SpotifyApi, back: () -> Unit, onOpen: (DesktopRo
                     Spacer(Modifier.width(14.dp))
                     Column(Modifier.weight(1f)) {
                         Text(entry.name, color = TextPrimary, fontSize = 15.sp, maxLines = 1)
-                        Text("${entry.kind.name.lowercase()}", color = TextSecondary, fontSize = 12.sp, maxLines = 1)
+                        Text(frKind(entry.kind.name), color = TextSecondary, fontSize = 12.sp, maxLines = 1)
                     }
                     entry.playedAtMs?.let { Text(remember(it) { java.text.SimpleDateFormat("d MMM").format(java.util.Date(it)) }, color = TextSecondary, fontSize = 12.sp) }
                 }
@@ -135,7 +135,7 @@ internal fun ProfileScreen(api: SpotifyApi, back: () -> Unit, onOpen: (DesktopRo
             me = api.users.me()
             top = api.users.top(range, limit = 20)
             history = runCatching { api.users.history() }.getOrDefault(emptyList())
-        }.onFailure { error = it.message ?: "Could not load your profile" }
+        }.onFailure { error = it.message ?: "Impossible de charger votre profil" }
     }
     LaunchedEffect(range) {
         if (me != null) runCatching { top = api.users.top(range, limit = 20) }
@@ -143,21 +143,21 @@ internal fun ProfileScreen(api: SpotifyApi, back: () -> Unit, onOpen: (DesktopRo
     val account = me
     when {
         error != null -> MessageBox(error!!)
-        account == null -> MessageBox("Loading your profile…")
+        account == null -> MessageBox("Chargement de votre profil…")
         else -> LazyColumn(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             item {
-                BackHead(account.name, if (account.premium) "Premium" else "Free plan", back)
+                BackHead(account.name, if (account.premium) "Premium" else "Compte gratuit", back)
                 DesktopImage(account.images.best(600)?.url, Modifier.size(160.dp).clip(CircleShape))
                 Spacer(Modifier.height(16.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TimeRange.entries.forEach { r ->
                         Box(Modifier.clip(RoundedCornerShape(16.dp)).background(if (r == range) Accent else Panel2).clickable { range = r }.padding(horizontal = 14.dp, vertical = 8.dp)) {
-                            Text(when (r) { TimeRange.SHORT_TERM -> "4 weeks"; TimeRange.MEDIUM_TERM -> "6 months"; TimeRange.LONG_TERM -> "All time" }, color = if (r == range) androidx.compose.ui.graphics.Color.Black else TextPrimary, fontSize = 13.sp)
+                            Text(when (r) { TimeRange.SHORT_TERM -> "4 semaines"; TimeRange.MEDIUM_TERM -> "6 mois"; TimeRange.LONG_TERM -> "Depuis le début" }, color = if (r == range) androidx.compose.ui.graphics.Color.Black else TextPrimary, fontSize = 13.sp)
                         }
                     }
                 }
                 Spacer(Modifier.height(16.dp))
-                Text("Your top tracks", color = TextPrimary, fontSize = 18.sp)
+                Text("Vos titres préférés", color = TextPrimary, fontSize = 18.sp)
             }
             items(top?.tracks.orEmpty()) { track ->
                 TrackRowFull(track, track.uri, 0, false,
@@ -168,7 +168,7 @@ internal fun ProfileScreen(api: SpotifyApi, back: () -> Unit, onOpen: (DesktopRo
                 )
             }
             top?.artists?.takeIf { it.isNotEmpty() }?.let { artists ->
-                item { Spacer(Modifier.height(12.dp)); Text("Your top artists", color = TextPrimary, fontSize = 18.sp) }
+                item { Spacer(Modifier.height(12.dp)); Text("Vos artistes préférés", color = TextPrimary, fontSize = 18.sp) }
                 items(artists) { artist ->
                     Row(Modifier.fillMaxWidth().clickable { onOpen(DesktopRoute.ArtistDetail(artist.uri)) }.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
                         DesktopImage(artist.images.best(200)?.url, Modifier.size(48.dp).clip(CircleShape))
@@ -177,7 +177,7 @@ internal fun ProfileScreen(api: SpotifyApi, back: () -> Unit, onOpen: (DesktopRo
                 }
             }
             if (history.isNotEmpty()) {
-                item { Spacer(Modifier.height(12.dp)); Text("Recently played", color = TextPrimary, fontSize = 18.sp) }
+                item { Spacer(Modifier.height(12.dp)); Text("Écoutés récemment", color = TextPrimary, fontSize = 18.sp) }
                 items(history) { entry ->
                     Row(Modifier.fillMaxWidth().clickable {
                         if (entry.kind == MediaKind.TRACK) scope.launch { runCatching { api.player.play(entry.uri) } } else onOpen(routeFor(entry.uri, entry.name))
@@ -207,18 +207,18 @@ internal fun DevicesPanel(api: SpotifyApi, onClose: () -> Unit) {
     }
     Column(Modifier.fillMaxWidth().padding(top = 10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Devices (Spotify Connect)", color = TextPrimary, fontSize = 14.sp)
+            Text("Appareils (Spotify Connect)", color = TextPrimary, fontSize = 14.sp)
             Spacer(Modifier.weight(1f))
-            TextButton(onClick = { scope.launch { runCatching { api.devices.refresh() } } }) { Text("Refresh", color = Accent) }
-            TextButton(onClick = onClose) { Text("Close", color = TextSecondary) }
+            TextButton(onClick = { scope.launch { runCatching { api.devices.refresh() } } }) { Text("Actualiser", color = Accent) }
+            TextButton(onClick = onClose) { Text("Fermer", color = TextSecondary) }
         }
         error?.let { Text(it, color = TextSecondary, fontSize = 12.sp) }
-        if (devices.isEmpty()) Text("No devices found. Play something here first, then refresh.", color = TextSecondary, fontSize = 12.sp)
+        if (devices.isEmpty()) Text("Aucun appareil. Lancez un titre ici, puis actualisez.", color = TextSecondary, fontSize = 12.sp)
         devices.forEach { device: Device ->
             Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("${device.name} · ${device.type}${if (device.active) " · playing here" else ""}", color = if (device.active) Accent else TextPrimary, fontSize = 13.sp, maxLines = 1)
-                    if (device.local) Text("This app", color = TextSecondary, fontSize = 11.sp)
+                    Text("${device.name} · ${device.type}${if (device.active) " · lecture ici" else ""}", color = if (device.active) Accent else TextPrimary, fontSize = 13.sp, maxLines = 1)
+                    if (device.local) Text("Cette application", color = TextSecondary, fontSize = 11.sp)
                 }
                 if (!device.active) {
                     TextButton(onClick = {
@@ -226,7 +226,7 @@ internal fun DevicesPanel(api: SpotifyApi, onClose: () -> Unit) {
                             runCatching { if (device.local) api.devices.pullHere() else api.devices.transfer(device.id, play = true) }
                                 .onFailure { error = it.message }
                         }
-                    }) { Text("Play here", color = Accent, fontSize = 12.sp) }
+                    }) { Text("Lire ici", color = Accent, fontSize = 12.sp) }
                 }
                 val vol = volumes[device.id]
                 if (vol != null) {

@@ -24,6 +24,27 @@ jobs:
       - uses: gradle/actions/setup-gradle@v6
       - name: Installers
         run: ./gradlew.bat :desktop:packageDistributionForCurrentOS --no-daemon --console=plain
+      - name: Smoke test
+        shell: pwsh
+        run: |
+          $app = Start-Process desktop/build/compose/binaries/main/app/Melodix/Melodix.exe -PassThru
+          Start-Sleep -Seconds 60
+          Add-Type -AssemblyName System.Windows.Forms,System.Drawing
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $img = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          [System.Drawing.Graphics]::FromImage($img).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+          New-Item -ItemType Directory -Force smoke | Out-Null
+          $img.Save("$PWD/smoke/screen.png")
+          Copy-Item "$env:LOCALAPPDATA/Melodix/desktop.log" smoke -ErrorAction SilentlyContinue
+          if ($app.HasExited) { throw "Melodix closed by itself (exit $($app.ExitCode))" }
+          Stop-Process -Id $app.Id -Force
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: melodix-smoke
+          path: base/smoke
+
       - uses: actions/upload-artifact@v7
         with:
           name: melodix-windows
