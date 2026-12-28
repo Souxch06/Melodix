@@ -3,7 +3,6 @@
 // (album/artist/track), playlists, podcasts, users and extras (lyrics/canvas/credits/radio).
 package com.melodix.desktop
 
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.IconButton
@@ -227,7 +226,7 @@ internal fun AlbumScreen(api: SpotifyApi, uri: Uri, onBack: () -> Unit, onOpenLy
     val list = tracks
     when {
         a == null || list == null -> MessageBox(error ?: "Chargement…")
-        else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PagePadding, verticalArrangement = Arrangement.spacedBy(2.dp)) {
             item {
                 CoverHead(
                     a.images.best(600)?.url, a.name, a.artists.joinToString(", ") { it.name },
@@ -286,7 +285,7 @@ internal fun PlaylistScreen(
     val list = tracks
     when {
         p == null || list == null -> MessageBox(error ?: "Chargement…")
-        else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PagePadding, verticalArrangement = Arrangement.spacedBy(2.dp)) {
             item {
                 CoverHead(
                     p.images.best(600)?.url, p.name.ifBlank { title }, p.owner,
@@ -357,7 +356,7 @@ internal fun ArtistScreen(api: SpotifyApi, uri: Uri, onBack: () -> Unit, onOpen:
     val pg = page
     when {
         pg == null -> MessageBox(error ?: "Chargement…")
-        else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PagePadding, verticalArrangement = Arrangement.spacedBy(2.dp)) {
             item {
                 CoverHead(
                     pg.headerImages.best(800)?.url ?: pg.artist.images.best(600)?.url, pg.artist.name, null, pg.biography, onBack,
@@ -415,7 +414,7 @@ internal fun ShowScreen(api: SpotifyApi, uri: Uri, onBack: () -> Unit) {
     val list = episodes
     when {
         s == null || list == null -> MessageBox(error ?: "Chargement…")
-        else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PagePadding, verticalArrangement = Arrangement.spacedBy(2.dp)) {
             item {
                 CoverHead(s.images.best(600)?.url, s.name, s.publisher, s.description, onBack, onPlay = { scope.launch { runCatching { api.player.play(uri) } } }) {
                     TextButton(onClick = {
@@ -454,7 +453,7 @@ internal fun AudiobookScreen(api: SpotifyApi, uri: Uri, onBack: () -> Unit) {
     val list = chapters
     when {
         b == null || list == null -> MessageBox(error ?: "Chargement…")
-        else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PagePadding, verticalArrangement = Arrangement.spacedBy(2.dp)) {
             item {
                 CoverHead(b.images.best(600)?.url, b.name, b.narrators.joinToString(", "), "${b.chapterCount} chapitres", onBack, onPlay = { scope.launch { runCatching { api.player.play(uri) } } })
             }
@@ -476,7 +475,7 @@ internal fun UserScreen(api: SpotifyApi, uri: Uri, onBack: () -> Unit, onOpen: (
     val p = profile
     when {
         p == null -> MessageBox(error ?: "Chargement…")
-        else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PagePadding, verticalArrangement = Arrangement.spacedBy(2.dp)) {
             item {
                 CoverHead(p.images.best(300)?.url, p.name, null, "${p.followers ?: 0} abonnés", onBack, round = true)
                 if (p.publicPlaylists.isNotEmpty()) SectionTitle("Playlists publiques")

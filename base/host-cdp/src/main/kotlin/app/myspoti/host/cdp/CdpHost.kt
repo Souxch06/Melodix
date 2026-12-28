@@ -68,6 +68,9 @@ class CdpHost private constructor(private val socket: WebSocket, private val lis
         })
     }
 
+    /** Closes the whole browser, which saves its session first. */
+    suspend fun closeBrowser() { send("Browser.close", buildJsonObject {}) }
+
     fun close() = socket.close(1000, null)
 
     private suspend fun send(method: String, params: JsonObject): JsonObject = listener.send(socket, method, params)

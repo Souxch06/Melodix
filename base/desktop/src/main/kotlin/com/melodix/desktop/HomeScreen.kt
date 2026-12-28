@@ -57,9 +57,9 @@ import kotlinx.coroutines.launch
 
 
 // Kept outside the screen: going back to Home shows the same filter and feed at once.
-private val homeFeeds = mutableMapOf<HomeFilter, HomeFeed>()
+internal val homeFeeds = mutableMapOf<HomeFilter, HomeFeed>()
 private var homeFilter = HomeFilter.ALL
-private val GUTTER = 24.dp
+private var homeAvatar: String? = null
 
 
 @Composable
@@ -79,6 +79,10 @@ internal fun HomeScreen(api: SpotifyApi, onOpen: (DesktopRoute) -> Unit, onOpenL
             failed = true
         }
     }
+    var avatar by remember { mutableStateOf(homeAvatar) }
+    LaunchedEffect(api) {
+        if (avatar == null) avatar = runCatching { api.users.me().images.best(300)?.url }.getOrNull().also { homeAvatar = it }
+    }
     val scope = rememberCoroutineScope()
     HomeContent(
         feed = feed,
@@ -95,6 +99,8 @@ internal fun HomeScreen(api: SpotifyApi, onOpen: (DesktopRoute) -> Unit, onOpenL
                 else -> onOpen(routeFor(card.uri, card.title))
             }
         },
+        avatar = avatar,
+        onProfile = { onOpen(DesktopRoute.Profile) },
     )
 }
 
@@ -112,15 +118,20 @@ internal fun HomeContent(
     onRetry: () -> Unit,
     onLiked: () -> Unit,
     onCard: (MediaCard) -> Unit,
+    avatar: String? = null,
+    onProfile: () -> Unit = {},
 ) {
     val shelves = feed?.shelves.orEmpty().filter { it.items.isNotEmpty() }
     // As on the phone: the untitled shelf the web home starts with is the shortcut grid.
     val grid = shelves.firstOrNull()?.takeIf { it.title.isNullOrBlank() }
     val carousels = if (grid == null) shelves else shelves.drop(1)
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 20.dp, bottom = 24.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 20.dp, bottom = BarsRoom)) {
         item {
-            Column(Modifier.padding(horizontal = GUTTER)) {
-                Text(feed?.greeting?.ifBlank { null } ?: "Accueil", color = TextPrimary, fontSize = 32.sp, fontWeight = FontWeight.Bold)
+            Column(Modifier.padding(horizontal = Gutter)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(feed?.greeting?.ifBlank { null } ?: "Accueil", color = TextPrimary, fontSize = 32.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                    CardImage(avatar, Modifier.size(44.dp).clip(CircleShape).clickable { onProfile() }.semantics { contentDescription = "Mon profil" })
+                }
                 Spacer(Modifier.height(16.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     for (f in filters) FilterChip(filterLabel(f), f == filter) { onFilter(f) }
@@ -130,7 +141,7 @@ internal fun HomeContent(
         }
         if (feed == null) {
             item {
-                Column(Modifier.padding(horizontal = GUTTER)) {
+                Column(Modifier.padding(horizontal = Gutter)) {
                     Text(if (failed) "Impossible de charger l’accueil." else "Chargement de l’accueil…", color = TextSecondary, fontSize = 15.sp)
                     if (failed) TextButtonSmall("Réessayer", onRetry)
                 }
@@ -164,7 +175,7 @@ private fun FilterChip(label: String, selected: Boolean, onClick: () -> Unit) {
 /** Cover and name on a raised tile; a null card is Liked Songs. */
 @Composable
 private fun ShortcutGrid(tiles: List<MediaCard?>, onLiked: () -> Unit, onCard: (MediaCard) -> Unit) {
-    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = GUTTER).padding(bottom = 22.dp)) {
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = Gutter).padding(bottom = 22.dp)) {
         val cols = (maxWidth / 260.dp).toInt().coerceIn(2, 4)
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             tiles.chunked(cols).forEach { row ->
@@ -205,7 +216,7 @@ private fun ShelfRow(shelf: Shelf, big: Boolean, onCard: (MediaCard) -> Unit) {
         scope.launch { state.animateScrollBy(direction * state.layoutInfo.viewportSize.width * 0.8f) }
     }
     Column(Modifier.padding(bottom = 26.dp)) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = GUTTER), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = Gutter), verticalAlignment = Alignment.CenterVertically) {
             Text(shelf.title.orEmpty(), color = TextPrimary, fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             // A mouse cannot swipe the row as a finger does.
             if (state.canScrollBackward || state.canScrollForward) {
@@ -214,7 +225,7 @@ private fun ShelfRow(shelf: Shelf, big: Boolean, onCard: (MediaCard) -> Unit) {
             }
         }
         Spacer(Modifier.height(12.dp))
-        LazyRow(state = state, contentPadding = PaddingValues(horizontal = GUTTER), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        LazyRow(state = state, contentPadding = PaddingValues(horizontal = Gutter), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             items(shelf.items) { card -> if (big) HeroCard(card) { onCard(card) } else ShelfCard(card) { onCard(card) } }
         }
     }

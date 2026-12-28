@@ -19,7 +19,7 @@ Release files are on [GitHub Releases](https://github.com/Souxch06/Melodix/relea
   that window, exactly as in a browser.
 - A Spotify account. Sign in **once** in the Chrome window Melodix opens. The
   session is kept in Melodix's profile folder
-  (`%LOCALAPPDATA%\Melodix\chrome-profile`), next to `%LOCALAPPDATA%\Melodix\desktop.log`
+  (`%LOCALAPPDATA%\MelodixData\chrome-profile`), next to `%LOCALAPPDATA%\MelodixData\desktop.log`
   (diagnostics) and `device-id.txt`.
 
 ## Setup steps (what a user does)

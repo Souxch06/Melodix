@@ -31,7 +31,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.myspoti.api.NowPlaying
 import app.myspoti.api.Repeat
-import app.myspoti.api.Track
 import app.myspoti.spotify.SpotifyApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -40,7 +39,7 @@ private enum class PlayerPanel { LYRICS, DEVICES, QUEUE }
 
 /** The phone's full-screen Immersive player; lyrics, devices and queue open beside the cover. */
 @Composable
-internal fun FullPlayer(api: SpotifyApi, onClose: () -> Unit, @Suppress("UNUSED_PARAMETER") onLyrics: (Track) -> Unit) {
+internal fun FullPlayer(api: SpotifyApi, onClose: () -> Unit) {
     val state by api.player.state.collectAsState()
     var panel by remember { mutableStateOf<PlayerPanel?>(null) }
     fun toggle(p: PlayerPanel) { panel = if (panel == p) null else p }

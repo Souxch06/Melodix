@@ -7,13 +7,17 @@ package com.melodix.desktop
 import java.io.File
 import java.net.ServerSocket
 
-/** Where Melodix keeps its desktop state: %LOCALAPPDATA%\Melodix on Windows, ~/.local/share/Melodix elsewhere. */
+/**
+ * Where Melodix keeps its desktop state: %LOCALAPPDATA%\MelodixData on Windows, ~/.local/share/Melodix
+ * elsewhere. Never %LOCALAPPDATA%\Melodix: the installer puts the program there and empties that
+ * folder at each update, the Spotify sign-in with it.
+ */
 object DesktopPaths {
     val home: File = run {
         val localAppData = System.getenv("LOCALAPPDATA")?.takeIf { it.isNotBlank() }
         when {
-            localAppData != null -> File(localAppData, "Melodix")
-            System.getProperty("os.name").lowercase().contains("win") -> File(System.getProperty("user.home"), "AppData/Local/Melodix")
+            localAppData != null -> File(localAppData, "MelodixData")
+            System.getProperty("os.name").lowercase().contains("win") -> File(System.getProperty("user.home"), "AppData/Local/MelodixData")
             else -> File(System.getProperty("user.home"), ".local/share/Melodix")
         }.apply { mkdirs() }
     }
@@ -75,7 +79,7 @@ fun launchBrowser(): String {
         "--user-data-dir=${DesktopPaths.chromeProfile.absolutePath}",
         "--remote-debugging-port=$port",
         "--remote-debugging-address=127.0.0.1",
-                "--no-first-run",
+        "--no-first-run",
         "--no-default-browser-check",
         // Newer Chrome refuses the debug port on the default profile dir; ours is dedicated,
         // but the flag is what keeps the endpoint reachable at all on current builds.

@@ -66,6 +66,7 @@ class DesktopSession(
                 val spotify = SpotifyApi(
                     host = cdp,
                     scope = scope,
+                    language = java.util.Locale.getDefault().language,
                     deviceId = DesktopPaths.deviceId,
                 )
                 _api.value = spotify
@@ -178,6 +179,8 @@ class DesktopSession(
 
     fun close() {
         loops.forEach { it.cancel() }
+        // Chrome goes with Melodix: left open it keeps playing, and keeps its profile busy so the next start fails.
+        kotlinx.coroutines.runBlocking { withTimeoutOrNull(3_000) { runCatching { host?.closeBrowser() } } }
         host?.close()
         scope.cancel()
     }

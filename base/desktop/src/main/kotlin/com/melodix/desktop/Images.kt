@@ -34,17 +34,20 @@ internal fun coverUrl(url: String): String = when {
 }
 
 
+internal suspend fun loadCover(url: String): ImageBitmap? = covers[url] ?: withContext(Dispatchers.IO) {
+    runCatching {
+        val bytes = URL(coverUrl(url)).openStream().use { it.readBytes() }
+        org.jetbrains.skia.Image.makeFromEncoded(bytes).toComposeImageBitmap()
+    }.getOrNull()?.also { covers[url] = it }
+}
+
+
 @Composable
 internal fun CardImage(url: String?, modifier: Modifier = Modifier) {
     var bitmap by remember(url) { mutableStateOf(url?.let { covers[it] }) }
     LaunchedEffect(url) {
         if (url.isNullOrBlank() || bitmap != null) return@LaunchedEffect
-        bitmap = withContext(Dispatchers.IO) {
-            runCatching {
-                val bytes = URL(coverUrl(url)).openStream().use { it.readBytes() }
-                org.jetbrains.skia.Image.makeFromEncoded(bytes).toComposeImageBitmap()
-            }.getOrNull()?.also { covers[url] = it }
-        }
+        bitmap = loadCover(url)
     }
     val bmp = bitmap
     if (bmp != null) {

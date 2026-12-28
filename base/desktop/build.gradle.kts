@@ -7,7 +7,7 @@
 //   ./gradlew :desktop:createDistributable                   # portable app folder
 //
 // The Web Player page runs in a Chrome window the app starts itself (see ChromeLauncher);
-// the signed-in session lives in a Melodix-owned Chrome profile under %LOCALAPPDATA%\Melodix.
+// the signed-in session lives in a Melodix-owned Chrome profile under %LOCALAPPDATA%\MelodixData.
 plugins {
     alias(libs.plugins.kotlin.jvm)
     alias(libs.plugins.kotlin.compose)
@@ -30,7 +30,13 @@ dependencies {
     implementation(compose.foundation)
     implementation(libs.coroutines.swing)
     implementation(libs.okhttp)
+
+    testImplementation(platform(libs.junit.bom))
+    testImplementation(libs.junit.jupiter)
+    testRuntimeOnly(libs.junit.launcher)
 }
+
+tasks.test { useJUnitPlatform() }
 
 compose.desktop {
     application {

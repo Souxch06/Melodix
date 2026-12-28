@@ -1,5 +1,8 @@
 package com.melodix.desktop
 
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.background
@@ -7,17 +10,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -46,49 +46,44 @@ internal fun SearchScreen(api: SpotifyApi, onOpen: (DesktopRoute) -> Unit, onOpe
     val scope = rememberCoroutineScope()
     val current = currentTrackUri(api)
 
-    fun runSearch() {
+    // As on the phone: it searches as you type, once the typing pauses; a new letter drops the search under way.
+    LaunchedEffect(query) {
         val q = query.trim()
-        if (q.isEmpty()) { results = null; return }
-        loading = true
-        scope.launch {
-            results = runCatching { api.search.all(q, limit = 20) }.getOrNull()
-            loading = false
-        }
+        loading = q.isNotEmpty()
+        if (q.isEmpty()) { results = null; return@LaunchedEffect }
+        delay(350)
+        results = try { api.search.all(q, limit = 20) } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
+        loading = false
     }
 
     Column(Modifier.fillMaxSize().padding(top = 16.dp)) {
         PageTitle("Recherche")
         Row(Modifier.padding(horizontal = Gutter), verticalAlignment = Alignment.CenterVertically) {
-            // A text field whose placeholder shows until the user types. Enter runs the search too.
-            var text by remember { mutableStateOf(query) }
+            // A text field whose placeholder shows until the user types.
             androidx.compose.foundation.layout.Box(
                 Modifier.weight(1f).clip(RoundedCornerShape(24.dp)).background(Panel2)
                     .padding(horizontal = 18.dp, vertical = 12.dp),
             ) {
-                if (text.isEmpty()) Text("Que souhaitez-vous écouter ?", color = TextSecondary, fontSize = 15.sp)
+                if (query.isEmpty()) Text("Que souhaitez-vous écouter ?", color = TextSecondary, fontSize = 15.sp)
                 BasicTextField(
-                    value = text,
-                    onValueChange = { text = it; query = it; if (it.isBlank()) results = null },
-                    textStyle = androidx.compose.ui.text.TextStyle(color = TextPrimary, fontSize = 15.sp),
+                    value = query,
+                    onValueChange = { query = it },
+                    textStyle = androidx.compose.ui.text.TextStyle(color = TextPrimary, fontSize = 15.sp, fontFamily = melodixType.bodyLarge.fontFamily),
                     cursorBrush = SolidColor(Accent),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
-                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
-                    keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { runSearch() }),
                 )
             }
-            Spacer(Modifier.width(12.dp))
-            Button(onClick = { runSearch() }) { Text("Rechercher") }
         }
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = Gutter, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             for (k in listOf("ALL", "TRACK", "ARTISTS", "ALBUMS", "PLAYLISTS")) Chip(if (k == "TRACK") "Titres" else frKind(k), k == kind) { kind = k }
         }
         when {
-            loading -> MessageBox("Recherche…")
+            loading && results == null -> MessageBox("Recherche…")
             query.isNotBlank() && results == null -> MessageBox("Aucun résultat, ou la recherche a échoué.")
             results != null -> {
                 val r = results!!
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                LazyColumn(contentPadding = PagePadding, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     if ((kind == "ALL" || kind == "TRACK") && r.tracks.items.isNotEmpty()) {
                         item { SectionTitle("Titres") }
                         items(r.tracks.items) { track ->

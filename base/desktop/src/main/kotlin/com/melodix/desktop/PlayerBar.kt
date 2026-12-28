@@ -10,18 +10,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -45,20 +41,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.myspoti.api.Repeat
-import app.myspoti.api.Track
 import app.myspoti.spotify.SpotifyApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 
 @Composable
-internal fun PlayerBar(api: SpotifyApi, onExpand: () -> Unit, onOpenLyrics: (Track) -> Unit) {
+internal fun PlayerBar(api: SpotifyApi, onExpand: () -> Unit) {
     val state by api.player.state.collectAsState()
-    val queue by api.player.queue.collectAsState()
     val scope = rememberCoroutineScope()
-    var showQueue by remember { mutableStateOf(false) }
-    var showDevices by remember { mutableStateOf(false) }
-    var volume by remember { mutableStateOf<Double?>(null) }
     var likedCurrent by remember { mutableStateOf(false) }
     var nowMs by remember { mutableStateOf(System.currentTimeMillis()) }
     LaunchedEffect(state?.isPaused, state?.item?.uri) {
@@ -67,7 +58,6 @@ internal fun PlayerBar(api: SpotifyApi, onExpand: () -> Unit, onOpenLyrics: (Tra
     LaunchedEffect(state?.item?.uri) {
         val uri = state?.item?.uri
         likedCurrent = if (uri.isNullOrBlank()) false else runCatching { api.library.contains(listOf(uri)).firstOrNull() == true }.getOrDefault(false)
-        volume = runCatching { api.player.volume() }.getOrNull()
     }
 
     val shape = RoundedCornerShape(28.dp)
@@ -110,58 +100,11 @@ internal fun PlayerBar(api: SpotifyApi, onExpand: () -> Unit, onOpenLyrics: (Tra
                 }
             }
         }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            val current = st?.takeIf { it.item != null }
-            if (current != null) {
-                val item = current.item!!
-                val duration = item.durationMs.coerceAtLeast(1)
-                val pos = current.positionAt(nowMs).coerceIn(0, duration)
-                Text(formatMs(pos), color = TextSecondary, fontSize = 11.sp)
-                ThinBar((pos.toFloat() / duration.toFloat()).coerceIn(0f, 1f), Modifier.weight(1f).padding(horizontal = 8.dp)) { frac ->
-                    scope.launch { runCatching { api.player.seek((frac * duration).toLong()) } }
-                }
-                Text(formatMs(duration), color = TextSecondary, fontSize = 11.sp)
-            } else {
-                Spacer(Modifier.weight(1f))
+        if (st != null && playing != null) {
+            val duration = playing.durationMs.coerceAtLeast(1)
+            ThinBar((st.positionAt(nowMs).toFloat() / duration).coerceIn(0f, 1f), Modifier.fillMaxWidth().padding(horizontal = 8.dp)) { frac ->
+                scope.launch { runCatching { api.player.seek((frac * duration).toLong()) } }
             }
-            if (playing != null) TextButtonSmall("Paroles") {
-                onOpenLyrics(Track(playing.uri, playing.name, playing.durationMs, playing.artists, album = playing.album))
-            }
-            TextButtonSmall("File") { showQueue = !showQueue }
-            TextButtonSmall("Appareils") { showDevices = !showDevices }
-            if (wide) volume?.let { v ->
-                ThinBar(v.toFloat().coerceIn(0f, 1f), Modifier.width(90.dp)) { nv ->
-                    volume = nv.toDouble()
-                    scope.launch { runCatching { api.player.setVolume(nv.toDouble()) } }
-                }
-            }
-        }
-        if (showQueue) {
-            val q = queue
-            Spacer(Modifier.height(6.dp))
-            Column(Modifier.fillMaxWidth().heightIn(max = 220.dp).verticalScroll(rememberScrollState())) {
-                Text("File d’attente", color = TextPrimary, fontSize = 14.sp)
-                q?.queued.orEmpty().forEach { np ->
-                    Row(Modifier.fillMaxWidth().clickable { scope.launch { runCatching { api.player.skipTo(np) } } }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(np.name, color = TextPrimary, fontSize = 13.sp, maxLines = 1)
-                            Text(np.artists.joinToString(", ") { it.name }, color = TextSecondary, fontSize = 11.sp, maxLines = 1)
-                        }
-                        TextButton(onClick = { scope.launch { runCatching { api.player.skipTo(np) } } }) { Text("Lire", color = Accent, fontSize = 12.sp) }
-                    }
-                }
-                q?.nextUp.orEmpty().forEach { np ->
-                    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(np.name, color = TextSecondary, fontSize = 13.sp, maxLines = 1)
-                            Text("À suivre · ${np.artists.joinToString(", ") { it.name }}", color = TextSecondary, fontSize = 11.sp, maxLines = 1)
-                        }
-                    }
-                }
-            }
-        }
-        if (showDevices) {
-            DevicesPanel(api) { showDevices = false }
         }
     }
     }

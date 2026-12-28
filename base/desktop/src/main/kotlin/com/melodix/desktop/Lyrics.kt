@@ -33,7 +33,7 @@ internal fun LyricsScreen(api: SpotifyApi, trackUri: Uri, title: String, artist:
             credits = c.roles.joinToString("\n") { r -> "${r.role}: ${r.artists.joinToString(", ") { it.name }}" }
         }
     }
-    Column(Modifier.fillMaxSize().padding(24.dp)) {
+    Column(Modifier.fillMaxSize().padding(start = 24.dp, top = 24.dp, end = 24.dp, bottom = BarsRoom)) {
         BackHead(title, artist, onBack) {
             TextButton(onClick = { showCredits = !showCredits }) { Text("Crédits", color = TextSecondary) }
         }

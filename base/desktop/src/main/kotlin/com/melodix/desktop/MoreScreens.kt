@@ -3,7 +3,6 @@
 package com.melodix.desktop
 
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import kotlinx.coroutines.CoroutineScope
@@ -69,7 +68,7 @@ internal fun LikedScreen(api: SpotifyApi, back: () -> Unit, onOpenLyrics: (Track
     val list = items
     when {
         list == null -> MessageBox(error ?: "Chargement des titres likés…")
-        else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PagePadding, verticalArrangement = Arrangement.spacedBy(2.dp)) {
             item {
                 CoverHead(
                     null, "Titres likés", null, "${list.size} titres", back,
@@ -109,7 +108,7 @@ internal fun RecentsScreen(api: SpotifyApi, back: () -> Unit, onOpen: (DesktopRo
     when {
         error != null -> MessageBox(error!!)
         list == null -> MessageBox("Chargement des écoutes récentes…")
-        else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PagePadding, verticalArrangement = Arrangement.spacedBy(2.dp)) {
             item { BackHead("Écoutés récemment", null, back) }
             items(list) { entry -> HistoryRow(api, scope, entry, entry.uri == current, onOpen) }
         }
@@ -151,7 +150,7 @@ internal fun ProfileScreen(api: SpotifyApi, back: () -> Unit, onOpen: (DesktopRo
     when {
         error != null -> MessageBox(error!!)
         account == null -> MessageBox("Chargement de votre profil…")
-        else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PagePadding, verticalArrangement = Arrangement.spacedBy(2.dp)) {
             item {
                 CoverHead(account.images.best(600)?.url, account.name, null, if (account.premium) "Premium" else "Compte gratuit", back, round = true)
                 Row(Modifier.padding(horizontal = Gutter), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

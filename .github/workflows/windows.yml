@@ -38,7 +38,7 @@ jobs:
           [System.Drawing.Graphics]::FromImage($img).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
           New-Item -ItemType Directory -Force smoke | Out-Null
           $img.Save("$PWD/smoke/screen.png")
-          Copy-Item "$env:LOCALAPPDATA/Melodix/desktop.log" smoke -ErrorAction SilentlyContinue
+          Copy-Item "$env:LOCALAPPDATA/MelodixData/desktop.log" smoke -ErrorAction SilentlyContinue
           if ($app.HasExited) { throw "Melodix closed by itself (exit $($app.ExitCode))" }
           Stop-Process -Id $app.Id -Force
 
@@ -68,6 +68,7 @@ jobs:
             "previous installed: $((Installed).DisplayVersion -join ', ')"
           }
           Install $new
+          if (-not (Test-Path "$env:LOCALAPPDATA/MelodixData/chrome-profile")) { throw "the update removed the Spotify session" }
           $found = Installed
           "after upgrade: $($found.DisplayVersion -join ', ')"
           if ($found.Count -ne 1) { throw "$($found.Count) Melodix entries after upgrading (expected 1)" }

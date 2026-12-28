@@ -4,6 +4,8 @@
 // are and changes nothing in the Android app.
 package com.melodix.desktop
 
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -45,7 +47,7 @@ fun main() = application {
     val error by session.error.collectAsState()
     val api by session.api.collectAsState()
 
-    MaterialTheme(colorScheme = melodixScheme) {
+    MaterialTheme(colorScheme = melodixScheme, typography = melodixType) {
         Window(
             onCloseRequest = {
                 session.close()
@@ -125,9 +127,14 @@ internal fun AppRoot(api: SpotifyApi) {
     }
     fun openLyricsFor(track: Track) = open(DesktopRoute.LyricsDetail(track.uri, track.name, track.artists.joinToString(", ") { it.name }))
     var fullPlayer by remember { mutableStateOf(false) }
+    val playing by api.player.state.collectAsState()
+    val cover = playing?.item?.imageUrl
+    LaunchedEffect(cover) {
+        val picture = cover?.let { loadCover(it) } ?: return@LaunchedEffect
+        coverAccent = accentFrom(IntArray(picture.width * picture.height).also { picture.readPixels(it) })
+    }
     Box(Modifier.fillMaxSize()) {
-    Column(Modifier.fillMaxSize()) {
-        Box(Modifier.weight(1f).fillMaxWidth()) {
+        Box(Modifier.fillMaxSize()) {
                 when (val r = route) {
                     DesktopRoute.Home -> HomeScreen(api, onOpen = { open(it) }, onOpenLyrics = { openLyricsFor(it) })
                     DesktopRoute.Search -> SearchScreen(api, onOpen = { open(it) }, onOpenLyrics = { openLyricsFor(it) })
@@ -145,14 +152,17 @@ internal fun AppRoot(api: SpotifyApi) {
                     is DesktopRoute.LyricsDetail -> LyricsScreen(api, r.trackUri, r.title, r.artist, onBack = { back() })
                 }
         }
-        PlayerBar(api, onExpand = { fullPlayer = true }, onOpenLyrics = { t ->
-            open(DesktopRoute.LyricsDetail(t.uri, t.name, t.artists.joinToString(", ") { it.name }))
-        })
+        // The bars float over the page, which fades to black under them.
+        Column(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                .background(Brush.verticalGradient(listOf(Color.Transparent, Bg.copy(alpha = 0.9f)))),
+        ) {
+        PlayerBar(api, onExpand = { fullPlayer = true })
         BottomBar(tab) { picked ->
             tab = picked
             open(when (picked) { Tab.HOME -> DesktopRoute.Home; Tab.SEARCH -> DesktopRoute.Search; Tab.LIBRARY -> DesktopRoute.Library; Tab.SETTINGS -> DesktopRoute.Settings })
         }
-    }
-    if (fullPlayer) FullPlayer(api, onClose = { fullPlayer = false }, onLyrics = { t -> fullPlayer = false; openLyricsFor(t) })
+        }
+    if (fullPlayer) FullPlayer(api, onClose = { fullPlayer = false })
     }
 }
