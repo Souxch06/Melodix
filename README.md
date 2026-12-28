@@ -48,7 +48,7 @@
 
 ### 🚗 Partout
 - Android Auto, widget d'accueil et lecteur flottant
-- Android TV ; montre Wear OS et version Windows à compiler vous-même
+- Android TV ; montre Wear OS à compiler vous-même
 
 ## 🌓 Deux interfaces : Classique ou Immersive
 

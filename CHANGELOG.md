@@ -4,6 +4,7 @@
 
 - « Ajouter à la playlist » d'un fichier du téléphone ne reste plus bloqué sur « Chargement des playlists… ».
 - Un fichier du téléphone peut être ajouté aux Titres likés ; il apparaît en haut de la liste, sur ce téléphone.
+- Le lien « Melodix pour Windows » est retiré tant que cette version ne fonctionne pas.
 
 ## 1.0.0
 

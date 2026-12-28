@@ -293,7 +293,6 @@ internal fun AboutPage(back: () -> Unit) {
         var licensesState by remember { mutableStateOf<AboutDependencyLicensesUiState>(AboutDependencyLicensesUiState.Loading) }
         var activeDialog by remember { mutableStateOf(AboutDialog.NONE) }
         var privacy by remember { mutableStateOf(false) }
-        var windows by remember { mutableStateOf(false) }
 
 
         fun buildModel(): AboutUiModel {
@@ -313,13 +312,6 @@ internal fun AboutPage(back: () -> Unit) {
                             labelResId = R.string.at_about_content_desc_github,
                             url = repo,
                             emphasis = AboutLinkEmphasis.PRIMARY,
-                        ),
-                        AboutLinkUiModel(
-                            id = "windows",
-                            iconResId = R.drawable.at_windows,
-                            labelResId = R.string.at_about_windows,
-                            // Opened inside the app: see WindowsPage.
-                            url = "melodix://windows",
                         ),
                         AboutLinkUiModel(
                             id = "privacy_policy",
@@ -350,18 +342,12 @@ internal fun AboutPage(back: () -> Unit) {
 
         fun openUri(url: String) {
             if (url == "melodix://privacy") { privacy = true; return }
-            if (url == "melodix://windows") { windows = true; return }
             runCatching {
                 context.startActivity(
                     android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))
                         .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
                 )
             }
-        }
-
-        if (windows) {
-            WindowsPage(back = { windows = false })
-            return@ArchiveTuneTheme
         }
 
         if (privacy) {
