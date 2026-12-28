@@ -235,8 +235,11 @@ fun ImmersiveLocalPlaylistScreen(navController: NavController, id: String) {
         itemsIndexed(playlist.items, key = { _, item -> item.key }) { index, item ->
             val current = LocalPlayer.active.value && np.uri == "local:${tracks[index].id}"
             Column(Modifier.animateItem()) {
+                var menu by remember { mutableStateOf(false) }
+                if (menu) com.music.spotui.ui.screens.LocalTrackMenu(tracks[index], onDismiss = { menu = false }, onRemove = { LocalPlaylists.remove(id, item.key) })
                 ImmersiveSwipeToRemove(item.key, onRemove = { LocalPlaylists.remove(id, item.key) }) {
                     ImmersiveListRow(
+                        onMore = { menu = true },
                         title = item.title,
                         subtitle = item.artist.ifBlank { null },
                         imageUrl = item.artUri,

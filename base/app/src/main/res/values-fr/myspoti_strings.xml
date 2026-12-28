@@ -935,4 +935,6 @@
     <string name="badge_server_save">Enregistrer</string>
     <string name="login_copy_error">Copier l’erreur de connexion</string>
     <string name="login_error_copied">Erreur copiée</string>
+    <string name="context_menu_remove_from_a_playlist">Retirer d\'une playlist</string>
+    <string name="remove_from_playlist_hint">Seules les playlists qui contiennent ce titre sont affichées.</string>
 </resources>

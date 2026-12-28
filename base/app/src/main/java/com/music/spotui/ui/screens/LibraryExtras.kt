@@ -1,5 +1,7 @@
 package com.music.spotui.ui.screens
 
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import com.music.spotui.ui.theme.AppDestructive
 import com.music.spotui.ui.theme.tone
 import com.music.spotui.ui.theme.AppText
@@ -437,9 +439,36 @@ fun FolderScreen(navController: NavController, uri: String, initialName: String)
     }
 }
 
+/** The menu of a phone file. [onRemove] only in a list it can be taken out of. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun LocalTrackMenu(track: LocalTrack, onDismiss: () -> Unit, onRemove: (() -> Unit)? = null) {
+    val context = LocalContext.current
+    var adding by remember { mutableStateOf(false) }
+    if (adding) { AddLocalToPlaylistSheet(track, onDismiss); return }
+    // The queue is the local player's: there is one only while a phone file plays.
+    val queueing = LocalPlayer.active.value
+    fun queue(next: Boolean) {
+        LocalPlayer.enqueue(track, next)
+        android.widget.Toast.makeText(context, if (next) R.string.context_menu_play_next else R.string.snackbar_added_to_queue, android.widget.Toast.LENGTH_SHORT).show()
+        onDismiss()
+    }
+    com.music.spotui.ui.components.LookSheet(onDismissRequest = onDismiss, containerColor = SheetColor) {
+        Column(Modifier.navigationBarsPadding().padding(bottom = 12.dp)) {
+            Text(track.title, color = AppText, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(20.dp, 4.dp, 20.dp, 8.dp))
+            SheetRow(Icons.AutoMirrored.Filled.PlaylistAdd, stringResource(R.string.context_menu_add_to_playlist)) { adding = true }
+            if (queueing) {
+                SheetRow(Icons.AutoMirrored.Rounded.PlaylistPlay, stringResource(R.string.context_menu_play_next)) { queue(true) }
+                SheetRow(Icons.AutoMirrored.Rounded.QueueMusic, stringResource(R.string.context_menu_add_to_queue)) { queue(false) }
+            }
+            if (onRemove != null) SheetRow(Icons.Outlined.Delete, stringResource(R.string.context_menu_remove_from_playlist)) { onDismiss(); onRemove() }
+        }
+    }
+}
+
 @OptIn(ExperimentalGlideComposeApi::class)
 @Composable
-private fun LocalItemRow(item: LocalItem, current: Boolean, onClick: () -> Unit) {
+private fun LocalItemRow(item: LocalItem, current: Boolean, onClick: () -> Unit, onMore: () -> Unit) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.fillMaxWidth().pressable(0.97f, onClick = onClick).padding(horizontal = 16.dp, vertical = 8.dp),
@@ -453,6 +482,7 @@ private fun LocalItemRow(item: LocalItem, current: Boolean, onClick: () -> Unit)
             Text(item.title, color = if (current) Green else AppText, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (item.artist.isNotBlank()) Text(item.artist, color = AppMuted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
+        Icon(Icons.Filled.MoreVert, stringResource(R.string.immersive_shell_more), tint = AppMuted, modifier = Modifier.size(36.dp).pressable(0.92f, onClick = onMore).padding(6.dp))
     }
 }
 
@@ -461,10 +491,12 @@ fun androidx.compose.foundation.lazy.LazyListScope.localItems(items: List<LocalI
     itemsIndexed(items, key = { _, i -> i.key }) { index, item ->
         val np = SongPlayer.nowPlaying.value
         val track = item.toTrack()
+        var menu by remember { mutableStateOf(false) }
+        if (menu) LocalTrackMenu(track, onDismiss = { menu = false }, onRemove = { onRemove(item) })
         SwipeToRemove(item.key, onRemove = { onRemove(item) }) {
-            LocalItemRow(item, LocalPlayer.active.value && np.uri == "local:${track.id}") {
+            LocalItemRow(item, LocalPlayer.active.value && np.uri == "local:${track.id}", onClick = {
                 LocalPlayer.play(items.map { it.toTrack() }, index, context = context)
-            }
+            }, onMore = { menu = true })
         }
     }
 }

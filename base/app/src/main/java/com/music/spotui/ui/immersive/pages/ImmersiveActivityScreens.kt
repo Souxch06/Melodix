@@ -186,7 +186,7 @@ fun ImmersiveLocalFilesScreen(navController: NavController) {
     val np by SongPlayer.nowPlaying
     val playingLocal = LocalPlayer.active.value
     var adding by remember { mutableStateOf<LocalTrack?>(null) }
-    adding?.let { t -> AddLocalToPlaylistSheet(t, onDismiss = { adding = null }) }
+    adding?.let { t -> com.music.spotui.ui.screens.LocalTrackMenu(t, onDismiss = { adding = null }) }
     var choosingFolders by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     if (choosingFolders) LocalFoldersSheet(

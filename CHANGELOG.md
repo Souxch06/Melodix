@@ -3,6 +3,8 @@
 ## 1.0.2
 
 - « Exporter un rapport de diagnostic » est disponible en interface Immersive (Paramètres → Données et batterie).
+- Menu « ⋮ » complet sur les fichiers locaux (ajouter à une playlist, lire ensuite, file d’attente, retirer).
+- « Retirer d’une playlist » dans le menu des titres, depuis n’importe quel écran.
 
 ## 1.0.1
 

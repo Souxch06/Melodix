@@ -1,5 +1,6 @@
 package com.music.spotui.ui.components
 
+import kotlinx.coroutines.sync.withPermit
 import com.music.spotui.ui.theme.tone
 import com.music.spotui.ui.theme.AppText
 import com.music.spotui.ui.theme.AppMuted
@@ -84,6 +85,8 @@ fun SavedInSheet(
     context: Context,
     onDismiss: () -> Unit,
     onLikedChanged: (Boolean) -> Unit = {},
+    /** Only the playlists holding the song, to take it out of one. */
+    removeOnly: Boolean = false,
 ) {
     if (song.url.removePrefix("catalog:").startsWith("ytmusic:track:")) {
         YtmPlaylistPicker(song, onDismiss)
@@ -95,6 +98,8 @@ fun SavedInSheet(
     var playlists by remember { mutableStateOf<List<com.music.spotui.data.api.EditablePlaylist>?>(null) }
     // playlistId → does it contain this track (filled lazily per row).
     val membership = remember { mutableStateMapOf<String, Boolean>() }
+    // Removing asks about every playlist: a few at a time.
+    val gate = remember { kotlinx.coroutines.sync.Semaphore(4) }
     var creating by remember { mutableStateOf(false) }
     var newName by remember { mutableStateOf("") }
     // Folders opened so far (uri to name); the last one is shown.
@@ -136,10 +141,10 @@ fun SavedInSheet(
                         Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, tint = AppText,
                         modifier = Modifier.padding(end = 12.dp).size(24.dp).clickable { folders.removeAt(folders.lastIndex) },
                     )
-                    Text(folder?.second ?: stringResource(R.string.add_to_playlist_saved_in_section_header), color = AppText,
+                    Text(folder?.second ?: stringResource(if (removeOnly) R.string.context_menu_remove_from_a_playlist else R.string.add_to_playlist_saved_in_section_header), color = AppText,
                         fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                Text(
+                if (!removeOnly) Text(
                     stringResource(R.string.add_to_playlist_new_playlist_button_text),
                     color = SpotifyGreen,
                     fontSize = 14.sp,
@@ -197,6 +202,8 @@ fun SavedInSheet(
                 }
             }
 
+            if (removeOnly) Text(stringResource(R.string.remove_from_playlist_hint), color = Color.Gray, fontSize = 13.sp, modifier = Modifier.padding(20.dp, 0.dp, 20.dp, 8.dp))
+            else {
             // ── Liked Songs ──
             if (folder == null) SavedInRow(
                 name = stringResource(R.string.collection_liked_songs_title),
@@ -219,6 +226,7 @@ fun SavedInSheet(
                 com.music.spotui.di.SongPlayer.setTrackSaved(song.spotifyTrackId, !liked)
                 onLikedChanged(!liked)
             }
+            }
 
             when (val list = playlists) {
                 null -> Text(stringResource(R.string.loading_playlists), color = Color.Gray, fontSize = 14.sp, modifier = Modifier.padding(20.dp, 12.dp))
@@ -237,12 +245,13 @@ fun SavedInSheet(
                         // Resolve membership lazily (cached per session in SpotifySync).
                         LaunchedEffect(pl.id, song.spotifyTrackId) {
                             if (membership[pl.id] == null && song.spotifyTrackId.isNotBlank()) {
-                                membership[pl.id] = withContext(Dispatchers.IO) {
-                                    SpotifySync.playlistTrackIds(context, pl.id).contains(song.spotifyTrackId)
+                                membership[pl.id] = gate.withPermit {
+                                    withContext(Dispatchers.IO) { SpotifySync.playlistTrackIds(context, pl.id).contains(song.spotifyTrackId) }
                                 }
                             }
                         }
                         val saved = membership[pl.id] == true
+                        if (removeOnly && !saved) return@items
                         SavedInRow(
                             name = pl.name,
                             subtitle = pluralStringResource(R.plurals.liked_songs_header_metadata_text, pl.trackCount, pl.trackCount),

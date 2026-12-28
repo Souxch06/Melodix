@@ -1,5 +1,6 @@
 package com.music.spotui.ui.screens
 
+import androidx.compose.material.icons.filled.MoreVert
 import com.music.spotui.ui.theme.headerTint
 import com.music.spotui.ui.theme.tone
 import com.music.spotui.ui.theme.AppText
@@ -88,7 +89,7 @@ fun LocalFilesScreen(navController: NavController) {
     val np by SongPlayer.nowPlaying
     val playingLocal = LocalPlayer.active.value
     var adding by remember { mutableStateOf<LocalTrack?>(null) }
-    adding?.let { t -> AddLocalToPlaylistSheet(t, onDismiss = { adding = null }) }
+    adding?.let { t -> com.music.spotui.ui.screens.LocalTrackMenu(t, onDismiss = { adding = null }) }
     var choosingFolders by remember { mutableStateOf(false) }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     if (choosingFolders) LocalFoldersSheet(
@@ -179,7 +180,7 @@ fun LocalFilesScreen(navController: NavController) {
                             Text(t.title, color = if (current) com.music.spotui.ui.theme.AppAccent else AppText, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             if (t.artist.isNotBlank()) Text(t.artist, color = AppMuted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
-                        Icon(painterResource(R.drawable.ic_add), stringResource(R.string.context_menu_add_to_playlist), tint = AppText,
+                        Icon(androidx.compose.material.icons.Icons.Filled.MoreVert, stringResource(R.string.immersive_shell_more), tint = AppText,
                             modifier = Modifier.size(24.dp).pressable(0.92f) { adding = t })
                     }
                 }

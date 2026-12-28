@@ -937,4 +937,6 @@
     <string name="lyrics_hide_translation">Hide translation</string>
     <string name="lyrics_show_translate_button">Show translation button</string>
     <string name="lyrics_button_detail">On the lyrics screen</string>
+    <string name="context_menu_remove_from_a_playlist">Remove from a playlist</string>
+    <string name="remove_from_playlist_hint">Only the playlists holding this song are listed.</string>
 </resources>

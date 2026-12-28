@@ -1,5 +1,6 @@
 package com.music.spotui.ui.components
 
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.outlined.ContentCopy
 import com.music.spotui.ui.theme.tone
 import com.music.spotui.ui.theme.AppText
@@ -111,6 +112,7 @@ fun SongOptionsSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val liked = com.music.spotui.di.rememberTrackSaved(song.spotifyTrackId)
     var showSavedIn by remember { mutableStateOf(false) }
+    var showRemoveFrom by remember { mutableStateOf(false) }
     var showAddTo by remember { mutableStateOf(false) }
     var showSleep by remember { mutableStateOf(false) }
     var showCredits by remember { mutableStateOf(false) }
@@ -138,6 +140,7 @@ fun SongOptionsSheet(
         SpeedSheet(episode = song.url.startsWith("episode:"), onDismiss = { showSpeed = false; onDismiss() })
         return
     }
+    if (showRemoveFrom) { SavedInSheet(song = song, context = context, onDismiss = { showRemoveFrom = false; onDismiss() }, removeOnly = true); return }
     if (showSavedIn) {
         SavedInSheet(song = song, context = context, onDismiss = { showSavedIn = false; onDismiss() })
         return
@@ -200,6 +203,7 @@ fun SongOptionsSheet(
             MenuRow(Icons.AutoMirrored.Filled.PlaylistAdd, stringResource(R.string.context_menu_add_to_another_playlist), enabled = hasId) { showAddTo = true }
             // Only where a playlist is on screen (A11): the row disappears at once, the
             // screen tells the user and offers Undo.
+            if (onRemoveFromPlaylist == null) MenuRow(Icons.Rounded.DeleteOutline, stringResource(R.string.context_menu_remove_from_a_playlist), enabled = hasId) { showRemoveFrom = true }
             if (onRemoveFromPlaylist != null) {
                 MenuRow(Icons.Outlined.Delete, stringResource(R.string.context_menu_remove_from_playlist), enabled = hasId) {
                     onDismiss()

@@ -260,6 +260,7 @@ private fun ImmersiveContextContent(navController: NavController, vm: ContextVie
     val tint by animateColorAsState(if (isLiked) LikedTint else tintTarget, tween(350), label = "context tint")
 
     var menuSong by remember { mutableStateOf<SongsModel?>(null) }
+    var localMenu by remember { mutableStateOf<com.music.spotui.data.local.LocalItem?>(null) }
     // "Find in Liked Songs / in playlist", opened from the top bar.
     var find by rememberSaveable { mutableStateOf("") }
     var finding by rememberSaveable { mutableStateOf(false) }
@@ -379,6 +380,10 @@ private fun ImmersiveContextContent(navController: NavController, vm: ContextVie
     )
     androidx.compose.runtime.LaunchedEffect(p.uri) {
         if (p.uri.startsWith("ytmusic:")) com.music.spotui.di.YtmRuntime.account.home.version.drop(1).collect { vm.reload() }
+    }
+    localMenu?.let { item ->
+        com.music.spotui.ui.screens.LocalTrackMenu(item.toTrack(), onDismiss = { localMenu = null },
+            onRemove = { LocalPlaylists.removeFromSpotify(p.uri.substringAfterLast(":"), item.key) })
     }
     menuSong?.let { sel ->
         val inPlaylist = p.type == "playlist"
@@ -604,18 +609,7 @@ private fun ImmersiveContextContent(navController: NavController, vm: ContextVie
                             round = false,
                             playing = LocalPlayer.active.value && np.uri == "local:${track.id}",
                             onClick = { LocalPlayer.play(additions.map { it.toTrack() }, index, context = p.name) },
-                            trailing = {
-                                Icon(
-                                    Icons.Rounded.Close,
-                                    contentDescription = stringResource(R.string.immersive_detail_remove_local),
-                                    tint = Immersive.TextSecondary,
-                                    modifier = Modifier
-                                        .size(36.dp)
-                                        .clip(CircleShape)
-                                        .immersiveClickable(onClick = { LocalPlaylists.removeFromSpotify(playlistId, item.key) })
-                                        .padding(8.dp),
-                                )
-                            },
+                            onMore = { localMenu = item },
                         )
                     }
                 }

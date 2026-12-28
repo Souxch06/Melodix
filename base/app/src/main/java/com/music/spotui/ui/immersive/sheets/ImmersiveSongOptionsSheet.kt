@@ -92,6 +92,7 @@ fun ImmersiveSongOptionsSheet(
         androidx.lifecycle.viewmodel.compose.viewModel()
     val liked = com.music.spotui.di.rememberTrackSaved(song.spotifyTrackId)
     var showSavedIn by remember { mutableStateOf(false) }
+    var showRemoveFrom by remember { mutableStateOf(false) }
     var showAddTo by remember { mutableStateOf(false) }
     var showSleep by remember { mutableStateOf(false) }
     var showCredits by remember { mutableStateOf(false) }
@@ -114,6 +115,7 @@ fun ImmersiveSongOptionsSheet(
     }
     if (showSpeed) { SpeedSheet(episode = song.url.startsWith("episode:"), onDismiss = { showSpeed = false; onDismiss() }); return }
     if (showSavedIn) { SavedInSheet(song = song, context = context, onDismiss = { showSavedIn = false; onDismiss() }); return }
+    if (showRemoveFrom) { SavedInSheet(song = song, context = context, onDismiss = { showRemoveFrom = false; onDismiss() }, removeOnly = true); return }
     if (showAddTo) {
         AddToPlaylistSheet(song = song, context = context, onDismiss = { showAddTo = false; onDismiss() }, excludePlaylistId = currentPlaylistId)
         return
@@ -144,6 +146,8 @@ fun ImmersiveSongOptionsSheet(
         }
         ImmersiveSheetRow(Icons.AutoMirrored.Rounded.PlaylistAdd, stringResource(R.string.context_menu_add_to_playlist), enabled = hasId) { showSavedIn = true }
         ImmersiveSheetRow(Icons.AutoMirrored.Rounded.PlaylistAdd, stringResource(R.string.context_menu_add_to_another_playlist), enabled = hasId) { showAddTo = true }
+        // On a page that is not an editable playlist, the playlist to take it out of is asked for.
+        if (onRemoveFromPlaylist == null) ImmersiveSheetRow(Icons.Rounded.DeleteOutline, stringResource(R.string.context_menu_remove_from_a_playlist), enabled = hasId) { showRemoveFrom = true }
         if (onRemoveFromPlaylist != null) {
             ImmersiveSheetRow(Icons.Rounded.DeleteOutline, stringResource(R.string.context_menu_remove_from_playlist), enabled = hasId) {
                 onDismiss()
