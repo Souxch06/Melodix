@@ -16,30 +16,71 @@
 
 ---
 
-## ✨ Ce que fait Melodix
+## 📑 Sommaire
 
-| | |
-|---|---|
-| 🎧 **Deux services** | Spotify (comptes gratuits acceptés) ou YouTube Music |
-| 🎨 **Interface Immersive** | Pochettes en grand, couleurs de l'album, paroles synchronisées |
-| 🔔 **Notification à votre goût** | Choisissez et placez vos boutons |
-| 🖼️ **20 icônes** | Quatre modèles en cinq couleurs |
-| 📥 **Hors connexion** | Téléchargements avec une extension |
-| 📺 **Aussi sur** | Android TV et montre Wear OS (à compiler) |
+[Fonctionnalités](#-fonctionnalités) · [Aperçu](#-aperçu) · [Personnalisation](#-personnalisation) · [Installation](#-installation) · [Questions fréquentes](#-questions-fréquentes) · [Développement](#️-développement) · [Licence](#-licence)
 
-## 🖼️ Icônes au choix
+## ✨ Fonctionnalités
 
+### 🎧 Écoute
+- **Spotify** (comptes gratuits acceptés) ou **YouTube Music**
+- File d'attente, lecture aléatoire et intelligente, répétition, boucle A-B
+- Minuteur de veille, lecture automatique de titres similaires
+- Spotify Connect, Google Cast et Jam
+- Radio en direct, podcasts (avec saut des passages sponsorisés) et livres audio
+
+### 🎤 Paroles
+- Synchronisées, ligne par ligne ou mot par mot selon la source
+- Traduction et romanisation
+- Plein écran et partage en image
+
+### 📚 Bibliothèque
+- Playlists, albums, artistes, titres likés et fichiers du téléphone
+- Statistiques d'écoute et récapitulatif
+- Nouveautés des artistes et des podcasts suivis
+
+### 📥 Hors connexion et audio
+- Téléchargements au moyen d'une extension
+- Égaliseur, vitesse, saut des silences et audio spatial
+- Fondu enchaîné et AutoMix (transitions façon DJ)
+
+> Les effets, l'égaliseur et AutoMix agissent sur les titres joués par Melodix (téléchargements, fichiers locaux, extensions), pas sur le flux Spotify.
+
+### 🚗 Partout
+- Android Auto, widget d'accueil et lecteur flottant
+- Android TV ; montre Wear OS et version Windows à compiler vous-même
+
+## 👀 Aperçu
+
+<div align="center">
+
+**Le lecteur** : aléatoire et répétition à portée de pouce
+
+<img src="assets/screenshots/lecteur.png" width="360" alt="Commandes du lecteur">
+
+</div>
+
+## 🎨 Personnalisation
+
+### Vingt icônes
 <div align="center">
 <img src="assets/screenshots/icones.png" width="360" alt="Les vingt icônes disponibles">
 </div>
 
-## 🔔 Des boutons lisibles d'un coup d'œil
+### Boutons de la notification
+Quatre emplacements autour de Lecture : précédent, suivant, j'aime, aléatoire, répéter, −15 s et +15 s. Chaque état a sa propre forme.
 
 <div align="center">
 <img src="assets/screenshots/notification.png" width="420" alt="Les états des boutons aléatoire et répétition">
 </div>
 
-## 📲 Quel fichier télécharger ?
+### Et aussi
+Interface Immersive ou Classique, trois styles de lecteur, couleurs et palettes, thèmes, fond d'écran image ou vidéo, fond noir AMOLED.
+
+## 📲 Installation
+
+1. Ouvrez la [dernière version](https://github.com/Souxch06/Melodix/releases/latest).
+2. Téléchargez le fichier qui convient :
 
 | Fichier | Pour qui |
 |---|---|
@@ -47,18 +88,66 @@
 | `…-ARMv7.apk` | Anciens appareils 32 bits |
 | `…-universal.apk` | En cas de doute |
 
-## 🐞 Un bug ?
+3. Ouvrez-le et autorisez l'installation depuis cette source.
+4. Lancez Melodix et connectez-vous sur la page officielle du service.
+
+Il faut Android 10 ou plus récent. Plus de détails dans [Installation et connexion](docs/wiki/installation.md).
+
+## ❓ Questions fréquentes
+
+<details>
+<summary><b>Faut-il un compte Premium ?</b></summary>
+
+Non, les comptes gratuits fonctionnent. Spotify réserve toutefois certaines fonctions à Premium.
+</details>
+
+<details>
+<summary><b>Melodix voit-il mon mot de passe ?</b></summary>
+
+Non : la connexion se fait sur la page officielle du service.
+</details>
+
+<details>
+<summary><b>La musique s'arrête écran éteint</b></summary>
+
+Autorisez « Batterie sans restriction ». Sur Samsung, ajoutez Melodix aux applications jamais en veille.
+</details>
+
+<details>
+<summary><b>L'égaliseur ne change rien</b></summary>
+
+C'est normal sur le flux Spotify, que l'application ne peut pas modifier.
+</details>
+
+<details>
+<summary><b>Comment mettre à jour ?</b></summary>
+
+Melodix signale les nouvelles versions. Vous pouvez aussi installer le nouvel APK par-dessus l'ancien.
+</details>
+
+Autres problèmes : [Dépannage](docs/wiki/depannage.md).
+
+## 🐞 Un bug, une idée ?
 
 [Ouvrez un signalement](https://github.com/Souxch06/Melodix/issues/new/choose) avec ce que vous faisiez, votre téléphone et, si possible, une capture d'écran.
 
-## 🛠️ Compiler
+## 🛠️ Développement
+
+Kotlin et Jetpack Compose. Il faut un JDK 17+ et le SDK Android (compileSdk 37).
 
 ```bash
 cd base
 ./gradlew :app:assembleDebug
 ```
 
-JDK 17+ et SDK Android (compileSdk 37). Détails dans le [guide du développeur](docs/wiki/developpement.md).
+| Dossier | Contenu |
+|---|---|
+| `base/app` | L'application (téléphone et TV) |
+| `base/…` | Modules : services, lecture, moteur audio, extensions |
+| `docs/` | [Wiki](docs/wiki/README.md) et documentation technique |
+| `tools/` | Scripts de test et utilitaires |
+
+Voir le [guide du développeur](docs/wiki/developpement.md), [CONTRIBUTING](CONTRIBUTING.md) et la [politique de sécurité](SECURITY.md).
 
 ## 📄 Licence
 
