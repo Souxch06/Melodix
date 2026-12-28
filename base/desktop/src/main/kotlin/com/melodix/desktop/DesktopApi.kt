@@ -52,6 +52,7 @@ internal class DesktopPlayer(val spotify: Player, scope: CoroutineScope) : Playe
     }
 
     override suspend fun pause() = now.pause()
+    override suspend fun pauseSlowly(fadeMs: Long) = now.pauseSlowly(fadeMs)
     override suspend fun resume() = now.resume()
     override suspend fun seek(positionMs: Long) = now.seek(positionMs)
     override suspend fun next() = now.next()
