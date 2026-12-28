@@ -36,6 +36,7 @@ internal fun LibraryExtras() {
     val nav = LocalNav.current
     MediaRow(null, "Fichiers locaux", "La musique de vos dossiers", { nav.open(DesktopRoute.Page("local-files") { LocalFilesScreen(it) }) }, cover = { Sleeve(null, SourceGlyphs.note, 52) })
     MediaRow(null, "Radio en direct", "Les stations du monde entier", { nav.open(DesktopRoute.Page("radio") { RadioScreen(it) }) }, cover = { Sleeve(null, SourceGlyphs.radio, 52) })
+    YtmEntry()
 }
 
 /** Asks for one or more folders, in Windows' own look. */

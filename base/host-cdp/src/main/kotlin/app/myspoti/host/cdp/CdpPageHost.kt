@@ -70,7 +70,7 @@ class CdpPageHost private constructor(
 
     fun close() = socket.close(1000, null)
 
-    private suspend fun send(method: String, params: JsonObject): JsonObject = listener.send(socket, method, params)
+    suspend fun send(method: String, params: JsonObject): JsonObject = listener.send(socket, method, params)
 
     internal class Listener : WebSocketListener() {
         val messages = MutableSharedFlow<String>(extraBufferCapacity = 256)

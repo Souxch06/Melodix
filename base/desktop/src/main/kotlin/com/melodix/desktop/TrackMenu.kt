@@ -84,6 +84,7 @@ internal fun TrackMenu(
     track: Track, expanded: Boolean, onDismiss: () -> Unit, onRemove: (() -> Unit)? = null,
     items: List<Pair<String, () -> Unit>> = emptyList(), onOpened: () -> Unit = {},
 ) {
+    if (track.uri.isYtm()) return YtmTrackMenu(track, expanded, onDismiss, onOpened)
     val nav = LocalNav.current
     var picking by remember(expanded) { mutableStateOf(false) }
     var removing by remember(expanded) { mutableStateOf(false) }
