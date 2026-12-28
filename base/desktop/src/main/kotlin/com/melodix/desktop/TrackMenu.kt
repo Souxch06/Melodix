@@ -25,6 +25,7 @@ internal fun MenuItem(label: String, onClick: () -> Unit) =
 /** The phone's song menu. [onOpened] runs before a page opens (the full player closes itself). */
 @Composable
 internal fun TrackMenu(track: Track, expanded: Boolean, onDismiss: () -> Unit, onRemove: (() -> Unit)? = null, onOpened: () -> Unit = {}) {
+    if (track.uri.isYtm()) return YtmTrackMenu(track, expanded, onDismiss, onOpened)
     val nav = LocalNav.current
     var picking by remember(expanded) { mutableStateOf(false) }
     var playlists by remember(expanded) { mutableStateOf<List<Playlist>?>(null) }

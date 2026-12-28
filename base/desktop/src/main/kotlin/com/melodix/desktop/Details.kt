@@ -169,7 +169,7 @@ internal class Likes(private val api: MyspotiApi, private val scope: CoroutineSc
         private set
 
     suspend fun fetch(tracks: List<Track>) {
-        val got = runCatching { api.library.contains(tracks.map { it.uri }) }.getOrNull() ?: return
+        val got = runCatching { if (tracks.all { it.uri.isYtm() }) ytm.liked(tracks) else api.library.contains(tracks.map { it.uri }) }.getOrNull() ?: return
         uris = uris + tracks.filterIndexed { i, _ -> got.getOrNull(i) == true }.map { it.uri }
     }
 
@@ -178,7 +178,7 @@ internal class Likes(private val api: MyspotiApi, private val scope: CoroutineSc
     fun toggle(uri: Uri, on: Boolean) {
         uris = if (on) uris + uri else uris - uri
         scope.launch {
-            runCatching { if (on) api.library.add(listOf(uri)) else api.library.remove(listOf(uri)) }.onFailure {
+            runCatching { if (uri.isYtm()) ytm.like(uri, on) else if (on) api.library.add(listOf(uri)) else api.library.remove(listOf(uri)) }.onFailure {
                 uris = if (on) uris - uri else uris + uri
                 notice = "Impossible de modifier vos titres likés."
             }

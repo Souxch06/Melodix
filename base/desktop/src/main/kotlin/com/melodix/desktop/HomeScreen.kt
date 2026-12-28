@@ -207,7 +207,7 @@ private fun ShortcutGrid(tiles: List<MediaCard?>, onLiked: () -> Unit, onCard: (
 
 
 @Composable
-private fun ShelfRow(shelf: Shelf, big: Boolean, onCard: (MediaCard) -> Unit) {
+internal fun ShelfRow(shelf: Shelf, big: Boolean, onCard: (MediaCard) -> Unit) {
     val state = rememberLazyListState()
     val scope = rememberCoroutineScope()
     fun page(direction: Int) {

@@ -24,6 +24,7 @@ dependencies {
     implementation(project(":api"))
     implementation(project(":api-spotify"))
     implementation(project(":host-cdp"))
+    implementation(project(":api-ytmusic"))
     implementation(compose.desktop.currentOs)
     implementation(compose.material3)
     implementation(compose.ui)
