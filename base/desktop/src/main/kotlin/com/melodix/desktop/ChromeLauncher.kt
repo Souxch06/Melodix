@@ -71,8 +71,11 @@ private var browserProcess: Process? = null
 
 /** After it was asked to close: the profile is free again (or the browser is made to let go). */
 internal fun awaitBrowserExit() {
-    val p = browserProcess ?: return
-    if (!p.waitFor(5, java.util.concurrent.TimeUnit.SECONDS)) p.destroy()
+    val port = runCatching { portFile.readText().trim().toInt() }.getOrNull()
+    val deadline = System.currentTimeMillis() + 5_000
+    // Taken over from an earlier Melodix, it is not our process: its port going quiet is the sign.
+    while (System.currentTimeMillis() < deadline && (browserProcess?.isAlive == true || port != null && answers(port))) Thread.sleep(100)
+    browserProcess?.destroy()
 }
 
 private fun answers(port: Int): Boolean = runCatching {
