@@ -23,11 +23,13 @@ jobs:
           java-version: "21"
       - uses: gradle/actions/setup-gradle@v6
       - name: Installers
-        run: ./gradlew.bat :desktop:packageDistributionForCurrentOS --no-daemon --console=plain
+        run: ./gradlew.bat :desktop:createDistributable :desktop:packageDistributionForCurrentOS --no-daemon --console=plain
       - name: Smoke test
         shell: pwsh
         run: |
-          $app = Start-Process desktop/build/compose/binaries/main/app/Melodix/Melodix.exe -PassThru
+          $exe = Get-ChildItem desktop/build/compose -Recurse -Filter Melodix.exe | Where-Object FullName -match "binaries.main.app" | Select-Object -First 1
+          if (-not $exe) { throw "Melodix.exe was not built" }
+          $app = Start-Process $exe.FullName -PassThru
           Start-Sleep -Seconds 60
           Add-Type -AssemblyName System.Windows.Forms,System.Drawing
           $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
