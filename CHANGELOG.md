@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.1
+
+- « Ajouter à la playlist » d'un fichier du téléphone ne reste plus bloqué sur « Chargement des playlists… ».
+
 ## 1.0.0
 
 Première version de Melodix.
