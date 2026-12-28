@@ -43,6 +43,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.Alignment
@@ -79,9 +85,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.net.URL
 
-internal val Bg = Color(0xFF121212)
-internal val Panel = Color(0xFF1A1A1A)
-internal val Panel2 = Color(0xFF232323)
+internal val Bg = Color(0xFF000000)
+internal val Panel = Color(0xFF121214)
+internal val Panel2 = Color(0xFF1C1C1E)
 /** The same five colours as the phone's icons; the choice is kept in Melodix's folder. */
 internal val Accents = listOf(0xFF1ED760, 0xFF509BF5, 0xFFAF7AF6, 0xFFF573A0, 0xFFFF9E3D).map { Color(it) }
 private val accentFile = java.io.File(DesktopPaths.home, "accent.txt")
@@ -226,7 +232,7 @@ internal fun SideNav(tab: Tab, route: DesktopRoute, onPick: (Tab) -> Unit, onOpe
         Modifier.width(220.dp).fillMaxHeight().background(Panel).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text("Melodix", color = Accent, fontSize = 20.sp)
+        Text("Melodix", color = Accent, fontSize = 24.sp, fontWeight = FontWeight.Bold)
         NavItem("Accueil", tab == Tab.HOME && route is DesktopRoute.Home) { onPick(Tab.HOME) }
         NavItem("Recherche", tab == Tab.SEARCH && route is DesktopRoute.Search) { onPick(Tab.SEARCH) }
         NavItem("Bibliothèque", tab == Tab.LIBRARY) { onPick(Tab.LIBRARY) }
@@ -250,23 +256,24 @@ internal fun SideNav(tab: Tab, route: DesktopRoute, onPick: (Tab) -> Unit, onOpe
 @Composable
 private fun NavItem(label: String, selected: Boolean, onClick: () -> Unit) {
     Box(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
-            .background(if (selected) Panel2 else Color.Transparent)
-            .border(0.dp, Color.Transparent, RoundedCornerShape(8.dp))
+        Modifier.fillMaxWidth().clip(CircleShape)
+            .background(if (selected) Color.White.copy(alpha = 0.12f) else Color.Transparent)
             .clickable { onClick() }
             .padding(horizontal = 12.dp, vertical = 10.dp),
     ) {
-        Text(label, color = if (selected) TextPrimary else TextSecondary, fontSize = 15.sp)
+        Text(label, color = if (selected) Accent else TextSecondary, fontSize = 15.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal)
     }
 }
 
+private var homeFeed: HomeFeed? = null
+
 @Composable
 private fun HomeScreen(api: SpotifyApi, onOpen: (DesktopRoute) -> Unit, onOpenLyrics: (Track) -> Unit) {
-    var feed by remember { mutableStateOf<HomeFeed?>(null) }
+    var feed by remember { mutableStateOf(homeFeed) }
     var loadError by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(api) {
         try {
-            feed = api.home.feed()
+            feed = api.home.feed().also { homeFeed = it }
         } catch (e: Exception) {
             loadError = e.message ?: "Impossible de charger l’accueil"
         }
@@ -289,16 +296,16 @@ private fun HomeScreen(api: SpotifyApi, onOpen: (DesktopRoute) -> Unit, onOpenLy
     }
 
     when {
-        loadError != null -> MessageBox(loadError!!)
+        feed == null && loadError != null -> MessageBox(loadError!!)
         feed == null -> MessageBox("Chargement de l’accueil…")
         else -> {
             val f = feed!!
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp)) {
-                Text(f.greeting, color = TextPrimary, fontSize = 26.sp)
+                Text(f.greeting, color = TextPrimary, fontSize = 32.sp, fontWeight = FontWeight.Bold)
                 f.shelves.forEach { shelf ->
                     if (shelf.title != null) {
                         Spacer(Modifier.height(24.dp))
-                        Text(shelf.title!!, color = TextPrimary, fontSize = 20.sp)
+                        Text(shelf.title!!, color = TextPrimary, fontSize = 22.sp, fontWeight = FontWeight.Bold)
                     }
                     Spacer(Modifier.height(12.dp))
                     Row(
@@ -563,49 +570,58 @@ private fun PlayerBar(api: SpotifyApi, onOpenLyrics: (Track) -> Unit) {
         volume = runCatching { api.player.volume() }.getOrNull()
     }
 
-    Column(Modifier.fillMaxWidth().background(Panel).padding(horizontal = 16.dp, vertical = 10.dp)) {
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp).clip(RoundedCornerShape(24.dp))
+            .background(Panel2).padding(horizontal = 20.dp, vertical = 10.dp),
+    ) {
         val st = state
+        val playing = st?.item
+        val repeat = st?.repeat ?: Repeat.OFF
         Row(verticalAlignment = Alignment.CenterVertically) {
-            val item: NowPlaying? = st?.item
-            CardImage(item?.imageUrl, Modifier.size(52.dp).clip(RoundedCornerShape(6.dp)))
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(item?.name ?: "Rien en lecture", color = TextPrimary, fontSize = 14.sp, maxLines = 1)
-                Text(item?.artists?.joinToString(", ") { it.name } ?: "Choisissez un titre", color = TextSecondary, fontSize = 12.sp, maxLines = 1)
-            }
-            CtrlButton(if (st?.isPaused != false) "▶" else "❚❚") {
-                scope.launch {
-                    runCatching {
-                        if (st == null || st.isPaused) api.player.resume() else api.player.pause()
+            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                CardImage(playing?.imageUrl, Modifier.size(56.dp).clip(RoundedCornerShape(10.dp)))
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f, fill = false)) {
+                    Text(playing?.name ?: "Rien en lecture", color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                    Text(playing?.artists?.joinToString(", ") { it.name } ?: "Choisissez un titre", color = TextSecondary, fontSize = 13.sp, maxLines = 1)
+                }
+                if (playing != null) {
+                    Spacer(Modifier.width(10.dp))
+                    PlayerGlyph(if (likedCurrent) Glyphs.liked else Glyphs.like, "J’aime", active = likedCurrent) {
+                        val uri = playing.uri
+                        likedCurrent = !likedCurrent
+                        scope.launch { runCatching { if (likedCurrent) api.library.add(listOf(uri)) else api.library.remove(listOf(uri)) } }
                     }
                 }
             }
-            Spacer(Modifier.width(8.dp))
-            CtrlButton("⏮") { scope.launch { runCatching { api.player.previous() } } }
-            Spacer(Modifier.width(8.dp))
-            CtrlButton("⏭") { scope.launch { runCatching { api.player.next() } } }
-            Spacer(Modifier.width(16.dp))
-            // Working shuffle toggle (was a label before).
-            TextButtonSmall(if (st?.shuffle == true) "Aléatoire activé" else "Aléatoire") {
+            // Shuffle, previous, play, next, repeat: the phone's row.
+            PlayerGlyph(Glyphs.shuffle, "Aléatoire", active = st?.shuffle == true, dot = st?.shuffle == true) {
                 scope.launch { runCatching { api.player.setShuffle(st?.shuffle != true) } }
             }
-            val playingItem = item
-            if (playingItem != null) {
-                TextButtonSmall(if (likedCurrent) "♥" else "♡") {
-                    val uri = playingItem.uri
-                    likedCurrent = !likedCurrent
-                    scope.launch { runCatching { if (likedCurrent) api.library.add(listOf(uri)) else api.library.remove(listOf(uri)) } }
-                }
-                TextButtonSmall("Paroles") {
-                    onOpenLyrics(Track(playingItem.uri, playingItem.name, playingItem.durationMs, playingItem.artists, album = playingItem.album))
+            PlayerGlyph(Glyphs.previous, "Précédent", size = 30) { scope.launch { runCatching { api.player.previous() } } }
+            PlayerGlyph(if (st?.isPaused != false) Glyphs.play else Glyphs.pause, "Lecture ou pause", size = 40) {
+                scope.launch { runCatching { if (st == null || st.isPaused) api.player.resume() else api.player.pause() } }
+            }
+            PlayerGlyph(Glyphs.next, "Suivant", size = 30) { scope.launch { runCatching { api.player.next() } } }
+            PlayerGlyph(if (repeat == Repeat.TRACK) Glyphs.repeatOne else Glyphs.repeat, "Répétition", active = repeat != Repeat.OFF, dot = repeat != Repeat.OFF) {
+                scope.launch {
+                    runCatching {
+                        api.player.setRepeat(when (repeat) { Repeat.OFF -> Repeat.CONTEXT; Repeat.CONTEXT -> Repeat.TRACK; Repeat.TRACK -> Repeat.OFF })
+                    }
                 }
             }
-            TextButtonSmall("File") { showQueue = !showQueue }
-            TextButtonSmall("Appareils") { showDevices = !showDevices }
-            volume?.let { v ->
-                Slider(value = v.toFloat().coerceIn(0f, 1f), onValueChange = { nv ->
-                    scope.launch { runCatching { api.player.setVolume(nv.toDouble()) } }
-                }, modifier = Modifier.width(120.dp))
+            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                if (playing != null) TextButtonSmall("Paroles") {
+                    onOpenLyrics(Track(playing.uri, playing.name, playing.durationMs, playing.artists, album = playing.album))
+                }
+                TextButtonSmall("File") { showQueue = !showQueue }
+                TextButtonSmall("Appareils") { showDevices = !showDevices }
+                volume?.let { v ->
+                    ThinBar(v.toFloat().coerceIn(0f, 1f), Modifier.width(110.dp)) { nv ->
+                        volume = nv.toDouble()
+                        scope.launch { runCatching { api.player.setVolume(nv.toDouble()) } }
+                    }
+                }
             }
         }
         if (showQueue) {
@@ -640,52 +656,40 @@ private fun PlayerBar(api: SpotifyApi, onOpenLyrics: (Track) -> Unit) {
             val item = current.item!!
             val duration = item.durationMs.coerceAtLeast(1)
             val pos = current.positionAt(nowMs).coerceIn(0, duration)
-            var dragging by remember(item.uri) { mutableStateOf<Float?>(null) }
-            val shown = dragging ?: (pos.toFloat() / duration.toFloat()).coerceIn(0f, 1f)
-            Spacer(Modifier.height(6.dp))
+            val shown = (pos.toFloat() / duration.toFloat()).coerceIn(0f, 1f)
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(formatMs((shown * duration).toLong()), color = TextSecondary, fontSize = 11.sp)
-                Slider(
-                    value = shown,
-                    onValueChange = { dragging = it.coerceIn(0f, 1f) },
-                    onValueChangeFinished = {
-                        dragging?.let { frac ->
-                            scope.launch { runCatching { api.player.seek((frac * duration).toLong()) } }
-                            dragging = null
-                        }
-                    },
-                    modifier = Modifier.weight(1f).padding(horizontal = 10.dp),
-                )
-                Text(formatMs(duration), color = TextSecondary, fontSize = 11.sp)
-            }
-            Row {
-                TextButtonSmall("-10s") { scope.launch { runCatching { api.player.seek((pos - 10_000).coerceAtLeast(0)) } } }
-                TextButtonSmall("+10s") { scope.launch { runCatching { api.player.seek((pos + 10_000).coerceAtMost(duration)) } } }
-                TextButtonSmall(if (current.repeat == Repeat.TRACK) "Répéter : titre" else if (current.repeat == Repeat.CONTEXT) "Répéter : tout" else "Répétition") {
-                    scope.launch {
-                        runCatching {
-                            api.player.setRepeat(
-                                when (current.repeat) {
-                                    Repeat.OFF -> Repeat.CONTEXT
-                                    Repeat.CONTEXT -> Repeat.TRACK
-                                    Repeat.TRACK -> Repeat.OFF
-                                },
-                            )
-                        }
-                    }
+                Text(formatMs(pos), color = TextSecondary, fontSize = 11.sp)
+                ThinBar(shown, Modifier.weight(1f).padding(horizontal = 10.dp)) { frac ->
+                    scope.launch { runCatching { api.player.seek((frac * duration).toLong()) } }
                 }
+                Text(formatMs(duration), color = TextSecondary, fontSize = 11.sp)
             }
         }
     }
 }
 
+/** A thin bar, clicked to seek or set. */
 @Composable
-private fun CtrlButton(label: String, onClick: () -> Unit) {
+private fun ThinBar(value: Float, modifier: Modifier, onSet: (Float) -> Unit) {
+    val set by rememberUpdatedState(onSet)
     Box(
-        Modifier.size(44.dp).clip(CircleShape).background(Accent).clickable { onClick() },
-        contentAlignment = Alignment.Center,
+        modifier.height(20.dp).pointerInput(Unit) { detectTapGestures { set((it.x / size.width).coerceIn(0f, 1f)) } },
+        contentAlignment = Alignment.CenterStart,
     ) {
-        Text(label, color = Color.Black, fontSize = 16.sp)
+        Box(Modifier.fillMaxWidth().height(5.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.22f)))
+        Box(Modifier.fillMaxWidth(value).height(5.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.9f)))
+    }
+}
+
+@Composable
+private fun PlayerGlyph(glyph: ImageVector, label: String, size: Int = 24, active: Boolean = true, dot: Boolean = false, onClick: () -> Unit) {
+    Column(
+        Modifier.padding(horizontal = 6.dp).clip(CircleShape).clickable { onClick() }.padding(8.dp)
+            .semantics { contentDescription = label },
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Image(glyph, null, Modifier.size(size.dp), colorFilter = ColorFilter.tint(if (dot) Accent else Color.White), alpha = if (active || size > 24) 1f else 0.55f)
+        if (size == 24) Box(Modifier.padding(top = 2.dp).size(4.dp).background(if (dot) Accent else Color.Transparent, CircleShape))
     }
 }
 
@@ -703,16 +707,28 @@ internal fun MessageBox(text: String) {
     }
 }
 
+/** Covers already decoded: scrolling and going back show them at once. */
+private val covers = java.util.Collections.synchronizedMap(object : LinkedHashMap<String, ImageBitmap>(64, 0.75f, true) {
+    override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ImageBitmap>) = size > 200
+})
+
+/** As the Android app does: Spotify also names covers by id, which no web request understands. */
+private fun coverUrl(url: String): String = when {
+    url.startsWith("spotify:image:") -> "https://i.scdn.co/image/" + url.removePrefix("spotify:image:")
+    url.startsWith("spotify:mosaic:") -> "https://mosaic.scdn.co/300/" + url.removePrefix("spotify:mosaic:").split(':').joinToString("")
+    else -> url
+}
+
 @Composable
 internal fun CardImage(url: String?, modifier: Modifier = Modifier) {
-    var bitmap by remember(url) { mutableStateOf<ImageBitmap?>(null) }
+    var bitmap by remember(url) { mutableStateOf(url?.let { covers[it] }) }
     LaunchedEffect(url) {
-        if (url.isNullOrBlank()) return@LaunchedEffect
+        if (url.isNullOrBlank() || bitmap != null) return@LaunchedEffect
         bitmap = withContext(Dispatchers.IO) {
             runCatching {
-                val bytes = URL(url).openStream().use { it.readBytes() }
-                awtBytesToImage(bytes)
-            }.getOrNull()
+                val bytes = URL(coverUrl(url)).openStream().use { it.readBytes() }
+                org.jetbrains.skia.Image.makeFromEncoded(bytes).toComposeImageBitmap()
+            }.getOrNull()?.also { covers[url] = it }
         }
     }
     val bmp = bitmap
@@ -722,12 +738,6 @@ internal fun CardImage(url: String?, modifier: Modifier = Modifier) {
         Box(modifier.background(Panel2))
     }
 }
-
-// Compose Desktop (Skia): ImageIO gives an AWT image, org.jetbrains.skia.Image.makeFromEncoded
-// turns its PNG/JPEG bytes into a bitmap the UI can draw. We keep the encoded bytes path:
-// decode once here from the raw URL bytes so no AWT copy is needed.
-private fun awtBytesToImage(bytes: ByteArray): ImageBitmap? =
-    org.jetbrains.skia.Image.makeFromEncoded(bytes).toComposeImageBitmap()
 
 internal fun formatMs(ms: Long): String {
     val totalSec = (ms.coerceAtLeast(0) / 1000).toInt()
