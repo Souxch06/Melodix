@@ -5,6 +5,7 @@
 - Interface Immersive : les boutons aléatoire et répétition reprennent ceux du mode Classique.
 - Mise à jour dans l’application : plus de blocage sur « Installation… », la confirmation Android peut être rouverte, et les réponses sont notées dans le diagnostic.
 - À la désinstallation, Android propose de garder les données de l’application : réglages et connexion reviennent à la réinstallation.
+- Lecteur Immersive : l’étoile « aimé » devient un rond plein de la couleur d’accent.
 
 ## 1.0.2
 

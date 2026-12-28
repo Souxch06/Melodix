@@ -777,15 +777,16 @@ internal fun CircleGlyph(
     onClick: () -> Unit,
     active: Boolean = false,
 ) {
-    val discAlpha by animateFloatAsState(
-        targetValue = if (active) 0.40f else 0.24f,
+    // On (liked, saved): a solid disc in the accent with a dark glyph, seen at a glance on any cover.
+    val disc by androidx.compose.animation.animateColorAsState(
+        targetValue = if (active) com.music.spotui.ui.theme.AppAccent else LocalPlayerTint.current.copy(alpha = 0.24f),
         label = "glyphDisc",
     )
     Box(
         modifier = Modifier
             .size(34.dp)
             .clip(CircleShape)
-            .background(LocalPlayerTint.current.copy(alpha = discAlpha))
+            .background(disc)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -803,7 +804,7 @@ internal fun CircleGlyph(
             Icon(
                 imageVector = glyph,
                 contentDescription = contentDescription,
-                tint = LocalPlayerTint.current,
+                tint = if (active) Color.Black else LocalPlayerTint.current,
                 modifier = Modifier.size(19.dp),
             )
         }

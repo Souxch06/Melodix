@@ -410,7 +410,7 @@ private fun AppleMiniHeader(
         }
         AppleChip(
             iconRes = if (state.liked) R.drawable.player_star_filled else R.drawable.player_star,
-            contentDescription = null, onClick = onToggleLike,
+            contentDescription = null, onClick = onToggleLike, active = state.liked,
         )
         Spacer(Modifier.width(8.dp))
         AppleChip(iconRes = R.drawable.player_more_horiz, contentDescription = null, onClick = onMore)
@@ -517,6 +517,7 @@ private fun AppleControlsColumn(
                 iconRes = if (state.liked) R.drawable.player_star_filled else R.drawable.player_star,
                 contentDescription = stringResource(if (state.liked) R.string.immersive_player_unlike else R.string.immersive_player_like),
                 onClick = actions.toggleLike,
+                active = state.liked,
             )
             Spacer(Modifier.width(8.dp))
             AppleChip(
@@ -737,14 +738,14 @@ private fun AppleQueueAction(
 }
 
 @Composable
-private fun AppleChip(iconRes: Int, contentDescription: String?, onClick: () -> Unit) {
+private fun AppleChip(iconRes: Int, contentDescription: String?, onClick: () -> Unit, active: Boolean = false) {
     Box(
         Modifier.size(AppleMusicChipSize).clip(CircleShape)
-            .background(Color.White.copy(alpha = 0.14f))
+            .background(if (active) com.music.spotui.ui.theme.AppAccent else Color.White.copy(alpha = 0.14f))
             .clickable { Haptics.click(); onClick() },
         contentAlignment = Alignment.Center,
     ) {
-        Icon(painterResource(iconRes), contentDescription, tint = Color.White, modifier = Modifier.size(AppleMusicChipIconSize))
+        Icon(painterResource(iconRes), contentDescription, tint = if (active) Color.Black else Color.White, modifier = Modifier.size(AppleMusicChipIconSize))
     }
 }
 
