@@ -1,5 +1,7 @@
 package com.melodix.desktop
 
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -14,7 +16,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
@@ -22,9 +23,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -78,19 +77,27 @@ internal fun SettingsScreen(onSignOut: () -> Unit, onLanguage: () -> Unit, onQui
     val nav = LocalNav.current
     val pages = remember { settingsPages(onSignOut, onLanguage, onQuit) }
     var query by remember { mutableStateOf("") }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = BarsRoom)) {
+    Centred { wide ->
         PageTitle("Paramètres")
-        TextInput(query, "Rechercher un réglage", Modifier.padding(horizontal = Gutter, vertical = 8.dp).widthIn(max = 720.dp).fillMaxWidth()) { query = it }
-        if (query.isBlank()) Card {
-            pages.forEachIndexed { i, p ->
-                if (i > 0) Line()
-                val update = knownUpdate?.takeIf { p.title == "Mises à jour" }
-                Row(
-                    Modifier.fillMaxWidth().clickable(role = Role.Button) { nav.open(DesktopRoute.Page("settings/${p.title}") { back -> SettingsPageScreen(p, back) }) }.padding(horizontal = 18.dp, vertical = 13.dp),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Image(p.glyph, null, Modifier.size(24.dp), colorFilter = ColorFilter.tint(Accent))
-                    Labels(p.title, update?.let { "Version ${it.version} disponible" } ?: p.subtitle)
+        TextInput(query, "Rechercher un réglage", Modifier.padding(horizontal = Gutter, vertical = 8.dp).fillMaxWidth()) { query = it }
+        if (query.isBlank()) {
+            // One tile per page, side by side when the window has the room.
+            pages.chunked(if (wide) 2 else 1).forEach { row ->
+                Row(Modifier.padding(horizontal = Gutter, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    row.forEach { p ->
+                        val update = knownUpdate?.takeIf { p.title == "Mises à jour" }
+                        Row(
+                            Modifier.weight(1f).clip(RoundedCornerShape(18.dp)).background(Panel.copy(alpha = 0.92f))
+                                .clickable(role = Role.Button) { nav.open(DesktopRoute.Page("settings/${p.title}") { back -> SettingsPageScreen(p, back) }) }
+                                .padding(horizontal = 18.dp, vertical = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(Modifier.size(44.dp).background(Accent.copy(alpha = 0.16f), CircleShape), contentAlignment = Alignment.Center) {
+                                Image(p.glyph, null, Modifier.size(24.dp), colorFilter = ColorFilter.tint(Accent))
+                            }
+                            Labels(p.title, update?.let { "Version ${it.version} disponible" } ?: p.subtitle)
+                        }
+                    }
                 }
             }
         } else {
@@ -98,31 +105,47 @@ internal fun SettingsScreen(onSignOut: () -> Unit, onLanguage: () -> Unit, onQui
             if (hits.isEmpty()) Text("Aucun réglage ne correspond.", color = TextSecondary, fontSize = 15.sp, modifier = Modifier.padding(horizontal = Gutter, vertical = 16.dp))
             hits.groupBy({ it.first }, { it.second }).forEach { (p, list) ->
                 SectionTitle(p.title)
-                Settings(list)
+                Settings(list, Modifier.padding(horizontal = Gutter))
             }
+        }
+    }
+}
+
+/** The settings' column: in the middle of the window, never stretched across a wide one. */
+@Composable
+private fun Centred(content: @Composable androidx.compose.foundation.layout.ColumnScope.(wide: Boolean) -> Unit) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = BarsRoom), horizontalAlignment = Alignment.CenterHorizontally) {
+        BoxWithConstraints(Modifier.widthIn(max = 1180.dp).fillMaxWidth()) {
+            val wide = maxWidth >= 860.dp
+            Column { content(wide) }
         }
     }
 }
 
 @Composable
 internal fun SettingsPageScreen(page: SettingsPage, onBack: () -> Unit) {
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = BarsRoom)) {
+    Centred { wide ->
         BackHead(page.title, page.subtitle, onBack)
         page.head?.invoke()
-        Settings(page.settings)
+        // Two columns once there is enough to fill both.
+        if (wide && page.settings.size >= 4) Row(Modifier.padding(horizontal = Gutter, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            val half = page.settings.size / 2
+            Settings(page.settings.take(half), Modifier.weight(1f))
+            Settings(page.settings.drop(half), Modifier.weight(1f))
+        } else Settings(page.settings, Modifier.padding(horizontal = Gutter, vertical = 10.dp).widthIn(max = 760.dp).align(Alignment.CenterHorizontally))
     }
 }
 
+/** Each setting on its own card. */
 @Composable
-private fun Settings(list: List<Setting>) = Card { list.forEachIndexed { i, s -> if (i > 0) Line(); s.row() } }
-
-@Composable
-private fun Card(content: @Composable () -> Unit) {
-    Column(Modifier.padding(horizontal = Gutter, vertical = 10.dp).widthIn(max = 720.dp).fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Panel.copy(alpha = 0.92f))) { content() }
+private fun Settings(list: List<Setting>, modifier: Modifier) = Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    list.forEach { s -> Card { s.row() } }
 }
 
 @Composable
-private fun Line() = HorizontalDivider(Modifier.padding(start = 18.dp), color = TextSecondary.copy(alpha = 0.14f))
+private fun Card(content: @Composable () -> Unit) {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Panel.copy(alpha = 0.92f))) { content() }
+}
 
 // ── Rows ──
 
@@ -171,8 +194,8 @@ private fun SliderRow(title: String, detail: String?, value: Float, range: Close
             Labels(title, detail, Modifier.weight(1f))
             Text(label(moving), color = Accent, fontSize = 15.sp)
         }
-        Slider(moving, { moving = it }, valueRange = range, onValueChangeFinished = { onSet(moving) }, modifier = Modifier.semantics { contentDescription = title },
-            colors = SliderDefaults.colors(thumbColor = Accent, activeTrackColor = Accent, inactiveTrackColor = TextSecondary.copy(alpha = 0.3f)))
+        val span = range.endInclusive - range.start
+        ThinBar((moving - range.start) / span, Modifier.fillMaxWidth().padding(top = 8.dp), label = title) { moving = range.start + it * span; onSet(moving) }
     }
 }
 
@@ -239,16 +262,22 @@ private fun lookSettings(onLanguage: () -> Unit) = listOf(
     Setting("Thème", "couleurs fond catppuccin rosé pine dracula nord gruvbox tokyo night noir sombre") {
         Column(RowPad, verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Labels("Thème", "Les couleurs des pages, des cartes et du texte ; chacun apporte sa couleur d’accentuation")
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                for (t in Themes) {
-                    val chosen = t === currentTheme
-                    Row(
-                        Modifier.width(210.dp).clip(RoundedCornerShape(14.dp)).background(t.bg).border(2.dp, if (chosen) Accent else t.muted.copy(alpha = 0.3f), RoundedCornerShape(14.dp))
-                            .selectable(chosen, role = Role.RadioButton) { chooseTheme(t) }.padding(12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Box(Modifier.size(18.dp).background(t.accent ?: Accent, CircleShape))
-                        Text(t.name, color = t.text, fontSize = 14.sp, maxLines = 1)
+            BoxWithConstraints {
+                val columns = (maxWidth / 180.dp).toInt().coerceIn(2, 4)
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    for (row in Themes.chunked(columns)) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        for (t in row) {
+                            val chosen = t === currentTheme
+                            Row(
+                                Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).background(t.bg).border(2.dp, if (chosen) Accent else t.muted.copy(alpha = 0.3f), RoundedCornerShape(14.dp))
+                                    .selectable(chosen, role = Role.RadioButton) { chooseTheme(t) }.padding(12.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Box(Modifier.size(18.dp).background(t.accent ?: Accent, CircleShape))
+                                Text(t.name, color = t.text, fontSize = 13.sp, lineHeight = 16.sp, maxLines = 2)
+                            }
+                        }
+                        repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
                     }
                 }
             }
