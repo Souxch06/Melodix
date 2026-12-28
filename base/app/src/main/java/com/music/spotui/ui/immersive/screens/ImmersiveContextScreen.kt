@@ -320,7 +320,7 @@ private fun ImmersiveContextContent(navController: NavController, vm: ContextVie
     fun removeFromThisPlaylist(song: SongsModel) {
         val playlistId = p.uri.substringAfterLast(':')
         vm.dropTrack(song)
-        com.music.spotui.data.api.SpotifySync.removeTrackFromPlaylist(context, playlistId, song.spotifyTrackId) { ok ->
+        com.music.spotui.data.api.SpotifySync.removeRowFromPlaylist(context, playlistId, song.spotifyTrackId, song.rowUid) { ok ->
             if (!ok) {
                 vm.reload()
                 Toast.makeText(context, context.getString(R.string.playlist_change_refused), Toast.LENGTH_SHORT).show()

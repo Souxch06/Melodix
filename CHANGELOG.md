@@ -6,6 +6,9 @@
 - Menu « ⋮ » complet sur les fichiers locaux (ajouter à une playlist, lire ensuite, file d’attente, retirer).
 - « Retirer d’une playlist » dans le menu des titres, depuis n’importe quel écran.
 - Ajout aux playlists fiabilisé : nouvel essai automatique, bouton « Réessayer », plus de liste bloquée ni de titre ajouté en double par erreur.
+- « Retirer de cette playlist » enlève uniquement la ligne touchée (et non toutes les copies du titre), aussi pour les fichiers venant d’un PC.
+- La vérification « déjà dans la playlist » se rafraîchit au bout d’une minute et à la déconnexion.
+- Un fichier local ne peut plus être ajouté deux fois à la même playlist.
 
 ## 1.0.1
 

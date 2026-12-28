@@ -571,6 +571,13 @@ fun AddLocalToPlaylistSheet(track: LocalTrack, onDismiss: () -> Unit) {
         Toast.makeText(context, context.getString(R.string.local_added_to, name), Toast.LENGTH_SHORT).show()
         onDismiss()
     }
+    /** Puts the file in [name] with [add], unless [items] already holds it. */
+    fun addOnce(name: String, items: List<LocalItem>?, add: () -> Unit) {
+        if (items.orEmpty().any { it.uri == track.uri.toString() }) {
+            Toast.makeText(context, context.getString(R.string.already_in_playlist, name), Toast.LENGTH_SHORT).show()
+            onDismiss()
+        } else { add(); added(name) }
+    }
     if (creating) {
         NameDialog(stringResource(R.string.local_playlist_new), context.getString(R.string.my_playlist),
             stringResource(R.string.create_playlist_create_button), onDismiss = { creating = false }) { name ->
@@ -593,15 +600,12 @@ fun AddLocalToPlaylistSheet(track: LocalTrack, onDismiss: () -> Unit) {
             item(key = "liked") {
                 val liked = stringResource(R.string.collection_liked_songs_title)
                 PickRow(name = liked, detail = stringResource(R.string.local_added_section), cover = null) {
-                    if (LocalPlaylists.additions[LocalPlaylists.LIKED].orEmpty().none { it.uri == track.uri.toString() }) {
-                        LocalPlaylists.addToSpotify(LocalPlaylists.LIKED, track)
-                    }
-                    added(liked)
+                    addOnce(liked, LocalPlaylists.additions[LocalPlaylists.LIKED]) { LocalPlaylists.addToSpotify(LocalPlaylists.LIKED, track) }
                 }
             }
             items(LocalPlaylists.list(), key = { "l:" + it.id }) { p ->
                 PickRow(name = p.name, detail = stringResource(R.string.local_playlist_subtitle), cover = null) {
-                    LocalPlaylists.add(p.id, track); added(p.name)
+                    addOnce(p.name, p.items) { LocalPlaylists.add(p.id, track) }
                 }
             }
             when (val lists = spotifyLists) {
@@ -610,7 +614,7 @@ fun AddLocalToPlaylistSheet(track: LocalTrack, onDismiss: () -> Unit) {
                 else -> if (lists.isEmpty()) item { Text(stringResource(R.string.add_to_playlist_empty), color = Color.Gray, fontSize = 14.sp, modifier = Modifier.padding(20.dp, 12.dp)) }
                 else items(lists, key = { "s:" + it.id }) { p ->
                     PickRow(name = p.name, detail = stringResource(R.string.local_added_section), cover = p.imageUrl) {
-                        LocalPlaylists.addToSpotify(p.id, track); added(p.name)
+                        addOnce(p.name, LocalPlaylists.additions[p.id]) { LocalPlaylists.addToSpotify(p.id, track) }
                     }
                 }
             }

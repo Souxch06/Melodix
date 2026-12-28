@@ -149,7 +149,7 @@ fun ImmersiveSongOptionsSheet(
         // On a page that is not an editable playlist, the playlist to take it out of is asked for.
         if (onRemoveFromPlaylist == null) ImmersiveSheetRow(Icons.Rounded.DeleteOutline, stringResource(R.string.context_menu_remove_from_a_playlist), enabled = hasId) { showRemoveFrom = true }
         if (onRemoveFromPlaylist != null) {
-            ImmersiveSheetRow(Icons.Rounded.DeleteOutline, stringResource(R.string.context_menu_remove_from_playlist), enabled = hasId) {
+            ImmersiveSheetRow(Icons.Rounded.DeleteOutline, stringResource(R.string.context_menu_remove_from_playlist), enabled = hasId || song.rowUid.isNotBlank()) {
                 onDismiss()
                 onRemoveFromPlaylist()
             }

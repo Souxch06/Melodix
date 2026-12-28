@@ -205,7 +205,7 @@ fun SongOptionsSheet(
             // screen tells the user and offers Undo.
             if (onRemoveFromPlaylist == null) MenuRow(Icons.Rounded.DeleteOutline, stringResource(R.string.context_menu_remove_from_a_playlist), enabled = hasId) { showRemoveFrom = true }
             if (onRemoveFromPlaylist != null) {
-                MenuRow(Icons.Outlined.Delete, stringResource(R.string.context_menu_remove_from_playlist), enabled = hasId) {
+                MenuRow(Icons.Outlined.Delete, stringResource(R.string.context_menu_remove_from_playlist), enabled = hasId || song.rowUid.isNotBlank()) {
                     onDismiss()
                     onRemoveFromPlaylist()
                 }

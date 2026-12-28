@@ -27,7 +27,7 @@ object SpotifySync {
         scope.launch {
             val ok = runCatching { api.playlists.addTracks("spotify:playlist:$playlistId", listOf("spotify:track:$trackId")) }
                 .onFailure { Log.w(TAG, "add $trackId to $playlistId failed: ${it.message}") }.isSuccess
-            if (ok) { membershipCache[playlistId]?.add(trackId); Api.invalidatePlaylist(playlistId) }
+            if (ok) { membershipCache.added(playlistId, trackId); Api.invalidatePlaylist(playlistId) }
             if (ok) com.music.spotui.data.offline.OfflineCollections.refreshOne(context.applicationContext, "spotify:playlist:$playlistId")
             onDone(ok)
         }
@@ -44,7 +44,7 @@ object SpotifySync {
             val ok = runCatching { api.playlists.addTracks("spotify:playlist:$playlistId", uris) }
                 .onFailure { Log.w(TAG, "add ${uris.size} songs to $playlistId failed: ${it.message}") }.isSuccess
             // Part of it may be in even when refused: read the playlist again when asked.
-            membershipCache.remove(playlistId); Api.invalidatePlaylist(playlistId)
+            membershipCache.drop(playlistId); Api.invalidatePlaylist(playlistId)
             com.music.spotui.data.offline.OfflineCollections.refreshOne(context.applicationContext, "spotify:playlist:$playlistId")
             onDone(ok)
         }
@@ -84,7 +84,7 @@ object SpotifySync {
                 api.playlists.removeTracks(uri, listOf(uid))
             }.onFailure { Log.w(TAG, "remove row $rowUid ($trackId) from $playlistId failed: ${it.message}") }.isSuccess
             // The song may still be in the playlist through another row: read it again when asked.
-            if (ok) { membershipCache.remove(playlistId); Api.invalidatePlaylist(playlistId) }
+            if (ok) { membershipCache.drop(playlistId); Api.invalidatePlaylist(playlistId) }
             onDone(ok)
         }
     }
@@ -102,7 +102,7 @@ object SpotifySync {
                 check(uids.isNotEmpty()) { "track not in playlist" }
                 api.playlists.removeTracks(uri, uids)
             }.onFailure { Log.w(TAG, "remove $trackId from $playlistId failed: ${it.message}") }.isSuccess
-            if (ok) { membershipCache[playlistId]?.remove(trackId); Api.invalidatePlaylist(playlistId) }
+            if (ok) { membershipCache.removed(playlistId, trackId); Api.invalidatePlaylist(playlistId) }
             onDone(ok)
         }
     }
@@ -178,7 +178,7 @@ object SpotifySync {
                         .onFailure { Log.w(TAG, "add ${chunk.size} tracks to new playlist '$title' failed: ${it.message}") }.isSuccess
                     if (ok) added.addAll(chunk) else tracksAdded = false
                 }
-                if (added.isNotEmpty()) membershipCache[uri.substringAfterLast(':')] = added
+                if (added.isNotEmpty()) membershipCache.put(uri.substringAfterLast(':'), added)
             }
         }, onDone = { ok -> onDone(ok && tracksAdded) })
     }
@@ -194,16 +194,19 @@ object SpotifySync {
         return out
     }
 
-    // Which playlists contain a track, cached per playlist for the session.
-    private val membershipCache = ConcurrentHashMap<String, MutableSet<String>>()
+    // Which playlists contain a track, kept per playlist for a moment.
+    private const val MEMBERSHIP_MS = 60_000L
+    private val membershipCache = membership()
+    internal fun membership(now: () -> Long = System::currentTimeMillis) = Membership(MEMBERSHIP_MS, now)
+
+    /** Sign-out: nothing of the account is kept. */
+    fun clearMembership() = membershipCache.clear()
 
     /** Track ids contained in [playlistId] (first call fetches, then cached). */
     /** Null when the playlist could not be read: not the same as holding nothing. */
     suspend fun playlistTrackIds(context: Context, playlistId: String): Set<String>? {
-        membershipCache[playlistId]?.let { return it }
+        membershipCache.get(playlistId)?.let { return it }
         val ids = EditablePlaylists.twice(30_000) { allTracks("spotify:playlist:$playlistId").map { it.uri.substringAfterLast(':') } } ?: return null
-        val set = ConcurrentHashMap.newKeySet<String>().apply { addAll(ids) }
-        membershipCache[playlistId] = set
-        return set
+        return membershipCache.put(playlistId, ids)
     }
 }
