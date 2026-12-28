@@ -1,0 +1,26 @@
+name: Signaler un bug
+description: Quelque chose ne marche pas comme prévu
+labels: [bug]
+body:
+  - type: textarea
+    attributes:
+      label: Que se passe-t-il ?
+      description: Ce que vous faisiez, et ce qui s'est passé. Ajoutez une capture ou une vidéo si possible.
+    validations:
+      required: true
+  - type: input
+    attributes:
+      label: Téléphone et version d'Android
+      placeholder: Samsung S23, Android 14
+    validations:
+      required: true
+  - type: input
+    attributes:
+      label: Version de Melodix
+      placeholder: "1.0.0"
+    validations:
+      required: true
+  - type: dropdown
+    attributes:
+      label: Compte utilisé
+      options: [Spotify gratuit, Spotify Premium, YouTube Music]

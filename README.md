@@ -4,55 +4,66 @@
 
 # Melodix
 
-**Lecteur de musique pour Android, basé sur Spotify ou YouTube Music.**
+**Votre musique Spotify ou YouTube Music, à votre façon.**
 
-Android 10+ · Kotlin / Jetpack Compose · GPL-3.0
+[![Version](https://img.shields.io/github/v/release/Souxch06/Melodix?label=version&color=1ED760)](https://github.com/Souxch06/Melodix/releases/latest)
+![Android 10+](https://img.shields.io/badge/Android-10%2B-3DDC84?logo=android&logoColor=white)
+[![Licence GPL-3.0](https://img.shields.io/badge/licence-GPL--3.0-blue)](LICENSE)
+
+### [⬇️ Télécharger la dernière version](https://github.com/Souxch06/Melodix/releases/latest)
+
+[Installer](docs/wiki/installation.md) · [Wiki](docs/wiki/README.md) · [Signaler un bug](https://github.com/Souxch06/Melodix/issues/new/choose) · [Nouveautés](CHANGELOG.md)
 
 </div>
 
-## Fonctionnalités
+---
 
-- Interface Immersive (ou Classique) avec paroles synchronisées
-- Spotify, ou YouTube Music au choix
-- Boutons de la notification personnalisables
-- 20 icônes d'application
-- Égaliseur et effets pour les titres téléchargés, locaux ou fournis par des extensions (pas pour le flux Spotify)
-- Extensions, téléchargements hors connexion, Android TV, Wear OS et version Windows
+## ✨ Ce que fait Melodix
 
-## Documentation
-
-Tout est dans le [wiki](docs/wiki/README.md) : installation, réglages, dépannage, développement et publication.
-
-## Installation
-
-Installez l'APK sur un téléphone Android 10 ou plus récent, en autorisant l'installation depuis cette source si Android le demande.
-
-## Compilation
-
-Prérequis : JDK 17+ et le SDK Android (compileSdk 37).
-
-```bash
-cd base
-sh gradlew :app:assembleDebug
-```
-
-```bash
-cd base
-sh gradlew testDebugUnitTest test
-```
-
-Une version signée demande votre clé dans `base/keystore/` (non fournie) : voir `base/app/build.gradle.kts`.
-
-## Organisation
-
-| Dossier | Contenu |
+| | |
 |---|---|
-| `base/` | Code de l'application (`app`) et de ses modules |
-| `docs/` | Documentation technique |
-| `tools/` | Scripts de test et utilitaires |
+| 🎧 **Deux services** | Spotify (comptes gratuits acceptés) ou YouTube Music |
+| 🎨 **Interface Immersive** | Pochettes en grand, couleurs de l'album, paroles synchronisées |
+| 🔔 **Notification à votre goût** | Choisissez et placez vos boutons |
+| 🖼️ **20 icônes** | Quatre modèles en cinq couleurs |
+| 📥 **Hors connexion** | Téléchargements avec une extension |
+| 📺 **Aussi sur** | Android TV et montre Wear OS (à compiler) |
 
-## Licence
+## 🖼️ Icônes au choix
+
+<div align="center">
+<img src="assets/screenshots/icones.png" width="360" alt="Les vingt icônes disponibles">
+</div>
+
+## 🔔 Des boutons lisibles d'un coup d'œil
+
+<div align="center">
+<img src="assets/screenshots/notification.png" width="420" alt="Les états des boutons aléatoire et répétition">
+</div>
+
+## 📲 Quel fichier télécharger ?
+
+| Fichier | Pour qui |
+|---|---|
+| `…-ARMv8.apk` | Presque tous les téléphones |
+| `…-ARMv7.apk` | Anciens appareils 32 bits |
+| `…-universal.apk` | En cas de doute |
+
+## 🐞 Un bug ?
+
+[Ouvrez un signalement](https://github.com/Souxch06/Melodix/issues/new/choose) avec ce que vous faisiez, votre téléphone et, si possible, une capture d'écran.
+
+## 🛠️ Compiler
+
+```bash
+cd base
+./gradlew :app:assembleDebug
+```
+
+JDK 17+ et SDK Android (compileSdk 37). Détails dans le [guide du développeur](docs/wiki/developpement.md).
+
+## 📄 Licence
 
 Melodix est distribué sous [GPL-3.0](LICENSE). Mentions légales : [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
 
-Projet non affilié à Spotify ni à Google. L'utilisation de ces services reste soumise à leurs conditions.
+Projet indépendant, non affilié à Spotify ni à Google. L'utilisation de ces services reste soumise à leurs conditions.

@@ -9,6 +9,6 @@
 | Spotify refuse une commande | Compte gratuit : certaines listes ne jouent qu'en aléatoire |
 | Rien ne joue | Paramètres → « Redémarrer le lecteur », ou fermer complètement l'application |
 | L'égaliseur n'a aucun effet | Normal sur le flux Spotify (voir Téléchargements et extensions) |
-| Pas de mise à jour trouvée | Le dépôt est privé : l'application ne peut pas lire ses releases. Installer l'APK à la main |
+| Pas de mise à jour trouvée | Vérifier la connexion, puis Paramètres → Mises à jour. Sinon installer l'APK depuis la page Releases |
 | La mise à jour ne s'installe pas | La signature diffère : désinstaller puis réinstaller |
 | Bug à signaler | Paramètres → Exporter un rapport de diagnostic, puis le joindre à une issue avec la version et le modèle du téléphone |
