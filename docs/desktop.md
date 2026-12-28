@@ -8,8 +8,8 @@ are unaffected.
 
 Release files are on [GitHub Releases](https://github.com/Souxch06/Melodix/releases/latest):
 
-- `Melodix-3.0.0.msi` — the normal installer (recommended)
-- `Melodix-3.0.0.exe` — the same app as a portable exe, no install
+- `Melodix-1.0.0.msi` — the normal installer (recommended)
+- `Melodix-1.0.0.exe` — the same app as a portable exe, no install
 
 ## Requirements
 
@@ -19,15 +19,15 @@ Release files are on [GitHub Releases](https://github.com/Souxch06/Melodix/relea
   that window, exactly as in a browser.
 - A Spotify account. Sign in **once** in the Chrome window Melodix opens. The
   session is kept in Melodix's profile folder
-  (`%LOCALAPPDATA%\Melodix\chrome-profile`), next to `%LOCALAPPDATA%\Melodix\desktop.log`
+  (`%LOCALAPPDATA%\MelodixData\chrome-profile`), next to `%LOCALAPPDATA%\MelodixData\desktop.log`
   (diagnostics) and `device-id.txt`.
 
 ## Setup steps (what a user does)
 
-1. Download `Melodix-3.0.0.msi` (or the `.exe`) from the release page. The direct
+1. Download `Melodix-1.0.0.msi` (or the `.exe`) from the release page. The direct
    links start the download at once:
-   `https://github.com/Souxch06/Melodix/releases/latest/download/Melodix-3.0.0.msi`
-   and `.../Melodix-3.0.0.exe`.
+   `https://github.com/Souxch06/Melodix/releases/latest/download/Melodix-1.0.0.msi`
+   and `.../Melodix-1.0.0.exe`.
 2. Open the file. The installers are signed with Melodix's own self-signed
    certificate (`CN=Melodix`, SHA-256, timestamped), so the file is provably
    unchanged since signing — but Windows may still show an unknown-publisher /
@@ -93,11 +93,11 @@ Windows installers are signed locally with `osslsigncode` and a self-signed
     -pass "$MELODIX_SIGNING_PFX_PASSWORD" -n "Melodix" \
     -i "https://github.com/Souxch06/Melodix" -h sha256 \
     -ts "http://timestamp.digicert.com" \
-    -in base/desktop/build/compose/binaries/main/msi/Melodix-3.0.0.msi \
-    -out Melodix-3.0.0.msi
+    -in base/desktop/build/compose/binaries/main/msi/Melodix-1.0.0.msi \
+    -out Melodix-1.0.0.msi
   ```
 
-  Verify with `Get-AuthenticodeSignature Melodix-3.0.0.msi` — a self-signed
+  Verify with `Get-AuthenticodeSignature Melodix-1.0.0.msi` — a self-signed
   signer reports `UnknownError` ("terminated in a root certificate which is not
   trusted") on machines that do not trust the certificate, which is expected;
   the signer subject must read `CN=Melodix`. Install the `.cer` into Trusted
@@ -111,7 +111,7 @@ From `base/`:
 ./gradlew :desktop:packageDistributionForCurrentOS
 ```
 
-This produces `Melodix-3.0.0.msi` and `Melodix-3.0.0.exe` under
+This produces `Melodix-1.0.0.msi` and `Melodix-1.0.0.exe` under
 `desktop/build/compose/binaries/main/`. The deb/dmg targets are skipped on
 Windows. Run without packaging with `./gradlew :desktop:run`.
 

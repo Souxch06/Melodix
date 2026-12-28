@@ -59,6 +59,21 @@ class CdpHost private constructor(private val socket: WebSocket, private val lis
         send("Page.reload", buildJsonObject {})
     }
 
+    /** Puts the tab's window out of the way; it keeps playing. */
+    suspend fun minimizeWindow() {
+        val window = send("Browser.getWindowForTarget", buildJsonObject {})["windowId"] ?: return
+        send("Browser.setWindowBounds", buildJsonObject {
+            put("windowId", window)
+            put("bounds", buildJsonObject { put("windowState", "minimized") })
+        })
+    }
+
+    /** Signs the browser out of every site. */
+    suspend fun clearCookies() { send("Network.clearBrowserCookies", buildJsonObject {}) }
+
+    /** Closes the whole browser, which saves its session first. */
+    suspend fun closeBrowser() { send("Browser.close", buildJsonObject {}) }
+
     fun close() = socket.close(1000, null)
 
     private suspend fun send(method: String, params: JsonObject): JsonObject = listener.send(socket, method, params)

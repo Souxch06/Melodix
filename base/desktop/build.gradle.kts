@@ -7,7 +7,7 @@
 //   ./gradlew :desktop:createDistributable                   # portable app folder
 //
 // The Web Player page runs in a Chrome window the app starts itself (see ChromeLauncher);
-// the signed-in session lives in a Melodix-owned Chrome profile under %LOCALAPPDATA%\Melodix.
+// the signed-in session lives in a Melodix-owned Chrome profile under %LOCALAPPDATA%\MelodixData.
 plugins {
     alias(libs.plugins.kotlin.jvm)
     alias(libs.plugins.kotlin.compose)
@@ -30,12 +30,30 @@ dependencies {
     implementation(compose.foundation)
     implementation(libs.coroutines.swing)
     implementation(libs.okhttp)
+    // Decodes the Canvas clips. The jars hold native code, one per system.
+    val os = System.getProperty("os.name")
+    val fx = if (os.startsWith("Windows")) "win" else if (os.startsWith("Mac")) "mac" else "linux"
+    for (part in listOf("base", "graphics", "media")) implementation("org.openjfx:javafx-$part:21.0.5:$fx")
+
+    testImplementation(platform(libs.junit.bom))
+    testImplementation(libs.junit.jupiter)
+    testRuntimeOnly(libs.junit.launcher)
+}
+
+tasks.test {
+    useJUnitPlatform()
+    // The reason of a failure in the build log, not only its class.
+    testLogging { exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
+    // The tests keep their settings out of the real folder.
+    environment("LOCALAPPDATA", layout.buildDirectory.dir("test-home").get().asFile.path)
 }
 
 compose.desktop {
     application {
         mainClass = "com.melodix.desktop.MainKt"
         nativeDistributions {
+            // From :desktop:suggestRuntimeModules; the installed app runs on a cut-down Java.
+            modules("java.instrument", "jdk.unsupported", "jdk.httpserver")
             targetFormats(
                 org.jetbrains.compose.desktop.application.dsl.TargetFormat.Msi,
                 org.jetbrains.compose.desktop.application.dsl.TargetFormat.Exe,
@@ -43,10 +61,15 @@ compose.desktop {
                 org.jetbrains.compose.desktop.application.dsl.TargetFormat.Dmg,
             )
             packageName = "Melodix"
-            packageVersion = "1.0.0"
+            // Each GitHub build has a higher number: Windows then installs it over the previous one.
+            packageVersion = "1.0." + (System.getenv("GITHUB_RUN_NUMBER") ?: "0")
             description = "Melodix music player (GPL-3.0, based on Myspoti)"
             vendor = "Melodix"
             windows {
+                iconFile.set(project.file("melodix.ico"))
+                // Never change it: it is how Windows knows a new installer is the same application.
+                upgradeUuid = "c54fd89d-5fe4-5dd2-8804-6336d408b5e6"
+                menu = true
                 dirChooser = true
                 perUserInstall = true
                 shortcut = true

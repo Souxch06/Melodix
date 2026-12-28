@@ -23,6 +23,9 @@ import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 
+/** The language of what Spotify writes (shelves, greeting); empty: Windows' own. */
+internal var spotifyLanguage by pref("spotify.language", "")
+
 enum class SessionStage { STARTING_CHROME, WAITING_SIGN_IN, CONNECTING, READY, FAILED }
 
 class DesktopSession(
@@ -58,6 +61,7 @@ class DesktopSession(
                 _stage.value = SessionStage.STARTING_CHROME
                 val ep = withContext(Dispatchers.IO) { launchBrowser() }
                 endpoint = ep
+                LocalAudio.browser = ep
                 log("chrome up at $ep")
 
                 _stage.value = SessionStage.CONNECTING
@@ -66,6 +70,7 @@ class DesktopSession(
                 val spotify = SpotifyApi(
                     host = cdp,
                     scope = scope,
+                    language = spotifyLanguage.ifEmpty { java.util.Locale.getDefault().language },
                     deviceId = DesktopPaths.deviceId,
                 )
                 _api.value = spotify
@@ -96,6 +101,7 @@ class DesktopSession(
                 }
                 val pollLoop = scope.launch {
                     var waitedMs = 0L
+                    var askedToSignIn = false
                     while (isActive && _stage.value != SessionStage.READY) {
                         val readyNow = spotify.ready.value
                         var signed = false
@@ -107,12 +113,19 @@ class DesktopSession(
                         if (readyNow && signed) {
                             log("page ready and signed in after ${waitedMs / 1000} s")
                             _stage.value = SessionStage.READY
+                            // Signed in: the Chrome window has done its part.
+                            runCatching { cdp.minimizeWindow() }.onFailure { log("minimize failed: ${it.message}") }
                             break
                         }
                         if (_stage.value != SessionStage.WAITING_SIGN_IN) _stage.value = SessionStage.WAITING_SIGN_IN
                         // Keep the bridge in the current page; idempotent (a page that already
                         // has it only re-announces when the host is not ready).
                         withTimeoutOrNull(5_000) { runCatching { spotify.onPageLoaded() } }
+                        // Not signed in: straight to Spotify's sign-in form, once.
+                        if (readyNow && !signed && !askedToSignIn && !cookieSignedIn()) {
+                            askedToSignIn = true
+                            runCatching { cdp.evaluate("location.href = 'https://accounts.spotify.com/login?continue=https%3A%2F%2Fopen.spotify.com%2F';") }
+                        }
                         // Signed in (the sp_dc cookie is in the profile) but our page is not
                         // the player yet (still on the sign-in page, or sign-in finished in
                         // another tab): send this page to the player; the load loop and the
@@ -156,20 +169,38 @@ class DesktopSession(
     }
 
     /** Re-runs the whole start sequence (used by the error screen's Retry button). */
-    fun retry() {
+    fun retry() = restart {}
+
+    /** The language of Spotify's titles goes with the page and every request: both start again with it. */
+    fun changeLanguage() = restart { homeFeeds.clear() }
+
+    /** Forgets the Spotify sign-in of this PC and starts again at the sign-in window. */
+    fun signOut() = restart {
+        runCatching { host?.clearCookies() }.onFailure { log("sign out failed: ${it.message}") }
+        forgetAccount()
+    }
+
+    private fun restart(before: suspend () -> Unit) {
         loops.forEach { it.cancel() }
         loops = emptyList()
         _error.value = null
         _stage.value = SessionStage.STARTING_CHROME
-        host?.close()
-        host = null
-        endpoint = null
-        _api.value = null
-        start()
+        scope.launch {
+            before()
+            withTimeoutOrNull(3_000) { runCatching { host?.closeBrowser() } }
+            withContext(Dispatchers.IO) { awaitBrowserExit() }
+            host?.close()
+            host = null
+            endpoint = null
+            _api.value = null
+            start()
+        }
     }
 
     fun close() {
         loops.forEach { it.cancel() }
+        // Chrome goes with Melodix: left open it keeps playing, and keeps its profile busy so the next start fails.
+        kotlinx.coroutines.runBlocking { withTimeoutOrNull(3_000) { runCatching { host?.closeBrowser() } } }
         host?.close()
         scope.cancel()
     }

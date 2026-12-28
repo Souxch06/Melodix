@@ -7,13 +7,17 @@ package com.melodix.desktop
 import java.io.File
 import java.net.ServerSocket
 
-/** Where Melodix keeps its desktop state: %LOCALAPPDATA%\Melodix on Windows, ~/.local/share/Melodix elsewhere. */
+/**
+ * Where Melodix keeps its desktop state: %LOCALAPPDATA%\MelodixData on Windows, ~/.local/share/Melodix
+ * elsewhere. Never %LOCALAPPDATA%\Melodix: the installer puts the program there and empties that
+ * folder at each update, the Spotify sign-in with it.
+ */
 object DesktopPaths {
     val home: File = run {
         val localAppData = System.getenv("LOCALAPPDATA")?.takeIf { it.isNotBlank() }
         when {
-            localAppData != null -> File(localAppData, "Melodix")
-            System.getProperty("os.name").lowercase().contains("win") -> File(System.getProperty("user.home"), "AppData/Local/Melodix")
+            localAppData != null -> File(localAppData, "MelodixData")
+            System.getProperty("os.name").lowercase().contains("win") -> File(System.getProperty("user.home"), "AppData/Local/MelodixData")
             else -> File(System.getProperty("user.home"), ".local/share/Melodix")
         }.apply { mkdirs() }
     }
@@ -62,39 +66,66 @@ fun findBrowser(): String? {
     return candidates.firstOrNull { it.isNotBlank() && File(it).exists() }
 }
 
+private val portFile = File(DesktopPaths.home, "browser-port.txt")
+private var browserProcess: Process? = null
+
+/** After it was asked to close: the profile is free again (or the browser is made to let go). */
+internal fun awaitBrowserExit() {
+    val port = runCatching { portFile.readText().trim().toInt() }.getOrNull()
+    val deadline = System.currentTimeMillis() + 5_000
+    // Taken over from an earlier Melodix, it is not our process: its port going quiet is the sign.
+    while (System.currentTimeMillis() < deadline && (browserProcess?.isAlive == true || port != null && answers(port))) Thread.sleep(100)
+    browserProcess?.destroy()
+}
+
+private fun answers(port: Int): Boolean = runCatching {
+    val conn = java.net.URL("http://127.0.0.1:$port/json/version").openConnection() as java.net.HttpURLConnection
+    conn.connectTimeout = 1_000
+    conn.readTimeout = 1_000
+    conn.responseCode == 200 && "webSocketDebuggerUrl" in conn.inputStream.bufferedReader().readText()
+}.getOrDefault(false)
+
 /**
  * Starts the browser with [DesktopPaths.chromeProfile] and a free debug port, already on the
  * Web Player page. Returns the CDP endpoint (`http://127.0.0.1:<port>`).
  */
 fun launchBrowser(): String {
     val browser = findBrowser()
-        ?: error("No Chrome/Chromium/Edge found. Install Google Chrome, then start Melodix again.")
+        ?: error("Aucun Chrome ou Edge trouvé. Installez Google Chrome, puis relancez Melodix.")
+    // Still open from a Melodix that was killed: a second one on the same profile would never answer.
+    portFile.takeIf { it.isFile }?.let { runCatching { it.readText().trim().toInt() }.getOrNull() }?.let { if (answers(it)) return "http://127.0.0.1:$it" }
     val port = freePort()
     val args = listOf(
         browser,
         "--user-data-dir=${DesktopPaths.chromeProfile.absolutePath}",
         "--remote-debugging-port=$port",
         "--remote-debugging-address=127.0.0.1",
-                "--no-first-run",
+        "--no-first-run",
         "--no-default-browser-check",
         // Newer Chrome refuses the debug port on the default profile dir; ours is dedicated,
         // but the flag is what keeps the endpoint reachable at all on current builds.
         "--remote-allow-origins=*",
-        "--window-size=1280,860",
-        "https://open.spotify.com/",
+        "--window-size=520,760",
+        // A bare window (no tabs, no address bar): it looks like part of Melodix and is only
+        // used to sign in, then minimised. It keeps playing there, so no background throttling.
+        "--disable-background-timer-throttling",
+        "--disable-backgrounding-occluded-windows",
+        "--disable-renderer-backgrounding",
+        // Melodix's own sound starts in a page nobody clicks in.
+        "--autoplay-policy=no-user-gesture-required",
+        // The language of Spotify's own titles (greeting, shelves).
+        "--lang=${spotifyLanguage.ifEmpty { java.util.Locale.getDefault().toLanguageTag() }}",
+        "--app=https://open.spotify.com/",
     )
-    ProcessBuilder(args).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start()
+    browserProcess = ProcessBuilder(args).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start()
     // Wait until the debugging endpoint answers, so CdpHost.connect finds its tab at once.
     val deadline = System.currentTimeMillis() + 30_000
     while (System.currentTimeMillis() < deadline) {
-        try {
-            val conn = java.net.URL("http://127.0.0.1:$port/json/version").openConnection() as java.net.HttpURLConnection
-            conn.connectTimeout = 1_000
-            conn.readTimeout = 1_000
-            if (conn.responseCode == 200) return "http://127.0.0.1:$port"
-        } catch (_: Exception) {
-            Thread.sleep(250)
+        if (answers(port)) {
+            runCatching { portFile.writeText("$port") }
+            return "http://127.0.0.1:$port"
         }
+        Thread.sleep(250)
     }
-    error("Chrome started but its debug port did not open. Close any Melodix Chrome window and try again.")
+    error("Chrome est ouvert mais ne répond pas. Fermez les fenêtres Chrome de Melodix et réessayez.")
 }
