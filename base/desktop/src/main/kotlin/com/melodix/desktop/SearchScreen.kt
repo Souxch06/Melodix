@@ -1,5 +1,7 @@
 package com.melodix.desktop
 
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -40,7 +42,9 @@ internal fun SearchScreen(api: SpotifyApi, onOpen: (DesktopRoute) -> Unit, onOpe
     var query by remember { mutableStateOf("") }
     var results by remember { mutableStateOf<SearchResults?>(null) }
     var loading by remember { mutableStateOf(false) }
+    var kind by remember { mutableStateOf("ALL") }
     val scope = rememberCoroutineScope()
+    val current = currentTrackUri(api)
 
     fun runSearch() {
         val q = query.trim()
@@ -52,8 +56,9 @@ internal fun SearchScreen(api: SpotifyApi, onOpen: (DesktopRoute) -> Unit, onOpe
         }
     }
 
-    Column(Modifier.fillMaxSize().padding(24.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+    Column(Modifier.fillMaxSize().padding(top = 16.dp)) {
+        PageTitle("Recherche")
+        Row(Modifier.padding(horizontal = Gutter), verticalAlignment = Alignment.CenterVertically) {
             // A text field whose placeholder shows until the user types. Enter runs the search too.
             var text by remember { mutableStateOf(query) }
             androidx.compose.foundation.layout.Box(
@@ -75,32 +80,34 @@ internal fun SearchScreen(api: SpotifyApi, onOpen: (DesktopRoute) -> Unit, onOpe
             Spacer(Modifier.width(12.dp))
             Button(onClick = { runSearch() }) { Text("Rechercher") }
         }
-        Spacer(Modifier.height(16.dp))
+        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = Gutter, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (k in listOf("ALL", "TRACK", "ARTISTS", "ALBUMS", "PLAYLISTS")) Chip(if (k == "TRACK") "Titres" else frKind(k), k == kind) { kind = k }
+        }
         when {
             loading -> MessageBox("Recherche…")
             query.isNotBlank() && results == null -> MessageBox("Aucun résultat, ou la recherche a échoué.")
             results != null -> {
                 val r = results!!
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    if (r.tracks.items.isNotEmpty()) {
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    if ((kind == "ALL" || kind == "TRACK") && r.tracks.items.isNotEmpty()) {
                         item { SectionTitle("Titres") }
                         items(r.tracks.items) { track ->
-                            TrackRow(track) { scope.launch { runCatching { api.player.play(track.uri) } } }
+                            TrackRow(track, playing = track.uri == current) { scope.launch { runCatching { api.player.play(track.uri) } } }
                         }
                     }
-                    if (r.albums.items.isNotEmpty()) {
+                    if ((kind == "ALL" || kind == "ALBUMS") && r.albums.items.isNotEmpty()) {
                         item { SectionTitle("Albums") }
                         items(r.albums.items) { album ->
                             AlbumRow(album) { onOpen(DesktopRoute.AlbumDetail(album.uri)) }
                         }
                     }
-                    if (r.playlists.items.isNotEmpty()) {
+                    if ((kind == "ALL" || kind == "PLAYLISTS") && r.playlists.items.isNotEmpty()) {
                         item { SectionTitle("Playlists") }
                         items(r.playlists.items) { playlist ->
                             PlaylistRow(playlist) { onOpen(routeFor(playlist.uri, playlist.name)) }
                         }
                     }
-                    if (r.artists.items.isNotEmpty()) {
+                    if ((kind == "ALL" || kind == "ARTISTS") && r.artists.items.isNotEmpty()) {
                         item { SectionTitle("Artistes") }
                         items(r.artists.items) { artist ->
                             ArtistRow(artist) { onOpen(DesktopRoute.ArtistDetail(artist.uri)) }
