@@ -35,12 +35,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.myspoti.api.SearchResults
 import app.myspoti.api.Track
-import app.myspoti.spotify.SpotifyApi
+import app.myspoti.api.MyspotiApi
 import kotlinx.coroutines.launch
 
 
 @Composable
-internal fun SearchScreen(api: SpotifyApi, onOpen: (DesktopRoute) -> Unit) {
+internal fun SearchScreen(api: MyspotiApi, onOpen: (DesktopRoute) -> Unit) {
     var query by remember { mutableStateOf("") }
     var results by remember { mutableStateOf<SearchResults?>(null) }
     var loading by remember { mutableStateOf(false) }

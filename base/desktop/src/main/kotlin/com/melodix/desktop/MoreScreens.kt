@@ -47,11 +47,11 @@ import app.myspoti.api.TimeRange
 import app.myspoti.api.TopContent
 import app.myspoti.api.Track
 import app.myspoti.api.best
-import app.myspoti.spotify.SpotifyApi
+import app.myspoti.api.MyspotiApi
 import kotlinx.coroutines.launch
 
 @Composable
-internal fun LikedScreen(api: SpotifyApi, back: () -> Unit) {
+internal fun LikedScreen(api: MyspotiApi, back: () -> Unit) {
     val scope = rememberCoroutineScope()
     var items by remember { mutableStateOf<List<SavedTrack>?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -89,7 +89,7 @@ internal fun LikedScreen(api: SpotifyApi, back: () -> Unit) {
 }
 
 @Composable
-internal fun RecentsScreen(api: SpotifyApi, back: () -> Unit, onOpen: (DesktopRoute) -> Unit) {
+internal fun RecentsScreen(api: MyspotiApi, back: () -> Unit, onOpen: (DesktopRoute) -> Unit) {
     val scope = rememberCoroutineScope()
     var items by remember { mutableStateOf<List<HistoryEntry>?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -109,7 +109,7 @@ internal fun RecentsScreen(api: SpotifyApi, back: () -> Unit, onOpen: (DesktopRo
 }
 
 @Composable
-private fun HistoryRow(api: SpotifyApi, scope: CoroutineScope, entry: HistoryEntry, playing: Boolean, onOpen: (DesktopRoute) -> Unit) {
+private fun HistoryRow(api: MyspotiApi, scope: CoroutineScope, entry: HistoryEntry, playing: Boolean, onOpen: (DesktopRoute) -> Unit) {
     MediaRow(entry.images.best(200)?.url, entry.name, frKind(entry.kind.name), {
         if (entry.kind == MediaKind.TRACK) scope.act { api.player.play(entry.uri) }
         else onOpen(routeFor(entry.uri, entry.name))
@@ -119,7 +119,7 @@ private fun HistoryRow(api: SpotifyApi, scope: CoroutineScope, entry: HistoryEnt
 }
 
 @Composable
-internal fun ProfileScreen(api: SpotifyApi, back: () -> Unit, onOpen: (DesktopRoute) -> Unit) {
+internal fun ProfileScreen(api: MyspotiApi, back: () -> Unit, onOpen: (DesktopRoute) -> Unit) {
     val scope = rememberCoroutineScope()
     var me by remember { mutableStateOf<app.myspoti.api.Account?>(null) }
     var top by remember { mutableStateOf<TopContent?>(null) }
@@ -173,7 +173,7 @@ internal fun ProfileScreen(api: SpotifyApi, back: () -> Unit, onOpen: (DesktopRo
 private const val LIKED_URI = "spotify:collection:tracks"
 
 @Composable
-internal fun DevicesPanel(api: SpotifyApi, onClose: () -> Unit) {
+internal fun DevicesPanel(api: MyspotiApi, onClose: () -> Unit) {
     val devices by api.devices.devices.collectAsState()
     val scope = rememberCoroutineScope()
     var error by remember { mutableStateOf<String?>(null) }

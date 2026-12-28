@@ -23,12 +23,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.myspoti.api.Lyrics
 import app.myspoti.api.Uri
-import app.myspoti.spotify.SpotifyApi
+import app.myspoti.api.MyspotiApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
-internal fun LyricsScreen(api: SpotifyApi, trackUri: Uri, title: String, artist: String, onBack: () -> Unit) {
+internal fun LyricsScreen(api: MyspotiApi, trackUri: Uri, title: String, artist: String, onBack: () -> Unit) {
     var credits by remember(trackUri) { mutableStateOf<String?>(null) }
     var showCredits by remember(trackUri) { mutableStateOf(false) }
     LaunchedEffect(trackUri) {
@@ -50,7 +50,7 @@ internal fun LyricsScreen(api: SpotifyApi, trackUri: Uri, title: String, artist:
 
 /** The lines of a song; when it is the one playing, the current line is lit, followed, and a click seeks. */
 @Composable
-internal fun LyricsBody(api: SpotifyApi, trackUri: Uri, modifier: Modifier) {
+internal fun LyricsBody(api: MyspotiApi, trackUri: Uri, modifier: Modifier) {
     val scope = rememberCoroutineScope()
     var lyrics by remember(trackUri) { mutableStateOf<Lyrics?>(null) }
     var error by remember(trackUri) { mutableStateOf<String?>(null) }

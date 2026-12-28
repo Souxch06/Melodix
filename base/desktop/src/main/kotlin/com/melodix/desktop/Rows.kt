@@ -30,7 +30,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import app.myspoti.api.Page
 import app.myspoti.api.Uri
-import app.myspoti.spotify.SpotifyApi
+import app.myspoti.api.MyspotiApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -106,7 +106,7 @@ internal suspend fun <T> loadPages(fetch: suspend (offset: Int) -> Page<T>, onPa
 
 /** The uri of the loaded track, so its row can be highlighted. */
 @Composable
-internal fun currentTrackUri(api: SpotifyApi): Uri? {
+internal fun currentTrackUri(api: MyspotiApi): Uri? {
     val state by api.player.state.collectAsState()
     return state?.item?.uri
 }

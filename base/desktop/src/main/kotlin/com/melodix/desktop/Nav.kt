@@ -6,13 +6,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import app.myspoti.api.NowPlaying
 import app.myspoti.api.Track
-import app.myspoti.spotify.SpotifyApi
+import app.myspoti.api.MyspotiApi
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
 /** What any row needs, wherever it is: the account, its likes, and how to open a page. */
-internal class Nav(val api: SpotifyApi, val likes: Likes, val scope: CoroutineScope, val open: (DesktopRoute) -> Unit)
+internal class Nav(val api: MyspotiApi, val likes: Likes, val scope: CoroutineScope, val open: (DesktopRoute) -> Unit)
 
 internal val LocalNav = staticCompositionLocalOf<Nav> { error("no Nav") }
 

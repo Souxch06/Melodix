@@ -51,7 +51,7 @@ import app.myspoti.api.MediaKind
 import app.myspoti.api.Shelf
 import app.myspoti.api.Track
 import app.myspoti.api.best
-import app.myspoti.spotify.SpotifyApi
+import app.myspoti.api.MyspotiApi
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -63,7 +63,7 @@ internal var homeAvatar: String? = null
 
 
 @Composable
-internal fun HomeScreen(api: SpotifyApi, onOpen: (DesktopRoute) -> Unit) {
+internal fun HomeScreen(api: MyspotiApi, onOpen: (DesktopRoute) -> Unit) {
     var filter by remember { mutableStateOf(homeFilter) }
     var feed by remember { mutableStateOf(homeFeeds[filter]) }
     var failed by remember { mutableStateOf(false) }

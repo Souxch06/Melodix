@@ -64,7 +64,7 @@ import app.myspoti.api.TrackExtras
 import app.myspoti.api.Uri
 import app.myspoti.api.UserProfile
 import app.myspoti.api.best
-import app.myspoti.spotify.SpotifyApi
+import app.myspoti.api.MyspotiApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -80,6 +80,12 @@ sealed interface DesktopRoute {
     data object Recents : DesktopRoute
     data object Profile : DesktopRoute
     data object Settings : DesktopRoute
+    data object Effects : DesktopRoute
+    /** Any other page, opened from anywhere with `nav.open(DesktopRoute.Page("key") { onBack -> … })`; the same [key] is the same page. */
+    class Page(val key: String, val content: @Composable (onBack: () -> Unit) -> Unit) : DesktopRoute {
+        override fun equals(other: Any?) = other is Page && other.key == key
+        override fun hashCode() = key.hashCode()
+    }
     data class Folder(val uri: Uri, val name: String) : DesktopRoute
     data class TrackList(val uri: Uri, val title: String, val subtitle: String? = null) : DesktopRoute
     data class AlbumDetail(val uri: Uri) : DesktopRoute
@@ -153,12 +159,12 @@ internal fun CoverHead(
     }
 }
 
-internal suspend fun playShuffled(api: SpotifyApi, uri: Uri) {
+internal suspend fun playShuffled(api: MyspotiApi, uri: Uri) {
     runCatching { api.player.setShuffle(true); api.player.play(uri) }
 }
 
 /** Which of the rows shown are liked, and the heart's toggle. */
-internal class Likes(private val api: SpotifyApi, private val scope: CoroutineScope) {
+internal class Likes(private val api: MyspotiApi, private val scope: CoroutineScope) {
     var uris by mutableStateOf<Set<Uri>>(emptySet())
         private set
 
@@ -197,7 +203,7 @@ internal fun TrackRowFull(track: Track, playing: Boolean, onPlay: () -> Unit, nu
 }
 
 @Composable
-internal fun AlbumScreen(api: SpotifyApi, uri: Uri, onBack: () -> Unit) {
+internal fun AlbumScreen(api: MyspotiApi, uri: Uri, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     var album by remember(uri) { mutableStateOf<Album?>(null) }
     var tracks by remember(uri) { mutableStateOf<List<Track>?>(null) }
@@ -245,7 +251,7 @@ internal fun AlbumScreen(api: SpotifyApi, uri: Uri, onBack: () -> Unit) {
 
 @Composable
 internal fun PlaylistScreen(
-    api: SpotifyApi, uri: Uri, title: String, onBack: () -> Unit,
+    api: MyspotiApi, uri: Uri, title: String, onBack: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     var playlist by remember(uri) { mutableStateOf<Playlist?>(null) }
@@ -318,7 +324,7 @@ internal fun PlaylistScreen(
 }
 
 @Composable
-internal fun ArtistScreen(api: SpotifyApi, uri: Uri, onBack: () -> Unit, onOpen: (DesktopRoute) -> Unit) {
+internal fun ArtistScreen(api: MyspotiApi, uri: Uri, onBack: () -> Unit, onOpen: (DesktopRoute) -> Unit) {
     val scope = rememberCoroutineScope()
     var page by remember(uri) { mutableStateOf<ArtistPage?>(null) }
     var error by remember(uri) { mutableStateOf<String?>(null) }
@@ -372,7 +378,7 @@ internal fun ArtistScreen(api: SpotifyApi, uri: Uri, onBack: () -> Unit, onOpen:
 }
 
 @Composable
-internal fun ShowScreen(api: SpotifyApi, uri: Uri, onBack: () -> Unit) {
+internal fun ShowScreen(api: MyspotiApi, uri: Uri, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     var show by remember(uri) { mutableStateOf<Show?>(null) }
     var episodes by remember(uri) { mutableStateOf<List<Episode>?>(null) }
@@ -413,7 +419,7 @@ internal fun ShowScreen(api: SpotifyApi, uri: Uri, onBack: () -> Unit) {
 }
 
 @Composable
-internal fun AudiobookScreen(api: SpotifyApi, uri: Uri, onBack: () -> Unit) {
+internal fun AudiobookScreen(api: MyspotiApi, uri: Uri, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     var book by remember(uri) { mutableStateOf<Audiobook?>(null) }
     var chapters by remember(uri) { mutableStateOf<List<Episode>?>(null) }
@@ -442,7 +448,7 @@ internal fun AudiobookScreen(api: SpotifyApi, uri: Uri, onBack: () -> Unit) {
 }
 
 @Composable
-internal fun UserScreen(api: SpotifyApi, uri: Uri, onBack: () -> Unit, onOpen: (DesktopRoute) -> Unit) {
+internal fun UserScreen(api: MyspotiApi, uri: Uri, onBack: () -> Unit, onOpen: (DesktopRoute) -> Unit) {
     var profile by remember(uri) { mutableStateOf<UserProfile?>(null) }
     var error by remember(uri) { mutableStateOf<String?>(null) }
     LaunchedEffect(uri) {

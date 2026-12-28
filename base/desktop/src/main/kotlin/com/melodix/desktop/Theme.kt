@@ -24,21 +24,17 @@ internal val Panel2 = Color(0xFF1C1C1E)
 /** The same five colours as the phone's icons; the choice is kept in Melodix's folder. */
 internal val Accents = listOf(0xFF1ED760, 0xFF509BF5, 0xFFAF7AF6, 0xFFF573A0, 0xFFFF9E3D).map { Color(it) }
 
-private val accentFile = java.io.File(DesktopPaths.home, "accent.txt")
+private var accentIndex by pref("accent", -1)
 
 /** Null: the accent follows the playing cover. */
-internal var chosenAccent by mutableStateOf(runCatching { accentFile.readText().trim().toInt() }.getOrNull()?.let { Accents.getOrNull(it) })
-    private set
+internal val chosenAccent: Color? get() = Accents.getOrNull(accentIndex)
 
 /** The playing cover's colour (see [accentFrom]). */
 internal var coverAccent by mutableStateOf<Color?>(null)
 
 internal val Accent: Color get() = chosenAccent ?: coverAccent ?: Color(0xFFFF4F7B)
 
-internal fun chooseAccent(color: Color?) {
-    chosenAccent = color
-    runCatching { if (color == null) accentFile.delete() else accentFile.writeText(Accents.indexOf(color).toString()) }
-}
+internal fun chooseAccent(color: Color?) { accentIndex = Accents.indexOf(color) }
 
 /** The most vivid colour that covers at least 2 % of the picture, brightened as the phone does; null for a grey one. */
 internal fun accentFrom(pixels: IntArray): Color? {

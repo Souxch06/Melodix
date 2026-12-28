@@ -36,7 +36,11 @@ dependencies {
     testRuntimeOnly(libs.junit.launcher)
 }
 
-tasks.test { useJUnitPlatform() }
+tasks.test {
+    useJUnitPlatform()
+    // The tests keep their settings out of the real folder.
+    environment("LOCALAPPDATA", layout.buildDirectory.dir("test-home").get().asFile.path)
+}
 
 compose.desktop {
     application {

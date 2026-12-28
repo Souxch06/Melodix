@@ -41,13 +41,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.myspoti.api.Repeat
-import app.myspoti.spotify.SpotifyApi
+import app.myspoti.api.MyspotiApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 
 @Composable
-internal fun PlayerBar(api: SpotifyApi, onExpand: () -> Unit) {
+internal fun PlayerBar(api: MyspotiApi, onExpand: () -> Unit) {
     val state by api.player.state.collectAsState()
     val scope = rememberCoroutineScope()
     val likes = LocalNav.current.likes

@@ -46,16 +46,17 @@ import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import app.myspoti.api.Track
-import app.myspoti.spotify.SpotifyApi
+import app.myspoti.api.MyspotiApi
 
 
-internal enum class Tab { HOME, SEARCH, LIBRARY, SETTINGS }
+internal enum class Tab { HOME, SEARCH, LIBRARY, EFFECTS, SETTINGS }
 
 
 /** The signed-in window's shortcuts; null on the other screens. */
 internal var appKeys: ((KeyEvent) -> Boolean)? = null
 
-private val windowFile = java.io.File(DesktopPaths.home, "window.txt")
+private var windowWidth by pref("window.width", 1280)
+private var windowHeight by pref("window.height", 860)
 
 fun main() = application {
     val session = remember { DesktopSession() }
@@ -65,12 +66,11 @@ fun main() = application {
     val api by session.api.collectAsState()
 
     MaterialTheme(colorScheme = melodixScheme, typography = melodixType) {
-        val size = remember { runCatching { windowFile.readText().trim().split(' ').map { it.toInt() } }.getOrNull()?.takeIf { it.size == 2 && it.all { v -> v in 400..8000 } } ?: listOf(1280, 860) }
-        val window = rememberWindowState(width = size[0].dp, height = size[1].dp)
+        val window = rememberWindowState(width = windowWidth.coerceIn(400, 8000).dp, height = windowHeight.coerceIn(400, 8000).dp)
         Window(
             onKeyEvent = { appKeys?.invoke(it) == true },
             onCloseRequest = {
-                if (window.placement == WindowPlacement.Floating) runCatching { windowFile.writeText("${window.size.width.value.toInt()} ${window.size.height.value.toInt()}") }
+                if (window.placement == WindowPlacement.Floating) { windowWidth = window.size.width.value.toInt(); windowHeight = window.size.height.value.toInt() }
                 session.close()
                 exitApplication()
             },
@@ -126,7 +126,9 @@ internal fun ErrorScreen(message: String, onRetry: () -> Unit) {
 
 
 @Composable
-internal fun AppRoot(api: SpotifyApi, onSignOut: () -> Unit = {}) {
+internal fun AppRoot(account: MyspotiApi, onSignOut: () -> Unit = {}) {
+    val scope = rememberCoroutineScope()
+    val api = remember(account) { DesktopApi(account, scope) }
     var tab by remember { mutableStateOf(Tab.HOME) }
     var route by remember { mutableStateOf<DesktopRoute>(DesktopRoute.Home) }
     var backStack by remember { mutableStateOf<List<DesktopRoute>>(emptyList()) }
@@ -138,6 +140,7 @@ internal fun AppRoot(api: SpotifyApi, onSignOut: () -> Unit = {}) {
             DesktopRoute.Home -> Tab.HOME
             DesktopRoute.Search -> Tab.SEARCH
             DesktopRoute.Library, DesktopRoute.Liked -> Tab.LIBRARY
+            DesktopRoute.Effects -> Tab.EFFECTS
             DesktopRoute.Settings -> Tab.SETTINGS
             else -> tab
         }
@@ -154,7 +157,6 @@ internal fun AppRoot(api: SpotifyApi, onSignOut: () -> Unit = {}) {
         val picture = cover?.let { loadCover(it) } ?: return@LaunchedEffect
         coverAccent = accentFrom(picture)
     }
-    val scope = rememberCoroutineScope()
     DisposableEffect(api) {
         appKeys = { e ->
             when {
@@ -181,6 +183,8 @@ internal fun AppRoot(api: SpotifyApi, onSignOut: () -> Unit = {}) {
                     is DesktopRoute.Folder -> LibraryScreen(api, onOpen = { open(it) }, onOpenLiked = {}, folder = r, onBack = { back() })
                     DesktopRoute.Liked -> LikedScreen(api, back = { back() })
                     DesktopRoute.Recents -> RecentsScreen(api, back = { back() }, onOpen = { open(it) })
+                    is DesktopRoute.Page -> androidx.compose.runtime.key(r.key) { r.content { back() } }
+                    DesktopRoute.Effects -> EffectsScreen()
                     DesktopRoute.Settings -> SettingsScreen(onOpen = { open(it) }, onSignOut = onSignOut)
                     DesktopRoute.Profile -> ProfileScreen(api, back = { back() }, onOpen = { open(it) })
                     is DesktopRoute.AlbumDetail -> AlbumScreen(api, r.uri, onBack = { back() })
@@ -200,7 +204,7 @@ internal fun AppRoot(api: SpotifyApi, onSignOut: () -> Unit = {}) {
         PlayerBar(api, onExpand = { fullPlayer = true })
         BottomBar(tab) { picked ->
             tab = picked
-            open(when (picked) { Tab.HOME -> DesktopRoute.Home; Tab.SEARCH -> DesktopRoute.Search; Tab.LIBRARY -> DesktopRoute.Library; Tab.SETTINGS -> DesktopRoute.Settings })
+            open(when (picked) { Tab.HOME -> DesktopRoute.Home; Tab.SEARCH -> DesktopRoute.Search; Tab.LIBRARY -> DesktopRoute.Library; Tab.EFFECTS -> DesktopRoute.Effects; Tab.SETTINGS -> DesktopRoute.Settings })
         }
         }
     if (fullPlayer) FullPlayer(api, onClose = { fullPlayer = false })

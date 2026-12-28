@@ -49,7 +49,7 @@ import app.myspoti.api.LibraryFilter
 import app.myspoti.api.LibraryItem
 import app.myspoti.api.Track
 import app.myspoti.api.best
-import app.myspoti.spotify.SpotifyApi
+import app.myspoti.api.MyspotiApi
 import kotlinx.coroutines.launch
 
 
@@ -60,7 +60,7 @@ private fun sortLabel(s: LibrarySort) = when (s) {
 
 /** The library, or one [folder] of it. */
 @Composable
-internal fun LibraryScreen(api: SpotifyApi, onOpen: (DesktopRoute) -> Unit, onOpenLiked: () -> Unit, folder: DesktopRoute.Folder? = null, onBack: () -> Unit = {}) {
+internal fun LibraryScreen(api: MyspotiApi, onOpen: (DesktopRoute) -> Unit, onOpenLiked: () -> Unit, folder: DesktopRoute.Folder? = null, onBack: () -> Unit = {}) {
     var items by remember(folder) { mutableStateOf<List<LibraryItem>?>(null) }
     var loadError by remember { mutableStateOf<String?>(null) }
     var filter by remember { mutableStateOf(LibraryFilter.ALL) }

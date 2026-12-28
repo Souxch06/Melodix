@@ -106,8 +106,8 @@ class ScreensTest {
               |"isPaused":true,"isBuffering":false,"positionMs":60000,"timestamp":$now,"restrictions":{}}}""".trimMargin(),
         )
         val shots = mutableListOf(shot("home"))
-        // The tab bar is centred, 440 wide: Accueil, Bibliothèque, Paramètres, then the search circle.
-        for ((name, x) in listOf("library" to 604f, "settings" to 725f, "search" to 829f)) { click(x, 757f); shots += shot(name) }
+        // The tab bar is centred, 540 wide: Accueil, Bibliothèque, Effets, Paramètres, then the search circle.
+        for ((name, x) in listOf("library" to 543f, "effects" to 660f, "settings" to 777f, "search" to 879f)) { click(x, 757f); shots += shot(name) }
         click(400f, 670f)
         shots += shot("player")
         click(850f, 580f)

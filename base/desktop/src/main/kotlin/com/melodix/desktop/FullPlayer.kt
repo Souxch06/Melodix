@@ -31,7 +31,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.myspoti.api.NowPlaying
 import app.myspoti.api.Repeat
-import app.myspoti.spotify.SpotifyApi
+import app.myspoti.api.MyspotiApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -39,7 +39,7 @@ private enum class PlayerPanel { LYRICS, DEVICES, QUEUE }
 
 /** The phone's full-screen Immersive player; lyrics, devices and queue open beside the cover. */
 @Composable
-internal fun FullPlayer(api: SpotifyApi, onClose: () -> Unit) {
+internal fun FullPlayer(api: MyspotiApi, onClose: () -> Unit) {
     val state by api.player.state.collectAsState()
     var panel by remember { mutableStateOf<PlayerPanel?>(null) }
     fun toggle(p: PlayerPanel) { panel = if (panel == p) null else p }
@@ -79,7 +79,7 @@ internal fun FullPlayer(api: SpotifyApi, onClose: () -> Unit) {
 
 /** Cover, title and like, progress, transport and volume. */
 @Composable
-private fun Controls(api: SpotifyApi, onClose: () -> Unit, modifier: Modifier) {
+private fun Controls(api: MyspotiApi, onClose: () -> Unit, modifier: Modifier) {
     val state by api.player.state.collectAsState()
     val scope = rememberCoroutineScope()
     val st = state ?: return
@@ -154,7 +154,7 @@ private fun Controls(api: SpotifyApi, onClose: () -> Unit, modifier: Modifier) {
 }
 
 @Composable
-private fun QueueList(api: SpotifyApi) {
+private fun QueueList(api: MyspotiApi) {
     val queue by api.player.queue.collectAsState()
     val queued = queue?.queued.orEmpty()
     val nextUp = queue?.nextUp.orEmpty()
@@ -172,7 +172,7 @@ private fun QueueList(api: SpotifyApi) {
 }
 
 @Composable
-private fun QueueRow(api: SpotifyApi, track: NowPlaying) {
+private fun QueueRow(api: MyspotiApi, track: NowPlaying) {
     val scope = rememberCoroutineScope()
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { scope.act { api.player.skipTo(track) } }.padding(6.dp),

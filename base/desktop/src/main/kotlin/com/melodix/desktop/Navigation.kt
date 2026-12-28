@@ -40,9 +40,9 @@ internal fun Modifier.barGlass(shape: Shape): Modifier =
 @Composable
 internal fun BottomBar(tab: Tab, onPick: (Tab) -> Unit) {
     Box(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 12.dp), contentAlignment = Alignment.Center) {
-        Row(Modifier.widthIn(max = 440.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.widthIn(max = 540.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Row(Modifier.weight(1f).barGlass(CircleShape).padding(6.dp)) {
-                for ((t, label, glyph) in listOf(Triple(Tab.HOME, "Accueil", Glyphs.home), Triple(Tab.LIBRARY, "Bibliothèque", Glyphs.library), Triple(Tab.SETTINGS, "Paramètres", Glyphs.settings))) {
+                for ((t, label, glyph) in listOf(Triple(Tab.HOME, "Accueil", Glyphs.home), Triple(Tab.LIBRARY, "Bibliothèque", Glyphs.library), Triple(Tab.EFFECTS, "Effets", Glyphs.effects), Triple(Tab.SETTINGS, "Paramètres", Glyphs.settings))) {
                     TabItem(label, glyph, tab == t, Modifier.weight(1f)) { onPick(t) }
                 }
             }
