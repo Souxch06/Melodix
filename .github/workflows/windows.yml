@@ -8,6 +8,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   build:
@@ -40,6 +41,30 @@ jobs:
           Copy-Item "$env:LOCALAPPDATA/Melodix/desktop.log" smoke -ErrorAction SilentlyContinue
           if ($app.HasExited) { throw "Melodix closed by itself (exit $($app.ExitCode))" }
           Stop-Process -Id $app.Id -Force
+
+      - name: Upgrade test
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          function Install($msi) {
+            $p = Start-Process msiexec -ArgumentList "/i `"$msi`" /qn /norestart" -Wait -PassThru
+            if ($p.ExitCode -ne 0) { throw "install failed ($($p.ExitCode)): $msi" }
+          }
+          function Installed { @(Get-ItemProperty 'HKCU:/Software/Microsoft/Windows/CurrentVersion/Uninstall/*','HKLM:/Software/Microsoft/Windows/CurrentVersion/Uninstall/*' -ErrorAction SilentlyContinue | Where-Object DisplayName -eq 'Melodix') }
+          $new = (Get-ChildItem desktop/build/compose/binaries/main/msi/*.msi | Select-Object -First 1).FullName
+          # The last successful build before this one, when it has an upgrade id too.
+          $last = gh run list --repo $env:GITHUB_REPOSITORY --workflow windows.yml --status success --limit 1 --json databaseId --jq '.[0].databaseId'
+          if ($last) {
+            gh run download $last --repo $env:GITHUB_REPOSITORY --name melodix-windows --dir previous
+            $old = (Get-ChildItem previous -Recurse -Filter *.msi | Select-Object -First 1).FullName
+            Install $old
+            "previous installed: $((Installed).DisplayVersion -join ', ')"
+          }
+          Install $new
+          $found = Installed
+          "after upgrade: $($found.DisplayVersion -join ', ')"
+          if ($found.Count -ne 1) { "::warning::$($found.Count) Melodix entries after upgrading (expected 1)" }
 
       - uses: actions/upload-artifact@v7
         if: always()

@@ -45,11 +45,15 @@ compose.desktop {
                 org.jetbrains.compose.desktop.application.dsl.TargetFormat.Dmg,
             )
             packageName = "Melodix"
-            packageVersion = "1.0.0"
+            // Each GitHub build has a higher number: Windows then installs it over the previous one.
+            packageVersion = "1.0." + (System.getenv("GITHUB_RUN_NUMBER") ?: "0")
             description = "Melodix music player (GPL-3.0, based on Myspoti)"
             vendor = "Melodix"
             windows {
                 iconFile.set(project.file("melodix.ico"))
+                // Never change it: it is how Windows knows a new installer is the same application.
+                upgradeUuid = "c54fd89d-5fe4-5dd2-8804-6336d408b5e6"
+                menu = true
                 dirChooser = true
                 perUserInstall = true
                 shortcut = true
