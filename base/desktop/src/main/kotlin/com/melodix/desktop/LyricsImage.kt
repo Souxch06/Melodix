@@ -47,3 +47,23 @@ internal fun saveLyricsImage(png: ByteArray, title: String): File {
     val safe = title.replace(Regex("""[\\/:*?"<>|]"""), "").trim().take(60).ifEmpty { "paroles" }
     return File(dir, "$safe ${System.currentTimeMillis() / 1000}.png").apply { writeBytes(png) }
 }
+
+/** The recap as a story picture: the first five artists and titles. */
+@OptIn(InternalComposeUiApi::class)
+internal fun recapImage(period: String, artists: List<String>, songs: List<String>): ByteArray {
+    val scene = ImageComposeScene(1080, 1920, Density(2f)) {
+        MaterialTheme(colorScheme = melodixScheme, typography = melodixType) {
+            Column(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Accent, Color.Black))).padding(40.dp)) {
+                Text("Mon récap", color = Color.White, fontSize = 40.sp, fontWeight = FontWeight.ExtraBold)
+                Text(period, color = Color.White.copy(alpha = 0.8f), fontSize = 18.sp)
+                for ((title, list) in listOf("Artistes" to artists, "Titres" to songs)) {
+                    Text(title, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 36.dp, bottom = 10.dp))
+                    list.forEachIndexed { i, name -> Text("${i + 1}   $name", color = Color.White, fontSize = 22.sp, maxLines = 1, modifier = Modifier.padding(vertical = 5.dp)) }
+                }
+                Spacer(Modifier.weight(1f))
+                Text("Melodix", color = Color.White.copy(alpha = 0.7f), fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+    return try { scene.render(0).encodeToData(EncodedImageFormat.PNG)!!.bytes } finally { scene.close() }
+}
