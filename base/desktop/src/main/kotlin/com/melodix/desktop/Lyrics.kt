@@ -1,5 +1,6 @@
 package com.melodix.desktop
 
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -123,7 +124,7 @@ internal fun LyricsBody(api: MyspotiApi, trackUri: Uri, modifier: Modifier) {
             // Scrolled by hand, the list is left alone for four seconds.
             LaunchedEffect(trackUri, current, scrolledAt) {
                 delay((scrolledAt + 4_000 - System.currentTimeMillis()).coerceAtLeast(0))
-                if (current >= 0) { if (reduceMotion) list.scrollToItem(current) else list.animateScrollToItem(current) }
+                if (followLyrics && current >= 0) { if (reduceMotion) list.scrollToItem(current) else list.animateScrollToItem(current) }
             }
             // The padding is where the followed line comes to rest: a third of the way down.
             LazyColumn(
@@ -136,8 +137,9 @@ internal fun LyricsBody(api: MyspotiApi, trackUri: Uri, modifier: Modifier) {
                     val color = if (!follow || i == current) Color.White else Color.White.copy(alpha = 0.4f)
                     Column(
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
-                            .clickable(enabled = follow) { scrolledAt = 0; scope.act { api.player.seek((line.startMs + offset.ms).coerceAtLeast(0)) } }
-                            .padding(horizontal = 8.dp, vertical = 8.dp),
+                            .clickable(enabled = follow && tapLineToPlay) { scrolledAt = 0; scope.act { api.player.seek((line.startMs + offset.ms).coerceAtLeast(0)) } }
+                            .padding(horizontal = 8.dp, vertical = lyricsSpacing.dp)
+                            .then(if (blurOtherLines && follow && i != current) Modifier.blur(2.dp) else Modifier),
                     ) {
                         Text(
                             if (i != current || words.isNullOrEmpty()) AnnotatedString(line.text.ifBlank { "♪" })

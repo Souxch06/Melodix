@@ -1,5 +1,7 @@
 package com.melodix.desktop
 
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -70,7 +72,7 @@ internal fun FullPlayer(api: MyspotiApi, onClose: () -> Unit) {
     BoxWithConstraints(Modifier.fillMaxSize().clickable(indication = null, interactionSource = remember { MutableInteractionSource() }) {}.background(Bg)) {
         val wide = maxWidth >= 900.dp
         // The cover's colours behind everything.
-        CoverWash(item?.imageUrl, Modifier.fillMaxSize())
+        if (playerColours) CoverWash(item?.imageUrl, Modifier.fillMaxSize())
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.5f)))
         Column(Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             RoundIcon(PlayerIcons.down, "Fermer le lecteur", onClick = onClose)
@@ -127,7 +129,10 @@ private fun Controls(api: MyspotiApi, onClose: () -> Unit, modifier: Modifier) {
 
     Column(modifier, verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
         val canvas = canvasFrame(api, item.uri)
+        // As on the phone, the cover draws back while the song is paused.
+        val scale by animateFloatAsState(if (animateCover && !reduceMotion && st.isPaused) 0.9f else 1f)
         val sleeve = Modifier.weight(1f, fill = false).aspectRatio(if (canvas == null) 1f else 9f / 16f, matchHeightConstraintsFirst = canvas != null)
+            .graphicsLayer { scaleX = scale; scaleY = scale }
             .shadow(24.dp, RoundedCornerShape(18.dp)).clip(RoundedCornerShape(18.dp))
         if (canvas == null) CardImage(item.imageUrl, sleeve) else Image(canvas, null, sleeve, contentScale = ContentScale.Crop)
         Spacer(Modifier.height(20.dp))
@@ -170,7 +175,7 @@ private fun Controls(api: MyspotiApi, onClose: () -> Unit, modifier: Modifier) {
                 }
             }
         }
-        volume?.let { v -> VolumeRow(v.toFloat(), Modifier.padding(top = 8.dp)) { api.player.setVolume(it.toDouble()) } }
+        if (playerVolumeBar) volume?.let { v -> VolumeRow(v.toFloat(), Modifier.padding(top = 8.dp)) { api.player.setVolume(it.toDouble()) } }
     }
 }
 

@@ -304,6 +304,10 @@ private fun lookSettings(onLanguage: () -> Unit) = listOf(
     Setting("Canvas", "vidéo boucle pochette animation") {
         ToggleRow("Canvas", "La courte vidéo du titre remplace la pochette dans le lecteur", canvasEnabled) { canvasEnabled = it }
     },
+    Setting("Police du système", "typographie inter segoe") { ToggleRow("Police du système", "Celle de Windows à la place d’Inter", systemFont) { systemFont = it } },
+    Setting("Barre de volume dans le lecteur", "son") { ToggleRow("Barre de volume dans le lecteur", "Sous les boutons, en grand écran", playerVolumeBar) { playerVolumeBar = it } },
+    Setting("Animer la pochette", "lecteur pause mouvement") { ToggleRow("Animer la pochette", "Elle recule quand le titre est en pause", animateCover) { animateCover = it } },
+    Setting("Couleurs de la pochette dans le lecteur", "fond arrière-plan") { ToggleRow("Couleurs de la pochette dans le lecteur", "Désactivé, le fond reste uni", playerColours) { playerColours = it } },
     Setting("Masquer le DJ", "accueil") { ToggleRow("Masquer le DJ", "Le DJ de Spotify ne paraît plus sur l’accueil", hideDj) { hideDj = it } },
     Setting("Masquer les podcasts", "accueil émissions") { ToggleRow("Masquer les podcasts", "Sur l’accueil", hidePodcasts) { hidePodcasts = it } },
     Setting("Masquer les livres audio", "accueil") { ToggleRow("Masquer les livres audio", "Sur l’accueil", hideAudiobooks) { hideAudiobooks = it } },
@@ -381,6 +385,10 @@ private fun lyricsSettings() = listOf(
     Setting("Taille des paroles", "texte grand petit police") {
         SliderRow("Taille des paroles", null, lyricsSize.toFloat(), 16f..48f, { "${it.roundToInt()}" }) { lyricsSize = it.roundToInt() }
     },
+    Setting("Interligne des paroles", "espacement lignes") { ChoiceRow("Interligne des paroles", null, listOf("Serré" to 4, "Normal" to 8, "Aéré" to 16), lyricsSpacing) { lyricsSpacing = it } },
+    Setting("Défilement automatique des paroles", "suivre") { ToggleRow("Défilement automatique des paroles", "La ligne chantée reste en vue", followLyrics) { followLyrics = it } },
+    Setting("Toucher une ligne pour l’écouter", "paroles clic") { ToggleRow("Toucher une ligne pour l’écouter", "Un clic reprend le titre à cette ligne", tapLineToPlay) { tapLineToPlay = it } },
+    Setting("Flouter les lignes inactives", "paroles flou") { ToggleRow("Flouter les lignes inactives", "Seule la ligne chantée est nette", blurOtherLines) { blurOtherLines = it } },
     Setting("Alignement des paroles", "centrer gauche") {
         ChoiceRow("Alignement des paroles", null, listOf("À gauche" to false, "Centrées" to true), lyricsCentered) { lyricsCentered = it }
     },

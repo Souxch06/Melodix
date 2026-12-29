@@ -117,11 +117,14 @@ private val Inter = FontFamily(listOf(400, 500, 600, 700).map {
     Font("inter.ttf", FontWeight(it), variationSettings = FontVariation.Settings(FontVariation.weight(it)))
 })
 
-internal val melodixType = Typography().run {
-    copy(
-        bodyLarge = TextStyle(fontFamily = Inter, fontSize = 16.sp),
-        labelLarge = TextStyle(fontFamily = Inter, fontSize = 14.sp, fontWeight = FontWeight.Medium),
-    )
+internal val melodixType: Typography get() {
+    val family = if (systemFont) FontFamily.Default else Inter
+    return Typography().run {
+        copy(
+            bodyLarge = TextStyle(fontFamily = family, fontSize = 16.sp),
+            labelLarge = TextStyle(fontFamily = family, fontSize = 14.sp, fontWeight = FontWeight.Medium),
+        )
+    }
 }
 
 /** What a page leaves free at its end: the mini player and the tab bar float over it. */
