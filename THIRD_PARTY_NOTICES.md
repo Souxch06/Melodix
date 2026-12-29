@@ -221,3 +221,9 @@ https://github.com/rukamori/ArchiveTune (commit `2973fbb`)
 Parts are adapted and marked at the top of their files, under GPL-3.0: the About page,
 the V2 scroll springs and row effects, the Enhanced lyrics mapping
 (`EnhancedLyricsMapping.kt`), and the settings pages transplanted from ArchiveTune.
+
+## Lucide — ISC
+https://lucide.dev — the arrows of the smart-shuffle icon.
+Copyright (c) Lucide Contributors. Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above copyright notice and this permission
+notice appear in all copies. THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES.

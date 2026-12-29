@@ -111,7 +111,6 @@ import app.myspoti.engine.R
 import com.music.spotui.di.Haptics
 import com.music.spotui.di.SongPlayer
 import com.music.spotui.extensions.ExtensionAudio
-import com.music.spotui.ui.components.RepeatIcons
 import com.music.spotui.ui.components.rememberFrameClock
 import com.music.spotui.ui.immersive.Immersive
 import com.music.spotui.ui.look.MeshPalette
@@ -907,11 +906,15 @@ internal fun ShuffleToggle(enabled: Boolean, smart: Boolean, onClick: () -> Unit
 @Composable
 internal fun RepeatToggle(mode: Int, onClick: () -> Unit, modifier: Modifier = Modifier) {
     ModeToggle(
-        icon = when (mode) {
-            ImmersiveRepeat.ONE -> rememberVectorPainter(com.music.spotui.ui.screens.PlayerIcons.repeatOne)
-            ImmersiveRepeat.ONCE -> rememberVectorPainter(RepeatIcons.once)
-            else -> rememberVectorPainter(com.music.spotui.ui.screens.PlayerIcons.repeat)
-        },
+        // The notification's own repeat glyphs, asked for in the player too: the "1" reads at a glance.
+        icon = painterResource(
+            when (mode) {
+                ImmersiveRepeat.ONE -> app.myspoti.host.android.R.drawable.msp_ic_repeat_one
+                ImmersiveRepeat.ONCE -> app.myspoti.host.android.R.drawable.msp_ic_repeat_once
+                ImmersiveRepeat.ALL -> app.myspoti.host.android.R.drawable.msp_ic_repeat_on
+                else -> app.myspoti.host.android.R.drawable.msp_ic_repeat
+            },
+        ),
         contentDescription = stringResource(
             when (mode) {
                 ImmersiveRepeat.ONE -> R.string.immersive_player_repeat_one

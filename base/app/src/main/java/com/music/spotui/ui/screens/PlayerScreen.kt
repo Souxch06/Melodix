@@ -1476,7 +1476,12 @@ fun PlayerFull(
             },
             // The official loop with one arrow (drawn here: the old drawable was the two-arrow one).
             // Repeat once has the same loop with "1×" in it.
-            imageVector = when (SongPlayer.repeatMode.value) { 2 -> PlayerIcons.repeatOne; 3 -> com.music.spotui.ui.components.RepeatIcons.once; else -> PlayerIcons.repeat },
+            painter = painterResource(when (SongPlayer.repeatMode.value) {
+                1 -> app.myspoti.host.android.R.drawable.msp_ic_repeat_on
+                2 -> app.myspoti.host.android.R.drawable.msp_ic_repeat_one
+                3 -> app.myspoti.host.android.R.drawable.msp_ic_repeat_once
+                else -> app.myspoti.host.android.R.drawable.msp_ic_repeat
+            }),
             contentDescription = when (SongPlayer.repeatMode.value) { 1 -> stringResource(R.string.repeat_on); 2 -> stringResource(R.string.repeat_one); 3 -> stringResource(R.string.repeat_once); else -> stringResource(R.string.repeat_off) })
     }
 }

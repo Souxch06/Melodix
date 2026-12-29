@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.4
+
+- Nouvelle icône pour l’aléatoire avec recommandations, plus lisible.
+- Boutons de répétition du lecteur : les mêmes dessins que dans la notification.
+
 ## 1.0.3
 
 - Interface Immersive : les boutons aléatoire et répétition reprennent ceux du mode Classique.

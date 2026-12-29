@@ -14,6 +14,6 @@ val gitCommit = providers.exec {
     commandLine("git", "rev-parse", "--short=7", "HEAD")
     isIgnoreExitValue = true
 }.standardOutput.asText.get().trim().ifEmpty { "unknown" }
-extra["melodixVersionName"] = providers.gradleProperty("appVersionName").orElse("1.0.3").get()
-extra["melodixVersionCode"] = providers.gradleProperty("appVersionCode").orElse("100003").get().toInt()
+extra["melodixVersionName"] = providers.gradleProperty("appVersionName").orElse("1.0.4").get()
+extra["melodixVersionCode"] = providers.gradleProperty("appVersionCode").orElse("100004").get().toInt()
 extra["melodixGitCommit"] = gitCommit
