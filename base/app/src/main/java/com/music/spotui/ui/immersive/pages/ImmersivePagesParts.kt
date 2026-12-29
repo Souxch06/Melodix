@@ -16,6 +16,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.LocalOverscrollFactory
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
@@ -101,7 +104,9 @@ internal fun ImmersiveSegmentedControl(
             .background(Immersive.Raised)
             // Enough of a margin for the track to read as a track: at 2 dp the selected pill sat
             // flush against the container's own edge and the two shapes merged into one.
-            .padding(4.dp),
+            .padding(4.dp)
+            // All segments as tall as the one whose label takes two lines.
+            .height(IntrinsicSize.Min),
         horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         options.forEachIndexed { index, label ->
@@ -119,6 +124,7 @@ internal fun ImmersiveSegmentedControl(
             Box(
                 modifier = Modifier
                     .weight(1f)
+                    .fillMaxHeight()
                     .clip(RoundedCornerShape(8.dp))
                     .background(pill)
                     .clickable(role = Role.Tab) {
@@ -127,13 +133,16 @@ internal fun ImmersiveSegmentedControl(
                             onSelect(index)
                         }
                     }
-                    .padding(vertical = 9.dp),
+                    .padding(horizontal = 6.dp, vertical = 9.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     text = label,
                     style = Immersive.Subhead.copy(color = labelColor, fontWeight = FontWeight.Medium),
-                    maxLines = 1,
+                    // Translations run long ("4 dernières semaines"): wrap instead of clipping.
+                    maxLines = 2,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 )
             }
         }

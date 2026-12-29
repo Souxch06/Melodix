@@ -4,6 +4,7 @@
 
 - Nouvelle icône pour l’aléatoire avec recommandations, plus lisible.
 - Boutons de répétition du lecteur : les mêmes dessins que dans la notification.
+- Sélecteurs (statistiques, extensions, transitions) : les textes longs passent à la ligne au lieu d’être coupés ou de sortir de l’écran.
 
 ## 1.0.3
 

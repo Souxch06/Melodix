@@ -91,7 +91,7 @@ private fun StatsChip(label: String, selected: Boolean, onClick: () -> Unit) =
 /** The tab switch at the top of the recap: Spotify's ranking of the account, or this phone's own counter. */
 @Composable
 internal fun StatsTabs(tab: Int, onTab: (Int) -> Unit) {
-    Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    androidx.compose.foundation.layout.FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         listOf(R.string.stats_tab_spotify, R.string.stats_tab_phone).forEachIndexed { i, label ->
             StatsChip(stringResource(label), i == tab) { onTab(i) }
         }
@@ -115,7 +115,7 @@ internal fun SpotifyStatsTab(navController: NavController) {
     val top = state?.getOrNull()
     LazyColumn(contentPadding = PaddingValues(bottom = com.music.spotui.ui.components.bottomBarsSpace())) {
         item {
-            Row(Modifier.padding(16.dp, 12.dp, 16.dp, 0.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            androidx.compose.foundation.layout.FlowRow(Modifier.padding(16.dp, 12.dp, 16.dp, 0.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 rangeLabels.forEachIndexed { i, (_, label) -> StatsChip(stringResource(label), i == range) { range = i } }
             }
         }
