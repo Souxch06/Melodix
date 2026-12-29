@@ -10,6 +10,9 @@ import androidx.compose.ui.InternalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Density
 import org.jetbrains.skia.EncodedImageFormat
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.PointerEventType
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 import java.io.File
 
@@ -32,5 +35,23 @@ class ClassicLookTest {
                 } finally { scene.close() }
             }
         } finally { classicLook = before }
+    }
+
+    /** Five equal tabs, at most 120 wide, centred: each one opens its own page. */
+    @OptIn(InternalComposeUiApi::class)
+    @Test fun eachClassicTabPicksItsPage() {
+        val before = classicLook
+        classicLook = true
+        val picked = mutableListOf<Tab>()
+        val scene = ImageComposeScene(900, 100, Density(1f)) { MaterialTheme(colorScheme = melodixScheme, typography = melodixType) { BottomBar(Tab.HOME) { picked += it } } }
+        try {
+            scene.render(0)
+            for (x in listOf(210f, 330f, 450f, 570f, 690f)) {
+                scene.sendPointerEvent(PointerEventType.Press, Offset(x, 30f))
+                scene.sendPointerEvent(PointerEventType.Release, Offset(x, 30f))
+                scene.render(16_000_000)
+            }
+            assertEquals(listOf(Tab.HOME, Tab.SEARCH, Tab.LIBRARY, Tab.EFFECTS, Tab.SETTINGS), picked)
+        } finally { scene.close(); classicLook = before }
     }
 }

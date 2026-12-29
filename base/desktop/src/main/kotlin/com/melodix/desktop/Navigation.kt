@@ -80,16 +80,19 @@ private fun TabItem(label: String, glyph: ImageVector, selected: Boolean, modifi
 /** The Classic bar: docked, flat, every tab with its name, the chosen one in white. */
 @Composable
 private fun ClassicBottomBar(tab: Tab, onPick: (Tab) -> Unit) {
-    Row(Modifier.fillMaxWidth().background(Bg).padding(top = 6.dp, bottom = 10.dp), horizontalArrangement = Arrangement.Center) {
+    // Spread over a whole wide window, the tabs would be far apart.
+    Box(Modifier.fillMaxWidth().background(Bg).padding(top = 6.dp, bottom = 10.dp), contentAlignment = Alignment.Center) {
+    Row(Modifier.widthIn(max = 600.dp).fillMaxWidth()) {
         for ((t, label, glyph) in listOf(
             Triple(Tab.HOME, "Accueil", Glyphs.home), Triple(Tab.SEARCH, "Rechercher", Glyphs.search), Triple(Tab.LIBRARY, "Bibliothèque", Glyphs.library),
             Triple(Tab.EFFECTS, "Effets", Glyphs.effects), Triple(Tab.SETTINGS, "Paramètres", Glyphs.settings),
         )) {
             val color = if (tab == t) TextPrimary else TextSecondary
-            Column(Modifier.widthIn(max = 120.dp).weight(1f).selectable(tab == t, role = Role.Tab) { onPick(t) }.padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(Modifier.weight(1f).selectable(tab == t, role = Role.Tab) { onPick(t) }.padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Image(glyph, null, Modifier.size(24.dp), colorFilter = ColorFilter.tint(color))
                 Text(label, color = color, fontSize = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1, modifier = Modifier.padding(top = 3.dp))
             }
         }
+    }
     }
 }
