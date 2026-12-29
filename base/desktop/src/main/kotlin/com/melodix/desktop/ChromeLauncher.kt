@@ -133,7 +133,7 @@ fun launchBrowser(): String {
         if (answers(port)) {
             runCatching { portFile.writeText("$port") }
             val endpoint = "http://127.0.0.1:$port"
-            if (hidden) openHidden(endpoint)
+            if (hidden) { openHidden(endpoint); runBlocking { hidePlayerWindow(endpoint) } }
             return endpoint
         }
         Thread.sleep(250)

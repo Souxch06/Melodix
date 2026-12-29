@@ -31,6 +31,8 @@ dependencies {
     implementation(compose.foundation)
     implementation(libs.coroutines.swing)
     implementation(libs.okhttp)
+    // Windows' own window calls, to keep the player's window off the taskbar (Apache-2.0).
+    implementation("net.java.dev.jna:jna-platform:5.17.0")
     // Decodes the Canvas clips. The jars hold native code, one per system.
     val os = System.getProperty("os.name")
     val fx = if (os.startsWith("Windows")) "win" else if (os.startsWith("Mac")) "mac" else "linux"

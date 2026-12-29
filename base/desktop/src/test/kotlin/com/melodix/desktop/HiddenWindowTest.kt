@@ -61,7 +61,7 @@ class HiddenWindowTest {
         try {
             val results = mutableMapOf<String, Boolean>()
             // Which way of keeping the window out of sight still lets sound load.
-            for (way in listOf("minimised", "minimised+focus", "offscreen")) {
+            for (way in listOf("minimised", "minimised+focus", "offscreen", "hidden+focus")) {
                 seen.clear()
                 val id = CdpBrowser.call(endpoint, "Target.createTarget", buildJsonObject { put("url", "about:blank"); put("newWindow", true) })["targetId"]!!.jsonPrimitive.content
                 val window = CdpBrowser.call(endpoint, "Browser.getWindowForTarget", buildJsonObject { put("targetId", id) })["windowId"]!!
@@ -75,6 +75,8 @@ class HiddenWindowTest {
                 sockets += socket
                 opened.await(10, java.util.concurrent.TimeUnit.SECONDS)
                 if (way.endsWith("focus")) socket.send("""{"id":1,"method":"Emulation.setFocusEmulationEnabled","params":{"enabled":true}}""")
+                // As the app leaves it: not on the screen, not on the taskbar.
+                if (way.startsWith("hidden")) { assertTrue(hidePlayerWindow(endpoint) > 0, "a window to hide"); Thread.sleep(500) }
                 socket.send("""{"id":2,"method":"Page.navigate","params":{"url":"http://127.0.0.1:${server.address.port}/page"}}""")
                 repeat(80) { if (!seen.containsKey("/playing")) Thread.sleep(100) }
                 val where = CdpBrowser.call(endpoint, "Browser.getWindowForTarget", buildJsonObject { put("targetId", id) })["bounds"]
@@ -83,6 +85,7 @@ class HiddenWindowTest {
                 CdpBrowser.call(endpoint, "Target.closeTarget", buildJsonObject { put("targetId", id) })
             }
             assertTrue(results["minimised+focus"] == true, "sound in a hidden window, as the app keeps it: $results")
+            assertTrue(results["hidden+focus"] == true, "sound in a window off the taskbar: $results")
         } finally {
             server.stop(0)
             signedInMarker.delete()

@@ -116,6 +116,7 @@ class DesktopSession(
                             runCatching { signedInMarker.createNewFile() }
                             // Signed in: the Chrome window has done its part.
                             runCatching { cdp.minimizeWindow() }.onFailure { log("minimize failed: ${it.message}") }
+                            log("player's windows hidden: ${hidePlayerWindow(ep)}")
                             break
                         }
                         // Signed in before, this is only the player starting: nothing is asked of the user.
@@ -198,6 +199,8 @@ class DesktopSession(
                 val keeper = scope.launch {
                     if (!hidden) return@launch
                     repeat(90) {
+                        // A window Chrome shows again (a redirect, a popup) leaves the taskbar too.
+                        if (signedInMarker.exists() && hidePlayerWindow(ep) > 0) log("the player's window came back after $it s: hidden")
                         val state = cdp.windowState()
                         if (state != null && state != "minimized" && signedInMarker.exists()) {
                             log("the player's window is $state after $it s: minimising it")
