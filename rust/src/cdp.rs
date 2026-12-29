@@ -9,7 +9,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use tungstenite::{stream::MaybeTlsStream, Message, WebSocket};
 
-pub enum Command { Call(&'static str), Quit }
+pub enum Command { Call(&'static str, Value), Quit }
 
 const BRIDGE: &str = include_str!("../../base/api-spotify/src/main/resources/bridge/player-bridge.js");
 const PLAYER: &str = "https://open.spotify.com/";
@@ -163,12 +163,14 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, repaint: impl Fn(
     let pid = browser_pid(&address);
     if hidden { pid.into_iter().for_each(hide_windows); }
     let (mut ready, mut signed, mut calls) = (false, false, 0u64);
+    // The call that asked for the home page, and when: asked again until it answers.
+    let (mut home_call, mut home_asked) = (0u64, None::<Instant>);
     let mut tick = Instant::now() - Duration::from_secs(5);
     loop {
         match commands.try_recv() {
-            Ok(Command::Call(method)) => {
+            Ok(Command::Call(method, args)) => {
                 calls += 1;
-                let script = format!("window.Myspoti && window.Myspoti.call({calls}, '{method}', {{}}).catch(() => {{}})");
+                let script = format!("window.Myspoti && window.Myspoti.call({calls}, '{method}', {args}).catch(() => {{}})");
                 page.send("Runtime.evaluate", json!({ "expression": script }))?;
             }
             Ok(Command::Quit) => { page.send("Browser.close", json!({}))?; return Ok(()); }
@@ -197,12 +199,21 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, repaint: impl Fn(
             if signed && ready {
                 let _ = std::fs::write(&marker, "");
                 pid.into_iter().for_each(hide_windows);
+                if state.lock().unwrap().home.is_none() && home_asked.is_none_or(|t| t.elapsed() > Duration::from_secs(20)) {
+                    calls += 1;
+                    (home_call, home_asked) = (calls, Some(Instant::now()));
+                    let script = format!("window.Myspoti && window.Myspoti.call({calls}, 'gql.query', {}).catch(() => {{}})", crate::home::request());
+                    page.send("Runtime.evaluate", json!({ "expression": script }))?;
+                }
             }
         }
         if let Some(m) = page.next()? {
             if m["method"] == "Runtime.bindingCalled" {
                 let message: Value = serde_json::from_str(m["params"]["payload"].as_str().unwrap_or("")).unwrap_or_default();
                 if message["type"] == "ready" { ready = true; state.lock().unwrap().status = "Prêt : choisissez un titre".into(); }
+                if message["type"] == "result" && message["id"] == home_call && message["ok"] == true {
+                    state.lock().unwrap().home = crate::home::parse(&message["value"]).map(std::sync::Arc::new);
+                }
                 apply(&mut state.lock().unwrap(), &message);
                 repaint();
             } else if m["method"] == "Page.frameStartedLoading" {

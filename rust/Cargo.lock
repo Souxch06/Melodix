@@ -1530,6 +1530,8 @@ dependencies = [
  "num-traits",
  "png",
  "tiff",
+ "zune-core",
+ "zune-jpeg",
 ]
 
 [[package]]
@@ -1734,6 +1736,7 @@ name = "melodix"
 version = "0.1.0"
 dependencies = [
  "eframe",
+ "image",
  "serde_json",
  "tungstenite",
  "ureq",
