@@ -131,6 +131,9 @@ class CdpPageHost private constructor(
             val host = CdpPageHost(socket, listener, sessionUrls)
             host.send("Runtime.enable", buildJsonObject {})
             host.send("Page.enable", buildJsonObject {})
+            // The window stays out of sight, and Chrome loads no sound in a page nobody sees: the page is
+            // told it is in front (measured on Windows: without this, a minimised window stays silent).
+            host.send("Emulation.setFocusEmulationEnabled", buildJsonObject { put("enabled", true) })
             host.send("Network.enable", buildJsonObject {})
             host.send("Runtime.addBinding", buildJsonObject { put("name", BINDING) })
             return host

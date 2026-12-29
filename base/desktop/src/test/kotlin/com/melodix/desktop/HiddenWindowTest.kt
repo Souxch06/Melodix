@@ -82,7 +82,7 @@ class HiddenWindowTest {
                 results[way] = seen.containsKey("/playing")
                 CdpBrowser.call(endpoint, "Target.closeTarget", buildJsonObject { put("targetId", id) })
             }
-            assertTrue(results["minimised"] == true, "sound in a hidden window: $results")
+            assertTrue(results["minimised+focus"] == true, "sound in a hidden window, as the app keeps it: $results")
         } finally {
             server.stop(0)
             signedInMarker.delete()
