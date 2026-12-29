@@ -140,6 +140,16 @@ internal fun scrub(line: String): String = line
     .replace(Regex("""(?i)(token|cookie|sp_dc|password|authorization)(["']?\s*[:= ]\s*["']?)[^\s,;"']+"""), "$1$2[masqué]")
     .replace(Regex("""[A-Za-z0-9_\-.%]{40,}"""), "[masqué]")
 
+/** What Melodix's memory is made of: Java's own objects, Java's machinery, and the pictures and videos held outside both. */
+internal fun memoryLine(): String {
+    val bean = java.lang.management.ManagementFactory.getMemoryMXBean()
+    fun mb(bytes: Long) = bytes shr 20
+    val buffers = java.lang.management.ManagementFactory.getPlatformMXBeans(java.lang.management.BufferPoolMXBean::class.java).sumOf { it.memoryUsed }
+    val pictures = synchronized(covers) { covers.values.sumOf { 4L * it.width * it.height } }
+    return "mémoire : tas ${mb(bean.heapMemoryUsage.used)}/${mb(bean.heapMemoryUsage.committed)} Mo (max ${mb(bean.heapMemoryUsage.max)}), " +
+        "hors tas ${mb(bean.nonHeapMemoryUsage.committed)} Mo, tampons ${mb(buffers)} Mo, pochettes ${mb(pictures)} Mo, Canvas ${if (canvasEnabled) "activé" else "désactivé"}"
+}
+
 internal fun writeReport(dir: File = DesktopPaths.home): File {
     val log = File(dir, "desktop.log").takeIf { it.isFile }?.readLines().orEmpty()
     return File(dir, "rapport-melodix.txt").apply {
@@ -147,6 +157,7 @@ internal fun writeReport(dir: File = DesktopPaths.home): File {
             appendLine("Melodix ${appVersion ?: "(développement)"}")
             for (p in listOf("os.name", "os.version", "os.arch", "java.version")) appendLine("$p : ${System.getProperty(p)}")
             appendLine("navigateur : ${findBrowser()?.substringAfterLast('/') ?: "aucun"}")
+            appendLine(memoryLine())
             appendLine("\nDernières lignes du journal :")
             log.takeLast(400).forEach { appendLine(scrub(it)) }
         })

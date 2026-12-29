@@ -117,6 +117,8 @@ fun launchBrowser(): String {
         // but the flag is what keeps the endpoint reachable at all on current builds.
         "--remote-allow-origins=*",
         "--window-size=520,760",
+        // Born off the screen when nobody has to see it: it showed for an instant before it was hidden.
+        if (hidden) "--window-position=-32000,-32000" else "--window-position=120,80",
         // A bare window (no tabs, no address bar): it looks like part of Melodix and is only
         // used to sign in, then minimised. It keeps playing there, so no background throttling.
         "--disable-background-timer-throttling",

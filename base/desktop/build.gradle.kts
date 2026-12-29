@@ -63,7 +63,7 @@ compose.desktop {
         jvmArgs += listOf("-Xms16m", "-Xmx320m", "-XX:+UseSerialGC", "-XX:MinHeapFreeRatio=10", "-XX:MaxHeapFreeRatio=25", "-XX:ReservedCodeCacheSize=64m")
         nativeDistributions {
             // From :desktop:suggestRuntimeModules; the installed app runs on a cut-down Java.
-            modules("java.instrument", "jdk.unsupported", "jdk.httpserver")
+            modules("java.instrument", "java.management", "jdk.unsupported", "jdk.httpserver")
             targetFormats(
                 org.jetbrains.compose.desktop.application.dsl.TargetFormat.Msi,
                 org.jetbrains.compose.desktop.application.dsl.TargetFormat.Exe,

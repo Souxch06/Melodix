@@ -243,7 +243,7 @@ object CdpBrowser {
 
     /** A new window on [url] that is minimised from the start, in a browser that shows none. Its tab's id. */
     suspend fun openMinimized(cdpUrl: String, url: String): String {
-        val tab = call(cdpUrl, "Target.createTarget", buildJsonObject { put("url", url); put("newWindow", true); put("windowState", "minimized") })["targetId"]!!.jsonPrimitive.content
+        val tab = call(cdpUrl, "Target.createTarget", buildJsonObject { put("url", url); put("newWindow", true); put("windowState", "minimized"); put("left", -32000); put("top", -32000) })["targetId"]!!.jsonPrimitive.content
         // Asked again: not every Chrome obeys at creation.
         val window = call(cdpUrl, "Browser.getWindowForTarget", buildJsonObject { put("targetId", tab) })["windowId"]!!
         call(cdpUrl, "Browser.setWindowBounds", buildJsonObject { put("windowId", window); put("bounds", buildJsonObject { put("windowState", "minimized") }) })
