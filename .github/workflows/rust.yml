@@ -1,0 +1,25 @@
+name: rust
+on:
+  push:
+    branches: [windows]
+    paths: ['rust/**', '.github/workflows/rust.yml']
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v6
+      - run: cargo test --release
+        working-directory: rust
+      - run: cargo build --release
+        working-directory: rust
+      - name: Start it and measure its memory
+        shell: pwsh
+        run: |
+          $app = Start-Process rust/target/release/melodix.exe -PassThru
+          Start-Sleep -Seconds 60
+          if ($app.HasExited) { "RUSTMEM: the app closed by itself (exit $($app.ExitCode))" }
+          else { "RUSTMEM: {0:N0} MB" -f ((Get-Process -Id $app.Id).WorkingSet64 / 1MB); Stop-Process -Id $app.Id -Force }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: melodix-rust
+          path: rust/target/release/melodix.exe
