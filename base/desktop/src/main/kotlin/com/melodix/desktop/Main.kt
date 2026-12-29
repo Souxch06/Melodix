@@ -115,7 +115,7 @@ fun main() {
                             else -> SplashScreen(note = when (stage) {
                                 SessionStage.STARTING_CHROME -> "Ouverture de Chrome…"
                                 SessionStage.WAITING_SIGN_IN -> "En attente du lecteur web…\nConnectez-vous dans la petite fenêtre qui s’est ouverte :\nelle se rangera toute seule."
-                                SessionStage.CONNECTING -> "Connexion…"
+                                SessionStage.CONNECTING -> "Démarrage du lecteur Spotify…\nLa première fois, cela peut prendre une minute."
                                 else -> "Chargement…"
                             })
                         }

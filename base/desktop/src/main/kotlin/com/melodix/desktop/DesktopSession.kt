@@ -44,6 +44,7 @@ class DesktopSession(
     private var host: CdpHost? = null
     private var endpoint: String? = null
     private var loops: List<Job> = emptyList()
+    private var lastReopen = 0L
 
 
     private fun log(line: String) = appLog(line)
@@ -79,7 +80,6 @@ class DesktopSession(
                 //    open the app for an anonymous page. READY only when the page is ready
                 //    AND its token belongs to a signed-in user (as MyspotiRuntime does).
                 val hidden = signedInMarker.exists()
-                if (hidden) runCatching { cdp.minimizeWindow() }
                 val loadLoop = scope.launch {
                     while (isActive) {
                         try {
@@ -115,12 +115,14 @@ class DesktopSession(
                             runCatching { cdp.minimizeWindow() }.onFailure { log("minimize failed: ${it.message}") }
                             break
                         }
-                        if (_stage.value != SessionStage.WAITING_SIGN_IN) _stage.value = SessionStage.WAITING_SIGN_IN
+                        // Signed in before, this is only the player starting: nothing is asked of the user.
+                        if (!signedInMarker.exists() && _stage.value != SessionStage.WAITING_SIGN_IN) _stage.value = SessionStage.WAITING_SIGN_IN
                         // The account is gone after all (signed out elsewhere, or expired): the form must be seen.
                         if (!shown && waitedMs >= 6_000 && !cookieSignedIn()) {
                             shown = true
                             signedInMarker.delete()
-                            runCatching { cdp.showWindow() }.onFailure { log("show failed: ${it.message}") }
+                            log("no account after all: starting again with the sign-in window")
+                            retry()
                         }
                         // Keep the bridge in the current page; idempotent (a page that already
                         // has it only re-announces when the host is not ready).
@@ -162,9 +164,19 @@ class DesktopSession(
                 // The window closed (by the user, or Chrome ended): without it nothing plays, so it is opened again.
                 val watch = scope.launch {
                     cdp.gone.await()
-                    log("the Chrome window is gone: starting it again")
-                    delay(1_000)
-                    retry()
+                    val now = System.currentTimeMillis()
+                    if (signedInMarker.exists() && mayReopen(lastReopen, now)) {
+                        lastReopen = now
+                        log("the Chrome window is gone: starting it again")
+                        delay(1_000)
+                        retry()
+                    } else {
+                        log("the Chrome window is gone: not opened again by itself")
+                        loops.forEach { it.cancel() }
+                        _api.value = null
+                        _error.value = "La fenêtre Spotify a été fermée. Elle joue la musique : réduisez-la au lieu de la fermer, puis cliquez sur Réessayer."
+                        _stage.value = SessionStage.FAILED
+                    }
                 }
                 // What the page complains about, and how playback moves: enough to tell why nothing plays.
                 val console = scope.launch {
@@ -245,6 +257,9 @@ class DesktopSession(
     }
 
     internal companion object {
+        /** A window the user closes is reopened by itself once; again within two minutes, they mean it. */
+        fun mayReopen(last: Long, now: Long) = now - last > 120_000
+
         /** True where the Web Player lives (an unknown address counts: the page may be mid-load). */
         fun onPlayer(url: String?) = url == null || url == "about:blank" || url.startsWith("https://open.spotify.com")
 

@@ -68,17 +68,6 @@ class CdpHost private constructor(private val socket: WebSocket, private val lis
         })
     }
 
-    /** Brings the tab's window back where the user can see it. */
-    suspend fun showWindow() {
-        val window = send("Browser.getWindowForTarget", buildJsonObject {})["windowId"] ?: return
-        // Two calls: Chrome refuses a position together with a change of state.
-        send("Browser.setWindowBounds", buildJsonObject { put("windowId", window); put("bounds", buildJsonObject { put("windowState", "normal") }) })
-        send("Browser.setWindowBounds", buildJsonObject {
-            put("windowId", window)
-            put("bounds", buildJsonObject { put("left", 120); put("top", 80); put("width", 520); put("height", 760) })
-        })
-    }
-
     /** The address the tab is on now; null when it cannot tell. */
     suspend fun url(): String? = runCatching {
         send("Runtime.evaluate", buildJsonObject { put("expression", "location.href"); put("returnByValue", true) })["result"]
@@ -224,26 +213,42 @@ object CdpBrowser {
     private val json = Json { ignoreUnknownKeys = true }
     private val http = OkHttpClient.Builder().readTimeout(10, TimeUnit.SECONDS).build()
 
-    /** The names of the browser's cookies on [domain] (and its subdomains): names only, never their values. */
-    suspend fun cookieNames(cdpUrl: String, domain: String): Set<String> {
+    /** One command to the browser itself (no tab); its result. */
+    suspend fun call(cdpUrl: String, method: String, params: JsonObject = buildJsonObject {}): JsonObject {
         val version = withContext(Dispatchers.IO) {
             http.newCall(Request.Builder().url("$cdpUrl/json/version").build()).execute().use { it.body.string() }
         }
         val ws = json.parseToJsonElement(version).jsonObject["webSocketDebuggerUrl"]!!.jsonPrimitive.content
         val answer = kotlinx.coroutines.CompletableDeferred<String>()
         val socket = http.newWebSocket(Request.Builder().url(ws).build(), object : WebSocketListener() {
-            override fun onOpen(webSocket: WebSocket, response: Response) { webSocket.send("""{"id":1,"method":"Storage.getCookies"}""") }
+            override fun onOpen(webSocket: WebSocket, response: Response) {
+                webSocket.send(buildJsonObject { put("id", 1); put("method", method); put("params", params) }.toString())
+            }
             override fun onMessage(webSocket: WebSocket, text: String) { if (text.startsWith("{\"id\":1")) answer.complete(text) }
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) { answer.completeExceptionally(t) }
         })
         try {
-            val text = kotlinx.coroutines.withTimeout(10_000) { answer.await() }
-            val cookies = json.parseToJsonElement(text).jsonObject["result"]?.jsonObject?.get("cookies")?.jsonArray.orEmpty()
-            return cookies.mapNotNull { c ->
-                val o = c.jsonObject
-                val d = o["domain"]?.jsonPrimitive?.content?.trimStart('.') ?: return@mapNotNull null
-                if (d == domain || d.endsWith(".$domain")) o["name"]?.jsonPrimitive?.content else null
-            }.toSet()
+            val reply = json.parseToJsonElement(kotlinx.coroutines.withTimeout(10_000) { answer.await() }).jsonObject
+            return reply["result"]?.jsonObject ?: error("$method: ${reply["error"]}")
         } finally { socket.close(1000, null) }
+    }
+
+    /** A new window on [url] that is minimised from the start, in a browser that shows none. Its tab's id. */
+    suspend fun openMinimized(cdpUrl: String, url: String): String {
+        val tab = call(cdpUrl, "Target.createTarget", buildJsonObject { put("url", url); put("newWindow", true); put("windowState", "minimized") })["targetId"]!!.jsonPrimitive.content
+        // Asked again: not every Chrome obeys at creation.
+        val window = call(cdpUrl, "Browser.getWindowForTarget", buildJsonObject { put("targetId", tab) })["windowId"]!!
+        call(cdpUrl, "Browser.setWindowBounds", buildJsonObject { put("windowId", window); put("bounds", buildJsonObject { put("windowState", "minimized") }) })
+        return tab
+    }
+
+    /** The names of the browser's cookies on [domain] (and its subdomains): names only, never their values. */
+    suspend fun cookieNames(cdpUrl: String, domain: String): Set<String> {
+        val cookies = call(cdpUrl, "Storage.getCookies")["cookies"]?.jsonArray.orEmpty()
+        return cookies.mapNotNull { c ->
+        val o = c.jsonObject
+        val d = o["domain"]?.jsonPrimitive?.content?.trimStart('.') ?: return@mapNotNull null
+        if (d == domain || d.endsWith(".$domain")) o["name"]?.jsonPrimitive?.content else null
+        }.toSet()
     }
 }

@@ -19,4 +19,9 @@ class SignInTest {
         assertFalse(DesktopSession.onPlayer("https://accounts.spotify.com/fr/login?continue=x"))
         assertFalse(DesktopSession.onPlayer("https://accounts.google.com/signin"))
     }
+
+    @Test fun `a closed window is reopened once, not for ever`() {
+        assertTrue(DesktopSession.mayReopen(0, 500_000))
+        assertFalse(DesktopSession.mayReopen(500_000, 530_000))
+    }
 }
