@@ -3,12 +3,16 @@
 //! and the same page script (player-bridge.js) drives it.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod audio;
 mod cdp;
 mod covers;
 mod detail;
+mod extra;
+mod history;
 mod home;
 mod look;
 mod pages;
+mod screens;
 mod settings;
 
 use cdp::Command;
@@ -23,6 +27,16 @@ pub struct State {
     pub title: String,
     pub artists: String,
     pub uri: String,
+    pub artist_uri: String,
+    pub album: String,
+    pub album_uri: String,
+    pub artist_of: String,
+    pub artist: Option<Arc<extra::Artist>>,
+    pub devices: Option<Arc<Vec<extra::Device>>>,
+    /** How many local songs or streams reached their end. */
+    pub ended: u64,
+    /** The last change asked (a playlist, a transfer), and when. */
+    pub notice: Option<(String, std::time::Instant)>,
     /** The list being looked at, its songs so far, and where its next page starts. */
     pub opened: String,
     pub tracks: Option<Arc<Vec<detail::Track>>>,
@@ -57,7 +71,7 @@ impl State {
 }
 
 #[derive(Clone, Copy, PartialEq)]
-pub enum Page { Home, Search, Library, Settings, List, Queue, Lyrics }
+pub enum Page { Home, Search, Library, Settings, List, Queue, Lyrics, Artist, Stats, Local, Radio, Devices }
 
 pub struct App {
     state: Arc<Mutex<State>>,
@@ -76,6 +90,19 @@ pub struct App {
     pub list: Option<home::Card>,
     pub asked_more: Option<usize>,
     pub lyrics_line: Option<(String, usize)>,
+    pub new_playlist: String,
+    /** The playlist whose removal is being confirmed. */
+    pub deleting: Option<String>,
+    pub stats: Option<history::Stats>,
+    pub stats_days: u64,
+    pub local: Arc<Mutex<Option<Arc<Vec<audio::Item>>>>>,
+    pub stations: Arc<Mutex<Option<Arc<Vec<audio::Item>>>>>,
+    pub station_words: String,
+    pub playing_item: Option<(Arc<Vec<audio::Item>>, usize)>,
+    pub ended: u64,
+    pub was_paused: bool,
+    pub mini: bool,
+    pub sleep: Option<std::time::Instant>,
     pub back: Page,
     /** The songs already asked about: the one playing (queue, lyrics, heart), and rows (hearts). */
     pub song: String,
@@ -104,9 +131,14 @@ impl eframe::App for App {
             self.song = s.uri.clone();
             self.song_changed(&s);
         }
+        self.housekeeping(ctx, &s);
         self.shortcuts(ctx, &s);
-        self.central(ctx, &s);
-        self.bars(ctx, &s);
+        if self.mini { self.mini_page(ctx, &s); } else {
+            self.central(ctx, &s);
+            self.bars(ctx, &s);
+        }
+        // Lists found by other threads, and notices, show without waiting for the mouse.
+        if matches!(self.page, Page::Local | Page::Radio) || s.notice.as_ref().is_some_and(|n| n.1.elapsed().as_secs() < 5) { ctx.request_repaint_after(Duration::from_millis(400)); }
         // The progress bar moves while a song plays.
         if !s.paused { ctx.request_repaint_after(Duration::from_millis(500)); }
         // The words come from another thread, even while the song is paused.
@@ -122,6 +154,8 @@ impl eframe::App for App {
 }
 
 fn main() -> eframe::Result {
+    // One Melodix at a time: two would fight over the same browser profile. The port is held until the program ends.
+    let Ok(_alone) = std::net::TcpListener::bind("127.0.0.1:47833") else { return Ok(()) };
     let state = Arc::new(Mutex::new(State { status: "Démarrage…".into(), paused: true, ..Default::default() }));
     let (commands, received) = channel();
     let options = eframe::NativeOptions {
@@ -144,7 +178,7 @@ fn main() -> eframe::Result {
         let settings = settings::Settings::load(&settings_file);
         let app = App {
             state, commands, worker: Some(worker), covers: covers::Covers::new(cc.egui_ctx.clone()), settings, settings_file,
-            page: Page::Home, term: String::new(), focus_search: false, library_asked: None, filter: "", list: None, asked_more: None, lyrics_line: None, back: Page::Home, song: String::new(), checked: Default::default(), volume: 0.5, seeking: None, autostart: false, restored: false,
+            page: Page::Home, term: String::new(), focus_search: false, library_asked: None, filter: "", list: None, asked_more: None, lyrics_line: None, new_playlist: String::new(), deleting: None, stats: None, stats_days: 30, local: Default::default(), stations: Default::default(), station_words: String::new(), playing_item: None, ended: 0, was_paused: true, mini: false, sleep: None, back: Page::Home, song: String::new(), checked: Default::default(), volume: 0.5, seeking: None, autostart: false, restored: false,
         };
         app.apply_look(&cc.egui_ctx);
         Ok(Box::new(app))

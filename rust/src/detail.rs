@@ -13,10 +13,12 @@ pub struct Page { pub tracks: Vec<Track>, pub next: Option<usize> }
 const PAGE: usize = 100;
 
 /** Playlists, albums and the liked songs can be opened; artists and the rest only play. */
-pub fn opens(uri: &str) -> bool { uri.contains(":playlist:") || uri.contains(":album:") || uri.contains(":collection") }
+pub fn opens(uri: &str) -> bool { uri.contains(":playlist:") || uri.contains(":album:") || uri.contains(":collection") || uri.contains(":show:") }
 
 pub fn request(uri: &str, offset: usize) -> Value {
-    if uri.contains(":album:") {
+    if uri.contains(":show:") {
+        query("queryPodcastEpisodes", json!({ "uri": uri, "offset": offset, "limit": 50, "includeEpisodeContentRatingsV2": true }))
+    } else if uri.contains(":album:") {
         query("getAlbum", json!({ "uri": uri, "locale": "", "offset": offset, "limit": PAGE }))
     } else if uri.contains(":collection") {
         query("fetchLibraryTracks", json!({ "offset": offset, "limit": PAGE }))
@@ -32,7 +34,7 @@ fn picture(sources: &Value) -> String {
     small.and_then(|i| i["url"].as_str()).map(cover_url).unwrap_or_default()
 }
 
-fn track(d: &Value, uri: Option<&str>, uid: &str) -> Option<Track> {
+pub fn track(d: &Value, uri: Option<&str>, uid: &str) -> Option<Track> {
     let uri = d["uri"].as_str().or(uri)?;
     Some(Track {
         uri: uri.to_string(),
@@ -55,6 +57,7 @@ pub fn parse(uri: &str, offset: usize, answer: &Value) -> Page {
     } else {
         (&answer["data"]["playlistV2"]["content"], String::new())
     };
+    if uri.contains(":show:") { return episodes(&answer["data"]["podcastUnionV2"]["episodesV2"], offset); }
     let rows = list(&node["items"]).count();
     let tracks = list(&node["items"]).filter_map(|row| {
         let uid = row["uid"].as_str().unwrap_or_default();
@@ -64,6 +67,25 @@ pub fn parse(uri: &str, offset: usize, answer: &Value) -> Page {
         // An album's own rows carry no cover: they take the album's.
         if t.image.is_empty() { t.image = cover.clone(); }
         Some(t)
+    }).collect();
+    let total = node["totalCount"].as_u64().unwrap_or(0) as usize;
+    Page { tracks, next: (rows > 0 && offset + rows < total).then_some(offset + rows) }
+}
+
+/** A podcast's episodes, shown as songs: the date where the artists go. */
+fn episodes(node: &Value, offset: usize) -> Page {
+    let rows = list(&node["items"]).count();
+    let tracks = list(&node["items"]).filter_map(|row| {
+        let d = &row["entity"]["data"];
+        Some(Track {
+            uri: d["uri"].as_str().or(row["entity"]["_uri"].as_str())?.to_string(),
+            uid: String::new(),
+            title: d["name"].as_str()?.to_string(),
+            artists: d["releaseDate"]["isoString"].as_str().unwrap_or_default().chars().take(10).collect(),
+            album: String::new(),
+            image: picture(&d["coverArt"]["sources"]),
+            ms: d["duration"]["totalMilliseconds"].as_u64().unwrap_or(0),
+        })
     }).collect();
     let total = node["totalCount"].as_u64().unwrap_or(0) as usize;
     Page { tracks, next: (rows > 0 && offset + rows < total).then_some(offset + rows) }
@@ -135,6 +157,10 @@ mod tests {
         assert_eq!(parse("spotify:collection:tracks", 0, &liked).tracks[0].uri, "spotify:track:9");
         for uri in ["spotify:album:x", "spotify:playlist:x", "spotify:collection:tracks"] { assert!(request(uri, 0)["hash"].is_string(), "{uri}"); }
         assert!(opens("spotify:album:x") && !opens("spotify:artist:x"));
+        let episode = json!({ "entity": { "data": { "uri": "spotify:episode:1", "name": "Ep", "releaseDate": { "isoString": "2026-01-02T00:00:00Z" } } } });
+        let show = json!({ "data": { "podcastUnionV2": { "episodesV2": { "totalCount": 1, "items": [episode] } } } });
+        assert_eq!(parse("spotify:show:x", 0, &show).tracks[0].artists, "2026-01-02");
+        assert!(request("spotify:show:x", 0)["hash"].is_string());
     }
 
     #[test]

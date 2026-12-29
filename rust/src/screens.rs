@@ -1,0 +1,290 @@
+//! The pages added around the player: artist, stats, local files, radio, devices, the small player.
+
+use crate::audio::{self, Item};
+use crate::cdp::{Command, Fetch};
+use crate::extra;
+use crate::history;
+use crate::look::{self, bold, chip, line, plain, Icon, MUTED, TEXT};
+use crate::{App, Page, State};
+use eframe::egui::{self, pos2, vec2, Align2, Color32, Rect, RichText, Sense, Ui};
+use serde_json::json;
+use std::time::{Duration, Instant};
+
+fn title(ui: &mut Ui, text: &str, size: f32) { ui.label(RichText::new(text).font(bold(size)).color(TEXT)); }
+fn note(ui: &mut Ui, text: &str) { ui.label(RichText::new(text).color(MUTED)); }
+fn now_ms() -> u64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64) }
+
+impl App {
+    pub fn open_artist(&mut self, uri: &str) {
+        if self.page != Page::Artist { self.back = self.page; }
+        self.page = Page::Artist;
+        {
+            let mut s = self.state.lock().unwrap();
+            if s.artist_of != uri { (s.artist_of, s.artist) = (uri.to_string(), None); }
+        }
+        let _ = self.commands.send(Command::Fetch(Fetch::Artist(uri.to_string()), extra::artist_request(uri)));
+    }
+
+    pub fn artist_page(&mut self, ui: &mut Ui, s: &State) {
+        let accent = self.accent();
+        if chip(ui, "‹ Retour", false, accent) { self.page = self.back; }
+        let Some(artist) = &s.artist else { note(ui, "Chargement…"); return };
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            let (space, _) = ui.allocate_exact_size(vec2(170.0, 170.0), Sense::hover());
+            self.picture(ui, space, &artist.image, 85.0);
+            ui.add_space(12.0);
+            ui.vertical(|ui| {
+                ui.add_space(40.0);
+                title(ui, &artist.name, 40.0);
+                if artist.listeners > 0 { note(ui, &format!("{} auditeurs par mois", artist.listeners)); }
+                if chip(ui, "Lire", true, accent) { self.call("player.play", json!({ "contextUri": s.artist_of })); }
+            });
+        });
+        ui.add_space(12.0);
+        if !artist.top.is_empty() { title(ui, "Populaires", 22.0); }
+        for t in artist.top.iter().take(5) {
+            if self.song_row(ui, t, s.liked.contains(&t.uri), t.uri == s.uri) { self.call("player.play", json!({ "contextUri": s.artist_of, "trackUri": t.uri })); }
+        }
+        for (n, shelf) in artist.shelves.iter().enumerate() { self.shelf(ui, 200 + n, shelf); }
+    }
+
+    /** What the library leads to besides the account's lists. */
+    pub fn library_links(&mut self, ui: &mut Ui) {
+        let accent = self.accent();
+        ui.horizontal_wrapped(|ui| {
+            if chip(ui, "Statistiques d’écoute", false, accent) { self.page = Page::Stats; self.stats = None; }
+            if chip(ui, "Fichiers locaux", false, accent) { self.open_local(); }
+            if chip(ui, "Radio en direct", false, accent) { self.page = Page::Radio; self.search_stations(); }
+            if chip(ui, "Appareils", false, accent) { self.open_devices(); }
+        });
+        ui.horizontal(|ui| {
+            let field = ui.add(egui::TextEdit::singleline(&mut self.new_playlist).hint_text("Nom d’une nouvelle playlist").desired_width(240.0));
+            let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+            if (chip(ui, "Créer", false, accent) || enter) && !self.new_playlist.trim().is_empty() {
+                let name = std::mem::take(&mut self.new_playlist);
+                let _ = self.commands.send(Command::Change(extra::create_playlist(name.trim()), "service.call", "Playlist créée"));
+                self.library_asked = None;
+            }
+        });
+    }
+
+    pub fn open_devices(&mut self) {
+        self.page = Page::Devices;
+        let _ = self.commands.send(Command::Fetch(Fetch::Devices, extra::service("ConnectDevicesAPI", "getDevices", json!([]))));
+    }
+
+    pub fn devices_page(&mut self, ui: &mut Ui, s: &State) {
+        let accent = self.accent();
+        title(ui, "Appareils", 34.0);
+        note(ui, "Où Spotify joue. Choisir un appareil y envoie la musique.");
+        if chip(ui, "Actualiser", false, accent) { self.open_devices(); }
+        ui.add_space(8.0);
+        let Some(devices) = &s.devices else { note(ui, "Recherche…"); return };
+        if devices.is_empty() { note(ui, "Aucun appareil trouvé."); }
+        for d in devices.iter() {
+            let label = format!("{}  ·  {}{}", d.name, d.kind, if d.active { "  ·  en lecture" } else { "" });
+            if chip(ui, &label, d.active, accent) {
+                let args = extra::service("ConnectTransferAPI", "transferPlayback", json!([d.id, { "playOnTransfer": true }]));
+                let _ = self.commands.send(Command::Change(args, "service.call", "Lecture transférée"));
+            }
+        }
+    }
+
+    pub fn stats_page(&mut self, ui: &mut Ui) {
+        let accent = self.accent();
+        title(ui, "Ton récap", 34.0);
+        ui.horizontal(|ui| for (days, label) in [(7, "7 jours"), (30, "30 jours"), (0, "Depuis le début")] {
+            if chip(ui, label, self.stats_days == days, accent) { self.stats_days = days; self.stats = None; }
+        });
+        // Read when the page is opened or the period changes, not at each frame.
+        if self.stats.is_none() { self.stats = Some(history::stats(&history::read(&crate::cdp::home().join("listens.jsonl")), self.stats_days, now_ms())); }
+        let stats = self.stats.clone().unwrap_or_default();
+        if stats.count == 0 { ui.add_space(12.0); note(ui, "Écoute un peu : tes titres et artistes préférés apparaîtront ici."); return; }
+        ui.add_space(10.0);
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(stats.minutes.to_string()).font(bold(60.0)).color(TEXT));
+            ui.label(RichText::new("minutes").font(bold(18.0)).color(TEXT));
+        });
+        note(ui, &format!("{} écoutes · {} jours de suite", stats.count, stats.streak));
+        if let Some(change) = stats.change { ui.label(RichText::new(format!("{change:+} % par rapport à la période précédente")).color(accent)); }
+        ui.add_space(16.0);
+        title(ui, "Minutes par semaine", 20.0);
+        let (space, _) = ui.allocate_exact_size(vec2(ui.available_width().min(720.0), 110.0), Sense::hover());
+        let most = stats.weeks.iter().copied().max().unwrap_or(1).max(1) as f32;
+        let each = space.width() / 8.0;
+        for (i, minutes) in stats.weeks.iter().enumerate() {
+            let height = (86.0 * *minutes as f32 / most).max(3.0);
+            let left = space.left() + each * i as f32;
+            let bar = Rect::from_min_max(pos2(left + 4.0, space.bottom() - height), pos2(left + each - 4.0, space.bottom()));
+            ui.painter().rect_filled(bar, 5.0, if i == 7 { accent } else { Color32::from_white_alpha(50) });
+            ui.painter().text(pos2(bar.center().x, bar.top() - 2.0), Align2::CENTER_BOTTOM, minutes.to_string(), plain(11.0), MUTED);
+        }
+        if let Some(first) = stats.artists.first() {
+            ui.add_space(16.0);
+            title(ui, "Ton artiste n°1", 20.0);
+            let (space, response) = ui.allocate_exact_size(vec2(ui.available_width().min(720.0), 130.0), Sense::click());
+            ui.painter().rect_filled(space, 16.0, Color32::from_rgb(32, 32, 36));
+            self.picture(ui, Rect::from_min_size(space.min + vec2(12.0, 12.0), vec2(106.0, 106.0)), &first.image, 12.0);
+            line(ui, space.min + vec2(136.0, 40.0), space.width() - 150.0, &first.name, bold(28.0), TEXT);
+            line(ui, space.min + vec2(136.0, 78.0), space.width() - 150.0, &format!("{} écoutes · {} % de tes écoutes", first.count, first.count * 100 / stats.count), plain(14.0), MUTED);
+            if response.clicked() && !first.uri.is_empty() { self.open_artist(&first.uri.clone()); }
+        }
+        for (name, list) in [("Artistes", &stats.artists), ("Titres", &stats.songs), ("Albums", &stats.albums)] {
+            ui.add_space(16.0);
+            title(ui, name, 20.0);
+            let most = list.first().map_or(1, |r| r.count).max(1) as f32;
+            for (i, r) in list.iter().enumerate() {
+                let (space, response) = ui.allocate_exact_size(vec2(ui.available_width().min(720.0), 52.0), Sense::click());
+                ui.painter().text(pos2(space.left() + 10.0, space.center().y), Align2::LEFT_CENTER, (i + 1).to_string(), plain(14.0), MUTED);
+                let cover = Rect::from_min_size(space.min + vec2(36.0, 4.0), vec2(44.0, 44.0));
+                self.picture(ui, cover, &r.image, if name == "Artistes" { 22.0 } else { 6.0 });
+                let room = space.width() - 260.0;
+                line(ui, space.min + vec2(92.0, 8.0), room, &r.name, bold(15.0), TEXT);
+                line(ui, space.min + vec2(92.0, 29.0), room, &r.detail, plain(12.0), MUTED);
+                ui.painter().text(pos2(space.right() - 8.0, space.top() + 18.0), Align2::RIGHT_CENTER, format!("{} écoutes · {} min", r.count, r.minutes), plain(12.0), MUTED);
+                let bar = Rect::from_min_size(pos2(space.right() - 150.0, space.top() + 32.0), vec2(142.0, 3.0));
+                ui.painter().rect_filled(bar, 2.0, Color32::from_white_alpha(30));
+                ui.painter().rect_filled(Rect::from_min_size(bar.min, vec2(bar.width() * r.count as f32 / most, 3.0)), 2.0, accent);
+                if response.clicked() {
+                    if name == "Titres" && !r.uri.is_empty() { self.call("player.play", json!({ "contextUri": r.uri })); }
+                    if name == "Artistes" && !r.uri.is_empty() { self.open_artist(&r.uri.clone()); }
+                }
+            }
+        }
+    }
+
+    pub fn folders(&self) -> Vec<std::path::PathBuf> {
+        if !self.settings.folders.is_empty() { return self.settings.folders.iter().map(Into::into).collect(); }
+        std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).map(|home| std::path::PathBuf::from(home).join("Music")).into_iter().collect()
+    }
+
+    pub fn open_local(&mut self) {
+        self.page = Page::Local;
+        let (folders, found) = (self.folders(), self.local.clone());
+        std::thread::spawn(move || { let songs = audio::scan(&folders); *found.lock().unwrap() = Some(std::sync::Arc::new(songs)); });
+    }
+
+    pub fn search_stations(&mut self) {
+        let (words, found) = (self.station_words.trim().to_string(), self.stations.clone());
+        *found.lock().unwrap() = None;
+        std::thread::spawn(move || { let list = audio::stations(&words); *found.lock().unwrap() = Some(std::sync::Arc::new(list)); });
+    }
+
+    /** Starts one of the PC's songs or a station; Spotify is paused. */
+    pub fn play_item(&mut self, list: std::sync::Arc<Vec<Item>>, index: usize) {
+        let Some(item) = list.get(index) else { return };
+        self.call("player.pause", json!({}));
+        let _ = self.commands.send(Command::Audio(Some(item.url.clone())));
+        self.playing_item = Some((list, index));
+    }
+
+    pub fn stop_item(&mut self) {
+        if self.playing_item.take().is_some() { let _ = self.commands.send(Command::Audio(None)); }
+    }
+
+    fn item_list(&mut self, ui: &mut Ui, list: &std::sync::Arc<Vec<Item>>) {
+        let accent = self.accent();
+        let now = self.playing_item.as_ref().and_then(|(l, i)| l.get(*i)).map(|i| i.url.clone());
+        for (i, item) in list.iter().enumerate().take(500) {
+            let (space, response) = ui.allocate_exact_size(vec2(ui.available_width(), 48.0), Sense::click());
+            if !ui.is_rect_visible(space) { continue; }
+            let playing = now.as_ref() == Some(&item.url);
+            if playing { ui.painter().rect_filled(space, 10.0, accent.gamma_multiply(0.15)); }
+            else if response.hovered() { ui.painter().rect_filled(space, 10.0, Color32::from_white_alpha(14)); }
+            line(ui, space.min + vec2(12.0, 6.0), space.width() - 24.0, &item.title, bold(14.0), if playing { accent } else { TEXT });
+            line(ui, space.min + vec2(12.0, 27.0), space.width() - 24.0, &item.detail, plain(12.0), MUTED);
+            if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() { self.play_item(list.clone(), i); }
+        }
+    }
+
+    pub fn local_page(&mut self, ui: &mut Ui) {
+        title(ui, "Fichiers locaux", 34.0);
+        note(ui, "La musique de ton dossier Musique. Glisse un dossier sur la fenêtre pour en ajouter un.");
+        let accent = self.accent();
+        ui.horizontal(|ui| {
+            if chip(ui, "Relire les dossiers", false, accent) { self.open_local(); }
+            if !self.settings.folders.is_empty() && chip(ui, "Revenir au dossier Musique", false, accent) {
+                self.settings.folders.clear();
+                self.settings.save(&self.settings_file);
+                self.open_local();
+            }
+        });
+        for folder in self.folders() { note(ui, &folder.display().to_string()); }
+        let songs = self.local.lock().unwrap().clone();
+        match songs {
+            None => note(ui, "Lecture des dossiers…"),
+            Some(songs) if songs.is_empty() => note(ui, "Aucune musique trouvée."),
+            Some(songs) => self.item_list(ui, &songs),
+        }
+    }
+
+    pub fn radio_page(&mut self, ui: &mut Ui) {
+        title(ui, "Radio en direct", 34.0);
+        let field = ui.add(egui::TextEdit::singleline(&mut self.station_words).hint_text("Nom d’une station, puis Entrée").desired_width(360.0));
+        if field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) { self.search_stations(); }
+        note(ui, "Annuaire : radio-browser.info");
+        let found = self.stations.lock().unwrap().clone();
+        match found {
+            None => note(ui, "Recherche…"),
+            Some(list) if list.is_empty() => note(ui, "Aucune station trouvée."),
+            Some(list) => self.item_list(ui, &list),
+        }
+    }
+
+    /** The window shrunk to the player, over the other windows. */
+    pub fn set_mini(&mut self, ctx: &egui::Context, on: bool) {
+        self.mini = on;
+        let size = if on { vec2(420.0, 130.0) } else { vec2(1100.0, 720.0) };
+        ctx.send_viewport_cmd(egui::ViewportCommand::MinInnerSize(if on { size } else { vec2(760.0, 420.0) }));
+        ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(size));
+        ctx.send_viewport_cmd(egui::ViewportCommand::WindowLevel(if on { egui::WindowLevel::AlwaysOnTop } else { egui::WindowLevel::Normal }));
+    }
+
+    pub fn mini_page(&mut self, ctx: &egui::Context, s: &State) {
+        egui::CentralPanel::default().show(ctx, |ui| {
+            ui.horizontal(|ui| {
+                let (space, _) = ui.allocate_exact_size(vec2(56.0, 56.0), Sense::hover());
+                self.picture(ui, space, &s.image, 8.0);
+                ui.vertical(|ui| {
+                    ui.add(egui::Label::new(RichText::new(if s.title.is_empty() { "Rien en lecture" } else { &s.title }).font(bold(15.0)).color(TEXT)).truncate());
+                    ui.add(egui::Label::new(RichText::new(&s.artists).color(MUTED)).truncate());
+                });
+            });
+            ui.horizontal(|ui| {
+                if look::button(ui, Icon::Previous, 22.0, TEXT, false).clicked() { self.call("player.previous", json!({})); }
+                if look::button(ui, if s.paused { Icon::Play } else { Icon::Pause }, 26.0, TEXT, false).clicked() { self.toggle_play(s); }
+                if look::button(ui, Icon::Next, 22.0, TEXT, false).clicked() { self.call("player.next", json!({})); }
+                let accent = self.accent();
+                if chip(ui, "Agrandir", false, accent) { self.set_mini(ui.ctx(), false); }
+            });
+        });
+    }
+
+    pub fn sleep_in(&mut self, minutes: u64) { self.sleep = (minutes > 0).then(|| Instant::now() + Duration::from_secs(minutes * 60)); }
+
+    /** The sleep timer, the end of a local song, and folders dropped on the window. */
+    pub fn housekeeping(&mut self, ctx: &egui::Context, s: &State) {
+        if self.sleep.is_some_and(|at| Instant::now() >= at) {
+            self.sleep = None;
+            self.call("player.pause", json!({}));
+            self.stop_item();
+        } else if self.sleep.is_some() {
+            ctx.request_repaint_after(Duration::from_secs(1));
+        }
+        if let Some((list, index)) = self.playing_item.clone() {
+            ctx.request_repaint_after(Duration::from_secs(1));
+            if s.ended != self.ended { if index + 1 < list.len() { self.play_item(list, index + 1); } else { self.stop_item(); } }
+            // Spotify started again: the local song gives way.
+            else if !s.paused && self.was_paused { self.stop_item(); }
+        }
+        (self.ended, self.was_paused) = (s.ended, s.paused);
+        let dropped: Vec<String> = ctx.input(|i| i.raw.dropped_files.iter().filter_map(|f| f.path.as_ref()).map(|p| p.display().to_string()).collect());
+        if !dropped.is_empty() {
+            if self.settings.folders.is_empty() { self.settings.folders = self.folders().iter().map(|p| p.display().to_string()).collect(); }
+            self.settings.folders.extend(dropped);
+            self.settings.save(&self.settings_file);
+            self.open_local();
+        }
+    }
+}

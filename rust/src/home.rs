@@ -42,7 +42,7 @@ pub fn cover_url(url: &str) -> String {
     url.to_string()
 }
 
-fn card(wrapper: &Value) -> Option<Card> {
+pub fn card(wrapper: &Value) -> Option<Card> {
     let d = if wrapper["data"].is_object() { &wrapper["data"] } else { wrapper };
     let uri = text(&[&d["uri"], &wrapper["_uri"], &wrapper["uri"]])?;
     let title = text(&[&d["name"], &d["profile"]["name"], &d["title"]["transformedLabel"], &d["title"]])?;

@@ -11,9 +11,11 @@ use tungstenite::{stream::MaybeTlsStream, Message, WebSocket};
 
 /** A question whose answer fills a screen. */
 #[derive(Clone, PartialEq)]
-pub enum Fetch { Home, Library, Search, Volume, Tracks(String, usize), Liked(Vec<String>), Queue }
+pub enum Fetch { Home, Library, Search, Volume, Tracks(String, usize), Liked(Vec<String>), Queue, Artist(String), Devices,
+    /** A change: what to say once it is done. */
+    Change(&'static str) }
 
-pub enum Command { Call(&'static str, Value), Fetch(Fetch, Value), SignOut, Quit }
+pub enum Command { Call(&'static str, Value), Fetch(Fetch, Value), Change(Value, &'static str, &'static str), Audio(Option<String>), SignOut, Quit }
 
 const BRIDGE: &str = include_str!("../../base/api-spotify/src/main/resources/bridge/player-bridge.js");
 const PLAYER: &str = "https://open.spotify.com/";
@@ -143,6 +145,55 @@ fn browser_pid(address: &str) -> Option<u32> {
     info["processInfo"].as_array()?.iter().find(|p| p["type"] == "browser")?["id"].as_u64().map(|i| i as u32)
 }
 
+/** Local songs and radio: a second tab of the same hidden browser. */
+#[derive(Default)]
+struct Player { tab: Option<Cdp>, playing: bool }
+
+impl Player {
+    fn play(&mut self, address: &str, url: Option<&str>) -> Result<()> {
+        self.playing = false;
+        let Some(url) = url else {
+            if let Some(tab) = self.tab.as_mut() { tab.send("Page.navigate", json!({ "url": "about:blank" }))?; }
+            return Ok(());
+        };
+        if self.tab.is_none() {
+            let version = get(&format!("{address}/json/version"))?;
+            let mut browser = Cdp::open(version["webSocketDebuggerUrl"].as_str().ok_or("pas de navigateur")?)?;
+            let target = browser.ask("Target.createTarget", json!({ "url": "about:blank", "newWindow": true, "left": -32000, "top": -32000 }))?;
+            let id = target["targetId"].as_str().ok_or("pas d'onglet")?;
+            let mut tab = Cdp::open(&format!("{}/devtools/page/{id}", address.replace("http", "ws")))?;
+            tab.ask("Emulation.setFocusEmulationEnabled", json!({ "enabled": true }))?;
+            self.tab = Some(tab);
+        }
+        if let Some(tab) = self.tab.as_mut() {
+            tab.ask("Page.navigate", json!({ "url": url }))?;
+            tab.send("Runtime.evaluate", json!({ "expression": "setTimeout(() => document.querySelector('video,audio')?.play(), 500)" }))?;
+            self.playing = true;
+        }
+        Ok(())
+    }
+
+    /** True once, when what played reached its end. */
+    fn ended(&mut self) -> bool {
+        let (true, Some(tab)) = (self.playing, self.tab.as_mut()) else { return false };
+        let done = tab.ask("Runtime.evaluate", json!({ "expression": "!!document.querySelector('video,audio')?.ended", "returnByValue": true }))
+            .is_ok_and(|v| v["result"]["value"] == true);
+        if done { self.playing = false; }
+        done
+    }
+}
+
+/** One line in rust.log, which the diagnostic button shows. */
+pub fn log(line: &str) {
+    use std::io::Write;
+    let file = home().join("rust.log");
+    let big = std::fs::metadata(&file).is_ok_and(|m| m.len() > 1_000_000);
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).write(true).append(!big).truncate(big).open(file) {
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+        let _ = writeln!(f, "{now} {line}");
+    }
+}
+
 /** Where the answer to a question goes; a refused one leaves an empty screen, not a wait without end. */
 fn answer(state: &mut State, what: Fetch, ok: bool, value: &Value) {
     use std::sync::Arc;
@@ -165,6 +216,9 @@ fn answer(state: &mut State, what: Fetch, ok: bool, value: &Value) {
             }
         },
         Fetch::Queue => state.queue = Some(Arc::new(if ok { crate::detail::parse_queue(value) } else { Default::default() })),
+        Fetch::Artist(uri) => if uri == state.artist_of { state.artist = Some(Arc::new(if ok { crate::extra::parse_artist(value) } else { Default::default() })) },
+        Fetch::Devices => state.devices = Some(Arc::new(if ok { crate::extra::parse_devices(value) } else { Vec::new() })),
+        Fetch::Change(done) => state.notice = Some((if ok { done.to_string() } else { "Spotify a refusé".to_string() }, Instant::now())),
     }
 }
 
@@ -173,6 +227,9 @@ pub fn apply(state: &mut State, message: &Value) {
     if message["type"] != "state" { return; }
     let s = &message["state"];
     state.uri = s["track"]["uri"].as_str().unwrap_or_default().to_string();
+    state.artist_uri = s["track"]["artists"][0]["uri"].as_str().unwrap_or_default().to_string();
+    state.album = s["track"]["album"]["name"].as_str().unwrap_or_default().to_string();
+    state.album_uri = s["track"]["album"]["uri"].as_str().unwrap_or_default().to_string();
     state.title = s["track"]["name"].as_str().unwrap_or_default().to_string();
     state.image = crate::home::cover_url(s["track"]["image"].as_str().unwrap_or_default());
     state.artists = s["track"]["artists"].as_array().into_iter().flatten()
@@ -204,6 +261,10 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, repaint: impl Fn(
     let mut home_asked = None::<Instant>;
     let script = |id: u64, method: &str, args: &Value| format!("window.Myspoti && window.Myspoti.call({id}, '{method}', {args}).catch(() => {{}})");
     let mut tick = Instant::now() - Duration::from_secs(5);
+    let mut player = Player::default();
+    let mut counter = crate::history::Counter::default();
+    let history = home().join("listens.jsonl");
+    let mut listened = Instant::now();
     loop {
         match commands.try_recv() {
             Ok(Command::Call(method, args)) => {
@@ -213,9 +274,20 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, repaint: impl Fn(
             Ok(Command::Fetch(what, args)) => {
                 calls += 1;
                 if what == Fetch::Search { state.lock().unwrap().found = None; }
-                let method = match what { Fetch::Liked(_) => "library.contains", Fetch::Queue => "player.queue", _ => "gql.query" };
+                let method = match what { Fetch::Liked(_) => "library.contains", Fetch::Queue => "player.queue", Fetch::Devices => "service.call", _ => "gql.query" };
                 asked.insert(calls, what);
                 page.send("Runtime.evaluate", json!({ "expression": script(calls, method, &args) }))?;
+            }
+            Ok(Command::Change(args, method, done)) => {
+                calls += 1;
+                // A playlist's changes go through gql, its creation through a service.
+                let method = if args["operation"] == "mutation" { "gql.query" } else { method };
+                asked.insert(calls, Fetch::Change(done));
+                page.send("Runtime.evaluate", json!({ "expression": script(calls, method, &args) }))?;
+            }
+            Ok(Command::Audio(url)) => {
+                if let Err(e) = player.play(&address, url.as_deref()) { log(&format!("lecture locale : {e}")); }
+                if let Some(pid) = pid { if hidden { hide_windows(pid); } }
             }
             Ok(Command::SignOut) => {
                 page.send("Network.clearBrowserCookies", json!({}))?;
@@ -223,9 +295,26 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, repaint: impl Fn(
                 page.send("Browser.close", json!({}))?;
                 return Err("déconnecté, relancez Melodix pour vous reconnecter".into());
             }
-            Ok(Command::Quit) => { page.send("Browser.close", json!({}))?; return Ok(()); }
+            Ok(Command::Quit) => {
+                if let Some(l) = counter.finish() { crate::history::add(&history, &l); }
+                page.send("Browser.close", json!({}))?;
+                return Ok(());
+            }
             Err(std::sync::mpsc::TryRecvError::Disconnected) => return Ok(()),
             Err(_) => {}
+        }
+        // Twice a second: what is heard is counted, and a local song's end looked for.
+        if listened.elapsed() > Duration::from_millis(500) {
+            listened = Instant::now();
+            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
+            let (song, duration, paused) = {
+                let s = state.lock().unwrap();
+                let song = crate::history::Listen { uri: s.uri.clone(), title: s.title.clone(), artists: s.artists.split(", ").map(str::to_string).collect(),
+                    artist_uri: s.artist_uri.clone(), album: s.album.clone(), album_uri: s.album_uri.clone(), cover: s.image.clone(), ..Default::default() };
+                (song, s.duration as u64, s.paused)
+            };
+            if let Some(l) = counter.on(now, (!song.uri.is_empty()).then_some((&song, duration)), paused) { crate::history::add(&history, &l); }
+            if player.ended() { state.lock().unwrap().ended += 1; repaint(); }
         }
         // Every 2 s: the script put back in a new page, and the sign-in looked for.
         if tick.elapsed() > Duration::from_secs(2) {
@@ -270,6 +359,8 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, repaint: impl Fn(
                     (s.ready, s.status) = (true, "Prêt : choisissez un titre".into());
                 }
                 if message["type"] == "result" {
+                    // A refusal is written down: it says why a page stays empty.
+                    if message["ok"] != true { log(&format!("refus : {}", message["error"].as_str().unwrap_or("?"))); }
                     if let Some(what) = message["id"].as_u64().and_then(|id| asked.remove(&id)) {
                         answer(&mut state.lock().unwrap(), what, message["ok"] == true, &message["value"]);
                     }

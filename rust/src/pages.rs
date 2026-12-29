@@ -77,16 +77,20 @@ impl App {
         let cover = Rect::from_min_size(rect.min + vec2(14.0, 11.0), vec2(46.0, 46.0));
         ui.painter().rect_filled(cover, 8.0, Color32::from_gray(60));
         if let Some(picture) = self.covers.get(ui.ctx(), &s.image) { egui::Image::new(picture).corner_radius(8.0).paint_at(ui, cover); }
-        let name = if s.title.is_empty() { "Rien en lecture" } else { &s.title };
-        let below = if s.title.is_empty() { &s.status } else { &s.artists };
-        let room = (rect.width() - 540.0).max(110.0);
+        // A local song or a station takes the capsule; a change just made is said there for a moment.
+        let local = self.playing_item.as_ref().and_then(|(l, i)| l.get(*i)).map(|i| (i.title.clone(), i.detail.clone()));
+        let notice = s.notice.as_ref().filter(|n| n.1.elapsed().as_secs() < 5).map(|n| n.0.clone());
+        let name = local.as_ref().map_or(if s.title.is_empty() { "Rien en lecture" } else { &s.title }, |l| &l.0);
+        let below = notice.as_deref().unwrap_or_else(|| local.as_ref().map_or(if s.title.is_empty() { &s.status } else { &s.artists }, |l| &l.1));
+        let room = (rect.width() - 590.0).max(100.0);
         line(ui, cover.right_top() + vec2(12.0, 4.0), room, name, bold(15.0), TEXT);
         line(ui, cover.right_top() + vec2(12.0, 26.0), room, below, plain(13.0), MUTED);
-        let controls = Rect::from_min_max(pos2(rect.right() - 450.0, rect.top() + 8.0), pos2(rect.right() - 8.0, rect.top() + 60.0));
+        let controls = Rect::from_min_max(pos2(rect.right() - 500.0, rect.top() + 8.0), pos2(rect.right() - 8.0, rect.top() + 60.0));
         ui.allocate_new_ui(egui::UiBuilder::new().max_rect(controls).layout(egui::Layout::right_to_left(egui::Align::Center)), |ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
             let accent = self.accent();
             let shade = |on: bool| if on { accent } else { MUTED };
+            if ui.add(egui::Button::new(RichText::new("Mini").size(12.0).color(MUTED)).frame(false)).on_hover_text("Mini-lecteur").clicked() { self.set_mini(ui.ctx(), true); }
             if look::button(ui, Icon::Lyrics, 18.0, shade(self.page == Page::Lyrics), false).on_hover_text("Paroles").clicked() {
                 self.page = Page::Lyrics;
                 self.lyrics_line = None;
@@ -103,9 +107,17 @@ impl App {
             if look::button(ui, Icon::Repeat, 18.0, shade(s.repeat > 0), s.repeat > 0).on_hover_text(["Répétition", "Tout répéter", "Ce titre en boucle"][s.repeat.min(2)]).clicked() {
                 self.call("player.setRepeat", json!({ "mode": (s.repeat + 1) % 3 }));
             }
-            if look::button(ui, Icon::Next, 22.0, TEXT, false).clicked() { self.call("player.next", json!({})); }
-            if look::button(ui, if s.paused { Icon::Play } else { Icon::Pause }, 26.0, TEXT, false).clicked() { self.toggle_play(s); }
-            if look::button(ui, Icon::Previous, 22.0, TEXT, false).clicked() { self.call("player.previous", json!({})); }
+            if look::button(ui, Icon::Next, 22.0, TEXT, false).clicked() {
+                match self.playing_item.clone() { Some((l, i)) => self.play_item(l, i + 1), None => self.call("player.next", json!({})) }
+            }
+            // While a local song plays, this button stops it.
+            let stop = self.playing_item.is_some();
+            if look::button(ui, if stop || !s.paused { Icon::Pause } else { Icon::Play }, 26.0, TEXT, false).clicked() {
+                if stop { self.stop_item(); } else { self.toggle_play(s); }
+            }
+            if look::button(ui, Icon::Previous, 22.0, TEXT, false).clicked() {
+                match self.playing_item.clone() { Some((l, i)) => self.play_item(l, i.saturating_sub(1)), None => self.call("player.previous", json!({})) }
+            }
             if look::button(ui, Icon::Shuffle, 18.0, shade(s.shuffle), s.shuffle).on_hover_text("Aléatoire").clicked() { self.call("player.setShuffle", json!({ "on": !s.shuffle })); }
             if width > 700.0 {
                 ui.spacing_mut().slider_width = 70.0;
@@ -171,6 +183,11 @@ impl App {
                     Page::List => self.list_page(ui, s),
                     Page::Queue => self.queue_page(ui, s),
                     Page::Lyrics => self.lyrics_page(ui, s),
+                    Page::Artist => self.artist_page(ui, s),
+                    Page::Stats => self.stats_page(ui),
+                    Page::Local => self.local_page(ui),
+                    Page::Radio => self.radio_page(ui),
+                    Page::Devices => self.devices_page(ui, s),
                 }
                 ui.add_space(ROOM);
             });
@@ -181,6 +198,7 @@ impl App {
 
     /** A playlist, an album and the liked songs open; the rest plays. */
     fn choose(&mut self, card: &Card) {
+        if card.uri.contains(":artist:") { return self.open_artist(&card.uri); }
         if !detail::opens(&card.uri) { return self.play(card); }
         {
             let mut s = self.state.lock().unwrap();
@@ -233,7 +251,7 @@ impl App {
     }
 
     /** One song of a list: cover, names, heart, length. True when clicked. */
-    fn song_row(&mut self, ui: &mut Ui, t: &Track, liked: bool, playing: bool) -> bool {
+    pub fn song_row(&mut self, ui: &mut Ui, t: &Track, liked: bool, playing: bool) -> bool {
         let (space, response) = ui.allocate_exact_size(vec2(ui.available_width(), 56.0), Sense::click());
         if !ui.is_rect_visible(space) { return false; }
         if playing { ui.painter().rect_filled(space, 10.0, self.accent().gamma_multiply(0.15)); }
@@ -248,8 +266,28 @@ impl App {
         let touch = ui.interact(heart, ui.id().with(("heart", &t.uri, &t.uid)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
         look::draw(ui, if liked { Icon::HeartFull } else { Icon::Heart }, heart.center(), 18.0, if liked { self.accent() } else { MUTED });
         if touch.clicked() { self.like(&t.uri); }
+        let playlists: Vec<(String, String)> = self.state.lock().unwrap().library.as_deref().into_iter().flatten()
+            .filter(|c| c.uri.contains(":playlist:")).map(|c| (c.uri.clone(), c.title.clone())).collect();
+        let open = self.list.as_ref().map(|c| c.uri.clone()).filter(|u| self.page == Page::List && u.contains(":playlist:") && !t.uid.is_empty());
         response.context_menu(|ui| {
             if ui.button("Ajouter à la file d’attente").clicked() { self.call("queue.add", json!({ "uris": [t.uri] })); ui.close_menu(); }
+            ui.menu_button("Ajouter à une playlist", |ui| {
+                if playlists.is_empty() { ui.label("Ouvre d’abord la Bibliothèque"); }
+                for (uri, name) in &playlists {
+                    if ui.button(name).clicked() {
+                        let _ = self.commands.send(Command::Change(crate::extra::add_to_playlist(uri, &t.uri), "gql.query", "Titre ajouté"));
+                        ui.close_menu();
+                    }
+                }
+            });
+            if let Some(playlist) = &open {
+                if ui.button("Retirer de cette playlist").clicked() {
+                    let _ = self.commands.send(Command::Change(crate::extra::remove_from_playlist(playlist, &t.uid), "gql.query", "Titre retiré"));
+                    let mut s = self.state.lock().unwrap();
+                    if let Some(tracks) = s.tracks.as_mut() { std::sync::Arc::make_mut(tracks).retain(|x| x.uid != t.uid); }
+                    ui.close_menu();
+                }
+            }
         });
         response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() && !touch.clicked()
     }
@@ -271,6 +309,16 @@ impl App {
                 ui.horizontal(|ui| {
                     if chip(ui, "Lire", true, accent) { self.call("player.setShuffle", json!({ "on": false })); self.call("player.play", json!({ "contextUri": card.uri })); }
                     if chip(ui, "Aléatoire", false, accent) { self.call("player.setShuffle", json!({ "on": true })); self.call("player.play", json!({ "contextUri": card.uri })); }
+                    // Asked twice: there is no way back from here.
+                    if card.uri.contains(":playlist:") {
+                        let sure = self.deleting.as_deref() == Some(card.uri.as_str());
+                        if chip(ui, if sure { "Confirmer la suppression" } else { "Supprimer de la bibliothèque" }, false, accent) {
+                            if sure {
+                                let _ = self.commands.send(Command::Change(crate::extra::leave_playlist(&card.uri), "service.call", "Playlist retirée de la bibliothèque"));
+                                (self.deleting, self.library_asked, self.page) = (None, None, Page::Library);
+                            } else { self.deleting = Some(card.uri.clone()); }
+                        }
+                    }
                 });
             });
         });
@@ -327,7 +375,7 @@ impl App {
         ui.label(RichText::new("Paroles : LRCLIB").size(11.0).color(MUTED));
     }
 
-    fn picture(&mut self, ui: &mut Ui, at: Rect, url: &str, radius: f32) {
+    pub fn picture(&mut self, ui: &mut Ui, at: Rect, url: &str, radius: f32) {
         if !ui.is_rect_visible(at) { return; }
         ui.painter().rect_filled(at, radius, Color32::from_gray(40));
         if let Some(picture) = self.covers.get(ui.ctx(), url) { egui::Image::new(picture).corner_radius(radius).paint_at(ui, at); }
@@ -395,7 +443,7 @@ impl App {
         }
     }
 
-    fn shelf(&mut self, ui: &mut Ui, n: usize, shelf: &home::Shelf) {
+    pub fn shelf(&mut self, ui: &mut Ui, n: usize, shelf: &home::Shelf) {
         ui.add_space(18.0);
         title(ui, &shelf.title, 22.0);
         ui.add_space(6.0);
@@ -436,6 +484,8 @@ impl App {
     fn library(&mut self, ui: &mut Ui, s: &State) {
         title(ui, "Bibliothèque", 34.0);
         ui.add_space(8.0);
+        self.library_links(ui);
+        ui.add_space(6.0);
         let accent = self.accent();
         ui.horizontal(|ui| {
             for (kind, label) in [("", "Tout"), (":playlist:", "Playlists"), (":artist:", "Artistes"), (":album:", "Albums"), (":show:", "Podcasts")] {
@@ -491,6 +541,23 @@ impl App {
             ui.horizontal(|ui| for (i, (name, level)) in QUALITIES.iter().enumerate() {
                 if chip(ui, name, self.settings.quality == i, accent) { self.settings.quality = i; self.call("player.setAudioQuality", json!({ "level": level })); }
             });
+        });
+        Self::group(ui, "Minuterie de sommeil", |ui| {
+            ui.horizontal(|ui| for (minutes, name) in [(0, "Désactivée"), (15, "15 min"), (30, "30 min"), (60, "1 h")] {
+                if chip(ui, name, minutes == 0 && self.sleep.is_none(), accent) { self.sleep_in(minutes); }
+            });
+            if let Some(at) = self.sleep {
+                let left = at.saturating_duration_since(std::time::Instant::now()).as_secs();
+                ui.label(format!("La musique s’arrêtera dans {} min {:02} s", left / 60, left % 60));
+            }
+        });
+        Self::group(ui, "Diagnostic", |ui| {
+            if chip(ui, "Copier le rapport", false, accent) {
+                let log = std::fs::read_to_string(crate::cdp::home().join("rust.log")).unwrap_or_default();
+                let lines: Vec<&str> = log.lines().rev().take(100).collect();
+                ui.ctx().copy_text(format!("Melodix (Rust) {}\n{}", env!("CARGO_PKG_VERSION"), lines.into_iter().rev().collect::<Vec<_>>().join("\n")));
+            }
+            ui.label(RichText::new("Les derniers refus de Spotify et erreurs, à coller dans un message.").color(MUTED));
         });
         Self::group(ui, "Compte", |ui| {
             if chip(ui, "Se déconnecter de Spotify", false, accent) { let _ = self.commands.send(Command::SignOut); }
