@@ -21,4 +21,9 @@ class DesktopFeaturesTest {
         assertFalse(keptPlace(2500, 100, screens))
         assertFalse(keptPlace(Int.MIN_VALUE, Int.MIN_VALUE, screens))
     }
+
+    @Test fun newEpisodesAreTheUnheardOnesNewestFirst() {
+        fun ep(n: String, date: String?, played: Boolean = false) = app.myspoti.api.Episode("spotify:episode:$n", n, null, 1, date, emptyList(), null, 0, played, false, true, null)
+        assertEquals(listOf("b", "a"), newest(listOf(ep("a", "2026-01-01"), ep("b", "2026-02-01"), ep("c", "2026-03-01", played = true), ep("d", null))).map { it.name })
+    }
 }

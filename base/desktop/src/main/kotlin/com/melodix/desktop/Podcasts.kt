@@ -266,7 +266,7 @@ private fun SavedEpisodesScreen(onBack: () -> Unit) {
 internal val newEpisodesPage = DesktopRoute.Page("new-episodes") { onBack -> NewEpisodesScreen(onBack) }
 
 internal fun newest(episodes: List<Episode>): List<Episode> =
-    episodes.filter { !it.releaseDate.isNullOrBlank() }.sortedByDescending { it.releaseDate }.take(40)
+    episodes.filter { !it.played && !it.releaseDate.isNullOrBlank() }.sortedByDescending { it.releaseDate }.take(40)
 
 @Composable
 private fun NewEpisodesScreen(onBack: () -> Unit) {
