@@ -90,6 +90,11 @@ private fun answers(port: Int): Boolean = runCatching {
     conn.responseCode == 200 && "webSocketDebuggerUrl" in conn.inputStream.bufferedReader().readText()
 }.getOrDefault(false)
 
+/** What the player's browser can do without; [hidden], nobody sees its page, so no pictures and no graphics process either. */
+internal fun lightFlags(hidden: Boolean): List<String> =
+    listOf("--disable-extensions", "--disable-sync", "--disable-default-apps", "--renderer-process-limit=2") +
+        if (hidden) listOf("--blink-settings=imagesEnabled=false", "--disable-gpu") else emptyList()
+
 /**
  * Starts the browser with [DesktopPaths.chromeProfile] and a free debug port, already on the
  * Web Player page. Returns the CDP endpoint (`http://127.0.0.1:<port>`).
@@ -125,7 +130,7 @@ fun launchBrowser(): String {
         "--lang=${spotifyLanguage.ifEmpty { java.util.Locale.getDefault().toLanguageTag() }}",
         // Signed in before: there is nothing to ask, so no window is born on screen (one is made minimised below).
         if (hidden) "--no-startup-window" else "--app=$PLAYER_URL",
-    )
+    ) + lightFlags(hidden)
     browserProcess = ProcessBuilder(args).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start()
     // Wait until the debugging endpoint answers, so CdpHost.connect finds its tab at once.
     val deadline = System.currentTimeMillis() + 30_000

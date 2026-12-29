@@ -24,7 +24,7 @@ import java.net.URL
 
 
 /** Covers already decoded: scrolling and going back show them at once. */
-internal val covers: MutableMap<String, ImageBitmap> = java.util.Collections.synchronizedMap(CoverMemory(96L shl 20))
+internal val covers: MutableMap<String, ImageBitmap> = java.util.Collections.synchronizedMap(CoverMemory(48L shl 20))
 
 /** The covers least recently shown leave once the decoded pictures weigh more than [maxBytes]. */
 internal class CoverMemory(private val maxBytes: Long) : LinkedHashMap<String, ImageBitmap>(64, 0.75f, true) {

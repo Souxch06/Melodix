@@ -125,6 +125,10 @@ fun main() {
             frame?.apply { isAlwaysOnTop = true; toFront(); requestFocus(); isAlwaysOnTop = false }
         }
         Background(onShow = { showAsked++ }, onQuit = ::quit)
+        // Out of sight (a game in front): what is no longer used goes back to Windows now, not at the next collection.
+        LaunchedEffect(shown, miniOpen, windowState.isMinimized) {
+            if (!shown || miniOpen || windowState.isMinimized) { delay(3_000); System.gc() }
+        }
         if (miniOpen && currentPlayer != null) MiniPlayerWindow()
 
         MaterialTheme(colorScheme = melodixScheme, typography = melodixType) {

@@ -59,6 +59,8 @@ compose.desktop {
         // The quick compiler only: screens open and scroll smoothly from the first time, which matters
         // more here than the speed of long computations (measured: playlists a third faster to draw).
         jvmArgs += "-XX:TieredStopAtLevel=1"
+        // Melodix runs beside games: a small heap with the collector that costs least, given back to Windows when unused.
+        jvmArgs += listOf("-Xms16m", "-Xmx320m", "-XX:+UseSerialGC", "-XX:MinHeapFreeRatio=10", "-XX:MaxHeapFreeRatio=25", "-XX:ReservedCodeCacheSize=64m")
         nativeDistributions {
             // From :desktop:suggestRuntimeModules; the installed app runs on a cut-down Java.
             modules("java.instrument", "jdk.unsupported", "jdk.httpserver")
