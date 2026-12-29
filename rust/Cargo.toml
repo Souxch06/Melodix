@@ -5,8 +5,7 @@ edition = "2021"
 license = "GPL-3.0-only"
 
 [dependencies]
-# DirectX through wgpu: every Windows has it, OpenGL 2 is not a given.
-eframe = { version = "0.31", default-features = false, features = ["wgpu", "default_fonts"] }
+eframe = "0.31"
 serde_json = "1"
 tungstenite = "0.26"
 ureq = "2"
