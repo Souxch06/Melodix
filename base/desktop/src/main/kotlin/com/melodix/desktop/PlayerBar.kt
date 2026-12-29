@@ -120,6 +120,7 @@ internal fun PlayerBar(api: MyspotiApi, onExpand: () -> Unit) {
                     }
                 }
             }
+            if (wide) PlayerGlyph(Glyphs.mini, "Mini-lecteur", size = 22) { miniOpen = true }
         }
         if (st != null && playing != null) {
             val duration = playing.durationMs.coerceAtLeast(1)

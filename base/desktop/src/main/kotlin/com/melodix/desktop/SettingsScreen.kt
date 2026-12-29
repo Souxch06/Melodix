@@ -470,6 +470,8 @@ private fun backupSettings() = listOf(
 
 private val shortcuts = listOf(
     "Espace" to "Lecture ou pause", "Ctrl + → / ←" to "Titre suivant ou précédent", "Ctrl + F" to "Rechercher",
+    "Ctrl + ↑ / ↓" to "Volume", "Ctrl + L" to "J’aime ou retirer des titres likés", "Ctrl + S" to "Aléatoire", "Ctrl + R" to "Répétition",
+    "Ctrl + M" to "Mini-lecteur", "Glisser des fichiers" to "Les ajouter aux fichiers locaux",
     "Échap" to "Fermer le lecteur ou revenir en arrière", "Clic droit" to "Options d’un titre",
 ).map { (keys, what) ->
     Setting(what, "$keys raccourci clavier touche") {

@@ -230,6 +230,7 @@ internal fun ApplicationScope.Background(onShow: () -> Unit, onQuit: () -> Unit)
         Item("Précédent", enabled = item != null) { player?.let { p -> scope.act { p.previous() } } }
         Item("Suivant", enabled = item != null) { player?.let { p -> scope.act { p.next() } } }
         Separator()
+        Item("Mini-lecteur", enabled = player != null) { miniOpen = true }
         Item("Ouvrir", onClick = onShow)
         Item("Quitter", onClick = onQuit)
     }
