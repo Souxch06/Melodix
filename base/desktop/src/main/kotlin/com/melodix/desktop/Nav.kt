@@ -27,6 +27,7 @@ internal fun CoroutineScope.act(done: String? = null, action: suspend () -> Unit
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
+        appLog("action failed (${done ?: "no label"}): ${app.myspoti.spotify.bridge.LogMask.shown(e.toString()).take(300)}")
         notice = "L’action n’a pas abouti. Réessayez."
     }
 }

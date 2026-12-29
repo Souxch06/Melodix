@@ -96,6 +96,9 @@ class CdpHost private constructor(private val socket: WebSocket, private val lis
     /** Done when the tab is gone: its window closed by the user, or the browser ended. */
     val gone: kotlinx.coroutines.Deferred<Unit> = listener.gone
 
+    /** The page's own errors and warnings (a refused licence, a blocked play): for the log. */
+    val console: SharedFlow<String> = listener.console
+
     fun close() = socket.close(1000, null)
 
     private suspend fun send(method: String, params: JsonObject): JsonObject = listener.send(socket, method, params)
@@ -106,6 +109,7 @@ class CdpHost private constructor(private val socket: WebSocket, private val lis
         private val pending = ConcurrentHashMap<Int, CompletableDeferred<JsonObject>>()
         val opened = CompletableDeferred<Unit>()
         val gone = CompletableDeferred<Unit>()
+        val console = MutableSharedFlow<String>(extraBufferCapacity = 64)
         private val loads = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
         val pageLoads: SharedFlow<Unit> = loads
 
@@ -145,6 +149,7 @@ class CdpHost private constructor(private val socket: WebSocket, private val lis
                     webSocket.send(reply.toString())
                 }
                 "Page.loadEventFired" -> loads.tryEmit(Unit)
+                "Runtime.consoleAPICalled", "Runtime.exceptionThrown" -> consoleLine(params)?.let { console.tryEmit(it) }
             }
         }
 
@@ -163,6 +168,19 @@ class CdpHost private constructor(private val socket: WebSocket, private val lis
 
     companion object {
         const val BINDING = "__mspHostPost"
+
+        /** A console error or warning, or an uncaught exception, as one line; null for the rest. */
+        fun consoleLine(params: JsonObject): String? {
+            fun JsonObject.text(key: String) = (this[key] as? kotlinx.serialization.json.JsonPrimitive)?.content
+            (params["exceptionDetails"] as? JsonObject)?.let { d ->
+                val thrown = (d["exception"] as? JsonObject)?.text("description") ?: d.text("text") ?: return null
+                return "uncaught ${thrown.take(300)}"
+            }
+            val type = params.text("type")?.takeIf { it == "error" || it == "warning" } ?: return null
+            val words = (params["args"] as? kotlinx.serialization.json.JsonArray).orEmpty()
+                .mapNotNull { a -> (a as? JsonObject)?.let { it.text("value") ?: it.text("description") } }
+            return words.joinToString(" ").takeIf { it.isNotBlank() }?.let { "$type ${it.take(300)}" }
+        }
         private val json = Json { ignoreUnknownKeys = true }
 
         /** Attaches to the Web Player tab of the Chrome listening on [cdpUrl]. */

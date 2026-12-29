@@ -3,6 +3,9 @@
 // Everything here is desktop-only; no shared module changes.
 package com.melodix.desktop
 
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import app.myspoti.spotify.bridge.LogMask
 import app.myspoti.host.cdp.CdpBrowser
 import app.myspoti.host.cdp.CdpHost
 import app.myspoti.spotify.SpotifyApi
@@ -20,8 +23,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
-import java.text.SimpleDateFormat
-import java.util.Date
 
 /** The language of what Spotify writes (shelves, greeting); empty: Windows' own. */
 internal var spotifyLanguage by pref("spotify.language", "")
@@ -44,16 +45,8 @@ class DesktopSession(
     private var endpoint: String? = null
     private var loops: List<Job> = emptyList()
 
-    private val logFile: File = File(DesktopPaths.home, "desktop.log")
-    private val stamp = SimpleDateFormat("HH:mm:ss.SSS")
 
-    private fun log(line: String) {
-        runCatching {
-            synchronized(this) {
-                logFile.appendText("${stamp.format(Date())} $line\n")
-            }
-        }
-    }
+    private fun log(line: String) = appLog(line)
 
     fun start() {
         scope.launch {
@@ -173,7 +166,18 @@ class DesktopSession(
                     delay(1_000)
                     retry()
                 }
-                loops = listOf(loadLoop, pollLoop, watch)
+                // What the page complains about, and how playback moves: enough to tell why nothing plays.
+                val console = scope.launch {
+                    var lines = 0
+                    cdp.console.collect { if (lines++ < 300) log("console ${LogMask.shown(it)}") }
+                }
+                val playback = scope.launch {
+                    spotify.player.state
+                        .map { s -> s?.let { "paused=${it.isPaused} buffering=${it.isBuffering} ${it.item?.uri}" } ?: "nothing loaded" }
+                        .distinctUntilChanged()
+                        .collect { log("state: $it") }
+                }
+                loops = listOf(loadLoop, pollLoop, watch, console, playback)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -250,5 +254,20 @@ class DesktopSession(
 
         private const val RELOAD_GAP_MS = 12_000L
         const val POLL_MS = 2_000L
+    }
+}
+
+private val logStamp = java.text.SimpleDateFormat("HH:mm:ss.SSS", java.util.Locale.ROOT)
+private val logLock = Any()
+
+/** One line in desktop.log, the file the diagnostic report reads. */
+internal fun appLog(line: String) {
+    runCatching {
+        synchronized(logLock) {
+            val file = File(DesktopPaths.home, "desktop.log")
+            // Kept to its newer half past 2 MB: it is sent by hand with a report.
+            if (file.length() > 2_000_000) file.writeText(file.readText().takeLast(1_000_000).substringAfter('\n'))
+            file.appendText("${logStamp.format(java.util.Date())} $line\n")
+        }
     }
 }
