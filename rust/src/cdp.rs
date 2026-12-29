@@ -159,6 +159,7 @@ pub fn apply(state: &mut State, message: &Value) {
     if message["type"] != "state" { return; }
     let s = &message["state"];
     state.title = s["track"]["name"].as_str().unwrap_or_default().to_string();
+    state.image = crate::home::cover_url(s["track"]["image"].as_str().unwrap_or_default());
     state.artists = s["track"]["artists"].as_array().into_iter().flatten()
         .filter_map(|a| a["name"].as_str()).collect::<Vec<_>>().join(", ");
     state.paused = s["isPaused"].as_bool().unwrap_or(true);

@@ -6,11 +6,13 @@ use std::path::Path;
 pub const ACCENTS: [(&str, [u8; 3]); 5] =
     [("Vert", [30, 215, 96]), ("Bleu", [80, 155, 245]), ("Violet", [175, 122, 246]), ("Rose", [245, 115, 160]), ("Orange", [255, 158, 61])];
 /** Name and page grey. */
-pub const THEMES: [(&str, u8); 3] = [("Classique", 18), ("Noir", 0), ("Gris", 30)];
+pub const THEMES: [(&str, u8); 3] = [("Gris foncé", 18), ("Noir", 0), ("Gris", 30)];
 pub const QUALITIES: [(&str, &str); 3] = [("Automatique", "AUTO"), ("Normale", "HIGH"), ("Très haute", "VERY_HIGH")];
 
 #[derive(Clone, PartialEq, Debug)]
 pub struct Settings {
+    /** The phone's Classic look instead of Immersive. */
+    pub classic: bool,
     pub accent: usize,
     pub theme: usize,
     pub zoom: f32,
@@ -22,7 +24,7 @@ pub struct Settings {
 }
 
 impl Default for Settings {
-    fn default() -> Self { Settings { accent: 0, theme: 0, zoom: 1.0, keep_volume: true, volume: -1.0, resume: false, quality: 0 } }
+    fn default() -> Self { Settings { classic: false, accent: 0, theme: 0, zoom: 1.0, keep_volume: true, volume: -1.0, resume: false, quality: 0 } }
 }
 
 impl Settings {
@@ -31,6 +33,7 @@ impl Settings {
         let d = Settings::default();
         let index = |k: &str, len: usize| v[k].as_u64().map(|i| i as usize).filter(|i| *i < len).unwrap_or(0);
         Settings {
+            classic: v["classic"].as_bool().unwrap_or(false),
             accent: index("accent", ACCENTS.len()),
             theme: index("theme", THEMES.len()),
             zoom: v["zoom"].as_f64().map_or(d.zoom, |z| (z as f32).clamp(0.8, 1.6)),
@@ -42,7 +45,7 @@ impl Settings {
     }
 
     pub fn save(&self, file: &Path) {
-        let v = json!({ "accent": self.accent, "theme": self.theme, "zoom": self.zoom, "keepVolume": self.keep_volume,
+        let v = json!({ "classic": self.classic, "accent": self.accent, "theme": self.theme, "zoom": self.zoom, "keepVolume": self.keep_volume,
             "volume": self.volume, "resume": self.resume, "quality": self.quality });
         let _ = std::fs::write(file, v.to_string());
     }
@@ -76,7 +79,7 @@ mod tests {
     #[test]
     fn settings_come_back_and_bad_values_are_left_out() {
         let file = std::env::temp_dir().join(format!("melodix-settings-{}.json", std::process::id()));
-        let s = Settings { accent: 2, theme: 1, zoom: 1.2, keep_volume: false, volume: 0.5, resume: true, quality: 2 };
+        let s = Settings { classic: true, accent: 2, theme: 1, zoom: 1.2, keep_volume: false, volume: 0.5, resume: true, quality: 2 };
         s.save(&file);
         assert_eq!(Settings::load(&file), s);
         std::fs::write(&file, r#"{"accent": 99, "zoom": 9}"#).unwrap();

@@ -6,6 +6,7 @@
 mod cdp;
 mod covers;
 mod home;
+mod look;
 mod pages;
 mod settings;
 
@@ -20,6 +21,8 @@ pub struct State {
     pub status: String,
     pub title: String,
     pub artists: String,
+    /** The cover of the song. */
+    pub image: String,
     pub paused: bool,
     pub shuffle: bool,
     pub repeat: usize,
@@ -57,6 +60,8 @@ pub struct App {
     pub term: String,
     pub focus_search: bool,
     pub library_asked: Option<std::time::Instant>,
+    /** The kind of library rows shown: a piece of their uri, empty for all. */
+    pub filter: &'static str,
     pub volume: f32,
     /** The progress bar while it is held. */
     pub seeking: Option<f64>,
@@ -78,9 +83,8 @@ impl eframe::App for App {
             if !self.restored || !self.settings.keep_volume { self.volume = level; }
         }
         self.shortcuts(ctx, &s);
-        self.bar(ctx, &s);
-        self.menu(ctx);
         self.central(ctx, &s);
+        self.bars(ctx, &s);
         // The progress bar moves while a song plays.
         if !s.paused { ctx.request_repaint_after(Duration::from_millis(500)); }
     }
@@ -93,19 +97,6 @@ impl eframe::App for App {
     }
 }
 
-/** Windows' own letters and symbols after egui's: names with signs it lacks no longer show boxes. */
-fn fonts(ctx: &egui::Context) {
-    let mut fonts = egui::FontDefinitions::default();
-    for (name, file, first) in [("segoe", "segoeui.ttf", true), ("symbols", "seguisym.ttf", false)] {
-        let Ok(bytes) = std::fs::read(format!("C:/Windows/Fonts/{file}")) else { continue };
-        fonts.font_data.insert(name.into(), Arc::new(egui::FontData::from_owned(bytes)));
-        for family in fonts.families.values_mut() {
-            if first { family.insert(0, name.into()) } else { family.push(name.into()) }
-        }
-    }
-    ctx.set_fonts(fonts);
-}
-
 fn main() -> eframe::Result {
     let state = Arc::new(Mutex::new(State { status: "Démarrage…".into(), paused: true, ..Default::default() }));
     let (commands, received) = channel();
@@ -115,7 +106,6 @@ fn main() -> eframe::Result {
         ..Default::default()
     };
     eframe::run_native("Melodix (Rust)", options, Box::new(move |cc| {
-        fonts(&cc.egui_ctx);
         let (shared, ctx) = (state.clone(), cc.egui_ctx.clone());
         let worker = std::thread::spawn(move || {
             if let Err(e) = cdp::run(&shared, &received, || ctx.request_repaint()) {
@@ -130,7 +120,7 @@ fn main() -> eframe::Result {
         let settings = settings::Settings::load(&settings_file);
         let app = App {
             state, commands, worker: Some(worker), covers: covers::Covers::new(cc.egui_ctx.clone()), settings, settings_file,
-            page: Page::Home, term: String::new(), focus_search: false, library_asked: None, volume: 0.5, seeking: None, autostart: false, restored: false,
+            page: Page::Home, term: String::new(), focus_search: false, library_asked: None, filter: "", volume: 0.5, seeking: None, autostart: false, restored: false,
         };
         app.apply_look(&cc.egui_ctx);
         Ok(Box::new(app))
