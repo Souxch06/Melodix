@@ -56,13 +56,37 @@ class HiddenWindowTest {
         }
         server.start()
         val endpoint = launchBrowser()
+        val http = okhttp3.OkHttpClient()
+        val sockets = mutableListOf<okhttp3.WebSocket>()
         try {
-            CdpBrowser.openMinimized(endpoint, "http://127.0.0.1:${server.address.port}/page")
-            repeat(150) { if (!seen.containsKey("/playing")) Thread.sleep(100) }
-            assertTrue(seen.containsKey("/playing"), "no sound after 15 s in a minimised window: $seen")
+            val results = mutableMapOf<String, Boolean>()
+            // Which way of keeping the window out of sight still lets sound load.
+            for (way in listOf("minimised", "minimised+focus", "offscreen")) {
+                seen.clear()
+                val id = CdpBrowser.call(endpoint, "Target.createTarget", buildJsonObject { put("url", "about:blank"); put("newWindow", true) })["targetId"]!!.jsonPrimitive.content
+                val window = CdpBrowser.call(endpoint, "Browser.getWindowForTarget", buildJsonObject { put("targetId", id) })["windowId"]!!
+                val bounds = buildJsonObject { if (way == "offscreen") { put("left", -32000); put("top", -32000) } else put("windowState", "minimized") }
+                CdpBrowser.call(endpoint, "Browser.setWindowBounds", buildJsonObject { put("windowId", window); put("bounds", bounds) })
+                Thread.sleep(1_000)
+                val opened = java.util.concurrent.CountDownLatch(1)
+                val socket = http.newWebSocket(okhttp3.Request.Builder().url(endpoint.replace("http", "ws") + "/devtools/page/$id").build(), object : okhttp3.WebSocketListener() {
+                    override fun onOpen(webSocket: okhttp3.WebSocket, response: okhttp3.Response) = opened.countDown()
+                })
+                sockets += socket
+                opened.await(10, java.util.concurrent.TimeUnit.SECONDS)
+                if (way.endsWith("focus")) socket.send("""{"id":1,"method":"Emulation.setFocusEmulationEnabled","params":{"enabled":true}}""")
+                socket.send("""{"id":2,"method":"Page.navigate","params":{"url":"http://127.0.0.1:${server.address.port}/page"}}""")
+                repeat(80) { if (!seen.containsKey("/playing")) Thread.sleep(100) }
+                val where = CdpBrowser.call(endpoint, "Browser.getWindowForTarget", buildJsonObject { put("targetId", id) })["bounds"]
+                println("SOUND $way played=${seen.containsKey("/playing")} window=$where")
+                results[way] = seen.containsKey("/playing")
+                CdpBrowser.call(endpoint, "Target.closeTarget", buildJsonObject { put("targetId", id) })
+            }
+            assertTrue(results["minimised"] == true, "sound in a hidden window: $results")
         } finally {
             server.stop(0)
             signedInMarker.delete()
+            sockets.forEach { it.close(1000, null) }
             runCatching { CdpBrowser.call(endpoint, "Browser.close") }
             awaitBrowserExit()
         }
