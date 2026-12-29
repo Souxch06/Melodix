@@ -45,6 +45,8 @@ class DesktopSession(
     private var endpoint: String? = null
     private var loops: List<Job> = emptyList()
     private var lastReopen = 0L
+    /** What the current player runs on its own (its watchers and polls); dies with it. */
+    private var playerJob: Job? = null
 
 
     private fun log(line: String) = appLog(line)
@@ -63,12 +65,13 @@ class DesktopSession(
                 host = cdp
                 val spotify = SpotifyApi(
                     host = cdp,
-                    scope = scope,
+                    scope = CoroutineScope(scope.coroutineContext + SupervisorJob(scope.coroutineContext[Job]).also { playerJob = it }),
                     language = spotifyLanguage.ifEmpty { java.util.Locale.getDefault().language },
                     deviceId = DesktopPaths.deviceId,
                 )
                 _api.value = spotify
-                spotify.bridge.logger = { log("bridge: $it") }
+                // A volume drag sends hundreds of calls; only their failures are worth a line.
+                spotify.bridge.logger = { if ("volume.set" !in it || "FAILED" in it) log("bridge: $it") }
 
                 // Two keepers, both desktop-side only:
                 // 1) re-inject the bridge promptly after every page load (sign-in redirects,
@@ -173,6 +176,7 @@ class DesktopSession(
                     } else {
                         log("the Chrome window is gone: not opened again by itself")
                         loops.forEach { it.cancel() }
+        playerJob?.cancel()
                         _api.value = null
                         _error.value = "La fenêtre Spotify a été fermée. Elle joue la musique : réduisez-la au lieu de la fermer, puis cliquez sur Réessayer."
                         _stage.value = SessionStage.FAILED
@@ -243,6 +247,7 @@ class DesktopSession(
 
     private fun restart(before: suspend () -> Unit) {
         loops.forEach { it.cancel() }
+        playerJob?.cancel()
         loops = emptyList()
         _error.value = null
         _stage.value = SessionStage.STARTING_CHROME
@@ -263,6 +268,7 @@ class DesktopSession(
     fun close() {
         if (closed.getAndSet(true)) return
         loops.forEach { it.cancel() }
+        playerJob?.cancel()
         // Chrome goes with Melodix: left open it keeps playing, and keeps its profile busy so the next start fails.
         kotlinx.coroutines.runBlocking { withTimeoutOrNull(3_000) { runCatching { host?.closeBrowser() } } }
         host?.close()
