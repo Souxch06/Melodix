@@ -1,0 +1,38 @@
+name: chrome-memory
+# Measures what the player's Chrome costs with each option; run again when the options change.
+on:
+  push:
+    branches: [windows]
+    paths: ['.github/workflows/chrome-memory.yml']
+jobs:
+  measure:
+    runs-on: windows-latest
+    steps:
+      - name: Private memory of Chrome on the Web Player, one option at a time
+        shell: pwsh
+        run: |
+          $chrome = "C:/Program Files/Google/Chrome/Application/chrome.exe"
+          $base = '--no-first-run','--no-default-browser-check','--disable-extensions','--disable-sync','--disable-default-apps',
+            '--renderer-process-limit=2','--blink-settings=imagesEnabled=false','--disable-gpu','--window-position=-32000,-32000',
+            '--autoplay-policy=no-user-gesture-required','--disable-background-timer-throttling'
+          $options = [ordered]@{
+            'as today'              = @()
+            'gpu in the browser'    = @('--in-process-gpu')
+            'one process per site'  = @('--process-per-site')
+            'services off'          = @('--disable-background-networking','--disable-features=Translate,MediaRouter,OptimizationHints,SpareRendererForSitePerProcess,BackForwardCache,CalculateNativeWinOcclusion,IntensiveWakeUpThrottling')
+            'smaller script heap'   = @('--js-flags=--max-old-space-size=192 --optimize-for-size')
+            'smaller caches'        = @('--disk-cache-size=33554432','--media-cache-size=33554432','--num-raster-threads=1')
+            'all of them'           = @('--in-process-gpu','--process-per-site','--disable-background-networking','--disable-features=Translate,MediaRouter,OptimizationHints,SpareRendererForSitePerProcess,BackForwardCache,CalculateNativeWinOcclusion,IntensiveWakeUpThrottling','--js-flags=--max-old-space-size=192 --optimize-for-size','--num-raster-threads=1')
+          }
+          foreach ($round in 1,2) {
+            foreach ($name in $options.Keys) {
+              Get-Process chrome -ErrorAction SilentlyContinue | Stop-Process -Force
+              Start-Sleep 3
+              $dir = "$env:RUNNER_TEMP/p-$round-$([guid]::NewGuid())"
+              $args = @("--user-data-dir=$dir") + $base + $options[$name] + '--app=https://open.spotify.com/'
+              Start-Process $chrome -ArgumentList ($args | ForEach-Object { if ($_ -match ' ') { "`"$_`"" } else { $_ } })
+              Start-Sleep 45
+              $mem = (Get-Counter '\Process(chrome*)\Working Set - Private' -ErrorAction SilentlyContinue).CounterSamples | Measure-Object CookedValue -Sum
+              "CHROMEMEM round $round, {0}: {1:N0} MB in {2} processes" -f $name, ($mem.Sum / 1MB), @(Get-Process chrome -ErrorAction SilentlyContinue).Count
+            }
+          }
