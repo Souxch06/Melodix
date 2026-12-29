@@ -15,9 +15,9 @@ jobs:
       - name: Start it and measure its memory
         shell: pwsh
         run: |
-          $app = Start-Process rust/target/release/melodix.exe -PassThru
+          $app = Start-Process rust/target/release/melodix.exe -PassThru -RedirectStandardError err.txt
           Start-Sleep -Seconds 60
-          if ($app.HasExited) { "RUSTMEM: the app closed by itself (exit $($app.ExitCode))" }
+          if ($app.HasExited) { "RUSTMEM: the app closed by itself (exit $($app.ExitCode))"; Get-Content err.txt | ForEach-Object { "RUSTERR: $_" } }
           else { "RUSTMEM: {0:N0} MB" -f ((Get-Process -Id $app.Id).WorkingSet64 / 1MB); Stop-Process -Id $app.Id -Force }
       - uses: actions/upload-artifact@v4
         with:
