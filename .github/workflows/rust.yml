@@ -8,7 +8,7 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v6
-      - run: cargo test --release
+      - run: cargo test --release -- --nocapture
         working-directory: rust
       - run: cargo build --release
         working-directory: rust

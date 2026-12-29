@@ -224,4 +224,22 @@ mod tests {
         apply(&mut s, &json!({ "type": "queue" }));
         assert_eq!(s.title, "Titre");
     }
+
+    /// The core without the window, on a real Windows: Chrome starts, Spotify opens, the window is hidden.
+    #[cfg(windows)]
+    #[test]
+    fn chrome_opens_spotify_and_takes_the_script() -> Result<()> {
+        let address = launch(true)?;
+        let mut page = Cdp::open(&page_socket(&address)?)?;
+        page.ask("Runtime.enable", json!({}))?;
+        let pid = browser_pid(&address).expect("the browser's process id");
+        hide_windows(pid);
+        std::thread::sleep(Duration::from_secs(8));
+        page.ask("Runtime.evaluate", json!({ "expression": BRIDGE }))?;
+        let answer = page.ask("Runtime.evaluate", json!({ "expression": "location.host + ' ' + typeof window.Myspoti", "returnByValue": true }))?;
+        println!("RUSTPAGE {}", answer["result"]["value"]);
+        page.send("Browser.close", json!({}))?;
+        assert_eq!(answer["result"]["value"], "open.spotify.com object");
+        Ok(())
+    }
 }
