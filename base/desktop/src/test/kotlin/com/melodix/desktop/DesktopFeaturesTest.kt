@@ -26,4 +26,10 @@ class DesktopFeaturesTest {
         fun ep(n: String, date: String?, played: Boolean = false) = app.myspoti.api.Episode("spotify:episode:$n", n, null, 1, date, emptyList(), null, 0, played, false, true, null)
         assertEquals(listOf("b", "a"), newest(listOf(ep("a", "2026-01-01"), ep("b", "2026-02-01"), ep("c", "2026-03-01", played = true), ep("d", null))).map { it.name })
     }
+
+    @Test fun adderIsFoundByRowThenBySong() {
+        fun row(uid: String, track: String, user: String) = app.myspoti.api.RowAdder(uid, track, user)
+        val names = adderNames(listOf(row("r1", "spotify:track:a", "u1"), row("", "spotify:track:b", "u2"), row("r3", "spotify:track:c", "gone")), mapOf("u1" to "Ana", "u2" to "Ben"))
+        assertEquals(mapOf("r1" to "Ana", "spotify:track:a" to "Ana", "spotify:track:b" to "Ben"), names)
+    }
 }

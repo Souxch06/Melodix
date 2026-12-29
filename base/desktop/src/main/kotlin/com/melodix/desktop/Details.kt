@@ -200,7 +200,7 @@ internal fun DesktopImage(url: String?, modifier: Modifier = Modifier) = CardIma
 @Composable
 internal fun TrackRowFull(
     track: Track, playing: Boolean, onPlay: () -> Unit, number: Int? = null, onRemove: (() -> Unit)? = null,
-    menuItems: List<Pair<String, () -> Unit>> = emptyList(), selected: Boolean? = null, handle: Modifier? = null,
+    menuItems: List<Pair<String, () -> Unit>> = emptyList(), selected: Boolean? = null, handle: Modifier? = null, addedBy: String? = null,
 ) {
     val likes = LocalNav.current.likes
     val liked = track.uri in likes.uris
@@ -216,7 +216,7 @@ internal fun TrackRowFull(
     }
     val dim = if (isHidden(track.uri)) Modifier.alpha(0.4f) else Modifier
     Box(dim) {
-    MediaRow(cover, track.name, track.artists.joinToString(", ") { it.name }, { playAnyway = track.uri; onPlay() }, playing = playing, number = number, cover = picked, track = track, onRemove = onRemove, menuItems = menuItems) {
+    MediaRow(cover, track.name, track.artists.joinToString(", ") { it.name } + if (addedBy != null) " · ajouté par $addedBy" else "", { playAnyway = track.uri; onPlay() }, playing = playing, number = number, cover = picked, track = track, onRemove = onRemove, menuItems = menuItems) {
         IconButton(onClick = { likes.toggle(track.uri, !liked) }) {
             Image(if (liked) Glyphs.liked else Glyphs.like, if (liked) "Retirer des titres likés" else "Liker", Modifier.size(18.dp), colorFilter = ColorFilter.tint(if (liked) Accent else TextSecondary))
         }
