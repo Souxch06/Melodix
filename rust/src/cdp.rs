@@ -9,7 +9,11 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use tungstenite::{stream::MaybeTlsStream, Message, WebSocket};
 
-pub enum Command { Call(&'static str, Value), Quit }
+/** A question whose answer fills a screen. */
+#[derive(Clone, Copy, PartialEq)]
+pub enum Fetch { Home, Library, Search, Volume }
+
+pub enum Command { Call(&'static str, Value), Fetch(Fetch, Value), SignOut, Quit }
 
 const BRIDGE: &str = include_str!("../../base/api-spotify/src/main/resources/bridge/player-bridge.js");
 const PLAYER: &str = "https://open.spotify.com/";
@@ -57,7 +61,7 @@ impl Cdp {
 }
 
 /** The same folder as the Kotlin app, so its Spotify sign-in is kept. */
-fn home() -> PathBuf {
+pub fn home() -> PathBuf {
     let base = std::env::var_os("LOCALAPPDATA").map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".local/share"));
     base.join("MelodixData")
@@ -139,6 +143,17 @@ fn browser_pid(address: &str) -> Option<u32> {
     info["processInfo"].as_array()?.iter().find(|p| p["type"] == "browser")?["id"].as_u64().map(|i| i as u32)
 }
 
+/** Where the answer to a question goes; a refused one leaves an empty screen, not a wait without end. */
+fn answer(state: &mut State, what: Fetch, ok: bool, value: &Value) {
+    use std::sync::Arc;
+    match what {
+        Fetch::Home => if ok { state.home = crate::home::parse(value).map(Arc::new) },
+        Fetch::Library => state.library = Some(Arc::new(if ok { crate::home::parse_library(value) } else { Vec::new() })),
+        Fetch::Search => state.found = Some(Arc::new(if ok { crate::home::parse_search(value) } else { Vec::new() })),
+        Fetch::Volume => if ok { state.volume = value.as_f64().map(|v| v as f32) },
+    }
+}
+
 /** What a message of the page changes in what is shown. */
 pub fn apply(state: &mut State, message: &Value) {
     if message["type"] != "state" { return; }
@@ -147,6 +162,11 @@ pub fn apply(state: &mut State, message: &Value) {
     state.artists = s["track"]["artists"].as_array().into_iter().flatten()
         .filter_map(|a| a["name"].as_str()).collect::<Vec<_>>().join(", ");
     state.paused = s["isPaused"].as_bool().unwrap_or(true);
+    state.shuffle = s["shuffle"].as_bool().unwrap_or(false);
+    state.repeat = s["repeat"].as_u64().unwrap_or(0) as usize;
+    state.position = s["positionMs"].as_f64().unwrap_or(0.0);
+    state.timestamp = s["timestamp"].as_f64().unwrap_or(0.0);
+    state.duration = s["durationMs"].as_f64().unwrap_or(0.0);
     state.status = "Choisissez un titre dans Spotify".into();
 }
 
@@ -163,15 +183,28 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, repaint: impl Fn(
     let pid = browser_pid(&address);
     if hidden { pid.into_iter().for_each(hide_windows); }
     let (mut ready, mut signed, mut calls) = (false, false, 0u64);
-    // The call that asked for the home page, and when: asked again until it answers.
-    let (mut home_call, mut home_asked) = (0u64, None::<Instant>);
+    // What each pending question is for; home is asked again until it answers.
+    let mut asked = std::collections::HashMap::<u64, Fetch>::new();
+    let mut home_asked = None::<Instant>;
+    let script = |id: u64, method: &str, args: &Value| format!("window.Myspoti && window.Myspoti.call({id}, '{method}', {args}).catch(() => {{}})");
     let mut tick = Instant::now() - Duration::from_secs(5);
     loop {
         match commands.try_recv() {
             Ok(Command::Call(method, args)) => {
                 calls += 1;
-                let script = format!("window.Myspoti && window.Myspoti.call({calls}, '{method}', {args}).catch(() => {{}})");
-                page.send("Runtime.evaluate", json!({ "expression": script }))?;
+                page.send("Runtime.evaluate", json!({ "expression": script(calls, method, &args) }))?;
+            }
+            Ok(Command::Fetch(what, args)) => {
+                calls += 1;
+                asked.insert(calls, what);
+                if what == Fetch::Search { state.lock().unwrap().found = None; }
+                page.send("Runtime.evaluate", json!({ "expression": script(calls, "gql.query", &args) }))?;
+            }
+            Ok(Command::SignOut) => {
+                page.send("Network.clearBrowserCookies", json!({}))?;
+                let _ = std::fs::remove_file(&marker);
+                page.send("Browser.close", json!({}))?;
+                return Err("déconnecté, relancez Melodix pour vous reconnecter".into());
             }
             Ok(Command::Quit) => { page.send("Browser.close", json!({}))?; return Ok(()); }
             Err(std::sync::mpsc::TryRecvError::Disconnected) => return Ok(()),
@@ -201,18 +234,28 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, repaint: impl Fn(
                 pid.into_iter().for_each(hide_windows);
                 if state.lock().unwrap().home.is_none() && home_asked.is_none_or(|t| t.elapsed() > Duration::from_secs(20)) {
                     calls += 1;
-                    (home_call, home_asked) = (calls, Some(Instant::now()));
-                    let script = format!("window.Myspoti && window.Myspoti.call({calls}, 'gql.query', {}).catch(() => {{}})", crate::home::request());
-                    page.send("Runtime.evaluate", json!({ "expression": script }))?;
+                    home_asked = Some(Instant::now());
+                    asked.insert(calls, Fetch::Home);
+                    page.send("Runtime.evaluate", json!({ "expression": script(calls, "gql.query", &crate::home::home_request()) }))?;
+                    // The level the page plays at, for the slider.
+                    calls += 1;
+                    asked.insert(calls, Fetch::Volume);
+                    page.send("Runtime.evaluate", json!({ "expression": script(calls, "volume.get", &json!({})) }))?;
                 }
             }
         }
         if let Some(m) = page.next()? {
             if m["method"] == "Runtime.bindingCalled" {
                 let message: Value = serde_json::from_str(m["params"]["payload"].as_str().unwrap_or("")).unwrap_or_default();
-                if message["type"] == "ready" { ready = true; state.lock().unwrap().status = "Prêt : choisissez un titre".into(); }
-                if message["type"] == "result" && message["id"] == home_call && message["ok"] == true {
-                    state.lock().unwrap().home = crate::home::parse(&message["value"]).map(std::sync::Arc::new);
+                if message["type"] == "ready" {
+                    ready = true;
+                    let mut s = state.lock().unwrap();
+                    (s.ready, s.status) = (true, "Prêt : choisissez un titre".into());
+                }
+                if message["type"] == "result" {
+                    if let Some(what) = message["id"].as_u64().and_then(|id| asked.remove(&id)) {
+                        answer(&mut state.lock().unwrap(), what, message["ok"] == true, &message["value"]);
+                    }
                 }
                 apply(&mut state.lock().unwrap(), &message);
                 repaint();

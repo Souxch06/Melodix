@@ -6,15 +6,14 @@
 mod cdp;
 mod covers;
 mod home;
+mod pages;
+mod settings;
 
 use cdp::Command;
 use eframe::egui;
-use serde_json::{json, Value};
 use std::sync::mpsc::{channel, Sender};
 use std::sync::{Arc, Mutex};
-
-const GREEN: egui::Color32 = egui::Color32::from_rgb(30, 215, 96);
-const CARD: f32 = 140.0;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 #[derive(Default, Clone)]
 pub struct State {
@@ -22,105 +21,101 @@ pub struct State {
     pub title: String,
     pub artists: String,
     pub paused: bool,
+    pub shuffle: bool,
+    pub repeat: usize,
+    pub position: f64,
+    /** When [position] was true, in ms since 1970. */
+    pub timestamp: f64,
+    pub duration: f64,
+    /** The level the page plays at, once it has said so. */
+    pub volume: Option<f32>,
+    pub ready: bool,
     pub home: Option<Arc<home::Home>>,
+    pub library: Option<Arc<Vec<home::Card>>>,
+    pub found: Option<Arc<Vec<home::Shelf>>>,
 }
 
-struct App {
+impl State {
+    pub fn position_now(&self) -> f64 {
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0.0, |d| d.as_millis() as f64);
+        let moved = if self.paused || self.timestamp <= 0.0 { 0.0 } else { now - self.timestamp };
+        (self.position + moved).clamp(0.0, self.duration.max(0.0))
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Page { Home, Search, Library, Settings }
+
+pub struct App {
     state: Arc<Mutex<State>>,
-    commands: Sender<Command>,
+    pub commands: Sender<Command>,
     worker: Option<std::thread::JoinHandle<()>>,
-    covers: covers::Covers,
-}
-
-impl App {
-    fn call(&self, method: &'static str, args: Value) { let _ = self.commands.send(Command::Call(method, args)); }
-
-    fn bar(&self, ctx: &egui::Context, s: &State) {
-        egui::TopBottomPanel::bottom("player").show(ctx, |ui| {
-            ui.add_space(8.0);
-            ui.horizontal(|ui| {
-                ui.vertical(|ui| {
-                    ui.set_width((ui.available_width() - 290.0).max(80.0));
-                    ui.add(egui::Label::new(egui::RichText::new(if s.title.is_empty() { "Rien en lecture" } else { &s.title }).strong()).truncate());
-                    ui.add(egui::Label::new(if s.title.is_empty() { &s.status } else { &s.artists }).truncate());
-                });
-                let button = |ui: &mut egui::Ui, text: &str| ui.add_sized([86.0, 32.0], egui::Button::new(text)).clicked();
-                if button(ui, "Précédent") { self.call("player.previous", json!({})); }
-                if button(ui, if s.paused { "Lecture" } else { "Pause" }) { self.call(if s.paused { "player.resume" } else { "player.pause" }, json!({})); }
-                if button(ui, "Suivant") { self.call("player.next", json!({})); }
-            });
-            ui.add_space(8.0);
-        });
-    }
-
-    fn page(&mut self, ctx: &egui::Context, s: &State) {
-        egui::CentralPanel::default().show(ctx, |ui| {
-            let Some(home) = &s.home else {
-                ui.centered_and_justified(|ui| ui.label(&s.status));
-                return;
-            };
-            egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
-                ui.heading(egui::RichText::new(if home.greeting.is_empty() { "Accueil" } else { &home.greeting }).size(26.0));
-                for (n, shelf) in home.shelves.iter().enumerate() {
-                    ui.add_space(16.0);
-                    ui.label(egui::RichText::new(&shelf.title).size(18.0).strong());
-                    ui.add_space(6.0);
-                    egui::ScrollArea::horizontal().id_salt(n).show(ui, |ui| {
-                        ui.horizontal(|ui| for card in &shelf.cards { self.card(ui, card) });
-                    });
-                }
-                ui.add_space(12.0);
-            });
-        });
-    }
-
-    fn card(&mut self, ui: &mut egui::Ui, card: &home::Card) {
-        ui.allocate_ui(egui::vec2(CARD, CARD + 40.0), |ui| {
-            ui.set_width(CARD);
-            ui.vertical(|ui| {
-                let (space, response) = ui.allocate_exact_size(egui::vec2(CARD, CARD), egui::Sense::click());
-                if ui.is_rect_visible(space) {
-                    ui.painter().rect_filled(space, 6.0, egui::Color32::from_gray(40));
-                    if let Some(picture) = self.covers.get(ui.ctx(), &card.image) {
-                        egui::Image::new(picture).corner_radius(6.0).paint_at(ui, space);
-                    }
-                }
-                if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                    self.call("player.play", json!({ "contextUri": card.uri }));
-                }
-                ui.add(egui::Label::new(egui::RichText::new(&card.title).strong()).truncate());
-                ui.add(egui::Label::new(egui::RichText::new(&card.subtitle).weak()).truncate());
-            });
-        });
-    }
+    pub covers: covers::Covers,
+    pub settings: settings::Settings,
+    pub settings_file: std::path::PathBuf,
+    pub page: Page,
+    pub term: String,
+    pub focus_search: bool,
+    pub library_asked: Option<std::time::Instant>,
+    pub volume: f32,
+    /** The progress bar while it is held. */
+    pub seeking: Option<f64>,
+    pub autostart: bool,
+    /** What is asked once the player is there: the kept volume, the song left on, the quality. */
+    restored: bool,
 }
 
 impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
         let s = self.state.lock().unwrap().clone();
+        if s.ready && !self.restored && !s.title.is_empty() {
+            self.restored = true;
+            if self.settings.keep_volume && self.settings.volume >= 0.0 { self.set_volume(self.settings.volume); }
+            if self.settings.quality != 0 { self.call("player.setAudioQuality", serde_json::json!({ "level": settings::QUALITIES[self.settings.quality].1 })); }
+            if self.settings.resume && s.paused { self.call("player.resume", serde_json::json!({})); }
+        } else if let Some(level) = s.volume {
+            // Never before the kept volume is back: the page's own would overwrite it.
+            if !self.restored || !self.settings.keep_volume { self.volume = level; }
+        }
+        self.shortcuts(ctx, &s);
         self.bar(ctx, &s);
-        self.page(ctx, &s);
+        self.menu(ctx);
+        self.central(ctx, &s);
+        // The progress bar moves while a song plays.
+        if !s.paused { ctx.request_repaint_after(Duration::from_millis(500)); }
     }
 
     fn on_exit(&mut self, _: Option<&eframe::glow::Context>) {
+        self.settings.save(&self.settings_file);
         // Chrome goes with Melodix: left open it would keep playing with no window to stop it.
         let _ = self.commands.send(Command::Quit);
         if let Some(w) = self.worker.take() { let _ = w.join(); }
     }
 }
 
+/** Windows' own letters and symbols after egui's: names with signs it lacks no longer show boxes. */
+fn fonts(ctx: &egui::Context) {
+    let mut fonts = egui::FontDefinitions::default();
+    for (name, file, first) in [("segoe", "segoeui.ttf", true), ("symbols", "seguisym.ttf", false)] {
+        let Ok(bytes) = std::fs::read(format!("C:/Windows/Fonts/{file}")) else { continue };
+        fonts.font_data.insert(name.into(), Arc::new(egui::FontData::from_owned(bytes)));
+        for family in fonts.families.values_mut() {
+            if first { family.insert(0, name.into()) } else { family.push(name.into()) }
+        }
+    }
+    ctx.set_fonts(fonts);
+}
+
 fn main() -> eframe::Result {
     let state = Arc::new(Mutex::new(State { status: "Démarrage…".into(), paused: true, ..Default::default() }));
     let (commands, received) = channel();
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default().with_inner_size([1000.0, 700.0]).with_min_inner_size([520.0, 360.0]),
+        viewport: egui::ViewportBuilder::default().with_inner_size([1100.0, 720.0]).with_min_inner_size([760.0, 420.0]).with_title("Melodix (Rust)"),
+        persist_window: false,
         ..Default::default()
     };
     eframe::run_native("Melodix (Rust)", options, Box::new(move |cc| {
-        let mut look = egui::Visuals::dark();
-        look.panel_fill = egui::Color32::from_gray(18);
-        look.selection.bg_fill = GREEN;
-        cc.egui_ctx.set_visuals(look);
+        fonts(&cc.egui_ctx);
         let (shared, ctx) = (state.clone(), cc.egui_ctx.clone());
         let worker = std::thread::spawn(move || {
             if let Err(e) = cdp::run(&shared, &received, || ctx.request_repaint()) {
@@ -131,6 +126,13 @@ fn main() -> eframe::Result {
                 ctx.request_repaint();
             }
         });
-        Ok(Box::new(App { state, commands, worker: Some(worker), covers: covers::Covers::new(cc.egui_ctx.clone()) }))
+        let settings_file = cdp::home().join("rust-settings.json");
+        let settings = settings::Settings::load(&settings_file);
+        let app = App {
+            state, commands, worker: Some(worker), covers: covers::Covers::new(cc.egui_ctx.clone()), settings, settings_file,
+            page: Page::Home, term: String::new(), focus_search: false, library_asked: None, volume: 0.5, seeking: None, autostart: false, restored: false,
+        };
+        app.apply_look(&cc.egui_ctx);
+        Ok(Box::new(app))
     }))
 }

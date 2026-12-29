@@ -1,25 +1,46 @@
-//! Spotify's home page: what its answer holds, as the Kotlin app reads it (SpotifyMore.kt, Mappers.kt).
+//! Spotify's answers, as the Kotlin app reads them (SpotifyMore.kt, Mappers.kt): home, library, search.
 
 use serde_json::{json, Value};
 
-pub struct Card { pub uri: String, pub title: String, pub subtitle: String, pub image: String }
+#[derive(Clone)]
+pub struct Card { pub uri: String, pub title: String, pub subtitle: String, pub image: String, /** `player.play`'s arguments. */ pub play: Value }
 pub struct Shelf { pub title: String, pub cards: Vec<Card> }
 #[derive(Default)]
 pub struct Home { pub greeting: String, pub shelves: Vec<Shelf> }
 
 const OPS: &str = include_str!("../../base/api-spotify/src/main/resources/spotify/gql-ops.json");
 
-/** The arguments of the page's `gql.query` for the home page. */
-pub fn request() -> Value {
+fn query(name: &str, variables: Value) -> Value {
     let ops: Value = serde_json::from_str(OPS).unwrap_or_default();
-    json!({ "name": "home", "operation": "query", "hash": ops["operations"]["home"]["hash"], "variables": {
-        "timeZone": "Europe/Paris", "sp_t": "", "facet": "", "sectionItemsLimit": 10,
-        "homeEndUserIntegration": "INTEGRATION_WEB_PLAYER",
-        "includeEpisodeContentRatingsV2": true, "includeHomeChapterVideoCards": false } })
+    json!({ "name": name, "operation": "query", "hash": ops["operations"][name]["hash"], "variables": variables })
+}
+
+pub fn home_request() -> Value {
+    query("home", json!({ "timeZone": "Europe/Paris", "sp_t": "", "facet": "", "sectionItemsLimit": 10,
+        "homeEndUserIntegration": "INTEGRATION_WEB_PLAYER", "includeEpisodeContentRatingsV2": true, "includeHomeChapterVideoCards": false }))
+}
+
+pub fn library_request() -> Value {
+    query("libraryV3", json!({ "filters": [], "order": null, "textFilter": "",
+        "features": ["LIKED_SONGS", "YOUR_EPISODES_V2", "PRERELEASES", "PRERELEASES_V2", "CLIPS", "EVENTS"],
+        "limit": 100, "offset": 0, "flatten": false, "expandedFolders": [], "folderUri": null, "includeFoldersWhenFlattening": true }))
+}
+
+pub fn search_request(term: &str) -> Value {
+    query("searchDesktop", json!({ "searchTerm": term, "offset": 0, "limit": 20, "numberOfTopResults": 5,
+        "includeAudiobooks": true, "includeAuthors": true, "includePreReleases": false,
+        "includeAlbumPreReleases": false, "includeEpisodeContentRatingsV2": true }))
 }
 
 fn list(v: &Value) -> impl Iterator<Item = &Value> { v.as_array().into_iter().flatten() }
 fn text<'a>(candidates: &[&'a Value]) -> Option<&'a str> { candidates.iter().find_map(|v| v.as_str()).filter(|s| !s.is_empty()) }
+
+/** Spotify also names pictures by id, which no web request understands. */
+pub fn cover_url(url: &str) -> String {
+    if let Some(id) = url.strip_prefix("spotify:image:") { return format!("https://i.scdn.co/image/{id}"); }
+    if let Some(ids) = url.strip_prefix("spotify:mosaic:") { return format!("https://mosaic.scdn.co/300/{}", ids.replace(':', "")); }
+    url.to_string()
+}
 
 fn card(wrapper: &Value) -> Option<Card> {
     let d = if wrapper["data"].is_object() { &wrapper["data"] } else { wrapper };
@@ -31,6 +52,7 @@ fn card(wrapper: &Value) -> Option<Card> {
         "Album" | "Track" => names(&d["artists"]["items"]),
         "Podcast" => d["publisher"]["name"].as_str().unwrap_or_default().to_string(),
         "Artist" => "Artiste".to_string(),
+        "PseudoPlaylist" => d["count"].as_u64().map(|n| format!("{n} titres")).unwrap_or_default(),
         _ => String::new(),
     };
     let sources = [&d["coverArt"]["sources"], &d["visuals"]["avatarImage"]["sources"], &d["images"]["items"][0]["sources"],
@@ -38,31 +60,55 @@ fn card(wrapper: &Value) -> Option<Card> {
     // The smallest picture that still fills a card.
     let image = sources.iter().find(|s| list(s).next().is_some()).and_then(|s| {
         list(s).min_by_key(|i| { let w = i["width"].as_u64().unwrap_or(640); if w >= 250 { w } else { 10_000 - w } })
-    }).and_then(|i| i["url"].as_str()).unwrap_or_default();
-    Some(Card { uri: uri.to_string(), title: title.to_string(), subtitle, image: image.to_string() })
+    }).and_then(|i| i["url"].as_str()).map(cover_url).unwrap_or_default();
+    // A song plays inside its album, so that what follows it is the rest of the album.
+    let play = match d["albumOfTrack"]["uri"].as_str() {
+        Some(album) => json!({ "contextUri": album, "trackUri": uri }),
+        None => json!({ "contextUri": uri }),
+    };
+    let plain = |s: &str| s.replace(['\u{fe0f}', '\u{fe0e}', '\u{200d}'], "");
+    Some(Card { uri: uri.to_string(), title: plain(title), subtitle: plain(&subtitle), image, play })
 }
+
+fn shelf(title: &str, cards: Vec<Card>) -> Option<Shelf> { (!cards.is_empty()).then(|| Shelf { title: title.to_string(), cards }) }
 
 /** The page's answer (`{data: {home: ...}}`); None when it holds no shelf. */
 pub fn parse(answer: &Value) -> Option<Home> {
     let home = &answer["data"]["home"];
     let shelves: Vec<Shelf> = list(&home["sectionContainer"]["sections"]["items"]).filter_map(|s| {
-        let cards: Vec<Card> = list(&s["sectionItems"]["items"]).filter_map(|i| card(&i["content"])).collect();
-        let title = text(&[&s["data"]["title"]["transformedLabel"], &s["data"]["title"]["text"]]).unwrap_or_default();
-        (!cards.is_empty()).then(|| Shelf { title: title.to_string(), cards })
+        let cards = list(&s["sectionItems"]["items"]).filter_map(|i| card(&i["content"])).collect();
+        shelf(text(&[&s["data"]["title"]["transformedLabel"], &s["data"]["title"]["text"]]).unwrap_or_default(), cards)
     }).collect();
     (!shelves.is_empty()).then(|| Home { greeting: home["greeting"]["transformedLabel"].as_str().unwrap_or_default().to_string(), shelves })
+}
+
+/** The library's rows; folders are left out until they can be opened. */
+pub fn parse_library(answer: &Value) -> Vec<Card> {
+    list(&answer["data"]["me"]["libraryV3"]["items"]).filter_map(|row| card(&row["item"]))
+        .filter(|c| !c.uri.contains(":folder:")).collect()
+}
+
+pub fn parse_search(answer: &Value) -> Vec<Shelf> {
+    let found = &answer["data"]["searchV2"];
+    let cards = |node: &Value, key: &str| list(&node["items"]).filter_map(|i| card(if key.is_empty() { i } else { &i[key] })).collect();
+    [shelf("Titres", cards(&found["tracksV2"], "item")), shelf("Artistes", cards(&found["artists"], "")),
+        shelf("Albums", cards(&found["albumsV2"], "")), shelf("Playlists", cards(&found["playlists"], ""))]
+        .into_iter().flatten().collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    fn album() -> Value {
+        let sources = json!([{ "url": "big", "width": 640 }, { "url": "spotify:image:abc", "width": 300 }, { "url": "tiny", "width": 64 }]);
+        json!({ "__typename": "Album", "uri": "spotify:album:1", "name": "Un album",
+            "artists": { "items": [{ "profile": { "name": "A" } }] }, "coverArt": { "sources": sources } })
+    }
+
     #[test]
     fn shelves_and_cards_are_read() {
-        let sources = json!([{ "url": "big", "width": 640 }, { "url": "right", "width": 300 }, { "url": "tiny", "width": 64 }]);
-        let album = json!({ "__typename": "Album", "uri": "spotify:album:1", "name": "Un album",
-            "artists": { "items": [{ "profile": { "name": "A" } }] }, "coverArt": { "sources": sources } });
-        let items = json!([{ "content": { "data": album } }, { "content": { "data": { "__typename": "NotFound" } } }]);
+        let items = json!([{ "content": { "data": album() } }, { "content": { "data": { "__typename": "NotFound" } } }]);
         let sections = json!([
             { "data": { "title": { "transformedLabel": "Pour vous" } }, "sectionItems": { "items": items } },
             { "data": {}, "sectionItems": { "items": [] } }
@@ -74,8 +120,24 @@ mod tests {
         let h = parse(&answer).unwrap();
         assert_eq!((h.greeting.as_str(), h.shelves.len(), h.shelves[0].cards.len()), ("Bonsoir", 1, 1));
         let c = &h.shelves[0].cards[0];
-        assert_eq!((c.title.as_str(), c.subtitle.as_str(), c.image.as_str()), ("Un album", "A", "right"));
+        assert_eq!((c.title.as_str(), c.subtitle.as_str(), c.image.as_str()), ("Un album", "A", "https://i.scdn.co/image/abc"));
         assert!(parse(&json!({})).is_none());
-        assert!(request()["hash"].is_string());
+    }
+
+    #[test]
+    fn library_and_search_are_read() {
+        let folder = json!({ "uri": "spotify:user:u:folder:f", "name": "Dossier" });
+        let rows = json!([{ "item": { "data": album() } }, { "item": { "data": folder } }]);
+        assert_eq!(parse_library(&json!({ "data": { "me": { "libraryV3": { "items": rows } } } })).len(), 1);
+        let track = json!({ "__typename": "Track", "uri": "spotify:track:t", "name": "Titre", "albumOfTrack": { "uri": "spotify:album:1" } });
+        let found = parse_search(&json!({ "data": { "searchV2": {
+            "tracksV2": { "items": [{ "item": { "data": track } }] }, "albumsV2": { "items": [{ "data": album() }] } } } }));
+        assert_eq!(found.iter().map(|s| s.title.as_str()).collect::<Vec<_>>(), ["Titres", "Albums"]);
+        assert_eq!(found[0].cards[0].play, json!({ "contextUri": "spotify:album:1", "trackUri": "spotify:track:t" }));
+    }
+
+    #[test]
+    fn every_request_has_its_hash() {
+        for request in [home_request(), library_request(), search_request("x")] { assert!(request["hash"].is_string(), "{request}"); }
     }
 }
