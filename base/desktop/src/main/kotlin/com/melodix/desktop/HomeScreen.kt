@@ -207,6 +207,7 @@ private fun ProfileButton(avatar: String?) {
             MenuItem("Activité des amis") { open(friendsPage) }
             MenuItem("Écoutés récemment") { open(DesktopRoute.Recents) }
             MenuItem("Vos épisodes") { open(savedEpisodesPage) }
+            MenuItem("Nouveaux épisodes") { open(newEpisodesPage) }
             MenuItem("Mix à plusieurs") { open(blendPage) }
             privateSession?.let { on ->
                 MenuItem(if (on) "Quitter la session privée" else "Session privée") {

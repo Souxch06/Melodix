@@ -1,5 +1,11 @@
 package com.melodix.desktop
 
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.async
+import app.myspoti.api.MediaKind
+import app.myspoti.api.LibraryFilter
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -253,5 +259,30 @@ private fun SavedEpisodesScreen(onBack: () -> Unit) {
         item { BackHead("Vos épisodes", null, onBack) }
         items(pages.items) { EpisodeRow(it) }
         pageEnd(pages, "Les épisodes que vous enregistrez apparaissent ici.")
+    }
+}
+
+/** The phone's "New episodes": the newest of each followed show, newest first. */
+internal val newEpisodesPage = DesktopRoute.Page("new-episodes") { onBack -> NewEpisodesScreen(onBack) }
+
+internal fun newest(episodes: List<Episode>): List<Episode> =
+    episodes.filter { !it.releaseDate.isNullOrBlank() }.sortedByDescending { it.releaseDate }.take(40)
+
+@Composable
+private fun NewEpisodesScreen(onBack: () -> Unit) {
+    val nav = LocalNav.current
+    val load = rememberLoad(nav.api) {
+        val shows = nav.api.library.items(filter = LibraryFilter.PODCASTS, limit = 50).items.filter { it.kind == MediaKind.SHOW }
+        // A few at a time; a show that fails is left out rather than the page.
+        val gate = kotlinx.coroutines.sync.Semaphore(4)
+        coroutineScope {
+            shows.map { show -> async { gate.withPermit { runCatching { nav.api.podcasts.episodes(show.uri, 0, 3).items }.getOrDefault(emptyList()) } } }.awaitAll()
+        }.let { newest(it.flatten()) }
+    }
+    val episodes = load.value ?: return LoadingPage(load, onBack)
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PagePadding, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        item { BackHead("Nouveaux épisodes", null, onBack) }
+        items(episodes) { EpisodeRow(it, showName = true) }
+        if (episodes.isEmpty()) item { Text("Les nouveaux épisodes des podcasts que vous suivez apparaissent ici.", color = TextSecondary, fontSize = 15.sp, modifier = Modifier.padding(horizontal = Gutter, vertical = 16.dp)) }
     }
 }
