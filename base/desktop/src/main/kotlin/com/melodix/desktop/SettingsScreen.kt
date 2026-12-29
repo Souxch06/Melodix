@@ -304,6 +304,7 @@ private fun lookSettings(onLanguage: () -> Unit) = listOf(
     Setting("Canvas", "vidéo boucle pochette animation") {
         ToggleRow("Canvas", "La courte vidéo du titre remplace la pochette dans le lecteur", canvasEnabled) { canvasEnabled = it }
     },
+    Setting("Affichage Classique", "immersive classique apparence style spotify") { ToggleRow("Affichage Classique", "Gris plats, vert, barres en bas collées, comme le mode Classique du téléphone", classicLook) { classicLook = it } },
     Setting("Police du système", "typographie inter segoe") { ToggleRow("Police du système", "Celle de Windows à la place d’Inter", systemFont) { systemFont = it } },
     Setting("Barre de volume dans le lecteur", "son") { ToggleRow("Barre de volume dans le lecteur", "Sous les boutons, en grand écran", playerVolumeBar) { playerVolumeBar = it } },
     Setting("Animer la pochette", "lecteur pause mouvement") { ToggleRow("Animer la pochette", "Elle recule quand le titre est en pause", animateCover) { animateCover = it } },
