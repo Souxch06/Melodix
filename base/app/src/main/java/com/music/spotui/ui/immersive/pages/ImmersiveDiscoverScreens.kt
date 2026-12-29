@@ -249,13 +249,16 @@ private fun SpotifyStatsBlock(navController: NavController) {
                 }
                 if (top.artists.isNotEmpty()) {
                     SectionHeader(stringResource(R.string.recap_top_artists))
-                    LazyRow(contentPadding = PaddingValues(horizontal = Immersive.Gutter), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                        itemsIndexed(top.artists, key = { _, a -> a.uri }) { i, a ->
+                    fun open(a: app.myspoti.api.Artist) = navController.navigate(artistRoute(a.name, a.uri.substringAfterLast(':')))
+                    StatsPodium(top.artists.take(5).map { a -> Placed(a.name, "", spotifyImageUrl(a.images.best(300)?.url)) { open(a) } })
+                    // The rest of the ranking, as the shelf it was.
+                    LazyRow(contentPadding = PaddingValues(horizontal = Immersive.Gutter, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        itemsIndexed(top.artists.drop(5), key = { _, a -> a.uri }) { i, a ->
                             ImmersiveShelfCard(
-                                title = "${i + 1}. ${a.name}", subtitle = null,
+                                title = "${i + 6}. ${a.name}", subtitle = null,
                                 imageUrl = spotifyImageUrl(a.images.best(300)?.url), round = true,
-                                onClick = { navController.navigate(artistRoute(a.name, a.uri.substringAfterLast(':'))) },
-                                modifier = Modifier.width(120.dp),
+                                onClick = { open(a) },
+                                modifier = Modifier.width(96.dp),
                             )
                         }
                     }
@@ -263,9 +266,11 @@ private fun SpotifyStatsBlock(navController: NavController) {
                 if (top.tracks.isNotEmpty()) {
                     SectionHeader(stringResource(R.string.recap_top_tracks))
                     top.tracks.forEachIndexed { i, t ->
-                        ImmersiveListRow(
+                        val artists = t.artists.joinToString(", ") { it.name }
+                        if (i == 0) StatsTopTrack(Placed(t.name, artists, spotifyImageUrl(t.album?.images?.best(300)?.url)) { SongPlayer.playSong(t.uri) }, playable = true)
+                        else ImmersiveListRow(
                             title = "${i + 1}  ${t.name}",
-                            subtitle = t.artists.joinToString(", ") { it.name },
+                            subtitle = artists,
                             imageUrl = spotifyImageUrl(t.album?.images?.best(160)?.url),
                             round = false,
                             onClick = { SongPlayer.playSong(t.uri) },
@@ -306,19 +311,31 @@ private fun androidx.compose.foundation.lazy.LazyListScope.phoneStats(
     }
     item(key = "weekly") { ImmersiveWeeklyChart() }
     if (recap.listens == 0) item(key = "empty") { ImmersiveMessageState(stringResource(R.string.recap_empty)) }
-    fun ranked(key: String, title: Int, list: List<ListenHistory.Ranked>) {
+    fun ranked(key: String, title: Int?, list: List<ListenHistory.Ranked>, from: Int = 0) {
         if (list.isEmpty()) return
-        item(key = "$key:header") { SectionHeader(stringResource(title)) }
+        if (title != null) item(key = "$key:header") { SectionHeader(stringResource(title)) }
         itemsIndexed(list, key = { i, _ -> "$key:$i" }) { i, r ->
             ImmersiveListRow(
-                title = "${i + 1}  ${r.name}",
+                title = "${from + i + 1}  ${r.name}",
                 subtitle = listOf(r.subtitle, stringResource(R.string.recap_plays, r.count)).filter { it.isNotBlank() }.joinToString(" • "),
                 imageUrl = r.cover, round = false, onClick = {},
             )
         }
     }
-    ranked("tracks", R.string.recap_top_tracks, recap.topTracks)
-    ranked("artists", R.string.recap_top_artists, recap.topArtists)
+    if (recap.topArtists.isNotEmpty()) {
+        item(key = "artists:header") { SectionHeader(stringResource(R.string.recap_top_artists)) }
+        item(key = "artists:podium") {
+            StatsPodium(recap.topArtists.take(5).map { Placed(it.name, stringResource(R.string.recap_plays, it.count), it.cover) })
+        }
+        ranked("artists-rest", null, recap.topArtists.drop(5), from = 5)
+    }
+    recap.topTracks.firstOrNull()?.let { first ->
+        item(key = "tracks:header") { SectionHeader(stringResource(R.string.recap_top_tracks)) }
+        item(key = "tracks:first") {
+            StatsTopTrack(Placed(first.name, listOf(first.subtitle, stringResource(R.string.recap_plays, first.count)).filter { it.isNotBlank() }.joinToString(" • "), first.cover), playable = false)
+        }
+        ranked("tracks", null, recap.topTracks.drop(1), from = 1)
+    }
     ranked("albums", R.string.recap_top_albums, recap.topAlbums)
     item(key = "note") {
         Text(stringResource(R.string.recap_private_note), style = Immersive.Caption.copy(color = Immersive.TextTertiary),
