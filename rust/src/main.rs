@@ -45,7 +45,7 @@ impl eframe::App for App {
         });
     }
 
-    fn on_exit(&mut self, _: Option<&eframe::glow::Context>) {
+    fn on_exit(&mut self) {
         // Chrome goes with Melodix: left open it would keep playing with no window to stop it.
         let _ = self.commands.send(cdp::Command::Quit);
         if let Some(w) = self.worker.take() { let _ = w.join(); }
