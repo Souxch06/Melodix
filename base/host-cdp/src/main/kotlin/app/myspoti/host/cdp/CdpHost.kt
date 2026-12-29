@@ -74,6 +74,11 @@ class CdpHost private constructor(private val socket: WebSocket, private val lis
             ?.jsonObject?.get("value")?.jsonPrimitive?.content
     }.getOrNull()
 
+    /** "normal", "minimized"...; null when the tab cannot tell. */
+    suspend fun windowState(): String? = runCatching {
+        send("Browser.getWindowForTarget", buildJsonObject {})["bounds"]?.jsonObject?.get("windowState")?.jsonPrimitive?.content
+    }.getOrNull()
+
     suspend fun navigate(url: String) { send("Page.navigate", buildJsonObject { put("url", url) }) }
 
     /** Signs the browser out of every site. */

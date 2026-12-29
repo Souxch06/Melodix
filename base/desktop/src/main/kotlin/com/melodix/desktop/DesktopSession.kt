@@ -189,7 +189,20 @@ class DesktopSession(
                         .distinctUntilChanged()
                         .collect { log("state: $it") }
                 }
-                loops = listOf(loadLoop, pollLoop, watch, console, playback)
+                // Signed in before, the window has no business on screen: whatever brings it back while
+                // the player starts, it is minimised again (and noted, to find what does it).
+                val keeper = scope.launch {
+                    if (!hidden) return@launch
+                    repeat(90) {
+                        val state = cdp.windowState()
+                        if (state != null && state != "minimized" && signedInMarker.exists()) {
+                            log("the player's window is $state after $it s: minimising it")
+                            runCatching { cdp.minimizeWindow() }.onFailure { e -> log("minimize failed: ${e.message}") }
+                        }
+                        delay(1_000)
+                    }
+                }
+                loops = listOf(loadLoop, pollLoop, watch, console, playback, keeper)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
