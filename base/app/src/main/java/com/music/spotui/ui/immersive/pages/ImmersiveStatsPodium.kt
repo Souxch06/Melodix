@@ -39,7 +39,7 @@ internal data class Placed(val name: String, val detail: String, val image: Stri
 
 /** The first three on a podium (second, first, third), then the fourth and fifth as cards. */
 @Composable
-internal fun StatsPodium(places: List<Placed>) {
+internal fun StatsPodium(places: List<Placed>, accent: Color = Immersive.Accent) {
     Column(Modifier.padding(horizontal = Immersive.Gutter)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Bottom) {
             for (i in listOf(1, 0, 2)) {
@@ -50,13 +50,13 @@ internal fun StatsPodium(places: List<Placed>) {
                     ImmersiveCover(
                         p.image,
                         Modifier.fillMaxWidth(if (first) 0.92f else 0.74f).aspectRatio(1f)
-                            .border(3.dp, if (first) Immersive.Accent else Immersive.Text.copy(alpha = 0.18f), CircleShape),
+                            .border(3.dp, if (first) accent else Immersive.Text.copy(alpha = 0.18f), CircleShape),
                         CircleShape,
                     )
                     Text(p.name, style = Immersive.Caption.copy(color = Immersive.Text, fontWeight = FontWeight.Bold),
                         maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
                         modifier = Modifier.padding(top = 8.dp, bottom = 6.dp))
-                    val top = if (first) Immersive.Accent else Immersive.Text.copy(alpha = 0.20f)
+                    val top = if (first) accent else Immersive.Text.copy(alpha = 0.20f)
                     Box(
                         Modifier.fillMaxWidth().height(listOf(92.dp, 68.dp, 52.dp)[i])
                             .clip(RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp))
@@ -89,10 +89,10 @@ internal fun StatsPodium(places: List<Placed>) {
 
 /** The number one title, put forward: large cover and, when it can be played, a play button. */
 @Composable
-internal fun StatsTopTrack(track: Placed, playable: Boolean) {
+internal fun StatsTopTrack(track: Placed, playable: Boolean, accent: Color = Immersive.Accent) {
     Row(
         Modifier.padding(horizontal = Immersive.Gutter, vertical = 6.dp).fillMaxWidth().clip(Immersive.Card)
-            .background(Brush.linearGradient(listOf(Immersive.Accent.copy(alpha = 0.28f), Immersive.Raised)))
+            .background(Brush.linearGradient(listOf(accent.copy(alpha = 0.28f), Immersive.Raised)))
             .immersiveClickable(onClick = track.onClick).padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -101,7 +101,7 @@ internal fun StatsTopTrack(track: Placed, playable: Boolean) {
             Text(track.name, style = Immersive.Headline, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(track.detail, style = Immersive.Subhead, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
-        if (playable) Box(Modifier.size(42.dp).clip(CircleShape).background(Immersive.Accent), contentAlignment = Alignment.Center) {
+        if (playable) Box(Modifier.size(42.dp).clip(CircleShape).background(accent), contentAlignment = Alignment.Center) {
             Icon(Icons.Rounded.PlayArrow, null, tint = Color.Black)
         }
     }

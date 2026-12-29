@@ -289,13 +289,13 @@ fun RecapScreen(navController: NavController) {
             if (recap.listens == 0) item {
                 Text(stringResource(R.string.recap_empty), color = Subtle, fontSize = 14.sp, modifier = Modifier.padding(16.dp))
             }
-            fun ranked(title: Int, list: List<ListenHistory.Ranked>) {
+            fun ranked(title: Int?, list: List<ListenHistory.Ranked>, from: Int = 0) {
                 if (list.isEmpty()) return
-                item { SectionTitle(stringResource(title)) }
+                if (title != null) item { SectionTitle(stringResource(title)) }
                 items(list.size) { i ->
                     val r = list[i]
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(16.dp, 6.dp)) {
-                        Text("${i + 1}", color = Subtle, fontSize = 16.sp, modifier = Modifier.width(28.dp))
+                        Text("${from + i + 1}", color = Subtle, fontSize = 16.sp, modifier = Modifier.width(28.dp))
                         GlideImage(model = r.cover, contentDescription = null, contentScale = ContentScale.Crop,
                             modifier = Modifier.size(48.dp).clip(RoundedCornerShape(4.dp)))
                         Column(Modifier.padding(start = 12.dp).weight(1f)) {
@@ -306,8 +306,24 @@ fun RecapScreen(navController: NavController) {
                     }
                 }
             }
-            ranked(R.string.recap_top_tracks, recap.topTracks)
-            ranked(R.string.recap_top_artists, recap.topArtists)
+            if (recap.topArtists.isNotEmpty()) {
+                item { SectionTitle(stringResource(R.string.recap_top_artists)) }
+                item {
+                    com.music.spotui.ui.immersive.pages.StatsPodium(recap.topArtists.take(5).map {
+                        com.music.spotui.ui.immersive.pages.Placed(it.name, stringResource(R.string.recap_plays, it.count), it.cover)
+                    }, AppAccent)
+                }
+                ranked(null, recap.topArtists.drop(5), from = 5)
+            }
+            recap.topTracks.firstOrNull()?.let { first ->
+                item { SectionTitle(stringResource(R.string.recap_top_tracks)) }
+                item {
+                    com.music.spotui.ui.immersive.pages.StatsTopTrack(com.music.spotui.ui.immersive.pages.Placed(first.name,
+                        listOf(first.subtitle, stringResource(R.string.recap_plays, first.count)).filter { it.isNotBlank() }.joinToString(" • "), first.cover),
+                        playable = false, accent = AppAccent)
+                }
+                ranked(null, recap.topTracks.drop(1), from = 1)
+            }
             ranked(R.string.recap_top_albums, recap.topAlbums)
             item {
                 Text(stringResource(R.string.recap_private_note), color = Color(0xFF7A7A7A), fontSize = 12.sp, modifier = Modifier.padding(16.dp, 24.dp))

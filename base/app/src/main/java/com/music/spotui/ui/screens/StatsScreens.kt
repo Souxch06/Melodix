@@ -1,5 +1,8 @@
 package com.music.spotui.ui.screens
 
+import com.music.spotui.ui.immersive.pages.Placed
+import com.music.spotui.ui.immersive.pages.StatsPodium
+import com.music.spotui.ui.immersive.pages.StatsTopTrack
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -137,17 +140,23 @@ internal fun SpotifyStatsTab(navController: NavController) {
                 if (top.artists.isNotEmpty()) {
                     item { StatsSectionTitle(stringResource(R.string.recap_top_artists)) }
                     item {
-                        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                            itemsIndexed(top.artists, key = { _, a -> a.uri }) { i, a ->
+                        StatsPodium(top.artists.take(5).map { a ->
+                            Placed(a.name, "", spotifyImageUrl(a.images.best(300)?.url)) { navController.navigate(artistRoute(a.name, a.uri.substringAfterLast(':'))) }
+                        }, AppAccent)
+                    }
+                    // The rest of the ranking, as the shelf it was.
+                    item {
+                        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                            itemsIndexed(top.artists.drop(5), key = { _, a -> a.uri }) { i, a ->
                                 Column(
                                     horizontalAlignment = Alignment.CenterHorizontally,
-                                    modifier = Modifier.width(120.dp).clip(RoundedCornerShape(8.dp))
+                                    modifier = Modifier.width(96.dp).clip(RoundedCornerShape(8.dp))
                                         .clickable { navController.navigate(artistRoute(a.name, a.uri.substringAfterLast(':'))) },
                                 ) {
                                     com.music.spotui.ui.components.ProfileAvatar(
-                                        url = spotifyImageUrl(a.images.best(300)?.url), name = a.name, size = 120.dp)
+                                        url = spotifyImageUrl(a.images.best(300)?.url), name = a.name, size = 96.dp)
                                     Spacer(Modifier.height(8.dp))
-                                    Text("${i + 1}. ${a.name}", color = AppText, fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                                    Text("${i + 6}. ${a.name}", color = AppText, fontSize = 14.sp, fontWeight = FontWeight.Bold,
                                         maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
                                 }
                             }
@@ -157,7 +166,9 @@ internal fun SpotifyStatsTab(navController: NavController) {
                 if (top.tracks.isNotEmpty()) {
                     item { StatsSectionTitle(stringResource(R.string.recap_top_tracks)) }
                     itemsIndexed(top.tracks, key = { _, t -> t.uri }) { i, t ->
-                        Row(
+                        if (i == 0) StatsTopTrack(Placed(t.name, t.artists.joinToString(", ") { it.name }, spotifyImageUrl(t.album?.images?.best(300)?.url)) { SongPlayer.playSong(t.uri) },
+                            playable = true, accent = AppAccent)
+                        else Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.fillMaxWidth().clickable { SongPlayer.playSong(t.uri) }.padding(16.dp, 6.dp),
                         ) {
