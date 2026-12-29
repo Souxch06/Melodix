@@ -942,4 +942,9 @@
     <string name="already_in_playlist">Déjà dans %1$s</string>
     <string name="playlist_check_failed">Impossible de vérifier %1$s. Réessayez.</string>
     <string name="update_confirm">Confirmer l’installation</string>
+    <string name="recap_top_artist">Ton artiste n°1</string>
+    <string name="recap_delta">%s par rapport à la période précédente</string>
+    <string name="recap_share_of">%d %% de tes écoutes</string>
+    <string name="recap_share">Partager mon récap</string>
+    <string name="recap_play">Lire</string>
 </resources>

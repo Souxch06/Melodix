@@ -822,4 +822,9 @@
     <string name="lyrics_hide_translation">Απόκρυψη μετάφρασης</string>
     <string name="lyrics_show_translate_button">Εμφάνιση κουμπιού μετάφρασης</string>
     <string name="lyrics_button_detail">Στην οθόνη στίχων</string>
+    <string name="recap_top_artist">Ο κορυφαίος καλλιτέχνης σου</string>
+    <string name="recap_delta">%s σε σχέση με την προηγούμενη περίοδο</string>
+    <string name="recap_share_of">%d%% των ακροάσεών σου</string>
+    <string name="recap_share">Κοινοποίηση της ανασκόπησης</string>
+    <string name="recap_play">Αναπαραγωγή</string>
 </resources>

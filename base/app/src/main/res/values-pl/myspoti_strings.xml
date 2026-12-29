@@ -837,4 +837,9 @@
     <string name="lyrics_hide_translation">Ukryj tłumaczenie</string>
     <string name="lyrics_show_translate_button">Pokaż przycisk tłumaczenia</string>
     <string name="lyrics_button_detail">Na ekranie tekstu utworu</string>
+    <string name="recap_top_artist">Twój artysta nr 1</string>
+    <string name="recap_delta">%s względem poprzedniego okresu</string>
+    <string name="recap_share_of">%d%% twoich odtworzeń</string>
+    <string name="recap_share">Udostępnij podsumowanie</string>
+    <string name="recap_play">Odtwórz</string>
 </resources>

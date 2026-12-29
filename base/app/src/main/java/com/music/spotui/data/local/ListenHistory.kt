@@ -147,7 +147,10 @@ object ListenHistory {
     /** The account [key] is removed from the phone: its history put aside goes with it. */
     fun forget(key: String) = synchronized(lock) { parked(key)?.delete(); Unit }
 
-    data class Ranked(val name: String, val subtitle: String, val cover: String, val count: Int, val minutes: Long)
+    /** [key]: the title of this entry played most, to play it from the recap. */
+    data class Ranked(val name: String, val subtitle: String, val cover: String, val count: Int, val minutes: Long, val key: String = "")
+
+    private fun mostPlayed(list: List<Listen>) = list.groupingBy { it.key }.eachCount().maxByOrNull { it.value }?.key.orEmpty()
 
     data class Recap(
         val listens: Int,
@@ -198,16 +201,16 @@ object ListenHistory {
     internal fun rankArtists(list: List<Listen>): List<Ranked> = list
         .flatMap { l -> l.artists.filter { it.isNotBlank() }.map { it to l } }
         .groupBy({ it.first }, { it.second })
-        .map { (name, l) -> Ranked(name, "", l.first().cover, l.size, l.sumOf { it.playedMs } / 60_000) }
+        .map { (name, l) -> Ranked(name, "", l.first().cover, l.size, l.sumOf { it.playedMs } / 60_000, mostPlayed(l)) }
         .sortedWith(compareByDescending<Ranked> { it.count }.thenByDescending { it.minutes })
         .take(10)
 
-    /** Totals and top lists for listens since [sinceMs]. */
-    fun recap(sinceMs: Long): Recap {
-        val list = all().filter { it.atMs >= sinceMs }
+    /** Totals and top lists for listens since [sinceMs] (and before [untilMs]). */
+    fun recap(sinceMs: Long, untilMs: Long = Long.MAX_VALUE): Recap {
+        val list = all().filter { it.atMs >= sinceMs && it.atMs < untilMs }
         fun rank(group: (Listen) -> String, subtitle: (Listen) -> String) = list.groupBy(group)
             .filterKeys { it.isNotBlank() }
-            .map { (name, l) -> Ranked(name, subtitle(l.first()), l.first().cover, l.size, l.sumOf { it.playedMs } / 60_000) }
+            .map { (name, l) -> Ranked(name, subtitle(l.first()), l.first().cover, l.size, l.sumOf { it.playedMs } / 60_000, mostPlayed(l)) }
             .sortedWith(compareByDescending<Ranked> { it.count }.thenByDescending { it.minutes })
             .take(10)
         return Recap(

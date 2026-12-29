@@ -2,7 +2,8 @@
 
 ## 1.0.4
 
-- Récap (Immersive et Classique) : nouveau design avec podium des artistes et titre n°1 mis en avant.
+- Récap Immersive : nouveau design avec podium des artistes et titre n°1 mis en avant.
+- Récap Classique : nouveau design (minutes en grand, artiste n°1 en carte, barres d’écoutes, bouton « Partager mon récap »).
 - Nouvelle icône pour l’aléatoire avec recommandations, plus lisible.
 - Boutons de répétition du lecteur : les mêmes dessins que dans la notification.
 - Sélecteurs (statistiques, extensions, transitions) : les textes longs passent à la ligne au lieu d’être coupés ou de sortir de l’écran.

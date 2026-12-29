@@ -876,4 +876,9 @@
     <string name="lyrics_hide_translation">Скрыть перевод</string>
     <string name="lyrics_show_translate_button">Показывать кнопку перевода</string>
     <string name="lyrics_button_detail">На экране текста песни</string>
+    <string name="recap_top_artist">Ваш исполнитель № 1</string>
+    <string name="recap_delta">%s по сравнению с прошлым периодом</string>
+    <string name="recap_share_of">%d%% ваших прослушиваний</string>
+    <string name="recap_share">Поделиться итогами</string>
+    <string name="recap_play">Воспроизвести</string>
 </resources>

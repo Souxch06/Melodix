@@ -1,8 +1,7 @@
 package com.music.spotui.ui.screens
 
+import kotlinx.coroutines.launch
 import com.music.spotui.ui.immersive.pages.Placed
-import com.music.spotui.ui.immersive.pages.StatsPodium
-import com.music.spotui.ui.immersive.pages.StatsTopTrack
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -137,27 +136,19 @@ internal fun SpotifyStatsTab(navController: NavController) {
                             modifier = Modifier.padding(16.dp, 14.dp, 16.dp, 0.dp))
                     }
                 }
-                if (top.artists.isNotEmpty()) {
-                    item { StatsSectionTitle(stringResource(R.string.recap_top_artists)) }
-                    item {
-                        StatsPodium(top.artists.take(5).map { a ->
-                            Placed(a.name, "", spotifyImageUrl(a.images.best(300)?.url)) { navController.navigate(artistRoute(a.name, a.uri.substringAfterLast(':'))) }
-                        }, AppAccent)
-                    }
+                fun open(a: app.myspoti.api.Artist) = navController.navigate(artistRoute(a.name, a.uri.substringAfterLast(':')))
+                fun placed(a: app.myspoti.api.Artist) = Placed(a.name, "", spotifyImageUrl(a.images.best(640)?.url)) { open(a) }
+                top.artists.firstOrNull()?.let { first ->
+                    item { ClassicTopArtist(placed(first)) }
+                    item { ClassicArtistRounds(top.artists.drop(1).take(4).map(::placed)) }
                     // The rest of the ranking, as the shelf it was.
                     item {
-                        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                             itemsIndexed(top.artists.drop(5), key = { _, a -> a.uri }) { i, a ->
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    modifier = Modifier.width(96.dp).clip(RoundedCornerShape(8.dp))
-                                        .clickable { navController.navigate(artistRoute(a.name, a.uri.substringAfterLast(':'))) },
-                                ) {
-                                    com.music.spotui.ui.components.ProfileAvatar(
-                                        url = spotifyImageUrl(a.images.best(300)?.url), name = a.name, size = 96.dp)
-                                    Spacer(Modifier.height(8.dp))
-                                    Text("${i + 6}. ${a.name}", color = AppText, fontSize = 14.sp, fontWeight = FontWeight.Bold,
-                                        maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+                                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(80.dp).clickable { open(a) }) {
+                                    com.music.spotui.ui.components.ProfileAvatar(url = spotifyImageUrl(a.images.best(300)?.url), name = a.name, size = 80.dp)
+                                    Text("${i + 6}. ${a.name}", color = AppText, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                                        maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 8.dp))
                                 }
                             }
                         }
@@ -166,19 +157,18 @@ internal fun SpotifyStatsTab(navController: NavController) {
                 if (top.tracks.isNotEmpty()) {
                     item { StatsSectionTitle(stringResource(R.string.recap_top_tracks)) }
                     itemsIndexed(top.tracks, key = { _, t -> t.uri }) { i, t ->
-                        if (i == 0) StatsTopTrack(Placed(t.name, t.artists.joinToString(", ") { it.name }, spotifyImageUrl(t.album?.images?.best(300)?.url)) { SongPlayer.playSong(t.uri) },
-                            playable = true, accent = AppAccent)
-                        else Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.fillMaxWidth().clickable { SongPlayer.playSong(t.uri) }.padding(16.dp, 6.dp),
-                        ) {
-                            Text("${i + 1}", color = StatsSubtle, fontSize = 16.sp, modifier = Modifier.width(32.dp))
-                            GlideImage(model = spotifyImageUrl(t.album?.images?.best(160)?.url), contentDescription = null,
-                                contentScale = ContentScale.Crop, modifier = Modifier.size(48.dp).clip(RoundedCornerShape(4.dp)))
-                            Column(Modifier.padding(start = 12.dp).weight(1f)) {
-                                Text(t.name, color = AppText, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(t.artists.joinToString(", ") { it.name }, color = StatsSubtle, fontSize = 12.sp,
-                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        ClassicRankedRow(i + 1, Placed(t.name, t.artists.joinToString(", ") { it.name }, spotifyImageUrl(t.album?.images?.best(160)?.url)) { SongPlayer.playSong(t.uri) })
+                    }
+                    item {
+                        val context = androidx.compose.ui.platform.LocalContext.current
+                        val scope = androidx.compose.runtime.rememberCoroutineScope()
+                        val heading = stringResource(R.string.recap_title)
+                        val chooser = stringResource(R.string.recap_share)
+                        RecapShareButton {
+                            scope.launch {
+                                com.music.spotui.ui.components.ShareCard.shareRecap(context, heading, context.getString(rangeLabels[range].second),
+                                    top.artists.take(5).map { it.name }, top.tracks.take(5).map { it.name },
+                                    spotifyImageUrl(top.artists.firstOrNull()?.images?.best(640)?.url).orEmpty(), chooser)
                             }
                         }
                     }

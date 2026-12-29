@@ -822,4 +822,9 @@
     <string name="lyrics_hide_translation">Nascondi traduzione</string>
     <string name="lyrics_show_translate_button">Mostra il pulsante di traduzione</string>
     <string name="lyrics_button_detail">Nella schermata del testo</string>
+    <string name="recap_top_artist">Il tuo artista n. 1</string>
+    <string name="recap_delta">%s rispetto al periodo precedente</string>
+    <string name="recap_share_of">%d%% dei tuoi ascolti</string>
+    <string name="recap_share">Condividi il mio riepilogo</string>
+    <string name="recap_play">Riproduci</string>
 </resources>

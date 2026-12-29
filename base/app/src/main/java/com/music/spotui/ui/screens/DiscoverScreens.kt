@@ -1,5 +1,6 @@
 package com.music.spotui.ui.screens
 
+import kotlinx.coroutines.launch
 import com.music.spotui.ui.components.wideClickable
 import com.music.spotui.ui.theme.tone
 import com.music.spotui.ui.theme.AppText
@@ -259,9 +260,18 @@ fun RecapScreen(navController: NavController) {
         }
     }
     val recap = loaded ?: ListenHistory.Recap(0, 0, emptyMap(), emptyList(), emptyList(), emptyList())
+    // In percent; nothing when the period before has no listening to compare with.
+    val delta by produceState<Long?>(null, loaded) {
+        val span = periods[period].second * 86_400_000L
+        val since = System.currentTimeMillis() - span
+        val before = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { ListenHistory.recap(since - span, since).minutes }
+        value = loaded?.takeIf { before > 0 }?.let { (it.minutes - before) * 100 / before }
+    }
     // Spotify's ranking of the account first (the official "Listening stats"), then this phone's counter.
     var tab by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(0) }
-    Column(Modifier.fillMaxSize().background(Background).statusBarsPadding()) {
+    Column(Modifier.fillMaxSize().background(Background)
+        .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(AppAccent.copy(alpha = 0.22f), Color.Transparent), endY = 900f))
+        .statusBarsPadding()) {
         ScreenHeader(stringResource(R.string.recap_title), navController)
         StatsTabs(tab) { tab = it }
         if (tab == 0) SpotifyStatsTab(navController) else LazyColumn(contentPadding = PaddingValues(bottom = com.music.spotui.ui.components.bottomBarsSpace())) {
@@ -275,56 +285,62 @@ fun RecapScreen(navController: NavController) {
                 }
             }
             item {
-                Column(Modifier.padding(16.dp, 20.dp)) {
-                    Text(stringResource(R.string.recap_minutes, recap.minutes), color = AppText, fontSize = 30.sp, fontWeight = FontWeight.Bold)
+                Column(Modifier.padding(16.dp, 14.dp)) {
+                    // The number very large, the word beside it small, whatever the language's order.
+                    val minutes = stringResource(R.string.recap_minutes, recap.minutes)
+                    Text(androidx.compose.ui.text.buildAnnotatedString {
+                        append(minutes)
+                        val at = minutes.indexOfFirst { it.isDigit() }
+                        if (at >= 0) addStyle(androidx.compose.ui.text.SpanStyle(fontSize = 56.sp, fontWeight = FontWeight.ExtraBold),
+                            at, minutes.indexOfLast { it.isDigit() } + 1)
+                    }, color = AppText, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                     Text(stringResource(R.string.recap_listens, recap.listens), color = Subtle, fontSize = 14.sp)
-                    Spacer(Modifier.height(10.dp))
+                    delta?.let { Text(stringResource(R.string.recap_delta, "%+d %%".format(it)), color = AppAccent, fontSize = 13.sp) }
+                    Spacer(Modifier.height(8.dp))
                     val src = recap.bySource
                     Text(stringResource(R.string.recap_sources,
                         src[ListenHistory.Source.SPOTIFY] ?: 0, src[ListenHistory.Source.DOWNLOAD] ?: 0, src[ListenHistory.Source.LOCAL] ?: 0),
-                        color = Subtle, fontSize = 13.sp)
+                        color = Subtle, fontSize = 12.sp)
                 }
             }
-            item { WeeklyMinutesChart() }
+            item { WeeklyMinutesChart(Modifier.padding(horizontal = 16.dp).clip(RoundedCornerShape(8.dp)).background(tone(0xFF181818))) }
             if (recap.listens == 0) item {
                 Text(stringResource(R.string.recap_empty), color = Subtle, fontSize = 14.sp, modifier = Modifier.padding(16.dp))
             }
-            fun ranked(title: Int?, list: List<ListenHistory.Ranked>, from: Int = 0) {
+            fun artist(r: ListenHistory.Ranked, detail: String) = com.music.spotui.ui.immersive.pages.Placed(r.name, detail, r.cover)
+            recap.topArtists.firstOrNull()?.let { first ->
+                item {
+                    ClassicTopArtist(artist(first, stringResource(R.string.recap_plays, first.count) + " · " +
+                        stringResource(R.string.recap_share_of, first.count * 100 / recap.listens.coerceAtLeast(1))),
+                        onPlay = first.key.takeIf { it.isNotBlank() }?.let { key -> { SongPlayer.playSong(key) } })
+                }
+                item { ClassicArtistRounds(recap.topArtists.drop(1).take(4).map { artist(it, stringResource(R.string.recap_plays, it.count)) }) }
+            }
+            fun ranked(title: Int, list: List<ListenHistory.Ranked>) {
                 if (list.isEmpty()) return
-                if (title != null) item { SectionTitle(stringResource(title)) }
+                item { SectionTitle(stringResource(title)) }
                 items(list.size) { i ->
                     val r = list[i]
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(16.dp, 6.dp)) {
-                        Text("${from + i + 1}", color = Subtle, fontSize = 16.sp, modifier = Modifier.width(28.dp))
-                        GlideImage(model = r.cover, contentDescription = null, contentScale = ContentScale.Crop,
-                            modifier = Modifier.size(48.dp).clip(RoundedCornerShape(4.dp)))
-                        Column(Modifier.padding(start = 12.dp).weight(1f)) {
-                            Text(r.name, color = AppText, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(listOf(r.subtitle, stringResource(R.string.recap_plays, r.count)).filter { it.isNotBlank() }.joinToString(" • "),
-                                color = Subtle, fontSize = 12.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                        }
+                    ClassicRankedRow(i + 1,
+                        com.music.spotui.ui.immersive.pages.Placed(r.name, r.subtitle, r.cover) { if (r.key.isNotBlank()) SongPlayer.playSong(r.key) },
+                        plays = stringResource(R.string.recap_plays, r.count), share = r.count.toFloat() / list.first().count.coerceAtLeast(1))
+                }
+            }
+            ranked(R.string.recap_top_tracks, recap.topTracks)
+            ranked(R.string.recap_top_albums, recap.topAlbums)
+            if (recap.listens > 0) item {
+                val context = androidx.compose.ui.platform.LocalContext.current
+                val scope = androidx.compose.runtime.rememberCoroutineScope()
+                val heading = stringResource(R.string.recap_title)
+                val when_ = stringResource(periods[period].first)
+                val chooser = stringResource(R.string.recap_share)
+                RecapShareButton {
+                    scope.launch {
+                        com.music.spotui.ui.components.ShareCard.shareRecap(context, heading, when_, recap.topArtists.take(5).map { it.name },
+                            recap.topTracks.take(5).map { it.name }, recap.topArtists.firstOrNull()?.cover.orEmpty(), chooser)
                     }
                 }
             }
-            if (recap.topArtists.isNotEmpty()) {
-                item { SectionTitle(stringResource(R.string.recap_top_artists)) }
-                item {
-                    com.music.spotui.ui.immersive.pages.StatsPodium(recap.topArtists.take(5).map {
-                        com.music.spotui.ui.immersive.pages.Placed(it.name, stringResource(R.string.recap_plays, it.count), it.cover)
-                    }, AppAccent)
-                }
-                ranked(null, recap.topArtists.drop(5), from = 5)
-            }
-            recap.topTracks.firstOrNull()?.let { first ->
-                item { SectionTitle(stringResource(R.string.recap_top_tracks)) }
-                item {
-                    com.music.spotui.ui.immersive.pages.StatsTopTrack(com.music.spotui.ui.immersive.pages.Placed(first.name,
-                        listOf(first.subtitle, stringResource(R.string.recap_plays, first.count)).filter { it.isNotBlank() }.joinToString(" • "), first.cover),
-                        playable = false, accent = AppAccent)
-                }
-                ranked(null, recap.topTracks.drop(1), from = 1)
-            }
-            ranked(R.string.recap_top_albums, recap.topAlbums)
             item {
                 Text(stringResource(R.string.recap_private_note), color = Color(0xFF7A7A7A), fontSize = 12.sp, modifier = Modifier.padding(16.dp, 24.dp))
             }

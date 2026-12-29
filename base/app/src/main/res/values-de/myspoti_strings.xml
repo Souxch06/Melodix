@@ -822,4 +822,9 @@
     <string name="lyrics_hide_translation">Übersetzung ausblenden</string>
     <string name="lyrics_show_translate_button">Übersetzungsschaltfläche anzeigen</string>
     <string name="lyrics_button_detail">Im Liedtext</string>
+    <string name="recap_top_artist">Dein Top-Künstler</string>
+    <string name="recap_delta">%s im Vergleich zum Zeitraum davor</string>
+    <string name="recap_share_of">%d %% deiner Wiedergaben</string>
+    <string name="recap_share">Meinen Rückblick teilen</string>
+    <string name="recap_play">Abspielen</string>
 </resources>

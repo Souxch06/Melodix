@@ -841,4 +841,9 @@
     <string name="badge_error_network">无法连接到徽章服务器</string>
     <string name="badge_server_label">徽章服务器网址</string>
     <string name="badge_server_save">保存</string>
+    <string name="recap_top_artist">你的第一名艺人</string>
+    <string name="recap_delta">与上一时期相比 %s</string>
+    <string name="recap_share_of">占你播放量的 %d%%</string>
+    <string name="recap_share">分享我的回顾</string>
+    <string name="recap_play">播放</string>
 </resources>

@@ -886,4 +886,9 @@
     <string name="lyrics_hide_translation">번역 숨기기</string>
     <string name="lyrics_show_translate_button">번역 버튼 표시</string>
     <string name="lyrics_button_detail">가사 화면에서</string>
+    <string name="recap_top_artist">가장 많이 들은 아티스트</string>
+    <string name="recap_delta">이전 기간 대비 %s</string>
+    <string name="recap_share_of">재생의 %d%%</string>
+    <string name="recap_share">내 결산 공유</string>
+    <string name="recap_play">재생</string>
 </resources>

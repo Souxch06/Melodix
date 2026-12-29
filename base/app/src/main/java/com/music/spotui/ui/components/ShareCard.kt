@@ -34,14 +34,27 @@ object ShareCard {
         val file = withContext(Dispatchers.IO) {
             runCatching {
                 val cover = loadCover(context, coverUri)
-                val card = render(title, artist, cover)
-                val dir = File(context.cacheDir, "shared").apply { mkdirs() }
-                dir.listFiles()?.forEach { it.delete() }
-                File(dir, "myspoti_card.png").also { f ->
-                    f.outputStream().use { card.compress(Bitmap.CompressFormat.PNG, 100, it) }
-                }
+                write(context, render(title, artist, cover))
             }.getOrNull()
         } ?: return
+        send(context, file, chooserTitle)
+    }
+
+    /** The recap as a story card: the first artist's picture behind, then the first five artists and titles. */
+    suspend fun shareRecap(context: Context, heading: String, period: String, artists: List<String>, tracks: List<String>, coverUri: String, chooserTitle: String) {
+        val file = withContext(Dispatchers.IO) {
+            runCatching { write(context, renderRecap(heading, period, artists, tracks, loadCover(context, coverUri))) }.getOrNull()
+        } ?: return
+        send(context, file, chooserTitle)
+    }
+
+    private fun write(context: Context, card: Bitmap): File {
+        val dir = File(context.cacheDir, "shared").apply { mkdirs() }
+        dir.listFiles()?.forEach { it.delete() }
+        return File(dir, "myspoti_card.png").also { f -> f.outputStream().use { card.compress(Bitmap.CompressFormat.PNG, 100, it) } }
+    }
+
+    private fun send(context: Context, file: File, chooserTitle: String) {
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
         val send = Intent(Intent.ACTION_SEND).apply {
             type = "image/png"
@@ -52,6 +65,33 @@ object ShareCard {
             if (context !is android.app.Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         context.startActivity(chooser)
+    }
+
+    private fun renderRecap(heading: String, period: String, artists: List<String>, tracks: List<String>, cover: Bitmap?): Bitmap {
+        val out = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888)
+        val c = Canvas(out)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        c.drawColor(Color.rgb(18, 18, 18))
+        paint.shader = LinearGradient(0f, 0f, 0f, 1100f, Color.rgb(20, 90, 45), Color.rgb(18, 18, 18), Shader.TileMode.CLAMP)
+        c.drawRect(0f, 0f, W.toFloat(), 1100f, paint)
+        paint.shader = null
+        if (cover != null) c.drawBitmap(cover, null, RectF(290f, 260f, 790f, 760f), paint)
+        fun line(text: String, y: Float, size: Float, color: Int, bold: Boolean) {
+            val p = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                this.color = color; textSize = size
+                typeface = Typeface.create(Typeface.DEFAULT, if (bold) Typeface.BOLD else Typeface.NORMAL)
+            }
+            c.drawText(TextUtils.ellipsize(text, p, W - 160f, TextUtils.TruncateAt.END).toString(), 80f, y, p)
+        }
+        line(heading, 150f, 76f, Color.WHITE, true)
+        line(period, 215f, 40f, Color.argb(190, 255, 255, 255), false)
+        var y = 860f
+        for (list in listOf(artists, tracks)) {
+            list.forEachIndexed { i, name -> line("${i + 1}   $name", y + i * 68f, 46f, Color.WHITE, i == 0) }
+            y += 420f
+        }
+        line("Melodix", H - 90f, 40f, Color.argb(170, 255, 255, 255), true)
+        return out
     }
 
     private fun loadCover(context: Context, uri: String): Bitmap? {
