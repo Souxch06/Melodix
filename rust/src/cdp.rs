@@ -10,8 +10,8 @@ use std::time::{Duration, Instant};
 use tungstenite::{stream::MaybeTlsStream, Message, WebSocket};
 
 /** A question whose answer fills a screen. */
-#[derive(Clone, Copy, PartialEq)]
-pub enum Fetch { Home, Library, Search, Volume }
+#[derive(Clone, PartialEq)]
+pub enum Fetch { Home, Library, Search, Volume, Tracks(String, usize), Liked(Vec<String>), Queue }
 
 pub enum Command { Call(&'static str, Value), Fetch(Fetch, Value), SignOut, Quit }
 
@@ -151,6 +151,20 @@ fn answer(state: &mut State, what: Fetch, ok: bool, value: &Value) {
         Fetch::Library => state.library = Some(Arc::new(if ok { crate::home::parse_library(value) } else { Vec::new() })),
         Fetch::Search => state.found = Some(Arc::new(if ok { crate::home::parse_search(value) } else { Vec::new() })),
         Fetch::Volume => if ok { state.volume = value.as_f64().map(|v| v as f32) },
+        // An answer for a list since left is dropped.
+        Fetch::Tracks(uri, offset) => if uri == state.opened {
+            let page = if ok { crate::detail::parse(&uri, offset, value) } else { Default::default() };
+            let mut tracks = state.tracks.as_deref().filter(|_| offset > 0).cloned().unwrap_or_default();
+            tracks.extend(page.tracks);
+            (state.tracks, state.more) = (Some(Arc::new(tracks)), page.next);
+        },
+        Fetch::Liked(uris) => if ok {
+            let liked = Arc::make_mut(&mut state.liked);
+            for (uri, yes) in uris.iter().zip(value.as_array().into_iter().flatten()) {
+                if yes == true { liked.insert(uri.clone()); } else { liked.remove(uri); }
+            }
+        },
+        Fetch::Queue => state.queue = Some(Arc::new(if ok { crate::detail::parse_queue(value) } else { Default::default() })),
     }
 }
 
@@ -158,6 +172,7 @@ fn answer(state: &mut State, what: Fetch, ok: bool, value: &Value) {
 pub fn apply(state: &mut State, message: &Value) {
     if message["type"] != "state" { return; }
     let s = &message["state"];
+    state.uri = s["track"]["uri"].as_str().unwrap_or_default().to_string();
     state.title = s["track"]["name"].as_str().unwrap_or_default().to_string();
     state.image = crate::home::cover_url(s["track"]["image"].as_str().unwrap_or_default());
     state.artists = s["track"]["artists"].as_array().into_iter().flatten()
@@ -197,9 +212,10 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, repaint: impl Fn(
             }
             Ok(Command::Fetch(what, args)) => {
                 calls += 1;
-                asked.insert(calls, what);
                 if what == Fetch::Search { state.lock().unwrap().found = None; }
-                page.send("Runtime.evaluate", json!({ "expression": script(calls, "gql.query", &args) }))?;
+                let method = match what { Fetch::Liked(_) => "library.contains", Fetch::Queue => "player.queue", _ => "gql.query" };
+                asked.insert(calls, what);
+                page.send("Runtime.evaluate", json!({ "expression": script(calls, method, &args) }))?;
             }
             Ok(Command::SignOut) => {
                 page.send("Network.clearBrowserCookies", json!({}))?;

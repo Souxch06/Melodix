@@ -29,7 +29,7 @@ pub fn fonts(ctx: &egui::Context, classic: bool) {
 }
 
 #[derive(Clone, Copy, PartialEq)]
-pub enum Icon { Home, Library, Search, Settings, Play, Pause, Previous, Next, Shuffle, Repeat }
+pub enum Icon { Home, Library, Search, Settings, Play, Pause, Previous, Next, Shuffle, Repeat, Heart, HeartFull, Queue, Lyrics }
 
 /** Drawn in a square of side [s] centred on [c]. */
 pub fn draw(ui: &Ui, icon: Icon, c: Pos2, s: f32, color: Color32) {
@@ -56,6 +56,27 @@ pub fn draw(ui: &Ui, icon: Icon, c: Pos2, s: f32, color: Color32) {
         Icon::Shuffle => {
             line(&[(3.0, 6.0), (7.0, 6.0), (16.0, 18.0), (20.0, 18.0)]); line(&[(3.0, 18.0), (7.0, 18.0), (16.0, 6.0), (20.0, 6.0)]);
             line(&[(18.0, 3.5), (21.0, 6.0), (18.0, 8.5)]); line(&[(18.0, 15.5), (21.0, 18.0), (18.0, 20.5)]);
+        }
+        Icon::Heart | Icon::HeartFull => {
+            // Two bumps and a point, traced once: filled or outlined.
+            let shape: [(f32, f32); 12] = [(12.0, 20.0), (4.5, 13.0), (3.0, 9.5), (4.0, 6.0), (7.5, 4.5), (10.5, 5.5), (12.0, 8.0), (13.5, 5.5), (16.5, 4.5), (20.0, 6.0), (21.0, 9.5), (19.5, 13.0)];
+            if icon == Icon::HeartFull {
+                // One mesh from the middle: separate triangles showed their seams.
+                let mut mesh = egui::Mesh::default();
+                mesh.colored_vertex(at(12.0, 11.0), color);
+                for &(x, y) in &shape { mesh.colored_vertex(at(x, y), color); }
+                let n = shape.len() as u32;
+                for i in 0..n { mesh.add_triangle(0, 1 + i, 1 + (i + 1) % n); }
+                p.add(mesh);
+                p.add(Shape::closed_line(shape.iter().map(|&(x, y)| at(x, y)).collect(), Stroke::new(1.0_f32, color)));
+            } else {
+                p.add(Shape::closed_line(shape.iter().map(|&(x, y)| at(x, y)).collect(), Stroke::new(s / 12.0, color)));
+            }
+        }
+        Icon::Queue => { block(3.0, 5.0, 18.0, 2.0); block(3.0, 11.0, 11.0, 2.0); block(3.0, 17.0, 11.0, 2.0); poly(&[(16.0, 12.0), (22.0, 16.0), (16.0, 20.0)]); }
+        Icon::Lyrics => {
+            line(&[(4.0, 4.0), (20.0, 4.0), (20.0, 16.0), (10.0, 16.0), (5.0, 20.0), (5.0, 16.0), (4.0, 16.0), (4.0, 4.0)]);
+            line(&[(8.0, 8.5), (16.0, 8.5)]); line(&[(8.0, 12.0), (13.0, 12.0)]);
         }
         Icon::Repeat => {
             line(&[(4.0, 12.0), (4.0, 7.0), (19.0, 7.0)]); line(&[(16.0, 3.5), (20.0, 7.0), (16.0, 10.5)]);

@@ -5,6 +5,7 @@
 
 mod cdp;
 mod covers;
+mod detail;
 mod home;
 mod look;
 mod pages;
@@ -21,6 +22,15 @@ pub struct State {
     pub status: String,
     pub title: String,
     pub artists: String,
+    pub uri: String,
+    /** The list being looked at, its songs so far, and where its next page starts. */
+    pub opened: String,
+    pub tracks: Option<Arc<Vec<detail::Track>>>,
+    pub more: Option<usize>,
+    pub liked: Arc<std::collections::HashSet<String>>,
+    pub queue: Option<Arc<detail::Queue>>,
+    /** The words of the song named by their uri. */
+    pub lyrics: Option<(String, detail::Lyrics)>,
     /** The cover of the song. */
     pub image: String,
     pub paused: bool,
@@ -47,7 +57,7 @@ impl State {
 }
 
 #[derive(Clone, Copy, PartialEq)]
-pub enum Page { Home, Search, Library, Settings }
+pub enum Page { Home, Search, Library, Settings, List, Queue, Lyrics }
 
 pub struct App {
     state: Arc<Mutex<State>>,
@@ -62,6 +72,14 @@ pub struct App {
     pub library_asked: Option<std::time::Instant>,
     /** The kind of library rows shown: a piece of their uri, empty for all. */
     pub filter: &'static str,
+    /** The list opened, as its card showed it. */
+    pub list: Option<home::Card>,
+    pub asked_more: Option<usize>,
+    pub lyrics_line: Option<(String, usize)>,
+    pub back: Page,
+    /** The songs already asked about: the one playing (queue, lyrics, heart), and rows (hearts). */
+    pub song: String,
+    pub checked: std::collections::HashSet<String>,
     pub volume: f32,
     /** The progress bar while it is held. */
     pub seeking: Option<f64>,
@@ -82,11 +100,17 @@ impl eframe::App for App {
             // Never before the kept volume is back: the page's own would overwrite it.
             if !self.restored || !self.settings.keep_volume { self.volume = level; }
         }
+        if s.uri != self.song && s.ready {
+            self.song = s.uri.clone();
+            self.song_changed(&s);
+        }
         self.shortcuts(ctx, &s);
         self.central(ctx, &s);
         self.bars(ctx, &s);
         // The progress bar moves while a song plays.
         if !s.paused { ctx.request_repaint_after(Duration::from_millis(500)); }
+        // The words come from another thread, even while the song is paused.
+        if self.page == Page::Lyrics { ctx.request_repaint_after(Duration::from_millis(300)); }
     }
 
     fn on_exit(&mut self, _: Option<&eframe::glow::Context>) {
@@ -120,7 +144,7 @@ fn main() -> eframe::Result {
         let settings = settings::Settings::load(&settings_file);
         let app = App {
             state, commands, worker: Some(worker), covers: covers::Covers::new(cc.egui_ctx.clone()), settings, settings_file,
-            page: Page::Home, term: String::new(), focus_search: false, library_asked: None, filter: "", volume: 0.5, seeking: None, autostart: false, restored: false,
+            page: Page::Home, term: String::new(), focus_search: false, library_asked: None, filter: "", list: None, asked_more: None, lyrics_line: None, back: Page::Home, song: String::new(), checked: Default::default(), volume: 0.5, seeking: None, autostart: false, restored: false,
         };
         app.apply_look(&cc.egui_ctx);
         Ok(Box::new(app))

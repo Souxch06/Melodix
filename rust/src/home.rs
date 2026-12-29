@@ -10,7 +10,7 @@ pub struct Home { pub greeting: String, pub shelves: Vec<Shelf> }
 
 const OPS: &str = include_str!("../../base/api-spotify/src/main/resources/spotify/gql-ops.json");
 
-fn query(name: &str, variables: Value) -> Value {
+pub fn query(name: &str, variables: Value) -> Value {
     let ops: Value = serde_json::from_str(OPS).unwrap_or_default();
     json!({ "name": name, "operation": "query", "hash": ops["operations"][name]["hash"], "variables": variables })
 }

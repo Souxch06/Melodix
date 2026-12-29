@@ -1,6 +1,7 @@
 //! The screens, laid out as the phone's: floating bars in Immersive, docked ones in Classic.
 
 use crate::cdp::{Command, Fetch};
+use crate::detail::{self, Track};
 use crate::home::{self, Card};
 use crate::look::{self, bold, chip, line, plain, Icon, MUTED, TEXT};
 use crate::settings::{self, ACCENTS, QUALITIES, THEMES};
@@ -78,13 +79,27 @@ impl App {
         if let Some(picture) = self.covers.get(ui.ctx(), &s.image) { egui::Image::new(picture).corner_radius(8.0).paint_at(ui, cover); }
         let name = if s.title.is_empty() { "Rien en lecture" } else { &s.title };
         let below = if s.title.is_empty() { &s.status } else { &s.artists };
-        let room = (rect.width() - 430.0).max(120.0);
+        let room = (rect.width() - 540.0).max(110.0);
         line(ui, cover.right_top() + vec2(12.0, 4.0), room, name, bold(15.0), TEXT);
         line(ui, cover.right_top() + vec2(12.0, 26.0), room, below, plain(13.0), MUTED);
-        let controls = Rect::from_min_max(pos2(rect.right() - 340.0, rect.top() + 8.0), pos2(rect.right() - 8.0, rect.top() + 60.0));
+        let controls = Rect::from_min_max(pos2(rect.right() - 450.0, rect.top() + 8.0), pos2(rect.right() - 8.0, rect.top() + 60.0));
         ui.allocate_new_ui(egui::UiBuilder::new().max_rect(controls).layout(egui::Layout::right_to_left(egui::Align::Center)), |ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
-            let shade = |on: bool| if on { self.accent() } else { MUTED };
+            let accent = self.accent();
+            let shade = |on: bool| if on { accent } else { MUTED };
+            if look::button(ui, Icon::Lyrics, 18.0, shade(self.page == Page::Lyrics), false).on_hover_text("Paroles").clicked() {
+                self.page = Page::Lyrics;
+                self.lyrics_line = None;
+                self.ask_lyrics(s);
+            }
+            if look::button(ui, Icon::Queue, 18.0, shade(self.page == Page::Queue), false).on_hover_text("File d’attente").clicked() {
+                self.page = Page::Queue;
+                self.ask_queue();
+            }
+            let liked = s.liked.contains(&s.uri);
+            if !s.uri.is_empty() && look::button(ui, if liked { Icon::HeartFull } else { Icon::Heart }, 18.0, shade(liked), false).on_hover_text("J’aime").clicked() {
+                self.like(&s.uri);
+            }
             if look::button(ui, Icon::Repeat, 18.0, shade(s.repeat > 0), s.repeat > 0).on_hover_text(["Répétition", "Tout répéter", "Ce titre en boucle"][s.repeat.min(2)]).clicked() {
                 self.call("player.setRepeat", json!({ "mode": (s.repeat + 1) % 3 }));
             }
@@ -153,6 +168,9 @@ impl App {
                     Page::Search => self.search(ui, s),
                     Page::Library => self.library(ui, s),
                     Page::Settings => self.settings_page(ui),
+                    Page::List => self.list_page(ui, s),
+                    Page::Queue => self.queue_page(ui, s),
+                    Page::Lyrics => self.lyrics_page(ui, s),
                 }
                 ui.add_space(ROOM);
             });
@@ -160,6 +178,154 @@ impl App {
     }
 
     fn play(&self, card: &Card) { self.call("player.play", card.play.clone()); }
+
+    /** A playlist, an album and the liked songs open; the rest plays. */
+    fn choose(&mut self, card: &Card) {
+        if !detail::opens(&card.uri) { return self.play(card); }
+        {
+            let mut s = self.state.lock().unwrap();
+            if s.opened != card.uri { (s.opened, s.tracks, s.more) = (card.uri.clone(), None, None); }
+        }
+        self.list = Some(card.clone());
+        if self.page != Page::List { self.back = self.page; }
+        self.page = Page::List;
+        self.asked_more = None;
+        self.ask_tracks(0);
+    }
+
+    fn ask_tracks(&mut self, offset: usize) {
+        let Some(list) = &self.list else { return };
+        self.asked_more = Some(offset);
+        let _ = self.commands.send(Command::Fetch(Fetch::Tracks(list.uri.clone(), offset), detail::request(&list.uri, offset)));
+    }
+
+    fn ask_liked(&mut self, uris: Vec<String>) {
+        if uris.is_empty() { return; }
+        self.checked.extend(uris.iter().cloned());
+        let _ = self.commands.send(Command::Fetch(Fetch::Liked(uris.clone()), json!({ "uris": uris })));
+    }
+
+    fn like(&mut self, uri: &str) {
+        let mut s = self.state.lock().unwrap();
+        let liked = std::sync::Arc::make_mut(&mut s.liked);
+        let on = !liked.remove(uri);
+        if on { liked.insert(uri.to_string()); }
+        drop(s);
+        self.call(if on { "library.add" } else { "library.remove" }, json!({ "uris": [uri] }));
+    }
+
+    fn ask_queue(&self) { let _ = self.commands.send(Command::Fetch(Fetch::Queue, json!({}))); }
+
+    fn ask_lyrics(&self, s: &State) {
+        let (uri, title, artists, state) = (s.uri.clone(), s.title.clone(), s.artists.clone(), self.state.clone());
+        if uri.is_empty() { return; }
+        std::thread::spawn(move || {
+            let words = detail::fetch_lyrics(&title, &artists);
+            state.lock().unwrap().lyrics = Some((uri, words));
+        });
+    }
+
+    /** What follows the song: its heart, and whichever of the queue and the words is on screen. */
+    pub fn song_changed(&mut self, s: &State) {
+        if !s.uri.is_empty() { self.ask_liked(vec![s.uri.clone()]); }
+        if self.page == Page::Queue { self.ask_queue(); }
+        if self.page == Page::Lyrics { self.ask_lyrics(s); }
+    }
+
+    /** One song of a list: cover, names, heart, length. True when clicked. */
+    fn song_row(&mut self, ui: &mut Ui, t: &Track, liked: bool, playing: bool) -> bool {
+        let (space, response) = ui.allocate_exact_size(vec2(ui.available_width(), 56.0), Sense::click());
+        if !ui.is_rect_visible(space) { return false; }
+        if playing { ui.painter().rect_filled(space, 10.0, self.accent().gamma_multiply(0.15)); }
+        else if response.hovered() { ui.painter().rect_filled(space, 10.0, Color32::from_white_alpha(14)); }
+        let cover = Rect::from_min_size(space.min + vec2(8.0, 6.0), vec2(44.0, 44.0));
+        self.picture(ui, cover, &t.image, 6.0);
+        let room = space.width() - 190.0;
+        line(ui, cover.right_top() + vec2(14.0, 3.0), room, &t.title, bold(15.0), if playing { self.accent() } else { TEXT });
+        line(ui, cover.right_top() + vec2(14.0, 24.0), room, &t.artists, plain(13.0), MUTED);
+        ui.painter().text(space.right_center() - vec2(16.0, 0.0), Align2::RIGHT_CENTER, clock(t.ms as f64), plain(13.0), MUTED);
+        let heart = Rect::from_center_size(space.right_center() - vec2(80.0, 0.0), vec2(34.0, 34.0));
+        let touch = ui.interact(heart, ui.id().with(("heart", &t.uri, &t.uid)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+        look::draw(ui, if liked { Icon::HeartFull } else { Icon::Heart }, heart.center(), 18.0, if liked { self.accent() } else { MUTED });
+        if touch.clicked() { self.like(&t.uri); }
+        response.context_menu(|ui| {
+            if ui.button("Ajouter à la file d’attente").clicked() { self.call("queue.add", json!({ "uris": [t.uri] })); ui.close_menu(); }
+        });
+        response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() && !touch.clicked()
+    }
+
+    fn list_page(&mut self, ui: &mut Ui, s: &State) {
+        let Some(card) = self.list.clone() else { return };
+        let accent = self.accent();
+        if chip(ui, "‹ Retour", false, accent) { self.page = self.back; }
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            let (space, _) = ui.allocate_exact_size(vec2(180.0, 180.0), Sense::hover());
+            self.picture(ui, space, &card.image, 14.0);
+            ui.add_space(10.0);
+            ui.vertical(|ui| {
+                ui.add_space(40.0);
+                title(ui, &card.title, 32.0);
+                ui.label(RichText::new(&card.subtitle).color(MUTED));
+                ui.add_space(10.0);
+                ui.horizontal(|ui| {
+                    if chip(ui, "Lire", true, accent) { self.call("player.setShuffle", json!({ "on": false })); self.call("player.play", json!({ "contextUri": card.uri })); }
+                    if chip(ui, "Aléatoire", false, accent) { self.call("player.setShuffle", json!({ "on": true })); self.call("player.play", json!({ "contextUri": card.uri })); }
+                });
+            });
+        });
+        ui.add_space(14.0);
+        let Some(tracks) = &s.tracks else { ui.label(RichText::new("Chargement…").color(MUTED)); return };
+        if tracks.is_empty() { ui.label(RichText::new("Rien à afficher ici.").color(MUTED)); }
+        let new: Vec<String> = tracks.iter().filter(|t| !self.checked.contains(&t.uri)).take(50).map(|t| t.uri.clone()).collect();
+        self.ask_liked(new);
+        for t in tracks.iter() {
+            if self.song_row(ui, t, s.liked.contains(&t.uri), t.uri == s.uri) {
+                self.call("player.play", json!({ "contextUri": card.uri, "trackUri": t.uri }));
+            }
+        }
+        // The next page, once the last one is in.
+        if let Some(next) = s.more { if self.asked_more != Some(next) { self.ask_tracks(next); } }
+    }
+
+    fn queue_page(&mut self, ui: &mut Ui, s: &State) {
+        title(ui, "File d’attente", 34.0);
+        let Some(queue) = &s.queue else { ui.label(RichText::new("Chargement…").color(MUTED)); return };
+        if let Some(now) = &queue.current {
+            ui.add_space(10.0);
+            title(ui, "En cours", 20.0);
+            self.song_row(ui, now, s.liked.contains(&now.uri), true);
+        }
+        ui.add_space(10.0);
+        title(ui, "À suivre", 20.0);
+        for t in &queue.next {
+            if self.song_row(ui, t, s.liked.contains(&t.uri), false) { self.call("queue.skipTo", json!({ "uri": t.uri, "uid": t.uid })); }
+        }
+    }
+
+    fn lyrics_page(&mut self, ui: &mut Ui, s: &State) {
+        title(ui, if s.title.is_empty() { "Paroles" } else { &s.title }, 30.0);
+        ui.label(RichText::new(&s.artists).color(MUTED));
+        ui.add_space(16.0);
+        let Some((uri, words)) = s.lyrics.as_ref().filter(|(uri, _)| *uri == s.uri) else {
+            ui.label(RichText::new(if s.uri.is_empty() { "Rien en lecture" } else { "Recherche des paroles…" }).color(MUTED));
+            return;
+        };
+        if words.lines.is_empty() { ui.label(RichText::new("Pas de paroles pour ce titre.").color(MUTED)); return; }
+        let now = s.position_now() as u64;
+        let current = if words.synced { words.lines.iter().rposition(|(at, _)| *at <= now) } else { None };
+        for (i, (at, text)) in words.lines.iter().enumerate() {
+            let color = if !words.synced || current == Some(i) { TEXT } else { Color32::from_white_alpha(90) };
+            let shown = ui.add(egui::Label::new(RichText::new(if text.is_empty() { "♪" } else { text }).font(bold(24.0)).color(color)).sense(Sense::click()).wrap());
+            if words.synced && shown.clicked() { self.call("player.seek", json!({ "positionMs": at })); }
+            // Followed as the song goes: the line being sung is brought to the middle once.
+            if current == Some(i) && self.lyrics_line != Some((uri.clone(), i)) {
+                self.lyrics_line = Some((uri.clone(), i));
+                shown.scroll_to_me(Some(egui::Align::Center));
+            }
+        }
+        ui.label(RichText::new("Paroles : LRCLIB").size(11.0).color(MUTED));
+    }
 
     fn picture(&mut self, ui: &mut Ui, at: Rect, url: &str, radius: f32) {
         if !ui.is_rect_visible(at) { return; }
@@ -192,7 +358,11 @@ impl App {
                 look::draw(ui, Icon::Play, c, 20.0, Color32::BLACK);
             }
         }
-        if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() { self.play(card); }
+        let disc = Rect::from_center_size(space.right_top() + vec2(-30.0, 30.0), vec2(40.0, 40.0));
+        let on_disc = response.interact_pointer_pos().is_some_and(|p| disc.contains(p));
+        if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+            if on_disc { self.play(card); } else { self.choose(card); }
+        }
     }
 
     /** One row of a list: cover, title, subtitle. */
@@ -206,7 +376,7 @@ impl App {
             line(ui, cover.right_top() + vec2(14.0, 6.0), room, &card.title, bold(15.0), TEXT);
             line(ui, cover.right_top() + vec2(14.0, 29.0), room, &card.subtitle, plain(13.0), MUTED);
         }
-        if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() { self.play(card); }
+        if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() { self.choose(card); }
     }
 
     /** The compact tiles at the top of the home page. */
@@ -219,7 +389,7 @@ impl App {
                 ui.painter().rect_filled(space, 12.0, if response.hovered() { Color32::from_rgb(48, 48, 54) } else { SURFACE });
                 self.picture(ui, Rect::from_min_size(space.min, vec2(58.0, 58.0)), &card.image, 12.0);
                 line(ui, space.min + vec2(70.0, 20.0), width - 80.0, &card.title, bold(14.0), TEXT);
-                if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() { self.play(card); }
+                if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() { self.choose(card); }
             });
             ui.add_space(4.0);
         }
