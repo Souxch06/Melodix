@@ -68,6 +68,7 @@ internal var lyricsCentered by pref("lyrics.centered", false)
 internal fun LyricsBody(api: MyspotiApi, trackUri: Uri, modifier: Modifier) {
     val scope = rememberCoroutineScope()
     var lyrics by remember(trackUri) { mutableStateOf<Lyrics?>(null) }
+    var about by remember(trackUri) { mutableStateOf<Pair<String, String>?>(null) }
     var status by remember(trackUri) { mutableStateOf("Chargement des paroles…") }
     var translated by remember(trackUri) { mutableStateOf<List<String>?>(null) }
     var showTranslation by remember(trackUri) { mutableStateOf(false) }
@@ -79,6 +80,7 @@ internal fun LyricsBody(api: MyspotiApi, trackUri: Uri, modifier: Modifier) {
         status = "Chargement des paroles…"
         try {
             val track = state?.item?.takeIf { it.uri == trackUri }?.asTrack() ?: api.catalog.track(trackUri)
+            about = track.name to track.artists.joinToString(", ") { it.name }
             lyrics = findLyrics(api, track)
             status = "Pas de paroles pour ce titre."
         } catch (e: CancellationException) {
@@ -99,6 +101,12 @@ internal fun LyricsBody(api: MyspotiApi, trackUri: Uri, modifier: Modifier) {
     Column(modifier) {
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             TextButtonSmall("Copier") { clipboard.setText(AnnotatedString(l.lines.joinToString("\n") { it.text })); notice = "Paroles copiées" }
+            about?.let { (title, artist) ->
+                TextButtonSmall("Image") {
+                    val at = if (l.synced) l.lines.indexOfLast { it.startMs <= (state?.positionAt(System.currentTimeMillis()) ?: 0L) - offset.ms } else 0
+                    scope.act("Image enregistrée dans Images\\Melodix") { showInExplorer(saveLyricsImage(lyricsImage(quoted(l.lines.map { it.text }, at), title, artist), title)) }
+                }
+            }
             TextButtonSmall(if (showTranslation) "Masquer la traduction" else "Traduire (Google)") {
                 if (showTranslation || translated != null) showTranslation = !showTranslation
                 else scope.act {

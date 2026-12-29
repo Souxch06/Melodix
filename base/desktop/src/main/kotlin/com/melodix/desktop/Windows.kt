@@ -241,17 +241,22 @@ internal val listenCounter = ListenCounter { if (!pauseHistory) listenHistory.ad
 internal suspend fun restorePlayback(api: MyspotiApi, player: DesktopPlayer) {
     runCatching { api.devices.refresh() }
     playsHere = { api.devices.devices.value.none { it.active && !it.local } }
+    volumeRestored = false
+    val since = System.currentTimeMillis()
+    // The player takes a volume only once it holds something: before that it answers "No such device".
+    val last = player.spotify.state.filter { it?.item != null }.first()
     if (keepVolume && savedVolume >= 0f && playsHere()) runCatching { player.spotify.setVolume(savedVolume.toDouble()) }
-    if (resumeOnStart) {
-        val last = withTimeoutOrNull(10_000) { player.spotify.state.filter { it?.item != null }.first() }
-        if (last?.isPaused == true && playsHere()) runCatching { player.spotify.resume() }
-    }
+    volumeRestored = true
+    // Not long after the start: music that began minutes later would be a surprise.
+    if (resumeOnStart && System.currentTimeMillis() - since < 30_000 && last?.isPaused == true && playsHere()) runCatching { player.spotify.resume() }
     // Read at each song and pause: a PC switched off keeps it nearly right.
     player.spotify.state.map { it?.item?.uri to it?.isPaused }.distinctUntilChanged().collect { saveVolume(player) }
 }
 
 private var playsHere: () -> Boolean = { true }
+private var volumeRestored = false
 
 internal suspend fun saveVolume(player: DesktopPlayer) {
-    if (keepVolume && playsHere()) withTimeoutOrNull(2_000) { runCatching { savedVolume = player.spotify.volume().toFloat() } }
+    // Never before the kept volume is back: the player's own would overwrite it.
+    if (keepVolume && volumeRestored && playsHere()) withTimeoutOrNull(2_000) { runCatching { savedVolume = player.spotify.volume().toFloat() } }
 }
