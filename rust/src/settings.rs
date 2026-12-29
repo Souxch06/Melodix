@@ -3,10 +3,11 @@
 use serde_json::{json, Value};
 use std::path::Path;
 
-pub const ACCENTS: [(&str, [u8; 3]); 5] =
-    [("Vert", [30, 215, 96]), ("Bleu", [80, 155, 245]), ("Violet", [175, 122, 246]), ("Rose", [245, 115, 160]), ("Orange", [255, 158, 61])];
-/** Name and page grey. */
-pub const THEMES: [(&str, u8); 3] = [("Gris foncé", 18), ("Noir", 0), ("Gris", 30)];
+/** The first is the look's own colour. */
+pub const ACCENTS: [(&str, Option<[u8; 3]>); 6] = [("Automatique", None), ("Vert", Some([30, 215, 96])), ("Bleu", Some([80, 155, 245])),
+    ("Violet", Some([175, 122, 246])), ("Rose", Some([255, 79, 123])), ("Orange", Some([255, 158, 61]))];
+/** Name and page grey; none: black in Immersive, the dark grey in Classic. */
+pub const THEMES: [(&str, Option<u8>); 3] = [("Automatique", None), ("Noir", Some(0)), ("Gris foncé", Some(18))];
 pub const QUALITIES: [(&str, &str); 3] = [("Automatique", "AUTO"), ("Normale", "HIGH"), ("Très haute", "VERY_HIGH")];
 
 #[derive(Clone, PartialEq, Debug)]

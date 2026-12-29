@@ -15,8 +15,8 @@ pub fn query(name: &str, variables: Value) -> Value {
     json!({ "name": name, "operation": "query", "hash": ops["operations"][name]["hash"], "variables": variables })
 }
 
-pub fn home_request() -> Value {
-    query("home", json!({ "timeZone": "Europe/Paris", "sp_t": "", "facet": "", "sectionItemsLimit": 10,
+pub fn home_request(facet: &str) -> Value {
+    query("home", json!({ "timeZone": "Europe/Paris", "sp_t": "", "facet": facet, "sectionItemsLimit": 10,
         "homeEndUserIntegration": "INTEGRATION_WEB_PLAYER", "includeEpisodeContentRatingsV2": true, "includeHomeChapterVideoCards": false }))
 }
 
@@ -138,6 +138,6 @@ mod tests {
 
     #[test]
     fn every_request_has_its_hash() {
-        for request in [home_request(), library_request(), search_request("x")] { assert!(request["hash"].is_string(), "{request}"); }
+        for request in [home_request("music-chip"), library_request(), search_request("x")] { assert!(request["hash"].is_string(), "{request}"); }
     }
 }

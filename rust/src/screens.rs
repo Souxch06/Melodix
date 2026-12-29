@@ -35,8 +35,8 @@ impl App {
             self.picture(ui, space, &artist.image, 85.0);
             ui.add_space(12.0);
             ui.vertical(|ui| {
-                ui.add_space(40.0);
-                title(ui, &artist.name, 40.0);
+                ui.add_space(48.0);
+                title(ui, &artist.name, 28.0);
                 if artist.listeners > 0 { note(ui, &format!("{} auditeurs par mois", artist.listeners)); }
                 if chip(ui, "Lire", true, accent) { self.call("player.play", json!({ "contextUri": s.artist_of })); }
             });
@@ -44,9 +44,9 @@ impl App {
         ui.add_space(12.0);
         if !artist.top.is_empty() { title(ui, "Populaires", 22.0); }
         for t in artist.top.iter().take(5) {
-            if self.song_row(ui, t, s.liked.contains(&t.uri), t.uri == s.uri) { self.call("player.play", json!({ "contextUri": s.artist_of, "trackUri": t.uri })); }
+            if self.song_row(ui, t, None, s.liked.contains(&t.uri), t.uri == s.uri) { self.call("player.play", json!({ "contextUri": s.artist_of, "trackUri": t.uri })); }
         }
-        for (n, shelf) in artist.shelves.iter().enumerate() { self.shelf(ui, 200 + n, shelf); }
+        for (n, shelf) in artist.shelves.iter().enumerate() { self.shelf(ui, 200 + n, shelf, false); }
     }
 
     /** What the library leads to besides the account's lists. */
@@ -59,7 +59,7 @@ impl App {
             if chip(ui, "Appareils", false, accent) { self.open_devices(); }
         });
         ui.horizontal(|ui| {
-            let field = ui.add(egui::TextEdit::singleline(&mut self.new_playlist).hint_text("Nom d’une nouvelle playlist").desired_width(240.0));
+            let field = ui.add(egui::TextEdit::singleline(&mut self.new_playlist).hint_text("Nom d’une nouvelle playlist").margin(egui::vec2(12.0, 7.0)).desired_width(240.0));
             let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
             if (chip(ui, "Créer", false, accent) || enter) && !self.new_playlist.trim().is_empty() {
                 let name = std::mem::take(&mut self.new_playlist);
@@ -76,7 +76,7 @@ impl App {
 
     pub fn devices_page(&mut self, ui: &mut Ui, s: &State) {
         let accent = self.accent();
-        title(ui, "Appareils", 34.0);
+        title(ui, "Appareils", 32.0);
         note(ui, "Où Spotify joue. Choisir un appareil y envoie la musique.");
         if chip(ui, "Actualiser", false, accent) { self.open_devices(); }
         ui.add_space(8.0);
@@ -93,7 +93,7 @@ impl App {
 
     pub fn stats_page(&mut self, ui: &mut Ui) {
         let accent = self.accent();
-        title(ui, "Ton récap", 34.0);
+        title(ui, "Ton récap", 32.0);
         ui.horizontal(|ui| for (days, label) in [(7, "7 jours"), (30, "30 jours"), (0, "Depuis le début")] {
             if chip(ui, label, self.stats_days == days, accent) { self.stats_days = days; self.stats = None; }
         });
@@ -103,8 +103,8 @@ impl App {
         if stats.count == 0 { ui.add_space(12.0); note(ui, "Écoute un peu : tes titres et artistes préférés apparaîtront ici."); return; }
         ui.add_space(10.0);
         ui.horizontal(|ui| {
-            ui.label(RichText::new(stats.minutes.to_string()).font(bold(60.0)).color(TEXT));
-            ui.label(RichText::new("minutes").font(bold(18.0)).color(TEXT));
+            ui.label(RichText::new(stats.minutes.to_string()).font(bold(48.0)).color(TEXT));
+            ui.label(RichText::new("minutes").font(bold(16.0)).color(TEXT));
         });
         note(ui, &format!("{} écoutes · {} jours de suite", stats.count, stats.streak));
         if let Some(change) = stats.change { ui.label(RichText::new(format!("{change:+} % par rapport à la période précédente")).color(accent)); }
@@ -120,7 +120,8 @@ impl App {
             ui.painter().rect_filled(bar, 5.0, if i == 7 { accent } else { Color32::from_white_alpha(50) });
             ui.painter().text(pos2(bar.center().x, bar.top() - 2.0), Align2::CENTER_BOTTOM, minutes.to_string(), plain(11.0), MUTED);
         }
-        if let Some(first) = stats.artists.first() {
+        if !self.settings.classic { self.podium(ui, &stats.artists); }
+        else if let Some(first) = stats.artists.first() {
             ui.add_space(16.0);
             title(ui, "Ton artiste n°1", 20.0);
             let (space, response) = ui.allocate_exact_size(vec2(ui.available_width().min(720.0), 130.0), Sense::click());
@@ -151,6 +152,33 @@ impl App {
                     if name == "Artistes" && !r.uri.is_empty() { self.open_artist(&r.uri.clone()); }
                 }
             }
+        }
+    }
+
+    /** Second, first, third, each on its step. */
+    fn podium(&mut self, ui: &mut Ui, artists: &[history::Ranked]) {
+        let accent = self.accent();
+        ui.add_space(16.0);
+        title(ui, "Tes artistes", 22.0);
+        let width = ui.available_width().min(560.0);
+        let (space, _) = ui.allocate_exact_size(vec2(width, 224.0), Sense::hover());
+        let each = (width - 16.0) / 3.0;
+        for (slot, place) in [1usize, 0, 2].into_iter().enumerate() {
+            let Some(artist) = artists.get(place) else { continue };
+            let left = space.left() + slot as f32 * (each + 8.0);
+            let centre = left + each / 2.0;
+            let (step, round) = [(92.0, 88.0), (68.0, 72.0), (52.0, 72.0)][place];
+            let top = space.bottom() - step;
+            let block = Rect::from_min_max(pos2(left, top), pos2(left + each, space.bottom()));
+            let colour = if place == 0 { accent } else { Color32::from_rgb(58, 58, 62) };
+            ui.painter().rect_filled(block, egui::CornerRadius { nw: 14, ne: 14, sw: 0, se: 0 }, colour.gamma_multiply(if place == 0 { 0.85 } else { 0.7 }));
+            ui.painter().text(pos2(centre, top + step / 2.0 + 8.0), Align2::CENTER_CENTER, (place + 1).to_string(), bold(26.0), if place == 0 { Color32::BLACK } else { TEXT });
+            let cover = Rect::from_center_size(pos2(centre, top - 28.0 - round / 2.0), vec2(round, round));
+            self.picture(ui, cover, &artist.image, round / 2.0);
+            let name = ui.painter().layout_no_wrap(artist.name.chars().take(18).collect(), bold(13.0), TEXT);
+            ui.painter().galley(pos2(centre - name.size().x / 2.0, top - 22.0), name, TEXT);
+            let touch = ui.interact(cover.union(block), ui.id().with(("podium", place)), Sense::click());
+            if touch.clicked() && !artist.uri.is_empty() { self.open_artist(&artist.uri.clone()); }
         }
     }
 
@@ -199,7 +227,7 @@ impl App {
     }
 
     pub fn local_page(&mut self, ui: &mut Ui) {
-        title(ui, "Fichiers locaux", 34.0);
+        title(ui, "Fichiers locaux", 32.0);
         note(ui, "La musique de ton dossier Musique. Glisse un dossier sur la fenêtre pour en ajouter un.");
         let accent = self.accent();
         ui.horizontal(|ui| {
@@ -220,7 +248,7 @@ impl App {
     }
 
     pub fn radio_page(&mut self, ui: &mut Ui) {
-        title(ui, "Radio en direct", 34.0);
+        title(ui, "Radio en direct", 32.0);
         let field = ui.add(egui::TextEdit::singleline(&mut self.station_words).hint_text("Nom d’une station, puis Entrée").desired_width(360.0));
         if field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) { self.search_stations(); }
         note(ui, "Annuaire : radio-browser.info");
@@ -252,9 +280,9 @@ impl App {
                 });
             });
             ui.horizontal(|ui| {
-                if look::button(ui, Icon::Previous, 22.0, TEXT, false).clicked() { self.call("player.previous", json!({})); }
-                if look::button(ui, if s.paused { Icon::Play } else { Icon::Pause }, 26.0, TEXT, false).clicked() { self.toggle_play(s); }
-                if look::button(ui, Icon::Next, 22.0, TEXT, false).clicked() { self.call("player.next", json!({})); }
+                if look::button(ui, Icon::Previous, 20.0, TEXT) { self.skip(false); }
+                if look::button(ui, if s.paused { Icon::Play } else { Icon::Pause }, 24.0, TEXT) { self.play_or_stop(s); }
+                if look::button(ui, Icon::Next, 20.0, TEXT) { self.skip(true); }
                 let accent = self.accent();
                 if chip(ui, "Agrandir", false, accent) { self.set_mini(ui.ctx(), false); }
             });

@@ -11,7 +11,14 @@ const KEPT: usize = 200;
 
 type Done = Arc<Mutex<Vec<(String, egui::ColorImage)>>>;
 
-pub struct Covers { ask: Sender<String>, done: Done, textures: HashMap<String, Option<egui::TextureHandle>> }
+pub struct Covers { ask: Sender<String>, done: Done, textures: HashMap<String, Option<egui::TextureHandle>>, tints: HashMap<String, egui::Color32> }
+
+/** A picture's colour: the mean of its pixels. */
+fn mean(picture: &egui::ColorImage) -> egui::Color32 {
+    let n = picture.pixels.len().max(1) as u64;
+    let sum = picture.pixels.iter().fold([0u64; 3], |s, p| [s[0] + p.r() as u64, s[1] + p.g() as u64, s[2] + p.b() as u64]);
+    egui::Color32::from_rgb((sum[0] / n) as u8, (sum[1] / n) as u8, (sum[2] / n) as u8)
+}
 
 fn load(url: &str) -> Option<egui::ColorImage> {
     let mut bytes = Vec::new();
@@ -35,12 +42,15 @@ impl Covers {
                 }
             });
         }
-        Covers { ask, done, textures: HashMap::new() }
+        Covers { ask, done, textures: HashMap::new(), tints: HashMap::new() }
     }
+
+    pub fn tint(&self, url: &str) -> Option<egui::Color32> { self.tints.get(url).copied() }
 
     /** The cover at [url] if it is here; asked for otherwise. */
     pub fn get(&mut self, ctx: &egui::Context, url: &str) -> Option<&egui::TextureHandle> {
         for (url, picture) in self.done.lock().unwrap().drain(..) {
+            self.tints.insert(url.clone(), mean(&picture));
             let texture = ctx.load_texture(&url, picture, egui::TextureOptions::LINEAR);
             self.textures.insert(url, Some(texture));
         }

@@ -12,6 +12,7 @@ mod history;
 mod home;
 mod look;
 mod pages;
+mod player;
 mod screens;
 mod settings;
 
@@ -102,6 +103,10 @@ pub struct App {
     pub ended: u64,
     pub was_paused: bool,
     pub mini: bool,
+    /** The full-screen player is open. */
+    pub full: bool,
+    /** The home filter picked. */
+    pub facet: &'static str,
     pub sleep: Option<std::time::Instant>,
     pub back: Page,
     /** The songs already asked about: the one playing (queue, lyrics, heart), and rows (hearts). */
@@ -133,7 +138,7 @@ impl eframe::App for App {
         }
         self.housekeeping(ctx, &s);
         self.shortcuts(ctx, &s);
-        if self.mini { self.mini_page(ctx, &s); } else {
+        if self.mini { self.mini_page(ctx, &s); } else if self.full { self.full_player(ctx, &s); } else {
             self.central(ctx, &s);
             self.bars(ctx, &s);
         }
@@ -178,7 +183,7 @@ fn main() -> eframe::Result {
         let settings = settings::Settings::load(&settings_file);
         let app = App {
             state, commands, worker: Some(worker), covers: covers::Covers::new(cc.egui_ctx.clone()), settings, settings_file,
-            page: Page::Home, term: String::new(), focus_search: false, library_asked: None, filter: "", list: None, asked_more: None, lyrics_line: None, new_playlist: String::new(), deleting: None, stats: None, stats_days: 30, local: Default::default(), stations: Default::default(), station_words: String::new(), playing_item: None, ended: 0, was_paused: true, mini: false, sleep: None, back: Page::Home, song: String::new(), checked: Default::default(), volume: 0.5, seeking: None, autostart: false, restored: false,
+            page: Page::Home, term: String::new(), focus_search: false, library_asked: None, filter: "", list: None, asked_more: None, lyrics_line: None, new_playlist: String::new(), deleting: None, stats: None, stats_days: 30, local: Default::default(), stations: Default::default(), station_words: String::new(), playing_item: None, ended: 0, was_paused: true, mini: false, full: false, facet: "", sleep: None, back: Page::Home, song: String::new(), checked: Default::default(), volume: 0.5, seeking: None, autostart: false, restored: false,
         };
         app.apply_look(&cc.egui_ctx);
         Ok(Box::new(app))

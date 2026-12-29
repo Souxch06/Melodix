@@ -1,6 +1,6 @@
 //! What the phone's two looks are made of: fonts, colours, icons and the pieces the screens share.
 
-use eframe::egui::{self, pos2, vec2, Color32, FontData, FontFamily, FontId, Pos2, Rect, Response, Sense, Shape, Stroke, Ui};
+use eframe::egui::{self, pos2, vec2, Color32, FontData, FontFamily, FontId, Pos2, Rect, Sense, Shape, Stroke, Ui};
 use std::sync::Arc;
 
 pub const TEXT: Color32 = Color32::WHITE;
@@ -9,27 +9,30 @@ pub const MUTED: Color32 = Color32::from_rgb(179, 179, 179);
 pub fn bold(size: f32) -> FontId { FontId::new(size, FontFamily::Name("bold".into())) }
 pub fn plain(size: f32) -> FontId { FontId::new(size, FontFamily::Proportional) }
 
-/** The phone's typefaces (Inter for Immersive, Manrope for Classic), Windows' own for bold and missing signs. */
+/** The phone's typefaces in their two weights (Inter for Immersive, Manrope for Classic), Windows' own for missing signs. */
 pub fn fonts(ctx: &egui::Context, classic: bool) {
     let mut fonts = egui::FontDefinitions::default();
-    let body: &'static [u8] = if classic { include_bytes!("../../base/app/src/main/res/font/app_sans.ttf") } else { include_bytes!("../../base/app/src/main/res/font/inter.ttf") };
+    let (body, heavy): (&'static [u8], &'static [u8]) = if classic {
+        (include_bytes!("../assets/Manrope-Regular.ttf"), include_bytes!("../assets/Manrope-Bold.ttf"))
+    } else {
+        (include_bytes!("../assets/Inter-Regular.ttf"), include_bytes!("../assets/Inter-Bold.ttf"))
+    };
     fonts.font_data.insert("body".into(), Arc::new(FontData::from_static(body)));
+    fonts.font_data.insert("heavy".into(), Arc::new(FontData::from_static(heavy)));
     for family in fonts.families.values_mut() { family.insert(0, "body".into()); }
-    let mut heavy = fonts.families[&FontFamily::Proportional].clone();
-    for (name, file) in [("bold", "segoeuib.ttf"), ("symbols", "seguisym.ttf")] {
-        let Ok(bytes) = std::fs::read(format!("C:/Windows/Fonts/{file}")) else { continue };
-        fonts.font_data.insert(name.into(), Arc::new(FontData::from_owned(bytes)));
-        if name == "bold" { heavy.insert(0, name.into()); } else {
-            heavy.push(name.into());
-            for family in fonts.families.values_mut() { family.push(name.into()); }
-        }
+    let mut titles = fonts.families[&FontFamily::Proportional].clone();
+    titles.insert(0, "heavy".into());
+    if let Ok(bytes) = std::fs::read("C:/Windows/Fonts/seguisym.ttf") {
+        fonts.font_data.insert("symbols".into(), Arc::new(FontData::from_owned(bytes)));
+        titles.push("symbols".into());
+        for family in fonts.families.values_mut() { family.push("symbols".into()); }
     }
-    fonts.families.insert(FontFamily::Name("bold".into()), heavy);
+    fonts.families.insert(FontFamily::Name("bold".into()), titles);
     ctx.set_fonts(fonts);
 }
 
 #[derive(Clone, Copy, PartialEq)]
-pub enum Icon { Home, Library, Search, Settings, Play, Pause, Previous, Next, Shuffle, Repeat, Heart, HeartFull, Queue, Lyrics }
+pub enum Icon { Home, Library, Search, Settings, Play, Pause, Previous, Next, Shuffle, Repeat, Heart, HeartFull, Queue, Lyrics, Note, Down, Rewind, Forward, Volume, VolumeLow, Devices, Shrink }
 
 /** Drawn in a square of side [s] centred on [c]. */
 pub fn draw(ui: &Ui, icon: Icon, c: Pos2, s: f32, color: Color32) {
@@ -78,6 +81,17 @@ pub fn draw(ui: &Ui, icon: Icon, c: Pos2, s: f32, color: Color32) {
             line(&[(4.0, 4.0), (20.0, 4.0), (20.0, 16.0), (10.0, 16.0), (5.0, 20.0), (5.0, 16.0), (4.0, 16.0), (4.0, 4.0)]);
             line(&[(8.0, 8.5), (16.0, 8.5)]); line(&[(8.0, 12.0), (13.0, 12.0)]);
         }
+        Icon::Note => { p.circle_filled(at(9.0, 17.0), s * 3.4 / 24.0, color); line(&[(12.0, 17.0), (12.0, 4.0), (18.0, 6.0)]); }
+        Icon::Down => line(&[(5.0, 9.0), (12.0, 16.0), (19.0, 9.0)]),
+        Icon::Rewind => { poly(&[(12.0, 5.0), (12.0, 19.0), (1.0, 12.0)]); poly(&[(23.0, 5.0), (23.0, 19.0), (12.0, 12.0)]); }
+        Icon::Forward => { poly(&[(1.0, 5.0), (12.0, 12.0), (1.0, 19.0)]); poly(&[(12.0, 5.0), (23.0, 12.0), (12.0, 19.0)]); }
+        Icon::Volume | Icon::VolumeLow => {
+            block(3.0, 9.0, 4.0, 6.0); poly(&[(6.0, 9.0), (12.0, 4.0), (12.0, 20.0), (6.0, 15.0)]);
+            line(&[(15.0, 9.0), (17.0, 12.0), (15.0, 15.0)]);
+            if icon == Icon::Volume { line(&[(18.0, 5.5), (21.5, 12.0), (18.0, 18.5)]); }
+        }
+        Icon::Devices => { line(&[(3.0, 8.0), (3.0, 5.0), (21.0, 5.0), (21.0, 19.0), (14.0, 19.0)]); line(&[(3.0, 12.0), (7.0, 13.5), (9.5, 16.0), (11.0, 19.0)]); line(&[(3.0, 16.0), (5.5, 17.0), (7.0, 19.0)]); }
+        Icon::Shrink => { line(&[(3.0, 5.0), (21.0, 5.0), (21.0, 19.0), (3.0, 19.0), (3.0, 5.0)]); block(12.0, 11.0, 7.0, 6.0); }
         Icon::Repeat => {
             line(&[(4.0, 12.0), (4.0, 7.0), (19.0, 7.0)]); line(&[(16.0, 3.5), (20.0, 7.0), (16.0, 10.5)]);
             line(&[(20.0, 12.0), (20.0, 17.0), (5.0, 17.0)]); line(&[(8.0, 13.5), (4.0, 17.0), (8.0, 20.5)]);
@@ -85,13 +99,42 @@ pub fn draw(ui: &Ui, icon: Icon, c: Pos2, s: f32, color: Color32) {
     }
 }
 
-/** A round, clickable icon; [on] adds the dot under it, as the players mark shuffle and repeat. */
-pub fn button(ui: &mut Ui, icon: Icon, size: f32, color: Color32, on: bool) -> Response {
-    let (rect, response) = ui.allocate_exact_size(vec2(size + 16.0, size + 16.0), Sense::click());
-    if response.hovered() { ui.painter().circle_filled(rect.center(), rect.width() / 2.0, Color32::from_white_alpha(18)); }
-    draw(ui, icon, rect.center(), size, color);
-    if on { ui.painter().circle_filled(pos2(rect.center().x, rect.bottom() - 3.0), 2.0, color); }
-    response.on_hover_cursor(egui::CursorIcon::PointingHand)
+/** A clickable icon centred in [spot]. */
+pub fn button_at(ui: &mut Ui, spot: Rect, icon: Icon, size: f32, color: Color32) -> bool {
+    let response = ui.interact(spot, ui.id().with((spot.left() as i32, spot.top() as i32, icon as u8)), Sense::click());
+    let shown = if response.is_pointer_button_down_on() { size * 0.9 } else { size };
+    draw(ui, icon, spot.center(), shown, color);
+    response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
+}
+
+/** The same, laid out where the line is. */
+pub fn button(ui: &mut Ui, icon: Icon, size: f32, color: Color32) -> bool {
+    let (rect, _) = ui.allocate_exact_size(vec2(size + 18.0, size + 18.0), Sense::hover());
+    button_at(ui, rect, icon, size, color)
+}
+
+/** The wide "Play" and "Shuffle" of a playlist: a raised rectangle, its icon and word in the accent. */
+pub fn wide_button(ui: &mut Ui, spot: Rect, icon: Icon, label: &str, accent: Color32) -> bool {
+    let response = ui.interact(spot, ui.id().with(label), Sense::click());
+    ui.painter().rect_filled(spot, 12.0, if response.hovered() { Color32::from_rgb(48, 48, 52) } else { Color32::from_rgb(28, 28, 30) });
+    let words = ui.painter().layout_no_wrap(label.to_string(), bold(15.0), accent);
+    let left = spot.center().x - (words.size().x + 24.0) / 2.0;
+    draw(ui, icon, pos2(left + 8.0, spot.center().y), 16.0, accent);
+    ui.painter().galley(pos2(left + 24.0, spot.center().y - words.size().y / 2.0), words, accent);
+    response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
+}
+
+/** A setting's line: its name, what it does, the switch at the right. True when it was flipped. */
+pub fn switch(ui: &mut Ui, on: &mut bool, name: &str, detail: &str, accent: Color32) -> bool {
+    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 40.0), Sense::click());
+    line(ui, rect.min + vec2(0.0, 1.0), rect.width() - 60.0, name, plain(16.0), TEXT);
+    line(ui, rect.min + vec2(0.0, 22.0), rect.width() - 60.0, detail, plain(13.0), MUTED);
+    let pill = Rect::from_center_size(pos2(rect.right() - 22.0, rect.center().y), vec2(42.0, 24.0));
+    ui.painter().rect_filled(pill, 12.0, if *on { accent } else { Color32::from_rgb(68, 68, 72) });
+    ui.painter().circle_filled(pos2(if *on { pill.right() - 12.0 } else { pill.left() + 12.0 }, pill.center().y), 9.0, TEXT);
+    let flipped = response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked();
+    if flipped { *on = !*on; }
+    flipped
 }
 
 /** One line, cut with "…" at [width]. */
@@ -102,9 +145,17 @@ pub fn line(ui: &Ui, at: Pos2, width: f32, text: &str, font: FontId, color: Colo
     ui.painter().galley(at, galley, color);
 }
 
-/** A rounded choice, filled with the accent when chosen. */
+/** At most two lines, cut with "…". */
+pub fn lines(ui: &Ui, at: Pos2, width: f32, text: &str, font: FontId, color: Color32) {
+    let mut job = egui::text::LayoutJob::simple(text.to_string(), font, color, width);
+    job.wrap.max_rows = 2;
+    let galley = ui.fonts(|f| f.layout_job(job));
+    ui.painter().galley(at, galley, color);
+}
+
+/** A rounded choice, filled with [accent] when chosen. */
 pub fn chip(ui: &mut Ui, label: &str, on: bool, accent: Color32) -> bool {
-    let (fill, text) = if on { (accent, Color32::BLACK) } else { (Color32::from_rgb(42, 42, 46), TEXT) };
-    ui.add(egui::Button::new(egui::RichText::new(label).font(plain(14.0)).color(text)).fill(fill).corner_radius(18.0).min_size(vec2(0.0, 34.0)))
+    let (fill, text) = if on { (accent, Color32::BLACK) } else { (Color32::from_rgb(38, 38, 42), TEXT) };
+    ui.add(egui::Button::new(egui::RichText::new(label).font(plain(13.5)).color(text)).fill(fill).corner_radius(16.0).min_size(vec2(0.0, 30.0)))
         .on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }

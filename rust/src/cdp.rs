@@ -342,7 +342,7 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, repaint: impl Fn(
                     calls += 1;
                     home_asked = Some(Instant::now());
                     asked.insert(calls, Fetch::Home);
-                    page.send("Runtime.evaluate", json!({ "expression": script(calls, "gql.query", &crate::home::home_request()) }))?;
+                    page.send("Runtime.evaluate", json!({ "expression": script(calls, "gql.query", &crate::home::home_request("")) }))?;
                     // The level the page plays at, for the slider.
                     calls += 1;
                     asked.insert(calls, Fetch::Volume);
