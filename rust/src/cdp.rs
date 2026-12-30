@@ -579,7 +579,8 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
             }
         }
         // Not while music plays, unless asked: what Chrome needs to play would only be paged out and read back.
-        let pause = Duration::from_secs(match trims { 0 => 1, 1 => 4, _ => 30 });
+        // Quiet, nothing is touched again: emptying often costs next to nothing.
+        let pause = Duration::from_secs(match trims { 0 => 1, 1 => 4, _ if state.lock().unwrap().paused => 10, _ => 30 });
         let wanted = { let s = state.lock().unwrap(); s.trim && (s.paused || s.trim_playing) };
         if got_home && hidden && wanted && trimmed.elapsed() > pause {
             trimmed = Instant::now();
