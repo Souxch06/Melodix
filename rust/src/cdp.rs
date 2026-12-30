@@ -11,7 +11,7 @@ use tungstenite::{stream::MaybeTlsStream, Message, WebSocket};
 
 /** A question whose answer fills a screen. */
 #[derive(Clone, PartialEq)]
-pub enum Fetch { Home, Library, Search, Volume, Tracks(String, usize), Liked(Vec<String>), Queue, Artist(String), Devices,
+pub enum Fetch { Categories, Category, Home, Library, Search, Volume, Tracks(String, usize), Liked(Vec<String>), Queue, Artist(String), Devices,
     /** A change: what to say once it is done. */
     Change(&'static str) }
 
@@ -217,6 +217,8 @@ fn answer(state: &mut State, what: Fetch, ok: bool, value: &Value) {
         },
         Fetch::Queue => state.queue = Some(Arc::new(if ok { crate::detail::parse_queue(value) } else { Default::default() })),
         Fetch::Artist(uri) => if uri == state.artist_of { state.artist = Some(Arc::new(if ok { crate::extra::parse_artist(value) } else { Default::default() })) },
+        Fetch::Categories => state.categories = Some(Arc::new(if ok { crate::home::parse_categories(value) } else { Vec::new() })),
+        Fetch::Category => state.category = Some(Arc::new(if ok { crate::home::parse_category(value) } else { Default::default() })),
         Fetch::Devices => state.devices = Some(Arc::new(if ok { crate::extra::parse_devices(value) } else { Vec::new() })),
         Fetch::Change(done) => state.notice = Some((if ok { done.to_string() } else { "Spotify a refusé".to_string() }, Instant::now())),
     }

@@ -32,6 +32,39 @@ pub fn search_request(term: &str) -> Value {
         "includeAlbumPreReleases": false, "includeEpisodeContentRatingsV2": true }))
 }
 
+/** The "Browse all" tiles of the search page, and one category's shelves. */
+pub fn categories_request() -> Value {
+    query("browseAll", json!({ "pagePagination": { "offset": 0, "limit": 10 }, "sectionPagination": { "offset": 0, "limit": 99 },
+        "browseEndUserIntegration": "INTEGRATION_WEB_PLAYER" }))
+}
+
+pub fn category_request(uri: &str) -> Value {
+    query("browsePage", json!({ "uri": uri, "pagePagination": { "offset": 0, "limit": 10 }, "sectionPagination": { "offset": 0, "limit": 20 },
+        "browseEndUserIntegration": "INTEGRATION_WEB_PLAYER", "includeEpisodeContentRatingsV2": true }))
+}
+
+/** A category is a card whose subtitle is its colour ("#rrggbb"). */
+pub fn parse_categories(answer: &Value) -> Vec<Card> {
+    list(&answer["data"]["browseStart"]["sections"]["items"]).flat_map(|s| list(&s["sectionItems"]["items"])).filter_map(|item| {
+        let data = &item["content"]["data"];
+        let c = if data["data"]["cardRepresentation"].is_object() { &data["data"]["cardRepresentation"] } else { &data["cardRepresentation"] };
+        let uri = item["uri"].as_str()?;
+        Some(Card { uri: uri.to_string(), title: c["title"]["transformedLabel"].as_str()?.to_string(),
+            subtitle: c["backgroundColor"]["hex"].as_str().unwrap_or_default().to_string(),
+            image: c["artwork"]["sources"][0]["url"].as_str().map(cover_url).unwrap_or_default(), play: Value::Null })
+    }).collect()
+}
+
+/** The category's page, read as a home: its title, its shelves. */
+pub fn parse_category(answer: &Value) -> Home {
+    let page = &answer["data"]["browse"];
+    let shelves = list(&page["sections"]["items"]).filter_map(|s| {
+        let cards = list(&s["sectionItems"]["items"]).filter_map(|i| card(&i["content"])).collect();
+        shelf(text(&[&s["data"]["title"]["transformedLabel"], &s["data"]["title"]["text"]]).unwrap_or_default(), cards)
+    }).collect();
+    Home { greeting: page["header"]["title"]["transformedLabel"].as_str().unwrap_or_default().to_string(), shelves }
+}
+
 fn list(v: &Value) -> impl Iterator<Item = &Value> { v.as_array().into_iter().flatten() }
 fn text<'a>(candidates: &[&'a Value]) -> Option<&'a str> { candidates.iter().find_map(|v| v.as_str()).filter(|s| !s.is_empty()) }
 
@@ -137,7 +170,15 @@ mod tests {
     }
 
     #[test]
+    fn categories_are_read() {
+        let card = json!({ "title": { "transformedLabel": "Pop" }, "backgroundColor": { "hex": "#8c1946" } });
+        let item = json!({ "uri": "spotify:page:1", "content": { "data": { "data": { "cardRepresentation": card } } } });
+        let all = parse_categories(&json!({ "data": { "browseStart": { "sections": { "items": [{ "sectionItems": { "items": [item] } }] } } } }));
+        assert_eq!((all[0].title.as_str(), all[0].subtitle.as_str()), ("Pop", "#8c1946"));
+    }
+
+    #[test]
     fn every_request_has_its_hash() {
-        for request in [home_request("music-chip"), library_request(), search_request("x")] { assert!(request["hash"].is_string(), "{request}"); }
+        for request in [home_request("music-chip"), library_request(), search_request("x"), categories_request(), category_request("x")] { assert!(request["hash"].is_string(), "{request}"); }
     }
 }

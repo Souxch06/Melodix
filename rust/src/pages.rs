@@ -11,6 +11,7 @@ use eframe::egui::{self, pos2, vec2, Align2, Color32, Rect, RichText, Sense, Str
 use serde_json::json;
 
 pub const GUTTER: f32 = 20.0;
+const COLUMN: f32 = 980.0;
 pub const RAISED: Color32 = Color32::from_rgb(28, 28, 30);
 /** What a page leaves free at its end, under the bars. */
 const ROOM: f32 = 150.0;
@@ -178,7 +179,12 @@ impl App {
         let frame = egui::Frame::new().fill(self.page_fill()).inner_margin(egui::Margin { left: GUTTER as i8, right: 8, top: 12, bottom: 0 });
         egui::CentralPanel::default().frame(frame).show(ctx, |ui| {
             egui::ScrollArea::vertical().id_salt(self.page as u8).auto_shrink(false).show(ui, |ui| {
-                ui.set_max_width(ui.available_width() - 12.0);
+                let room = ui.available_width() - 12.0;
+                let width = room.min(COLUMN);
+                ui.horizontal_top(|ui| {
+                ui.add_space((room - width) / 2.0);
+                ui.vertical(|ui| {
+                ui.set_width(width);
                 match self.page {
                     Page::Home => self.home(ui, s),
                     Page::Search => self.search(ui, s),
@@ -192,8 +198,11 @@ impl App {
                     Page::Local => self.local_page(ui),
                     Page::Radio => self.radio_page(ui),
                     Page::Devices => self.devices_page(ui, s),
+                    Page::Category => self.category_page(ui, s),
                 }
                 ui.add_space(ROOM);
+                });
+                });
             });
         });
     }
@@ -416,6 +425,7 @@ impl App {
         if field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) && !self.term.trim().is_empty() {
             let _ = self.commands.send(Command::Fetch(Fetch::Search, home::search_request(self.term.trim())));
         }
+        if self.term.trim().is_empty() { return self.browse(ui, s); }
         let Some(found) = &s.found else { return };
         if found.is_empty() { ui.label("Aucun résultat."); }
         for (n, shelf) in found.iter().enumerate() {
@@ -424,6 +434,57 @@ impl App {
             title(ui, &shelf.title, 22.0);
             for card in shelf.cards.iter().take(6) { self.row(ui, card); }
         }
+    }
+
+    fn browse(&mut self, ui: &mut Ui, s: &State) {
+        // Asked once the player is there, and again while nothing came.
+        if s.ready && s.categories.as_ref().is_none_or(|c| c.is_empty()) && self.browse_asked.is_none_or(|t| t.elapsed().as_secs() > 15) {
+            self.browse_asked = Some(std::time::Instant::now());
+            let _ = self.commands.send(Command::Fetch(Fetch::Categories, home::categories_request()));
+        }
+        let Some(all) = &s.categories else { return };
+        if all.is_empty() { return; }
+        ui.add_space(16.0);
+        title(ui, "Parcourir tout", 20.0);
+        ui.add_space(8.0);
+        let across = ((ui.available_width() / 230.0) as usize).clamp(2, 4);
+        let width = (ui.available_width() - 10.0 * (across - 1) as f32) / across as f32;
+        for chunk in all.chunks(across) {
+            ui.horizontal(|ui| {
+                for card in chunk {
+                    let (space, response) = ui.allocate_exact_size(vec2(width, 100.0), Sense::click());
+                    if ui.is_rect_visible(space) {
+                        let colour = Color32::from_hex(&card.subtitle).unwrap_or(RAISED);
+                        ui.painter().rect_filled(space, 8.0, colour);
+                        self.picture(ui, Rect::from_min_size(space.right_bottom() - vec2(78.0, 78.0), vec2(72.0, 72.0)), &card.image, 4.0);
+                        lines(ui, space.min + vec2(12.0, 12.0), width - 96.0, &card.title, bold(17.0), TEXT);
+                    }
+                    if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                        self.state.lock().unwrap().category = None;
+                        let _ = self.commands.send(Command::Fetch(Fetch::Category, home::category_request(&card.uri)));
+                        self.page = Page::Category;
+                    }
+                }
+            });
+            ui.add_space(6.0);
+        }
+    }
+
+    fn category_page(&mut self, ui: &mut Ui, s: &State) {
+        let accent = self.accent();
+        if chip(ui, "‹ Retour", false, accent) { self.page = Page::Search; }
+        let Some(page) = &s.category else { ui.label(RichText::new("Chargement…").color(MUTED)); return };
+        title(ui, &page.greeting, 32.0);
+        if page.shelves.is_empty() { ui.label(RichText::new("Rien à afficher ici.").color(MUTED)); }
+        for (n, shelf) in page.shelves.iter().enumerate() { self.shelf(ui, 300 + n, shelf, false); }
+    }
+
+    /** "Follow" an artist, "Save" an album or a podcast: the same list as the likes. */
+    pub fn save_chip(&mut self, ui: &mut Ui, s: &State, uri: &str, no: &str, yes: &str) {
+        if !self.checked.contains(uri) { self.ask_liked(vec![uri.to_string()]); }
+        let on = s.liked.contains(uri);
+        let accent = self.accent();
+        if chip(ui, if on { yes } else { no }, on, accent) { self.like(uri); }
     }
 
     fn library(&mut self, ui: &mut Ui, s: &State) {
@@ -478,6 +539,9 @@ impl App {
             .filter(|c| c.uri.contains(":playlist:")).map(|c| (c.uri.clone(), c.title.clone())).collect();
         let open = self.list.as_ref().map(|c| c.uri.clone()).filter(|u| self.page == Page::List && u.contains(":playlist:") && !t.uid.is_empty());
         response.context_menu(|ui| {
+            if let Some((kind, id)) = t.uri.strip_prefix("spotify:").and_then(|r| r.split_once(':')).filter(|(k, _)| *k != "local") {
+                if ui.button("Copier le lien").clicked() { ui.ctx().copy_text(format!("https://open.spotify.com/{kind}/{id}")); ui.close_menu(); }
+            }
             if ui.button("Ajouter à la file d’attente").clicked() { self.call("queue.add", json!({ "uris": [t.uri] })); ui.close_menu(); }
             ui.menu_button("Ajouter à une playlist", |ui| {
                 if playlists.is_empty() { ui.label("Ouvre d’abord la Bibliothèque"); }
@@ -520,6 +584,10 @@ impl App {
                     self.call("player.setShuffle", json!({ "on": shuffle }));
                     self.call("player.play", json!({ "contextUri": card.uri }));
                 }
+            }
+            if album || card.uri.contains(":show:") {
+                ui.add_space(8.0);
+                self.save_chip(ui, s, &card.uri, "Ajouter à la bibliothèque", "Dans la bibliothèque");
             }
             // Asked twice: there is no way back from here.
             if card.uri.contains(":playlist:") {

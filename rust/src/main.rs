@@ -34,6 +34,8 @@ pub struct State {
     pub artist_of: String,
     pub artist: Option<Arc<extra::Artist>>,
     pub devices: Option<Arc<Vec<extra::Device>>>,
+    pub categories: Option<Arc<Vec<home::Card>>>,
+    pub category: Option<Arc<home::Home>>,
     /** How many local songs or streams reached their end. */
     pub ended: u64,
     /** The last change asked (a playlist, a transfer), and when. */
@@ -72,7 +74,7 @@ impl State {
 }
 
 #[derive(Clone, Copy, PartialEq)]
-pub enum Page { Home, Search, Library, Settings, List, Queue, Lyrics, Artist, Stats, Local, Radio, Devices }
+pub enum Page { Home, Search, Library, Settings, List, Queue, Lyrics, Artist, Stats, Local, Radio, Devices, Category }
 
 pub struct App {
     state: Arc<Mutex<State>>,
@@ -85,6 +87,9 @@ pub struct App {
     pub term: String,
     pub focus_search: bool,
     pub library_asked: Option<std::time::Instant>,
+    pub browse_asked: Option<std::time::Instant>,
+    /** The "new playlist" field is shown. */
+    pub creating: bool,
     /** The kind of library rows shown: a piece of their uri, empty for all. */
     pub filter: &'static str,
     /** The list opened, as its card showed it. */
@@ -183,7 +188,7 @@ fn main() -> eframe::Result {
         let settings = settings::Settings::load(&settings_file);
         let app = App {
             state, commands, worker: Some(worker), covers: covers::Covers::new(cc.egui_ctx.clone()), settings, settings_file,
-            page: Page::Home, term: String::new(), focus_search: false, library_asked: None, filter: "", list: None, asked_more: None, lyrics_line: None, new_playlist: String::new(), deleting: None, stats: None, stats_days: 30, local: Default::default(), stations: Default::default(), station_words: String::new(), playing_item: None, ended: 0, was_paused: true, mini: false, full: false, facet: "", sleep: None, back: Page::Home, song: String::new(), checked: Default::default(), volume: 0.5, seeking: None, autostart: false, restored: false,
+            page: Page::Home, term: String::new(), focus_search: false, library_asked: None, browse_asked: None, creating: false, filter: "", list: None, asked_more: None, lyrics_line: None, new_playlist: String::new(), deleting: None, stats: None, stats_days: 30, local: Default::default(), stations: Default::default(), station_words: String::new(), playing_item: None, ended: 0, was_paused: true, mini: false, full: false, facet: "", sleep: None, back: Page::Home, song: String::new(), checked: Default::default(), volume: 0.5, seeking: None, autostart: false, restored: false,
         };
         app.apply_look(&cc.egui_ctx);
         Ok(Box::new(app))

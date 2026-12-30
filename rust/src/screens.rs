@@ -38,7 +38,10 @@ impl App {
                 ui.add_space(48.0);
                 title(ui, &artist.name, 28.0);
                 if artist.listeners > 0 { note(ui, &format!("{} auditeurs par mois", artist.listeners)); }
-                if chip(ui, "Lire", true, accent) { self.call("player.play", json!({ "contextUri": s.artist_of })); }
+                ui.horizontal(|ui| {
+                    if chip(ui, "Lire", true, accent) { self.call("player.play", json!({ "contextUri": s.artist_of })); }
+                    self.save_chip(ui, s, &s.artist_of, "Suivre", "Suivi");
+                });
             });
         });
         ui.add_space(12.0);
@@ -57,16 +60,17 @@ impl App {
             if chip(ui, "Fichiers locaux", false, accent) { self.open_local(); }
             if chip(ui, "Radio en direct", false, accent) { self.page = Page::Radio; self.search_stations(); }
             if chip(ui, "Appareils", false, accent) { self.open_devices(); }
+            if chip(ui, "+ Playlist", self.creating, accent) { self.creating = !self.creating; }
         });
-        ui.horizontal(|ui| {
+        if self.creating { ui.horizontal(|ui| {
             let field = ui.add(egui::TextEdit::singleline(&mut self.new_playlist).hint_text("Nom d’une nouvelle playlist").margin(egui::vec2(12.0, 7.0)).desired_width(240.0));
             let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
             if (chip(ui, "Créer", false, accent) || enter) && !self.new_playlist.trim().is_empty() {
                 let name = std::mem::take(&mut self.new_playlist);
                 let _ = self.commands.send(Command::Change(extra::create_playlist(name.trim()), "service.call", "Playlist créée"));
-                self.library_asked = None;
+                (self.library_asked, self.creating) = (None, false);
             }
-        });
+        }); }
     }
 
     pub fn open_devices(&mut self) {
