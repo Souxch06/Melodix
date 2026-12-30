@@ -38,6 +38,8 @@ pub struct State {
     pub category: Option<Arc<home::Home>>,
     pub news: Option<Arc<Vec<home::Card>>>,
     pub discography: Option<Arc<Vec<home::Card>>>,
+    /** Chrome was closed to give its memory back. */
+    pub asleep: bool,
     /** The library folder asked for ("": the root), and where its next page starts. */
     pub folder: String,
     pub library_more: Option<usize>,
@@ -150,11 +152,23 @@ pub struct App {
     pub library_paged: usize,
     /** The kind of search results shown: a shelf's title, empty for all. */
     pub search_kind: &'static str,
+    /** Since when nothing has been playing. */
+    pub quiet_since: Option<std::time::Instant>,
     /** What is asked once the player is there: the kept volume, the song left on, the quality. */
     restored: bool,
 }
 
 impl App {
+    /** A window out of sight keeps no pictures; a player nobody listens to for ten minutes is closed, if asked for. */
+    fn save_memory(&mut self, ctx: &egui::Context, s: &State) {
+        if ctx.input(|i| i.viewport().minimized == Some(true)) { self.covers.clear(); }
+        if !(self.settings.free_memory && s.ready && s.paused && self.playing_item.is_none()) { self.quiet_since = None; return; }
+        if self.quiet_since.get_or_insert_with(std::time::Instant::now).elapsed() >= Duration::from_secs(600) {
+            self.quiet_since = None;
+            let _ = self.commands.send(Command::Sleep);
+        } else { ctx.request_repaint_after(Duration::from_secs(30)); }
+    }
+
     /** Alt+Left, the mouse's back button and Escape go to the page before.
         shortcut: pages are remembered, not their content: an older playlist page shows the latest one. */
     fn navigate(&mut self, ctx: &egui::Context) {
@@ -207,6 +221,7 @@ impl eframe::App for App {
             else if self.skipped < 5 { self.skipped += 1; self.skip(true); }
         }
         self.housekeeping(ctx, &s);
+        self.save_memory(ctx, &s);
         self.shortcuts(ctx, &s);
         self.navigate(ctx);
         self.keep_window(ctx);
@@ -253,19 +268,43 @@ fn main() -> eframe::Result {
     eframe::run_native("Melodix (Rust)", options, Box::new(move |cc| {
         let (shared, ctx) = (state.clone(), cc.egui_ctx.clone());
         let worker = std::thread::spawn(move || {
-            if let Err(e) = cdp::run(&shared, &received, || ctx.request_repaint()) {
-                let mut s = shared.lock().unwrap();
-                s.title.clear();
-                s.home = None;
-                s.status = format!("Erreur : {e}");
-                ctx.request_repaint();
+            let mut first = None;
+            loop {
+                match cdp::run(&shared, &received, first.take(), || ctx.request_repaint()) {
+                    Ok(false) => return,
+                    Ok(true) => {
+                        {
+                            let mut s = shared.lock().unwrap();
+                            (s.asleep, s.ready, s.paused, s.status) = (true, false, true, "Lecteur en veille".into());
+                        }
+                        ctx.request_repaint();
+                        // Nothing runs until something is asked of the player.
+                        loop {
+                            match received.recv() {
+                                Ok(Command::Quit) | Err(_) => return,
+                                Ok(Command::Sleep) => {}
+                                Ok(command) => { first = Some(command); break; }
+                            }
+                        }
+                        let mut s = shared.lock().unwrap();
+                        (s.asleep, s.status) = (false, "Réveil du lecteur…".into());
+                    }
+                    Err(e) => {
+                        let mut s = shared.lock().unwrap();
+                        s.title.clear();
+                        s.home = None;
+                        s.status = format!("Erreur : {e}");
+                        ctx.request_repaint();
+                        return;
+                    }
+                }
             }
         });
         let settings_file = cdp::home().join("rust-settings.json");
         let settings = settings::Settings::load(&settings_file);
         let app = App {
             state, commands, worker: Some(worker), covers: covers::Covers::new(cc.egui_ctx.clone()), settings, settings_file,
-            page: Page::Home, term: String::new(), focus_search: false, library_asked: None, browse_asked: None, creating: false, filter: "", list: None, asked_more: None, lyrics_line: None, new_playlist: String::new(), deleting: None, stats: None, stats_days: 30, local: Default::default(), stations: Default::default(), station_words: String::new(), playing_item: None, ended: 0, was_paused: true, mini: false, full: false, facet: "", sleep: None, back: Page::Home, song: String::new(), checked: Default::default(), volume: 0.5, seeking: None, autostart: false, restored: false, history: Vec::new(), shown: Page::Home, find: String::new(), order: 0, library_az: false, library_find: String::new(), renaming: None, skipped: 0, stop_after: false, muted: None, folder_name: String::new(), library_paged: 0, search_kind: "", backup: String::new(),
+            page: Page::Home, term: String::new(), focus_search: false, library_asked: None, browse_asked: None, creating: false, filter: "", list: None, asked_more: None, lyrics_line: None, new_playlist: String::new(), deleting: None, stats: None, stats_days: 30, local: Default::default(), stations: Default::default(), station_words: String::new(), playing_item: None, ended: 0, was_paused: true, mini: false, full: false, facet: "", sleep: None, back: Page::Home, song: String::new(), checked: Default::default(), volume: 0.5, seeking: None, autostart: false, restored: false, history: Vec::new(), shown: Page::Home, find: String::new(), order: 0, library_az: false, library_find: String::new(), renaming: None, skipped: 0, stop_after: false, muted: None, folder_name: String::new(), library_paged: 0, search_kind: "", quiet_since: None, backup: String::new(),
         };
         app.apply_look(&cc.egui_ctx);
         Ok(Box::new(app))

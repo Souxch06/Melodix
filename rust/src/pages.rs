@@ -120,7 +120,8 @@ impl App {
         if let Some(item) = self.playing_item.as_ref().and_then(|(l, i)| l.get(*i)) { return (item.title.clone(), item.detail.clone(), false); }
         let notice = s.notice.as_ref().filter(|n| n.1.elapsed().as_secs() < 5).map(|n| n.0.clone());
         let name = if s.title.is_empty() { "Rien en lecture".to_string() } else { s.title.clone() };
-        let below = notice.unwrap_or_else(|| if s.title.is_empty() { s.status.clone() } else { s.artists.clone() });
+        let below = if s.asleep { "En veille : lecture pour réveiller".to_string() } else { String::new() };
+        let below = if !below.is_empty() { below } else { notice.unwrap_or_else(|| if s.title.is_empty() { s.status.clone() } else { s.artists.clone() }) };
         (name, below, s.paused)
     }
 
@@ -922,6 +923,14 @@ impl App {
             ui.horizontal_wrapped(|ui| for (i, (name, level)) in QUALITIES.iter().enumerate() {
                 if chip(ui, name, self.settings.quality == i, accent) { self.settings.quality = i; self.call("player.setAudioQuality", json!({ "level": level })); }
             });
+        });
+        Self::group(ui, "Mémoire", |ui| {
+            look::switch(ui, &mut self.settings.free_memory, "Mettre le lecteur en veille", "Après 10 minutes sans musique, Chrome est fermé", accent);
+            let s = self.state.lock().unwrap();
+            let (asleep, idle) = (s.asleep, s.ready && s.paused);
+            drop(s);
+            if asleep { ui.label(RichText::new("Le lecteur est en veille : lance un titre pour le réveiller.").color(MUTED)); }
+            else if idle && chip(ui, "Libérer la mémoire maintenant", false, accent) { let _ = self.commands.send(Command::Sleep); }
         });
         Self::group(ui, "Minuterie de sommeil", |ui| {
             ui.horizontal_wrapped(|ui| for (minutes, name) in [(0, "Désactivée"), (15, "15 min"), (30, "30 min"), (60, "1 h")] {

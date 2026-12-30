@@ -45,6 +45,9 @@ impl Covers {
         Covers { ask, done, textures: HashMap::new(), tints: HashMap::new() }
     }
 
+    /** Gives the pictures' memory back; they are fetched again when drawn. */
+    pub fn clear(&mut self) { self.textures.clear(); self.tints.clear(); }
+
     pub fn tint(&self, url: &str) -> Option<egui::Color32> { self.tints.get(url).copied() }
 
     /** The cover at [url] if it is here; asked for otherwise. */

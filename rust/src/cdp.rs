@@ -15,7 +15,7 @@ pub enum Fetch { Discography(String), News, Categories, Category, Home, Library(
     /** A change: what to say once it is done. */
     Change(&'static str) }
 
-pub enum Command { Call(&'static str, Value), Fetch(Fetch, Value), Change(Value, &'static str, &'static str), Audio(Option<String>), SignOut, Quit }
+pub enum Command { Call(&'static str, Value), Fetch(Fetch, Value), Change(Value, &'static str, &'static str), Audio(Option<String>), Sleep, SignOut, Quit }
 
 const BRIDGE: &str = include_str!("../../base/api-spotify/src/main/resources/bridge/player-bridge.js");
 const PLAYER: &str = "https://open.spotify.com/";
@@ -253,7 +253,11 @@ pub fn apply(state: &mut State, message: &Value) {
     state.status = "Choisissez un titre dans Spotify".into();
 }
 
-pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, repaint: impl Fn()) -> Result<()> {
+/** Drives Chrome until told to leave. True: asleep, Chrome is closed and the next command should bring it back.
+    [first] is the command that woke it. */
+pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Command>, repaint: impl Fn()) -> Result<bool> {
+    // What was asked before the page could answer waits here.
+    let mut held: std::collections::VecDeque<Command> = first.into_iter().collect();
     let marker = home().join("signed-in");
     let hidden = marker.exists();
     let address = launch(hidden)?;
@@ -276,7 +280,19 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, repaint: impl Fn(
     let history = home().join("listens.jsonl");
     let mut listened = Instant::now();
     loop {
-        match commands.try_recv() {
+        let next = match held.pop_front() {
+            Some(command) if ready => Ok(command),
+            waiting => { if let Some(command) = waiting { held.push_front(command); } commands.try_recv() }
+        };
+        match next {
+            Ok(command) if !ready && !matches!(command, Command::Quit | Command::SignOut | Command::Sleep) => held.push_back(command),
+            Ok(Command::Sleep) => {
+                if let Some(l) = counter.finish() { crate::history::add(&history, &l); }
+                page.send("Browser.close", json!({}))?;
+                // The profile must be free before the next start.
+                std::thread::sleep(Duration::from_secs(2));
+                return Ok(true);
+            }
             Ok(Command::Call(method, args)) => {
                 calls += 1;
                 page.send("Runtime.evaluate", json!({ "expression": script(calls, method, &args) }))?;
@@ -308,9 +324,9 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, repaint: impl Fn(
             Ok(Command::Quit) => {
                 if let Some(l) = counter.finish() { crate::history::add(&history, &l); }
                 page.send("Browser.close", json!({}))?;
-                return Ok(());
+                return Ok(false);
             }
-            Err(std::sync::mpsc::TryRecvError::Disconnected) => return Ok(()),
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => return Ok(false),
             Err(_) => {}
         }
         // Twice a second: what is heard is counted, and a local song's end looked for.
@@ -412,6 +428,15 @@ mod tests {
         println!("RUSTPAGE {}", answer["result"]["value"]);
         page.send("Browser.close", json!({}))?;
         assert_eq!(answer["result"]["value"], "open.spotify.com object");
+        // Sleep closes Chrome; the next command starts it again.
+        std::thread::sleep(Duration::from_secs(2));
+        let (commands, received) = std::sync::mpsc::channel();
+        let state = Mutex::new(State::default());
+        commands.send(Command::Sleep).unwrap();
+        assert!(run(&state, &received, None, || {})?);
+        commands.send(Command::Quit).unwrap();
+        assert!(!run(&state, &received, Some(Command::Call("player.resume", json!({}))), || {})?);
+        println!("RUSTSLEEP closed and started again");
         Ok(())
     }
 }
