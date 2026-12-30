@@ -36,6 +36,7 @@ pub struct State {
     pub devices: Option<Arc<Vec<extra::Device>>>,
     pub categories: Option<Arc<Vec<home::Card>>>,
     pub category: Option<Arc<home::Home>>,
+    pub news: Option<Arc<Vec<home::Card>>>,
     /** How many local songs or streams reached their end. */
     pub ended: u64,
     /** The last change asked (a playlist, a transfer), and when. */
@@ -74,7 +75,7 @@ impl State {
 }
 
 #[derive(Clone, Copy, PartialEq)]
-pub enum Page { Home, Search, Library, Settings, List, Queue, Lyrics, Artist, Stats, Local, Radio, Devices, Category }
+pub enum Page { Home, Search, Library, Settings, List, Queue, Lyrics, Artist, Stats, Local, Radio, Devices, Category, News }
 
 pub struct App {
     state: Arc<Mutex<State>>,
@@ -126,6 +127,14 @@ pub struct App {
     pub shown: Page,
     /** What is typed in the search of a playlist. */
     pub find: String,
+    /** The order of the open list, and of the library (0: as Spotify sends it). */
+    pub order: usize,
+    pub library_az: bool,
+    pub library_find: String,
+    /** The new name being typed for the open playlist. */
+    pub renaming: Option<String>,
+    /** Hidden songs skipped in a row: a list wholly hidden must not be run through for ever. */
+    pub skipped: u8,
     /** What is asked once the player is there: the kept volume, the song left on, the quality. */
     restored: bool,
 }
@@ -178,6 +187,8 @@ impl eframe::App for App {
         if s.uri != self.song && s.ready {
             self.song = s.uri.clone();
             self.song_changed(&s);
+            if !self.settings.hidden.contains(&s.uri) { self.skipped = 0; }
+            else if self.skipped < 5 { self.skipped += 1; self.skip(true); }
         }
         self.housekeeping(ctx, &s);
         self.shortcuts(ctx, &s);
@@ -190,7 +201,9 @@ impl eframe::App for App {
         // Lists found by other threads, and notices, show without waiting for the mouse.
         if matches!(self.page, Page::Local | Page::Radio) || s.notice.as_ref().is_some_and(|n| n.1.elapsed().as_secs() < 5) { ctx.request_repaint_after(Duration::from_millis(400)); }
         // The progress bar moves while a song plays.
-        if !s.paused { ctx.request_repaint_after(Duration::from_millis(500)); }
+        // While minimised (a game in front), only often enough for the listening count and the hidden songs.
+        let away = ctx.input(|i| i.viewport().minimized == Some(true));
+        if !s.paused { ctx.request_repaint_after(Duration::from_millis(if away { 2000 } else { 500 })); }
         // The words come from another thread, even while the song is paused.
         if self.page == Page::Lyrics { ctx.request_repaint_after(Duration::from_millis(300)); }
     }
@@ -236,7 +249,7 @@ fn main() -> eframe::Result {
         let settings = settings::Settings::load(&settings_file);
         let app = App {
             state, commands, worker: Some(worker), covers: covers::Covers::new(cc.egui_ctx.clone()), settings, settings_file,
-            page: Page::Home, term: String::new(), focus_search: false, library_asked: None, browse_asked: None, creating: false, filter: "", list: None, asked_more: None, lyrics_line: None, new_playlist: String::new(), deleting: None, stats: None, stats_days: 30, local: Default::default(), stations: Default::default(), station_words: String::new(), playing_item: None, ended: 0, was_paused: true, mini: false, full: false, facet: "", sleep: None, back: Page::Home, song: String::new(), checked: Default::default(), volume: 0.5, seeking: None, autostart: false, restored: false, history: Vec::new(), shown: Page::Home, find: String::new(),
+            page: Page::Home, term: String::new(), focus_search: false, library_asked: None, browse_asked: None, creating: false, filter: "", list: None, asked_more: None, lyrics_line: None, new_playlist: String::new(), deleting: None, stats: None, stats_days: 30, local: Default::default(), stations: Default::default(), station_words: String::new(), playing_item: None, ended: 0, was_paused: true, mini: false, full: false, facet: "", sleep: None, back: Page::Home, song: String::new(), checked: Default::default(), volume: 0.5, seeking: None, autostart: false, restored: false, history: Vec::new(), shown: Page::Home, find: String::new(), order: 0, library_az: false, library_find: String::new(), renaming: None, skipped: 0,
         };
         app.apply_look(&cc.egui_ctx);
         Ok(Box::new(app))

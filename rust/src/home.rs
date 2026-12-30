@@ -65,6 +65,13 @@ pub fn parse_category(answer: &Value) -> Home {
     Home { greeting: page["header"]["title"]["transformedLabel"].as_str().unwrap_or_default().to_string(), shelves }
 }
 
+/** The phone's bell: what the followed artists and podcasts brought out. */
+pub fn news_request() -> Value { query("queryWhatsNewFeed", json!({ "offset": 0, "limit": 50, "onlyUnPlayedItems": false, "includedContentTypes": [], "includeEpisodeContentRatingsV2": true })) }
+
+pub fn parse_news(answer: &Value) -> Vec<Card> {
+    list(&answer["data"]["whatsNewFeedItems"]["items"]).filter_map(|i| card(&i["content"])).collect()
+}
+
 fn list(v: &Value) -> impl Iterator<Item = &Value> { v.as_array().into_iter().flatten() }
 fn text<'a>(candidates: &[&'a Value]) -> Option<&'a str> { candidates.iter().find_map(|v| v.as_str()).filter(|s| !s.is_empty()) }
 
@@ -179,6 +186,6 @@ mod tests {
 
     #[test]
     fn every_request_has_its_hash() {
-        for request in [home_request("music-chip"), library_request(), search_request("x"), categories_request(), category_request("x")] { assert!(request["hash"].is_string(), "{request}"); }
+        for request in [home_request("music-chip"), library_request(), search_request("x"), categories_request(), category_request("x"), news_request()] { assert!(request["hash"].is_string(), "{request}"); }
     }
 }

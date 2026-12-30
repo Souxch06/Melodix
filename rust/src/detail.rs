@@ -4,7 +4,7 @@ use crate::home::{cover_url, query};
 use serde_json::{json, Value};
 
 #[derive(Clone, Default, PartialEq, Debug)]
-pub struct Track { pub uri: String, pub uid: String, pub title: String, pub artists: String, pub album: String, pub image: String, pub ms: u64 }
+pub struct Track { pub uri: String, pub uid: String, pub title: String, pub artists: String, pub album: String, pub image: String, pub ms: u64, pub album_uri: String, pub artist_uri: String }
 
 /** One page of a list: its songs, and where the next starts if there is more. */
 #[derive(Default)]
@@ -44,6 +44,8 @@ pub fn track(d: &Value, uri: Option<&str>, uid: &str) -> Option<Track> {
         album: d["albumOfTrack"]["name"].as_str().unwrap_or_default().to_string(),
         image: picture(&d["albumOfTrack"]["coverArt"]["sources"]),
         ms: d["duration"]["totalMilliseconds"].as_u64().or(d["trackDuration"]["totalMilliseconds"].as_u64()).unwrap_or(0),
+        album_uri: d["albumOfTrack"]["uri"].as_str().unwrap_or_default().to_string(),
+        artist_uri: d["artists"]["items"][0]["uri"].as_str().unwrap_or_default().to_string(),
     })
 }
 
@@ -85,6 +87,7 @@ fn episodes(node: &Value, offset: usize) -> Page {
             album: String::new(),
             image: picture(&d["coverArt"]["sources"]),
             ms: d["duration"]["totalMilliseconds"].as_u64().unwrap_or(0),
+            ..Default::default()
         })
     }).collect();
     let total = node["totalCount"].as_u64().unwrap_or(0) as usize;
@@ -105,6 +108,8 @@ fn played(v: &Value) -> Option<Track> {
         album: v["album"]["name"].as_str().unwrap_or_default().to_string(),
         image: cover_url(v["image"].as_str().unwrap_or_default()),
         ms: v["durationMs"].as_u64().unwrap_or(0),
+        album_uri: v["album"]["uri"].as_str().unwrap_or_default().to_string(),
+        artist_uri: v["artists"][0]["uri"].as_str().unwrap_or_default().to_string(),
     })
 }
 

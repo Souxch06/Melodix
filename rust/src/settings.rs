@@ -24,12 +24,16 @@ pub struct Settings {
     pub volume: f32,
     pub resume: bool,
     pub quality: usize,
+    /** Songs never to be played: skipped when they come. */
+    pub hidden: Vec<String>,
+    /** The last words searched, the latest first. */
+    pub searches: Vec<String>,
     /** Where the window was left: x, y, width, height. */
     pub window: Option<[f32; 4]>,
 }
 
 impl Default for Settings {
-    fn default() -> Self { Settings { folders: Vec::new(), classic: false, accent: 0, theme: 0, zoom: 1.0, keep_volume: true, volume: -1.0, resume: false, quality: 0, window: None } }
+    fn default() -> Self { Settings { folders: Vec::new(), classic: false, accent: 0, theme: 0, zoom: 1.0, keep_volume: true, volume: -1.0, resume: false, quality: 0, window: None, hidden: Vec::new(), searches: Vec::new() } }
 }
 
 impl Settings {
@@ -38,7 +42,9 @@ impl Settings {
         let d = Settings::default();
         let index = |k: &str, len: usize| v[k].as_u64().map(|i| i as usize).filter(|i| *i < len).unwrap_or(0);
         Settings {
-            folders: v["folders"].as_array().into_iter().flatten().filter_map(|f| f.as_str().map(str::to_string)).collect(),
+            folders: texts(&v["folders"]),
+            hidden: texts(&v["hidden"]),
+            searches: texts(&v["searches"]),
             classic: v["classic"].as_bool().unwrap_or(false),
             accent: index("accent", ACCENTS.len()),
             theme: index("theme", THEMES.len()),
@@ -56,9 +62,18 @@ impl Settings {
 
     pub fn save(&self, file: &Path) {
         let v = json!({ "folders": self.folders, "classic": self.classic, "accent": self.accent, "theme": self.theme, "zoom": self.zoom, "keepVolume": self.keep_volume,
-            "volume": self.volume, "resume": self.resume, "quality": self.quality, "window": self.window });
+            "volume": self.volume, "resume": self.resume, "quality": self.quality, "window": self.window, "hidden": self.hidden, "searches": self.searches });
         let _ = std::fs::write(file, v.to_string());
     }
+}
+
+fn texts(v: &Value) -> Vec<String> { v.as_array().into_iter().flatten().filter_map(|t| t.as_str().map(str::to_string)).collect() }
+
+/** [words] put first among the recent searches, eight at most. */
+pub fn remember(searches: &mut Vec<String>, words: &str) {
+    searches.retain(|s| !s.eq_ignore_ascii_case(words));
+    searches.insert(0, words.to_string());
+    searches.truncate(8);
 }
 
 /** A window worth putting back: not a minimised one (-32000), not smaller than the program allows. */
@@ -91,6 +106,14 @@ pub fn set_start_with_windows(on: bool) -> bool {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn recent_searches_come_first_once() {
+        let mut s: Vec<String> = (0..8).map(|i| i.to_string()).collect();
+        super::remember(&mut s, "3");
+        super::remember(&mut s, "neuf");
+        assert_eq!((s.len(), s[0].as_str(), s[1].as_str(), s.iter().filter(|x| *x == "3").count()), (8, "neuf", "3", 1));
+    }
+
+    #[test]
     fn only_a_visible_window_is_put_back() {
         assert!(super::usable([10.0, 10.0, 1100.0, 720.0]).is_some());
         assert!(super::usable([-32000.0, -32000.0, 1100.0, 720.0]).is_none());
@@ -101,7 +124,7 @@ mod tests {
     #[test]
     fn settings_come_back_and_bad_values_are_left_out() {
         let file = std::env::temp_dir().join(format!("melodix-settings-{}.json", std::process::id()));
-        let s = Settings { folders: vec!["C:/x".into()], classic: true, accent: 2, theme: 1, zoom: 1.2, keep_volume: false, volume: 0.5, resume: true, quality: 2, window: Some([20.0, 30.0, 900.0, 600.0]) };
+        let s = Settings { folders: vec!["C:/x".into()], classic: true, accent: 2, theme: 1, zoom: 1.2, keep_volume: false, volume: 0.5, resume: true, quality: 2, window: Some([20.0, 30.0, 900.0, 600.0]), hidden: vec!["spotify:track:1".into()], searches: vec!["a".into()] };
         s.save(&file);
         assert_eq!(Settings::load(&file), s);
         std::fs::write(&file, r#"{"accent": 99, "zoom": 9}"#).unwrap();

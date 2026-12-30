@@ -26,6 +26,21 @@ fn matches(t: &Track, words: &str) -> bool {
     words.is_empty() || [&t.title, &t.artists, &t.album].iter().any(|f| f.to_lowercase().contains(words))
 }
 
+const ORDERS: [&str; 5] = ["Ordre d’origine", "Titre", "Artiste", "Album", "Durée"];
+
+/** The rows of a list in one of [ORDERS]. */
+fn ordered(tracks: &[Track], order: usize) -> Vec<usize> {
+    let mut rows: Vec<usize> = (0..tracks.len()).collect();
+    match order {
+        1 => rows.sort_by_cached_key(|&i| tracks[i].title.to_lowercase()),
+        2 => rows.sort_by_cached_key(|&i| tracks[i].artists.to_lowercase()),
+        3 => rows.sort_by_cached_key(|&i| tracks[i].album.to_lowercase()),
+        4 => rows.sort_by_key(|&i| tracks[i].ms),
+        _ => {}
+    }
+    rows
+}
+
 impl App {
     pub fn accent(&self) -> Color32 {
         match ACCENTS[self.settings.accent].1 {
@@ -204,6 +219,7 @@ impl App {
                     Page::Radio => self.radio_page(ui),
                     Page::Devices => self.devices_page(ui, s),
                     Page::Category => self.category_page(ui, s),
+                    Page::News => self.news_page(ui, s),
                 }
                 ui.add_space(ROOM);
                 });
@@ -220,7 +236,11 @@ impl App {
         if !detail::opens(&card.uri) { return self.play(card); }
         {
             let mut s = self.state.lock().unwrap();
-            if s.opened != card.uri { (s.opened, s.tracks, s.more) = (card.uri.clone(), None, None); self.find.clear(); }
+            if s.opened != card.uri {
+                (s.opened, s.tracks, s.more) = (card.uri.clone(), None, None);
+                (self.order, self.renaming) = (0, None);
+                self.find.clear();
+            }
         }
         self.list = Some(card.clone());
         if self.page != Page::List { self.back = self.page; }
@@ -383,6 +403,20 @@ impl App {
         if response.on_hover_text("Paramètres").on_hover_cursor(egui::CursorIcon::PointingHand).clicked() { self.open(Page::Settings); }
     }
 
+    fn bell(&mut self, ui: &mut Ui) {
+        if look::button(ui, Icon::Bell, 20.0, TEXT) {
+            self.page = Page::News;
+            let _ = self.commands.send(Command::Fetch(Fetch::News, home::news_request()));
+        }
+    }
+
+    fn news_page(&mut self, ui: &mut Ui, s: &State) {
+        title(ui, "Nouveautés", 32.0);
+        let Some(news) = &s.news else { ui.label(RichText::new("Chargement…").color(MUTED)); return };
+        if news.is_empty() { ui.label(RichText::new("Rien de neuf chez les artistes suivis.").color(MUTED)); }
+        for card in news.iter() { self.row(ui, card); }
+    }
+
     fn filters(&mut self, ui: &mut Ui) {
         for (facet, label) in FILTERS {
             let on = self.facet == facet;
@@ -398,11 +432,11 @@ impl App {
     fn home(&mut self, ui: &mut Ui, s: &State) {
         let Some(home) = &s.home else { ui.add_space(40.0); ui.label(RichText::new(&s.status).color(MUTED)); return };
         if self.settings.classic {
-            ui.horizontal(|ui| { self.avatar(ui); ui.add_space(6.0); self.filters(ui); });
+            ui.horizontal(|ui| { self.avatar(ui); ui.add_space(6.0); self.filters(ui); self.bell(ui); });
         } else {
             ui.horizontal(|ui| {
                 title(ui, if home.greeting.is_empty() { "Accueil" } else { &home.greeting }, 32.0);
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| { ui.add_space(8.0); self.avatar(ui); });
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| { ui.add_space(8.0); self.avatar(ui); self.bell(ui); });
             });
             ui.add_space(4.0);
             ui.horizontal(|ui| self.filters(ui));
@@ -428,9 +462,12 @@ impl App {
         }).inner;
         if self.focus_search { field.request_focus(); self.focus_search = false; }
         if field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) && !self.term.trim().is_empty() {
-            let _ = self.commands.send(Command::Fetch(Fetch::Search, home::search_request(self.term.trim())));
+            self.run_search();
         }
-        if self.term.trim().is_empty() { return self.browse(ui, s); }
+        if self.term.trim().is_empty() {
+            self.recent_searches(ui);
+            return self.browse(ui, s);
+        }
         let Some(found) = &s.found else { return };
         if found.is_empty() { ui.label("Aucun résultat."); }
         for (n, shelf) in found.iter().enumerate() {
@@ -439,6 +476,29 @@ impl App {
             title(ui, &shelf.title, 22.0);
             for card in shelf.cards.iter().take(6) { self.row(ui, card); }
         }
+    }
+
+    fn run_search(&mut self) {
+        let words = self.term.trim().to_string();
+        settings::remember(&mut self.settings.searches, &words);
+        self.settings.save(&self.settings_file);
+        let _ = self.commands.send(Command::Fetch(Fetch::Search, home::search_request(&words)));
+    }
+
+    fn recent_searches(&mut self, ui: &mut Ui) {
+        if self.settings.searches.is_empty() { return; }
+        let accent = self.accent();
+        ui.add_space(16.0);
+        title(ui, "Recherches récentes", 20.0);
+        ui.horizontal_wrapped(|ui| {
+            for words in self.settings.searches.clone() {
+                if chip(ui, &words, false, accent) { self.term = words; self.run_search(); }
+            }
+            if ui.add(egui::Button::new(RichText::new("Effacer").color(MUTED)).frame(false)).clicked() {
+                self.settings.searches.clear();
+                self.settings.save(&self.settings_file);
+            }
+        });
     }
 
     fn browse(&mut self, ui: &mut Ui, s: &State) {
@@ -513,8 +573,15 @@ impl App {
             let _ = self.commands.send(Command::Fetch(Fetch::Library, home::library_request()));
         }
         let Some(rows) = &s.library else { ui.label(if s.ready { "Chargement…" } else { &s.status }); return };
-        let kind = self.filter;
-        for card in rows.iter().filter(|c| c.uri.contains(kind)) { self.row(ui, card); }
+        ui.horizontal(|ui| {
+            ui.add(egui::TextEdit::singleline(&mut self.library_find).hint_text("Rechercher dans la bibliothèque").margin(vec2(12.0, 7.0)).desired_width(280.0));
+            if chip(ui, if self.library_az { "A → Z" } else { "Récents" }, false, accent) { self.library_az = !self.library_az; }
+        });
+        ui.add_space(6.0);
+        let (kind, words) = (self.filter, self.library_find.trim().to_lowercase());
+        let mut shown: Vec<&Card> = rows.iter().filter(|c| c.uri.contains(kind) && c.title.to_lowercase().contains(&words)).collect();
+        if self.library_az { shown.sort_by_cached_key(|c| c.title.to_lowercase()); }
+        for card in shown { self.row(ui, card); }
     }
 
     /** One song of a list: cover (or its number), names, heart, length. True when clicked. */
@@ -540,10 +607,25 @@ impl App {
         let touch = ui.interact(heart, ui.id().with(("heart", &t.uri, &t.uid)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
         look::draw(ui, if liked { Icon::HeartFull } else { Icon::Heart }, heart.center(), 18.0, if liked { self.accent() } else { MUTED });
         if touch.clicked() { self.like(&t.uri); }
-        let playlists: Vec<(String, String)> = self.state.lock().unwrap().library.as_deref().into_iter().flatten()
-            .filter(|c| c.uri.contains(":playlist:")).map(|c| (c.uri.clone(), c.title.clone())).collect();
         let open = self.list.as_ref().map(|c| c.uri.clone()).filter(|u| self.page == Page::List && u.contains(":playlist:") && !t.uid.is_empty());
+        let hidden = self.settings.hidden.contains(&t.uri);
+        if hidden { ui.painter().rect_filled(space, 10.0, self.page_fill().gamma_multiply(0.65)); }
+        let mut go = None;
         response.context_menu(|ui| {
+            let playlists: Vec<(String, String)> = self.state.lock().unwrap().library.as_deref().into_iter().flatten()
+                .filter(|c| c.uri.contains(":playlist:")).map(|c| (c.uri.clone(), c.title.clone())).collect();
+            if !t.artist_uri.is_empty() && ui.button("Aller à l’artiste").clicked() { go = Some((t.artist_uri.clone(), t.artists.clone())); ui.close_menu(); }
+            if !t.album_uri.is_empty() && ui.button("Aller à l’album").clicked() { go = Some((t.album_uri.clone(), t.album.clone())); ui.close_menu(); }
+            if ui.button(if hidden { "Ne plus masquer" } else { "Masquer ce titre" }).clicked() {
+                if hidden { self.settings.hidden.retain(|u| u != &t.uri); } else { self.settings.hidden.push(t.uri.clone()); }
+                self.settings.save(&self.settings_file);
+                ui.close_menu();
+            }
+            if self.page == Page::Queue && ui.button("Retirer de la file").clicked() {
+                self.call("queue.remove", json!({ "items": [{ "uri": t.uri, "uid": t.uid }] }));
+                let _ = self.commands.send(Command::Fetch(Fetch::Queue, json!({})));
+                ui.close_menu();
+            }
             if let Some((kind, id)) = t.uri.strip_prefix("spotify:").and_then(|r| r.split_once(':')).filter(|(k, _)| *k != "local") {
                 if ui.button("Copier le lien").clicked() { ui.ctx().copy_text(format!("https://open.spotify.com/{kind}/{id}")); ui.close_menu(); }
             }
@@ -566,7 +648,11 @@ impl App {
                 }
             }
         });
-        response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() && !touch.clicked()
+        let clicked = response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() && !touch.clicked();
+        if let Some((uri, name)) = go {
+            self.choose(&Card { play: json!({ "contextUri": uri }), uri, title: name, subtitle: t.artists.clone(), image: t.image.clone() });
+        }
+        clicked
     }
 
     /** A playlist or an album: the sleeve and its words centred, the two large buttons, then the songs. */
@@ -594,6 +680,23 @@ impl App {
                 ui.add_space(8.0);
                 self.save_chip(ui, s, &card.uri, "Ajouter à la bibliothèque", "Dans la bibliothèque");
             }
+            if card.uri.contains(":playlist:") {
+                ui.add_space(8.0);
+                match self.renaming.take() {
+                    None => if chip(ui, "Renommer", false, accent) { self.renaming = Some(card.title.clone()); },
+                    Some(mut name) => {
+                        let field = ui.add(egui::TextEdit::singleline(&mut name).margin(vec2(12.0, 7.0)).desired_width(280.0));
+                        let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                        let ok = chip(ui, "Enregistrer le nom", false, accent) || enter;
+                        if ok && !name.trim().is_empty() {
+                            let request = crate::extra::service("PlaylistAPI", "updateDetails", json!([card.uri, { "name": name.trim() }]));
+                            let _ = self.commands.send(Command::Change(request, "service.call", "Playlist renommée"));
+                            if let Some(list) = &mut self.list { list.title = name.trim().to_string(); }
+                            self.library_asked = None;
+                        } else if !chip(ui, "Annuler", false, accent) { self.renaming = Some(name); }
+                    }
+                }
+            }
             // Asked twice: there is no way back from here.
             if card.uri.contains(":playlist:") {
                 ui.add_space(8.0);
@@ -616,8 +719,17 @@ impl App {
             ui.add(egui::TextEdit::singleline(&mut self.find).hint_text("Rechercher dans la liste").margin(vec2(12.0, 7.0)).desired_width(280.0));
             ui.add_space(6.0);
         }
+        if tracks.len() > 1 {
+            ui.horizontal_wrapped(|ui| for (i, name) in ORDERS.iter().enumerate() {
+                if chip(ui, name, self.order == i, accent) { self.order = i; }
+            });
+            ui.add_space(6.0);
+        }
         let words = self.find.trim().to_lowercase();
-        for (i, t) in tracks.iter().enumerate().filter(|(_, t)| matches(t, &words)) {
+        // shortcut: the order is the screen's only; Spotify still goes on in the list's own order.
+        for i in ordered(tracks, self.order) {
+            let t = &tracks[i];
+            if !matches(t, &words) { continue; }
             if self.song_row(ui, t, album.then_some(i + 1), s.liked.contains(&t.uri), t.uri == s.uri) {
                 self.call("player.play", json!({ "contextUri": card.uri, "trackUri": t.uri }));
             }
@@ -636,6 +748,11 @@ impl App {
         }
         ui.add_space(10.0);
         title(ui, "À suivre", 20.0);
+        let accent = self.accent();
+        if !queue.next.is_empty() && chip(ui, "Vider la file", false, accent) {
+            self.call("queue.clear", json!({}));
+            let _ = self.commands.send(Command::Fetch(Fetch::Queue, json!({})));
+        }
         for t in &queue.next {
             if self.song_row(ui, t, None, s.liked.contains(&t.uri), false) { self.call("queue.skipTo", json!({ "uri": t.uri, "uid": t.uid })); }
         }
@@ -760,8 +877,15 @@ impl App {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn a_list_is_put_in_order() {
+        let t = |title: &str, ms| crate::detail::Track { title: title.into(), ms, ..Default::default() };
+        let tracks = [t("b", 1), t("C", 3), t("a", 2)];
+        assert_eq!((super::ordered(&tracks, 0), super::ordered(&tracks, 1), super::ordered(&tracks, 4)), (vec![0, 1, 2], vec![2, 0, 1], vec![0, 2, 1]));
+    }
+
+    #[test]
     fn a_list_is_searched_by_title_artist_and_album() {
-        let t = crate::detail::Track { uri: String::new(), uid: String::new(), title: "Borderline".into(), artists: "Tame Impala".into(), album: "The Slow Rush".into(), image: String::new(), ms: 0 };
+        let t = crate::detail::Track { uri: String::new(), uid: String::new(), title: "Borderline".into(), artists: "Tame Impala".into(), album: "The Slow Rush".into(), image: String::new(), ms: 0, ..Default::default() };
         for words in ["", "border", "impala", "slow"] { assert!(super::matches(&t, words), "{words}"); }
         assert!(!super::matches(&t, "nirvana"));
     }

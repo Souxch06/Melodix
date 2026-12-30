@@ -32,7 +32,7 @@ pub fn fonts(ctx: &egui::Context, classic: bool) {
 }
 
 #[derive(Clone, Copy, PartialEq)]
-pub enum Icon { Home, Library, Search, Settings, Play, Pause, Previous, Next, Shuffle, Repeat, Heart, HeartFull, Queue, Lyrics, Note, Down, Rewind, Forward, Volume, VolumeLow, Devices, Shrink }
+pub enum Icon { Home, Library, Search, Settings, Play, Pause, Previous, Next, Shuffle, Repeat, Heart, HeartFull, Queue, Lyrics, Note, Down, Rewind, Forward, Volume, VolumeLow, Devices, Shrink, Bell }
 
 /** Drawn in a square of side [s] centred on [c]. */
 pub fn draw(ui: &Ui, icon: Icon, c: Pos2, s: f32, color: Color32) {
@@ -92,6 +92,7 @@ pub fn draw(ui: &Ui, icon: Icon, c: Pos2, s: f32, color: Color32) {
         }
         Icon::Devices => { line(&[(3.0, 8.0), (3.0, 5.0), (21.0, 5.0), (21.0, 19.0), (14.0, 19.0)]); line(&[(3.0, 12.0), (7.0, 13.5), (9.5, 16.0), (11.0, 19.0)]); line(&[(3.0, 16.0), (5.5, 17.0), (7.0, 19.0)]); }
         Icon::Shrink => { line(&[(3.0, 5.0), (21.0, 5.0), (21.0, 19.0), (3.0, 19.0), (3.0, 5.0)]); block(12.0, 11.0, 7.0, 6.0); }
+        Icon::Bell => { line(&[(5.0, 17.0), (7.0, 15.0), (7.0, 10.0), (9.0, 6.0), (12.0, 5.0), (15.0, 6.0), (17.0, 10.0), (17.0, 15.0), (19.0, 17.0), (5.0, 17.0)]); line(&[(10.0, 20.0), (14.0, 20.0)]); }
         Icon::Repeat => {
             line(&[(4.0, 12.0), (4.0, 7.0), (19.0, 7.0)]); line(&[(16.0, 3.5), (20.0, 7.0), (16.0, 10.5)]);
             line(&[(20.0, 12.0), (20.0, 17.0), (5.0, 17.0)]); line(&[(8.0, 13.5), (4.0, 17.0), (8.0, 20.5)]);
