@@ -104,7 +104,7 @@ fn launch(hidden: bool) -> Result<String> {
     std::fs::create_dir_all(&profile)?;
     // Loopback only, so Windows' firewall asks nothing.
     let port = std::net::TcpListener::bind("127.0.0.1:0")?.local_addr()?.port();
-    let child = std::process::Command::new(browser()?)
+    let mut child = std::process::Command::new(browser()?)
         .arg(format!("--user-data-dir={}", profile.display()))
         .arg(format!("--remote-debugging-port={port}"))
         .args(["--remote-debugging-address=127.0.0.1", "--remote-allow-origins=*", "--no-first-run", "--no-default-browser-check",
@@ -113,14 +113,18 @@ fn launch(hidden: bool) -> Result<String> {
             "--autoplay-policy=no-user-gesture-required", "--disable-extensions", "--disable-sync", "--disable-default-apps",
             "--renderer-process-limit=2"])
         .args(if hidden { &["--window-position=-32000,-32000", "--blink-settings=imagesEnabled=false", "--disable-gpu"][..] } else { &["--window-position=120,80"][..] })
-        .arg(format!("--app={PLAYER}{}", if hidden { "preferences" } else { "" }))
+        .arg(format!("--app={PLAYER}"))
         .spawn()?;
-    // Hidden as soon as it appears, not once it answers: it showed for a moment in the taskbar.
+    // Hidden as soon as it appears, and again each time it comes back, for as long as that Chrome runs.
     if hidden {
-        let pid = child.id();
-        std::thread::spawn(move || for _ in 0..200 {
-            hide_windows(pid);
-            std::thread::sleep(Duration::from_millis(25));
+        std::thread::spawn(move || {
+            let (pid, started) = (child.id(), Instant::now());
+            while matches!(child.try_wait(), Ok(None)) {
+                let early = started.elapsed() < Duration::from_secs(10);
+                // Past the start, a window to hide again is worth knowing about.
+                if hide_windows(pid) && !early { log("fenêtre de Chrome réapparue, recachée"); }
+                std::thread::sleep(Duration::from_millis(if early { 25 } else { 500 }));
+            }
         });
     }
     let address = format!("http://127.0.0.1:{port}");
@@ -145,19 +149,24 @@ fn page_socket(address: &str) -> Result<String> {
 }
 
 #[cfg(windows)]
-fn hide_windows(pid: u32) {
+fn hide_windows(pid: u32) -> bool {
     use windows_sys::Win32::Foundation::{BOOL, HWND, LPARAM};
     use windows_sys::Win32::UI::WindowsAndMessaging::{EnumWindows, GetWindowThreadProcessId, IsWindowVisible, ShowWindow, SW_HIDE};
-    unsafe extern "system" fn each(window: HWND, pid: LPARAM) -> BOOL {
+    // The browser asked about, and whether a window of its was in sight.
+    unsafe extern "system" fn each(window: HWND, asked: LPARAM) -> BOOL {
+        let asked = &mut *(asked as *mut (u32, bool));
         let mut owner = 0;
         GetWindowThreadProcessId(window, &mut owner);
-        if owner == pid as u32 && IsWindowVisible(window) != 0 { ShowWindow(window, SW_HIDE); }
+        if owner == asked.0 && IsWindowVisible(window) != 0 { ShowWindow(window, SW_HIDE); asked.1 = true; }
         1
     }
-    unsafe { EnumWindows(Some(each), pid as LPARAM); }
+    let mut asked = (pid, false);
+    // SAFETY: the pointer is to a local that outlives the enumeration, which calls back on this thread.
+    unsafe { EnumWindows(Some(each), &mut asked as *mut (u32, bool) as LPARAM); }
+    asked.1
 }
 #[cfg(not(windows))]
-fn hide_windows(_: u32) {}
+fn hide_windows(_: u32) -> bool { false }
 
 fn browser_pid(address: &str) -> Option<u32> {
     let version = get(&format!("{address}/json/version")).ok()?;
@@ -291,7 +300,7 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
     page.send("Emulation.setFocusEmulationEnabled", json!({ "enabled": true }))?;
     page.send("Runtime.addBinding", json!({ "name": "__mspHostPost" }))?;
     let pid = browser_pid(&address);
-    if hidden { pid.into_iter().for_each(hide_windows); }
+    if hidden { pid.into_iter().for_each(|p| { hide_windows(p); }); }
     let (mut ready, mut signed, mut calls) = (false, false, 0u64);
     // What each pending question is for; home is asked again until it answers.
     let mut asked = std::collections::HashMap::<u64, Fetch>::new();
@@ -396,7 +405,7 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
             if !signed { cookie_id = page.send("Network.getCookies", json!({ "urls": [PLAYER] }))?; }
             if signed && ready {
                 let _ = std::fs::write(&marker, "");
-                pid.into_iter().for_each(hide_windows);
+                pid.into_iter().for_each(|p| { hide_windows(p); });
             }
         }
         // As soon as both are known, not at the next tick.
