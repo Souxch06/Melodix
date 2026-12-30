@@ -325,6 +325,7 @@ fn main() -> eframe::Result {
                         s.title.clear();
                         s.home = None;
                         s.status = format!("Erreur : {e}");
+                        cdp::log(&format!("erreur du lecteur : {e}"));
                         ctx.request_repaint();
                         return;
                     }

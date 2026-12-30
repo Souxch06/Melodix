@@ -102,6 +102,7 @@ fn get(url: &str) -> Result<Value> { Ok(serde_json::from_str(&ureq::get(url).tim
 fn launch(hidden: bool) -> Result<String> {
     let profile = home().join("chrome-profile");
     std::fs::create_dir_all(&profile)?;
+    close_leftover(&profile);
     // Loopback only, so Windows' firewall asks nothing.
     let port = std::net::TcpListener::bind("127.0.0.1:0")?.local_addr()?.port();
     let mut child = std::process::Command::new(browser()?)
@@ -147,6 +148,54 @@ fn page_socket(address: &str) -> Result<String> {
     }
     Err("la page Spotify ne s'ouvre pas".into())
 }
+
+/** A Chrome left over from an earlier run holds the profile: a new one would only open a window in it,
+    in sight and out of reach. It is asked to close, then made to. */
+#[cfg(windows)]
+fn close_leftover(profile: &std::path::Path) {
+    use windows_sys::Win32::Foundation::CloseHandle;
+    use windows_sys::Win32::System::Threading::{OpenProcess, TerminateProcess, PROCESS_TERMINATE};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{FindWindowExW, GetWindowThreadProcessId, HWND_MESSAGE};
+    let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
+    let (class, title) = (wide("Chrome_MessageWindow"), wide(&profile.display().to_string()));
+    // Chrome names a hidden window after its profile: ours, and no other browser of the user's.
+    let holder = || {
+        // SAFETY: both strings end in a zero and live through the call; the pid is a local.
+        unsafe {
+            let window = FindWindowExW(HWND_MESSAGE, std::ptr::null_mut(), class.as_ptr(), title.as_ptr());
+            if window.is_null() { return None; }
+            let mut pid = 0;
+            GetWindowThreadProcessId(window, &mut pid);
+            (pid != 0).then_some(pid)
+        }
+    };
+    if holder().is_none() { return; }
+    log("un Chrome de Melodix était resté ouvert : fermeture");
+    // Its debugging port, as it wrote it down itself.
+    if let Some(port) = std::fs::read_to_string(profile.join("DevToolsActivePort")).ok().and_then(|t| active_port(&t)) {
+        if let Some(url) = get(&format!("http://127.0.0.1:{port}/json/version")).ok().and_then(|v| v["webSocketDebuggerUrl"].as_str().map(str::to_string)) {
+            if let Ok(mut browser) = Cdp::open(&url) { let _ = browser.send("Browser.close", json!({})); }
+        }
+    }
+    for _ in 0..20 {
+        if holder().is_none() { return; }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    if let Some(pid) = holder() {
+        // SAFETY: the handle is checked before use and closed after.
+        unsafe {
+            let process = OpenProcess(PROCESS_TERMINATE, 0, pid);
+            if !process.is_null() { TerminateProcess(process, 0); CloseHandle(process); }
+        }
+        std::thread::sleep(Duration::from_secs(1));
+    }
+}
+#[cfg(not(windows))]
+fn close_leftover(_: &std::path::Path) {}
+
+/** The port on the first line of Chrome's DevToolsActivePort file. */
+#[cfg(any(windows, test))]
+fn active_port(file: &str) -> Option<u16> { file.lines().next()?.trim().parse().ok() }
 
 #[cfg(windows)]
 fn hide_windows(pid: u32) -> bool {
@@ -462,6 +511,12 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_debugging_port_is_read() {
+        assert_eq!(active_port("51234\n/devtools/browser/abc"), Some(51234));
+        assert_eq!(active_port(""), None);
+    }
 
     #[test]
     fn a_state_message_fills_what_is_shown() {
