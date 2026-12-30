@@ -39,7 +39,7 @@ pub fn track(d: &Value, uri: Option<&str>, uid: &str) -> Option<Track> {
     Some(Track {
         uri: uri.to_string(),
         uid: uid.to_string(),
-        title: d["name"].as_str()?.to_string(),
+        title: crate::home::plain(d["name"].as_str()?),
         artists: names(&d["artists"]),
         album: d["albumOfTrack"]["name"].as_str().unwrap_or_default().to_string(),
         image: picture(&d["albumOfTrack"]["coverArt"]["sources"]),

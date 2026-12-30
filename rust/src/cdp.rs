@@ -23,14 +23,14 @@ const PLAYER: &str = "https://open.spotify.com/";
 type Socket = WebSocket<MaybeTlsStream<TcpStream>>;
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
-struct Cdp { socket: Socket, id: u64 }
+struct Cdp { socket: Socket, id: u64, /** Messages read, and their size, since the last report. */ seen: (u64, u64) }
 
 impl Cdp {
     fn open(url: &str) -> Result<Cdp> {
         let (socket, _) = tungstenite::connect(url)?;
         // A short read timeout: the same thread also takes the buttons' orders.
         if let MaybeTlsStream::Plain(tcp) = socket.get_ref() { tcp.set_read_timeout(Some(Duration::from_millis(100)))?; }
-        Ok(Cdp { socket, id: 0 })
+        Ok(Cdp { socket, id: 0, seen: (0, 0) })
     }
 
     fn send(&mut self, method: &str, params: Value) -> Result<u64> {
@@ -42,7 +42,12 @@ impl Cdp {
     /** The next message, or none within the read timeout. */
     fn next(&mut self) -> Result<Option<Value>> {
         match self.socket.read() {
-            Ok(Message::Text(t)) => Ok(serde_json::from_str(&t).ok()),
+            Ok(Message::Text(t)) => {
+                self.seen = (self.seen.0 + 1, self.seen.1 + t.len() as u64);
+                // The page's own console chatter is not even read into values.
+                if t.starts_with("{\"method\":\"Runtime.consoleAPICalled\"") { return Ok(None); }
+                Ok(serde_json::from_str(&t).ok())
+            }
             Ok(_) => Ok(None),
             Err(tungstenite::Error::Io(e)) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => Ok(None),
             Err(e) => Err(e.into()),
@@ -240,7 +245,7 @@ pub fn apply(state: &mut State, message: &Value) {
     state.artist_uri = s["track"]["artists"][0]["uri"].as_str().unwrap_or_default().to_string();
     state.album = s["track"]["album"]["name"].as_str().unwrap_or_default().to_string();
     state.album_uri = s["track"]["album"]["uri"].as_str().unwrap_or_default().to_string();
-    state.title = s["track"]["name"].as_str().unwrap_or_default().to_string();
+    state.title = crate::home::plain(s["track"]["name"].as_str().unwrap_or_default());
     state.image = crate::home::cover_url(s["track"]["image"].as_str().unwrap_or_default());
     state.artists = s["track"]["artists"].as_array().into_iter().flatten()
         .filter_map(|a| a["name"].as_str()).collect::<Vec<_>>().join(", ");
@@ -279,6 +284,7 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
     let mut counter = crate::history::Counter::default();
     let history = home().join("listens.jsonl");
     let mut listened = Instant::now();
+    let (mut reported, mut before) = (Instant::now(), crate::usage::now());
     // The question "is the page script still there?" being answered.
     let mut probe = 0u64;
     loop {
@@ -330,6 +336,12 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
             }
             Err(std::sync::mpsc::TryRecvError::Disconnected) => return Ok(false),
             Err(_) => {}
+        }
+        if reported.elapsed() > Duration::from_secs(60) {
+            reported = Instant::now();
+            let after = crate::usage::now();
+            log(&crate::usage::line(before, after, std::mem::take(&mut page.seen)));
+            before = after;
         }
         // Twice a second: what is heard is counted, and a local song's end looked for.
         if listened.elapsed() > Duration::from_millis(500) {

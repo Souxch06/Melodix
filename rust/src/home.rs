@@ -109,8 +109,20 @@ pub fn card(wrapper: &Value) -> Option<Card> {
         Some(album) => json!({ "contextUri": album, "trackUri": uri }),
         None => json!({ "contextUri": uri }),
     };
-    let plain = |s: &str| s.replace(['\u{fe0f}', '\u{fe0e}', '\u{200d}'], "");
     Some(Card { uri: uri.to_string(), title: plain(title), subtitle: plain(&subtitle), image, play })
+}
+
+/** [text] without the emoji the fonts cannot draw (they showed as empty boxes), nor what is joined to them. */
+pub fn plain(text: &str) -> String {
+    let mut out = String::new();
+    let mut joined = false;
+    for c in text.chars() {
+        if c == '\u{200d}' { joined = true; continue; }
+        let hidden = joined || matches!(c, '\u{fe0e}' | '\u{fe0f}' | '\u{1f000}'..='\u{1fbff}');
+        joined = false;
+        if !hidden { out.push(c); }
+    }
+    out.trim().to_string()
 }
 
 fn shelf(title: &str, cards: Vec<Card>) -> Option<Shelf> { (!cards.is_empty()).then(|| Shelf { title: title.to_string(), cards }) }
@@ -204,6 +216,12 @@ mod tests {
         let item = json!({ "uri": "spotify:page:1", "content": { "data": { "data": { "cardRepresentation": card } } } });
         let all = parse_categories(&json!({ "data": { "browseStart": { "sections": { "items": [{ "sectionItems": { "items": [item] } }] } } } }));
         assert_eq!((all[0].title.as_str(), all[0].subtitle.as_str()), ("Pop", "#8c1946"));
+    }
+
+    #[test]
+    fn undrawable_emoji_are_left_out() {
+        assert_eq!(plain("Flex and chill \u{1f937}\u{200d}\u{2642}\u{fe0f}"), "Flex and chill");
+        assert_eq!(plain("Été ♪"), "Été ♪");
     }
 
     #[test]

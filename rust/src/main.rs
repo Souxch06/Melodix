@@ -15,6 +15,7 @@ mod pages;
 mod player;
 mod screens;
 mod settings;
+mod usage;
 
 use cdp::Command;
 use eframe::egui;
@@ -204,6 +205,8 @@ impl App {
 impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
         let s = self.state.lock().unwrap().clone();
+        usage::FRAMES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        usage::SCREEN_MS.store(usage::times().1, std::sync::atomic::Ordering::Relaxed);
         if s.ready && !self.restored && !s.title.is_empty() {
             self.restored = true;
             if self.settings.keep_volume && self.settings.volume >= 0.0 { self.set_volume(self.settings.volume); }
@@ -226,8 +229,9 @@ impl eframe::App for App {
         self.navigate(ctx);
         self.keep_window(ctx);
         if self.mini { self.mini_page(ctx, &s); } else if self.full { self.full_player(ctx, &s); } else {
-            self.central(ctx, &s);
+            // The bars first: the page takes what they leave.
             self.bars(ctx, &s);
+            self.central(ctx, &s);
         }
         // Lists found by other threads, and notices, show without waiting for the mouse.
         if matches!(self.page, Page::Local | Page::Radio) || s.notice.as_ref().is_some_and(|n| n.1.elapsed().as_secs() < 5) { ctx.request_repaint_after(Duration::from_millis(400)); }
@@ -272,7 +276,7 @@ fn main() -> eframe::Result {
         let worker = std::thread::spawn(move || {
             let mut first = None;
             loop {
-                match cdp::run(&shared, &received, first.take(), || ctx.request_repaint()) {
+                match cdp::run(&shared, &received, first.take(), || ctx.request_repaint_after(Duration::from_millis(200))) {
                     Ok(false) => return,
                     Ok(true) => {
                         {

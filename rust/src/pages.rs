@@ -11,10 +11,12 @@ use eframe::egui::{self, pos2, vec2, Align2, Color32, Rect, RichText, Sense, Str
 use serde_json::json;
 
 pub const GUTTER: f32 = 20.0;
-const COLUMN: f32 = 980.0;
+const COLUMN: f32 = 1500.0;
 pub const RAISED: Color32 = Color32::from_rgb(28, 28, 30);
 /** What a page leaves free at its end, under the bars. */
-const ROOM: f32 = 150.0;
+const ROOM: f32 = 20.0;
+/** A shelf's cover. */
+const COVER: f32 = 172.0;
 const FILTERS: [(&str, &str); 4] = [("", "Tout"), ("music-chip", "Musique"), ("podcasts-chip", "Podcasts"), ("audiobooks-chip", "Livres audio")];
 
 pub fn clock(ms: f64) -> String { let s = (ms / 1000.0).max(0.0) as u64; format!("{}:{:02}", s / 60, s % 60) }
@@ -136,16 +138,29 @@ impl App {
         if self.playing_item.is_some() { self.stop_item(); } else { self.toggle_play(s); }
     }
 
-    /** The mini player and the tab bar, over the page. */
+    /** The mini player and the tab bar, docked under the page: side by side on a wide window. */
     pub fn bars(&mut self, ctx: &egui::Context, s: &State) {
         let classic = self.settings.classic;
         let screen = ctx.screen_rect().width();
-        let width = if classic { screen } else { (screen - 28.0).min(560.0) };
-        egui::Area::new("bars".into()).anchor(Align2::CENTER_BOTTOM, vec2(0.0, if classic { 0.0 } else { -10.0 })).show(ctx, |ui| {
-            ui.set_width(width);
-            self.mini_player(ui, s, width);
-            ui.add_space(if classic { 0.0 } else { 8.0 });
-            self.tab_bar(ui, width);
+        let margin = if classic { egui::Margin::ZERO } else { egui::Margin::symmetric(12, 8) };
+        let frame = egui::Frame::new().fill(self.page_fill()).inner_margin(margin);
+        egui::TopBottomPanel::bottom("bars").frame(frame).show_separator_line(false).show(ctx, |ui| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            if classic {
+                self.mini_player(ui, s, screen);
+                self.tab_bar(ui, screen);
+            } else if screen >= 900.0 {
+                let total = (screen - 24.0).min(COLUMN);
+                ui.horizontal(|ui| {
+                    ui.add_space((screen - 24.0 - total) / 2.0);
+                    self.tab_bar(ui, 360.0);
+                    self.mini_player(ui, s, total - 370.0);
+                });
+            } else {
+                self.mini_player(ui, s, screen - 24.0);
+                ui.add_space(8.0);
+                self.tab_bar(ui, screen - 24.0);
+            }
         });
     }
 
@@ -220,7 +235,8 @@ impl App {
         egui::CentralPanel::default().frame(frame).show(ctx, |ui| {
             egui::ScrollArea::vertical().id_salt(self.page as u8).auto_shrink(false).show(ui, |ui| {
                 let room = ui.available_width() - 12.0;
-                let width = room.min(COLUMN);
+                // Settings are read, not browsed: a narrower column.
+                let width = room.min(if self.page == Page::Settings { 760.0 } else { COLUMN });
                 ui.horizontal_top(|ui| {
                 ui.add_space((room - width) / 2.0);
                 ui.vertical(|ui| {
@@ -351,46 +367,23 @@ impl App {
         });
     }
 
-    /** A large card with its words over the darkened foot: the lead shelf in Immersive. */
-    fn hero(&mut self, ui: &mut Ui, card: &Card) {
-        let size = vec2(280.0, 300.0);
-        let (space, response) = ui.allocate_exact_size(size, Sense::click());
-        if ui.is_rect_visible(space) {
-            self.picture(ui, space, &card.image, 14.0);
-            let dark = Color32::from_black_alpha(225);
-            let (top, foot) = (space.bottom() - 130.0, space.bottom() - 14.0);
-            let mut shade = egui::Mesh::default();
-            for (x, y, color) in [(space.left(), top, Color32::TRANSPARENT), (space.right(), top, Color32::TRANSPARENT), (space.right(), foot, dark), (space.left(), foot, dark)] {
-                shade.colored_vertex(pos2(x, y), color);
-            }
-            shade.add_triangle(0, 1, 2);
-            shade.add_triangle(0, 2, 3);
-            ui.painter().add(shade);
-            ui.painter().rect_filled(Rect::from_min_max(pos2(space.left(), foot), space.right_bottom()), egui::CornerRadius { nw: 0, ne: 0, sw: 14, se: 14 }, dark);
-            line(ui, pos2(space.left() + 16.0, space.bottom() - 74.0), size.x - 32.0, &card.title, bold(20.0), TEXT);
-            lines(ui, pos2(space.left() + 16.0, space.bottom() - 46.0), size.x - 32.0, &card.subtitle, plain(14.0), Color32::from_white_alpha(185));
-        }
-        self.card_menu(&response, card);
-        if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() { self.choose(card); }
-    }
-
-    /** A shelf card as the phone draws it: a 150 cover, its title, two lines below. */
+    /** A shelf card as the phone draws it: a square cover, its title, two lines below. */
     fn card(&mut self, ui: &mut Ui, card: &Card) {
         let classic = self.settings.classic;
         let artist = card.uri.contains(":artist:");
-        let (space, response) = ui.allocate_exact_size(vec2(150.0, 214.0), Sense::click());
+        let (space, response) = ui.allocate_exact_size(vec2(COVER, COVER + 64.0), Sense::click());
         if ui.is_rect_visible(space) {
-            let cover = Rect::from_min_size(space.min, vec2(150.0, 150.0));
-            self.picture(ui, cover, &card.image, if artist { 75.0 } else if classic { 4.0 } else { 10.0 });
-            line(ui, cover.left_bottom() + vec2(0.0, 10.0), 150.0, &card.title, bold(if classic { 14.0 } else { 15.0 }), TEXT);
-            lines(ui, cover.left_bottom() + vec2(0.0, 31.0), 150.0, &card.subtitle, plain(if classic { 12.0 } else { 13.0 }), MUTED);
+            let cover = Rect::from_min_size(space.min, vec2(COVER, COVER));
+            self.picture(ui, cover, &card.image, if artist { COVER / 2.0 } else if classic { 4.0 } else { 10.0 });
+            line(ui, cover.left_bottom() + vec2(0.0, 10.0), COVER, &card.title, bold(if classic { 14.0 } else { 15.0 }), TEXT);
+            lines(ui, cover.left_bottom() + vec2(0.0, 31.0), COVER, &card.subtitle, plain(if classic { 12.0 } else { 13.0 }), MUTED);
             if response.hovered() {
                 let c = cover.right_bottom() - vec2(26.0, 26.0);
                 ui.painter().circle_filled(c, 19.0, self.accent());
                 look::draw(ui, Icon::Play, c, 17.0, Color32::BLACK);
             }
         }
-        let disc = Rect::from_center_size(space.min + vec2(124.0, 124.0), vec2(38.0, 38.0));
+        let disc = Rect::from_center_size(space.min + vec2(COVER - 26.0, COVER - 26.0), vec2(38.0, 38.0));
         let on_disc = response.interact_pointer_pos().is_some_and(|p| disc.contains(p));
         self.card_menu(&response, card);
         if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
@@ -435,15 +428,14 @@ impl App {
         }
     }
 
-    pub fn shelf(&mut self, ui: &mut Ui, n: usize, shelf: &home::Shelf, lead: bool) {
+    pub fn shelf(&mut self, ui: &mut Ui, n: usize, shelf: &home::Shelf) {
         ui.add_space(16.0);
         title(ui, &shelf.title, if self.settings.classic { 20.0 } else { 22.0 });
         ui.add_space(8.0);
-        let hero = lead && !self.settings.classic;
         egui::ScrollArea::horizontal().id_salt(("shelf", n)).scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded).show(ui, |ui| {
             ui.horizontal_top(|ui| {
                 ui.spacing_mut().item_spacing.x = 14.0;
-                for card in &shelf.cards { if hero { self.hero(ui, card) } else { self.card(ui, card) } }
+                for card in &shelf.cards { self.card(ui, card); }
             });
         });
     }
@@ -507,7 +499,7 @@ impl App {
         // The first shelf, untitled by Spotify, is the grid of shortcuts.
         let grid = home.shelves.first().is_some_and(|f| f.title.is_empty());
         if grid { self.tiles(ui, &home.shelves[0].cards); }
-        for (n, shelf) in home.shelves.iter().enumerate().skip(grid as usize) { self.shelf(ui, n, shelf, n == grid as usize); }
+        for (n, shelf) in home.shelves.iter().enumerate().skip(grid as usize) { self.shelf(ui, n, shelf); }
     }
 
     fn search(&mut self, ui: &mut Ui, s: &State) {
@@ -543,7 +535,7 @@ impl App {
             return;
         }
         for (n, shelf) in found.iter().enumerate() {
-            if shelf.title != "Titres" { self.shelf(ui, 100 + n, shelf, false); continue; }
+            if shelf.title != "Titres" { self.shelf(ui, 100 + n, shelf); continue; }
             ui.add_space(16.0);
             title(ui, &shelf.title, 22.0);
             for card in shelf.cards.iter().take(6) { self.row(ui, card); }
@@ -613,7 +605,7 @@ impl App {
         let Some(page) = &s.category else { ui.label(RichText::new("Chargement…").color(MUTED)); return };
         title(ui, &page.greeting, 32.0);
         if page.shelves.is_empty() { ui.label(RichText::new("Rien à afficher ici.").color(MUTED)); }
-        for (n, shelf) in page.shelves.iter().enumerate() { self.shelf(ui, 300 + n, shelf, false); }
+        for (n, shelf) in page.shelves.iter().enumerate() { self.shelf(ui, 300 + n, shelf); }
     }
 
     /** "Follow" an artist, "Save" an album or a podcast: the same list as the likes. */
@@ -891,7 +883,7 @@ impl App {
         ui.label(RichText::new(name).font(bold(14.0)).color(MUTED));
         ui.add_space(4.0);
         egui::Frame::new().fill(RAISED).corner_radius(14.0).inner_margin(14.0).show(ui, |ui| {
-            ui.set_width(ui.available_width().min(640.0));
+            ui.set_width(ui.available_width());
             ui.spacing_mut().item_spacing = vec2(8.0, 10.0);
             inside(ui);
         });

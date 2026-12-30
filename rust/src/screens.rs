@@ -55,7 +55,7 @@ impl App {
             let _ = self.commands.send(Command::Fetch(Fetch::Discography(s.artist_of.clone()), crate::home::discography_request(&s.artist_of)));
             self.page = Page::Discography;
         }
-        for (n, shelf) in artist.shelves.iter().enumerate() { self.shelf(ui, 200 + n, shelf, false); }
+        for (n, shelf) in artist.shelves.iter().enumerate() { self.shelf(ui, 200 + n, shelf); }
     }
 
     /** What the library leads to besides the account's lists. */
