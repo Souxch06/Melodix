@@ -123,6 +123,8 @@ impl App {
         let notice = s.notice.as_ref().filter(|n| n.1.elapsed().as_secs() < 5).map(|n| n.0.clone());
         let name = if s.title.is_empty() { "Rien en lecture".to_string() } else { s.title.clone() };
         let below = if s.asleep { "En veille : lecture pour réveiller".to_string() } else { String::new() };
+        // Orders given meanwhile wait for the player, and then go.
+        let below = if below.is_empty() && !s.ready && !s.title.is_empty() && !s.status.starts_with("Erreur") { format!("{} · préparation du lecteur…", s.artists) } else { below };
         let below = if !below.is_empty() { below } else { notice.unwrap_or_else(|| if s.title.is_empty() { s.status.clone() } else { s.artists.clone() }) };
         (name, below, s.paused)
     }

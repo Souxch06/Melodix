@@ -277,6 +277,7 @@ fn main() -> eframe::Result {
         return Ok(());
     };
     let state = Arc::new(Mutex::new(State { status: "Démarrage…".into(), paused: true, home: cdp::kept_home().map(Arc::new), ..Default::default() }));
+    cdp::kept_song(&mut state.lock().unwrap());
     let (commands, received) = channel();
     let mut viewport = egui::ViewportBuilder::default().with_inner_size([1100.0, 720.0]).with_min_inner_size([760.0, 420.0]).with_title("Melodix (Rust)").with_maximized(true);
     if let Ok(icon) = image::load_from_memory(include_bytes!("../assets/icon-64.png")) {

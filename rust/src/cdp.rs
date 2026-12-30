@@ -20,6 +20,17 @@ pub enum Command { Call(&'static str, Value), Fetch(Fetch, Value), Change(Value,
 const BRIDGE: &str = include_str!("../../base/api-spotify/src/main/resources/bridge/player-bridge.js");
 const PLAYER: &str = "https://open.spotify.com/";
 const KEPT_HOME: &str = "rust-home.json";
+const KEPT_SONG: &str = "rust-song.json";
+
+/** Refusals that pass on their own, as the phone knows them. */
+fn transient(error: &str) -> bool { ["No such device", "not ready", "page reloaded", "local player is disabled"].iter().any(|e| error.contains(e)) }
+
+/** The song of the last run, shown paused while the player starts. */
+pub fn kept_song(state: &mut State) {
+    let Some(kept) = std::fs::read(home().join(KEPT_SONG)).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()) else { return };
+    apply(state, &kept);
+    state.paused = true;
+}
 
 /** The home page of the last run, while the player starts. */
 pub fn kept_home() -> Option<crate::home::Home> {
@@ -124,7 +135,7 @@ fn launch(hidden: bool) -> Result<String> {
                 let early = started.elapsed() < Duration::from_secs(10);
                 // Past the start, a window to hide again is worth knowing about.
                 if hide_windows(pid) && !early { log("fenêtre de Chrome réapparue, recachée"); }
-                std::thread::sleep(Duration::from_millis(if early { 25 } else { 500 }));
+                std::thread::sleep(Duration::from_millis(if early { 2 } else { 500 }));
             }
         });
     }
@@ -200,13 +211,23 @@ fn active_port(file: &str) -> Option<u16> { file.lines().next()?.trim().parse().
 #[cfg(windows)]
 fn hide_windows(pid: u32) -> bool {
     use windows_sys::Win32::Foundation::{BOOL, HWND, LPARAM};
-    use windows_sys::Win32::UI::WindowsAndMessaging::{EnumWindows, GetWindowThreadProcessId, IsWindowVisible, ShowWindow, SW_HIDE};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{EnumWindows, GetClassNameW, GetWindowLongPtrW, GetWindowThreadProcessId, IsWindowVisible, SetWindowLongPtrW, ShowWindow, GWL_EXSTYLE, SW_HIDE, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW};
     // The browser asked about, and whether a window of its was in sight.
     unsafe extern "system" fn each(window: HWND, asked: LPARAM) -> BOOL {
         let asked = &mut *(asked as *mut (u32, bool));
         let mut owner = 0;
         GetWindowThreadProcessId(window, &mut owner);
-        if owner == asked.0 && IsWindowVisible(window) != 0 { ShowWindow(window, SW_HIDE); asked.1 = true; }
+        if owner == asked.0 {
+            // A tool window gets no taskbar button: set as soon as Chrome creates it, before it shows.
+            let mut class = [0u16; 32];
+            let length = GetClassNameW(window, class.as_mut_ptr(), class.len() as i32).max(0) as usize;
+            if String::from_utf16_lossy(&class[..length]) == "Chrome_WidgetWin_1" {
+                let style = GetWindowLongPtrW(window, GWL_EXSTYLE);
+                let tool = (style | WS_EX_TOOLWINDOW as isize) & !(WS_EX_APPWINDOW as isize);
+                if style != tool { SetWindowLongPtrW(window, GWL_EXSTYLE, tool); }
+            }
+            if IsWindowVisible(window) != 0 { ShowWindow(window, SW_HIDE); asked.1 = true; }
+        }
         1
     }
     let mut asked = (pid, false);
@@ -312,7 +333,8 @@ fn answer(state: &mut State, what: Fetch, ok: bool, value: &Value) {
 
 /** What a message of the page changes in what is shown. */
 pub fn apply(state: &mut State, message: &Value) {
-    if message["type"] != "state" { return; }
+    // A page just loaded has no song yet: the last one stays on screen.
+    if message["type"] != "state" || message["state"]["track"].is_null() { return; }
     let s = &message["state"];
     state.uri = s["track"]["uri"].as_str().unwrap_or_default().to_string();
     state.artist_uri = s["track"]["artists"][0]["uri"].as_str().unwrap_or_default().to_string();
@@ -358,7 +380,8 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
     let (mut home_id, mut got_home, mut cookie_id) = (0u64, false, 0u64);
     let started = Instant::now();
     // The buttons' orders not yet answered, to name the one refused.
-    let mut orders = std::collections::HashMap::<u64, &'static str>::new();
+    let mut orders = std::collections::HashMap::<u64, (&'static str, Value, u8)>::new();
+    let mut again: Vec<(Instant, &'static str, Value, u8)> = Vec::new();
     let script = |id: u64, method: &str, args: &Value| format!("window.Myspoti && window.Myspoti.call({id}, '{method}', {args}).catch(() => {{}})");
     let mut tick = Instant::now() - Duration::from_secs(5);
     let mut player = Player::default();
@@ -384,7 +407,7 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
             }
             Ok(Command::Call(method, args)) => {
                 calls += 1;
-                orders.insert(calls, method);
+                orders.insert(calls, (method, args.clone(), 0));
                 page.send("Runtime.evaluate", json!({ "expression": script(calls, method, &args) }))?;
             }
             Ok(Command::Fetch(what, args)) => {
@@ -409,6 +432,7 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
                 page.send("Network.clearBrowserCookies", json!({}))?;
                 let _ = std::fs::remove_file(&marker);
                 let _ = std::fs::remove_file(home().join(KEPT_HOME));
+                let _ = std::fs::remove_file(home().join(KEPT_SONG));
                 let _ = std::fs::remove_dir_all(crate::covers::folder());
                 page.send("Browser.close", json!({}))?;
                 return Err("déconnecté, relancez Melodix pour vous reconnecter".into());
@@ -457,6 +481,12 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
                 pid.into_iter().for_each(|p| { hide_windows(p); });
             }
         }
+        while let Some(due) = again.iter().position(|a| ready && a.0 <= Instant::now()) {
+            let (_, method, args, tries) = again.remove(due);
+            calls += 1;
+            page.send("Runtime.evaluate", json!({ "expression": script(calls, method, &args) }))?;
+            orders.insert(calls, (method, args, tries));
+        }
         // As soon as both are known, not at the next tick.
         if signed && ready && !got_home && home_asked.is_none_or(|t| t.elapsed() > Duration::from_secs(20)) {
             calls += 1;
@@ -488,8 +518,15 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
                 }
                 if message["type"] == "result" {
                     // A refusal is written down: it says why a page stays empty.
-                    let order = message["id"].as_u64().and_then(|id| orders.remove(&id)).unwrap_or("lecture de page");
-                    if message["ok"] != true { log(&format!("refus ({order}) : {}", message["error"].as_str().unwrap_or("?"))); }
+                    let order = message["id"].as_u64().and_then(|id| orders.remove(&id));
+                    if message["ok"] != true {
+                        let error = message["error"].as_str().unwrap_or("?");
+                        log(&format!("refus ({}) : {error}", order.as_ref().map_or("lecture de page", |o| o.0)));
+                        // As the phone does: a player just started has no device for a moment.
+                        if let Some((method, args, tries)) = order {
+                            if tries < 6 && transient(error) { again.push((Instant::now() + Duration::from_secs(1), method, args, tries + 1)); }
+                        }
+                    }
                     if message["id"].as_u64() == Some(home_id) && message["ok"] == true && crate::home::parse(&message["value"]).is_some() {
                         got_home = true;
                         crate::usage::since_start("accueil à jour");
@@ -499,7 +536,13 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
                         answer(&mut state.lock().unwrap(), what, message["ok"] == true, &message["value"]);
                     }
                 }
-                apply(&mut state.lock().unwrap(), &message);
+                let kept = {
+                    let mut s = state.lock().unwrap();
+                    let before = s.uri.clone();
+                    apply(&mut s, &message);
+                    s.uri != before
+                };
+                if kept { let _ = std::fs::write(home().join(KEPT_SONG), message.to_string()); }
                 repaint();
             } else if m["method"] == "Page.frameStartedLoading" && m["params"]["frameId"] == main_frame.as_str() {
                 ready = false;
@@ -511,6 +554,15 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_page_without_a_song_keeps_the_last_one() {
+        let mut s = State::default();
+        apply(&mut s, &json!({ "type": "state", "state": { "track": { "name": "Titre", "uri": "spotify:track:1" } } }));
+        apply(&mut s, &json!({ "type": "state", "state": { "isPaused": true, "track": null } }));
+        assert_eq!(s.title, "Titre");
+        assert!(transient("Error: No such device.") && !transient("403 Forbidden"));
+    }
 
     #[test]
     fn the_debugging_port_is_read() {
