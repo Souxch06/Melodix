@@ -160,6 +160,17 @@ fn page_socket(address: &str) -> Result<String> {
     Err("la page Spotify ne s'ouvre pas".into())
 }
 
+/** Asks Chrome to close and sees that it does. Leaving at once lost the order: the socket was dropped
+    with messages still unread, and Windows then throws away what was just sent. */
+fn close_browser(page: &mut Cdp) -> Result<()> {
+    page.send("Browser.close", json!({}))?;
+    let until = Instant::now() + Duration::from_secs(3);
+    // Read until Chrome hangs up.
+    while Instant::now() < until && page.next().is_ok() {}
+    close_leftover(&home().join("chrome-profile"));
+    Ok(())
+}
+
 /** A Chrome left over from an earlier run holds the profile: a new one would only open a window in it,
     in sight and out of reach. It is asked to close, then made to. */
 #[cfg(windows)]
@@ -442,7 +453,7 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
     let mut counter = crate::history::Counter::default();
     let history = home().join("listens.jsonl");
     let mut listened = Instant::now();
-    // The first trim waits for the start to be over; only one in ten is written down.
+    // Lightened as soon as the home page is in, again shortly after, then every half minute.
     let (mut trimmed, mut trims) = (Instant::now(), 0u32);
     let (mut reported, mut before) = (Instant::now(), crate::usage::now());
     // The question "is the page script still there?" being answered.
@@ -456,7 +467,7 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
             Ok(command) if !ready && !matches!(command, Command::Quit | Command::SignOut | Command::Sleep) => held.push_back(command),
             Ok(Command::Sleep) => {
                 if let Some(l) = counter.finish() { crate::history::add(&history, &l); }
-                page.send("Browser.close", json!({}))?;
+                close_browser(&mut page)?;
                 // The profile must be free before the next start.
                 std::thread::sleep(Duration::from_secs(2));
                 return Ok(true);
@@ -490,22 +501,23 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
                 let _ = std::fs::remove_file(home().join(KEPT_HOME));
                 let _ = std::fs::remove_file(home().join(KEPT_SONG));
                 let _ = std::fs::remove_dir_all(crate::covers::folder());
-                page.send("Browser.close", json!({}))?;
+                close_browser(&mut page)?;
                 return Err("déconnecté, relancez Melodix pour vous reconnecter".into());
             }
             Ok(Command::Quit) => {
                 if let Some(l) = counter.finish() { crate::history::add(&history, &l); }
-                page.send("Browser.close", json!({}))?;
+                close_browser(&mut page)?;
                 return Ok(false);
             }
             Err(std::sync::mpsc::TryRecvError::Disconnected) => return Ok(false),
             Err(_) => {}
         }
-        if ready && hidden && trimmed.elapsed() > Duration::from_secs(30) && state.lock().unwrap().trim {
+        let pause = Duration::from_secs(match trims { 0 => 1, 1 => 4, 2 => 10, _ => 30 });
+        if got_home && hidden && trimmed.elapsed() > pause && state.lock().unwrap().trim {
             trimmed = Instant::now();
             if let Some(pid) = pid {
                 let (held, left) = trim_memory(pid);
-                if trims < 3 || trims % 10 == 0 { log(&format!("mémoire de Chrome : {held} Mo, {left} Mo après allègement")); }
+                if trims < 4 || trims % 10 == 0 { log(&format!("mémoire de Chrome : {held} Mo, {left} Mo après allègement")); }
                 trims += 1;
             }
         }
@@ -593,6 +605,7 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
                     }
                     if message["id"].as_u64() == Some(home_id) && message["ok"] == true && crate::home::parse(&message["value"]).is_some() {
                         got_home = true;
+                        trimmed = Instant::now();
                         crate::usage::since_start("accueil à jour");
                         let _ = std::fs::write(home().join(KEPT_HOME), message["value"].to_string());
                     }
