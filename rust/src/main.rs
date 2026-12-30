@@ -41,6 +41,8 @@ pub struct State {
     pub discography: Option<Arc<Vec<home::Card>>>,
     /** Chrome was closed to give its memory back. */
     pub asleep: bool,
+    /** The setting of the same name, for the thread that holds Chrome. */
+    pub trim: bool,
     /** The library folder asked for ("": the root), and where its next page starts. */
     pub folder: String,
     pub library_more: Option<usize>,
@@ -206,6 +208,7 @@ impl App {
 
 impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
+        self.state.lock().unwrap().trim = self.settings.trim;
         let s = self.state.lock().unwrap().clone();
         if usage::FRAMES.fetch_add(1, std::sync::atomic::Ordering::Relaxed) == 0 { usage::since_start("première image"); }
         let started = usage::times().1;

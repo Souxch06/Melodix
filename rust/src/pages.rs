@@ -919,6 +919,7 @@ impl App {
             });
         });
         Self::group(ui, "Mémoire", |ui| {
+            look::switch(ui, &mut self.settings.trim, "Alléger la mémoire du lecteur", "Windows reprend ce que Chrome n’utilise pas. À couper si le son saccade", accent);
             look::switch(ui, &mut self.settings.keep_ready, "Garder le lecteur prêt", "La croix réduit Melodix : il reste prêt, et garde sa mémoire", accent);
             if self.settings.keep_ready && chip(ui, "Quitter Melodix", false, accent) {
                 self.quitting = true;

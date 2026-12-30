@@ -204,6 +204,60 @@ fn close_leftover(profile: &std::path::Path) {
 #[cfg(not(windows))]
 fn close_leftover(_: &std::path::Path) {}
 
+/** [root] and every process started by it, from a list of (process, parent). */
+#[cfg(any(windows, test))]
+fn family(root: u32, all: &[(u32, u32)]) -> Vec<u32> {
+    let mut found = vec![root];
+    let mut at = 0;
+    while at < found.len() {
+        let parent = found[at];
+        found.extend(all.iter().filter(|(pid, of)| *of == parent && *pid != 0).map(|(pid, _)| *pid).filter(|pid| !found.contains(pid)).collect::<Vec<_>>());
+        at += 1;
+    }
+    found
+}
+
+/** Windows takes back the memory the player holds without using it: what it needs again comes back.
+    Gives the megabytes held before and just after. */
+#[cfg(windows)]
+fn trim_memory(browser: u32) -> (u64, u64) {
+    use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS};
+    use windows_sys::Win32::System::ProcessStatus::{K32EmptyWorkingSet, K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
+    use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_QUOTA};
+    let mut all = Vec::new();
+    // SAFETY: the snapshot is checked and closed; the entry is a local of the size it states.
+    unsafe {
+        let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if snapshot == INVALID_HANDLE_VALUE { return (0, 0); }
+        let mut entry: PROCESSENTRY32W = std::mem::zeroed();
+        entry.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
+        let mut more = Process32FirstW(snapshot, &mut entry);
+        while more != 0 {
+            all.push((entry.th32ProcessID, entry.th32ParentProcessID));
+            more = Process32NextW(snapshot, &mut entry);
+        }
+        CloseHandle(snapshot);
+    }
+    let (mut before, mut after) = (0u64, 0u64);
+    for pid in family(browser, &all) {
+        // SAFETY: the handle is checked before use and closed after; the counters are a local of the size passed.
+        unsafe {
+            let process = OpenProcess(PROCESS_SET_QUOTA | PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+            if process.is_null() { continue; }
+            let size = std::mem::size_of::<PROCESS_MEMORY_COUNTERS>() as u32;
+            let mut held: PROCESS_MEMORY_COUNTERS = std::mem::zeroed();
+            if K32GetProcessMemoryInfo(process, &mut held, size) != 0 { before += held.WorkingSetSize as u64; }
+            K32EmptyWorkingSet(process);
+            if K32GetProcessMemoryInfo(process, &mut held, size) != 0 { after += held.WorkingSetSize as u64; }
+            CloseHandle(process);
+        }
+    }
+    (before >> 20, after >> 20)
+}
+#[cfg(not(windows))]
+fn trim_memory(_: u32) -> (u64, u64) { (0, 0) }
+
 /** The port on the first line of Chrome's DevToolsActivePort file. */
 #[cfg(any(windows, test))]
 fn active_port(file: &str) -> Option<u16> { file.lines().next()?.trim().parse().ok() }
@@ -388,6 +442,8 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
     let mut counter = crate::history::Counter::default();
     let history = home().join("listens.jsonl");
     let mut listened = Instant::now();
+    // The first trim waits for the start to be over; only one in ten is written down.
+    let (mut trimmed, mut trims) = (Instant::now(), 0u32);
     let (mut reported, mut before) = (Instant::now(), crate::usage::now());
     // The question "is the page script still there?" being answered.
     let mut probe = 0u64;
@@ -444,6 +500,14 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
             }
             Err(std::sync::mpsc::TryRecvError::Disconnected) => return Ok(false),
             Err(_) => {}
+        }
+        if ready && hidden && trimmed.elapsed() > Duration::from_secs(30) && state.lock().unwrap().trim {
+            trimmed = Instant::now();
+            if let Some(pid) = pid {
+                let (held, left) = trim_memory(pid);
+                if trims < 3 || trims % 10 == 0 { log(&format!("mémoire de Chrome : {held} Mo, {left} Mo après allègement")); }
+                trims += 1;
+            }
         }
         if reported.elapsed() > Duration::from_secs(60) {
             reported = Instant::now();
@@ -562,6 +626,12 @@ mod tests {
         apply(&mut s, &json!({ "type": "state", "state": { "isPaused": true, "track": null } }));
         assert_eq!(s.title, "Titre");
         assert!(transient("Error: No such device.") && !transient("403 Forbidden"));
+    }
+
+    #[test]
+    fn the_browsers_own_processes_are_found() {
+        let all = [(10, 1), (11, 10), (12, 11), (13, 10), (20, 1), (0, 0)];
+        assert_eq!(family(10, &all), vec![10, 11, 13, 12]);
     }
 
     #[test]
