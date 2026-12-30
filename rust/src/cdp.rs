@@ -229,14 +229,13 @@ fn family(root: u32, all: &[(u32, u32)]) -> Vec<u32> {
 }
 
 /** Windows takes back the memory the player holds without using it: what it needs again comes back.
-    Its memory is also marked as the first to take when another program (a game) is short.
     Gives the megabytes held before and just after, and the processor time Chrome has used so far (ms). */
 #[cfg(windows)]
 fn trim_memory(browser: u32) -> (u64, u64, u64) {
     use windows_sys::Win32::Foundation::{CloseHandle, FILETIME, INVALID_HANDLE_VALUE};
     use windows_sys::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS};
     use windows_sys::Win32::System::ProcessStatus::{K32EmptyWorkingSet, K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
-    use windows_sys::Win32::System::Threading::{GetProcessTimes, OpenProcess, ProcessMemoryPriority, SetProcessInformation, MEMORY_PRIORITY_INFORMATION, MEMORY_PRIORITY_LOW, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_INFORMATION, PROCESS_SET_QUOTA};
+    use windows_sys::Win32::System::Threading::{GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_QUOTA};
     let mut all = Vec::new();
     // SAFETY: the snapshot is checked and closed; the entry is a local of the size it states.
     unsafe {
@@ -255,14 +254,12 @@ fn trim_memory(browser: u32) -> (u64, u64, u64) {
     for pid in family(browser, &all) {
         // SAFETY: the handle is checked before use and closed after; the counters are a local of the size passed.
         unsafe {
-            let process = OpenProcess(PROCESS_SET_QUOTA | PROCESS_SET_INFORMATION | PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+            let process = OpenProcess(PROCESS_SET_QUOTA | PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
             if process.is_null() { continue; }
             let size = std::mem::size_of::<PROCESS_MEMORY_COUNTERS>() as u32;
             let mut held: PROCESS_MEMORY_COUNTERS = std::mem::zeroed();
             if K32GetProcessMemoryInfo(process, &mut held, size) != 0 { before += held.WorkingSetSize as u64; }
             K32EmptyWorkingSet(process);
-            let low = MEMORY_PRIORITY_INFORMATION { MemoryPriority: MEMORY_PRIORITY_LOW };
-            SetProcessInformation(process, ProcessMemoryPriority, &low as *const _ as *const _, std::mem::size_of_val(&low) as u32);
             let zero = FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 };
             let (mut c, mut e, mut k, mut u) = (zero, zero, zero, zero);
             if GetProcessTimes(process, &mut c, &mut e, &mut k, &mut u) != 0 {
@@ -520,9 +517,10 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
             Err(std::sync::mpsc::TryRecvError::Disconnected) => return Ok(false),
             Err(_) => {}
         }
-        // While music plays Chrome takes its memory back fast: lightened every 5 s then, every 30 s when quiet.
-        let pause = Duration::from_secs(match trims { 0 => 1, 1 => 4, _ if state.lock().unwrap().paused => 30, _ => 5 });
-        if got_home && hidden && trimmed.elapsed() > pause && state.lock().unwrap().trim {
+        // Not while music plays, unless asked: what Chrome needs to play would only be paged out and read back.
+        let pause = Duration::from_secs(match trims { 0 => 1, 1 => 4, _ => 30 });
+        let wanted = { let s = state.lock().unwrap(); s.trim && (s.paused || s.trim_playing) };
+        if got_home && hidden && wanted && trimmed.elapsed() > pause {
             trimmed = Instant::now();
             if let Some(pid) = pid {
                 let (held, left, used) = trim_memory(pid);
