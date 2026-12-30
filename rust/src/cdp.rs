@@ -97,7 +97,7 @@ fn launch(hidden: bool) -> Result<String> {
     std::fs::create_dir_all(&profile)?;
     // Loopback only, so Windows' firewall asks nothing.
     let port = std::net::TcpListener::bind("127.0.0.1:0")?.local_addr()?.port();
-    std::process::Command::new(browser()?)
+    let child = std::process::Command::new(browser()?)
         .arg(format!("--user-data-dir={}", profile.display()))
         .arg(format!("--remote-debugging-port={port}"))
         .args(["--remote-debugging-address=127.0.0.1", "--remote-allow-origins=*", "--no-first-run", "--no-default-browser-check",
@@ -108,6 +108,14 @@ fn launch(hidden: bool) -> Result<String> {
         .args(if hidden { &["--window-position=-32000,-32000", "--blink-settings=imagesEnabled=false", "--disable-gpu"][..] } else { &["--window-position=120,80"][..] })
         .arg(format!("--app={PLAYER}"))
         .spawn()?;
+    // Hidden as soon as it appears, not once it answers: it showed for a moment in the taskbar.
+    if hidden {
+        let pid = child.id();
+        std::thread::spawn(move || for _ in 0..200 {
+            hide_windows(pid);
+            std::thread::sleep(Duration::from_millis(25));
+        });
+    }
     let address = format!("http://127.0.0.1:{port}");
     let until = Instant::now() + Duration::from_secs(30);
     while Instant::now() < until {

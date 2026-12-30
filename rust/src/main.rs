@@ -271,8 +271,9 @@ fn main() -> eframe::Result {
         let icon = icon.to_rgba8();
         viewport = viewport.with_icon(egui::IconData { width: icon.width(), height: icon.height(), rgba: icon.into_raw() });
     }
-    if let Some([x, y, width, height]) = settings::Settings::load(&cdp::home().join("rust-settings.json")).window {
-        viewport = viewport.with_position([x, y]).with_inner_size([width, height]);
+    // Only the place (it picks the screen): a size restored first, then maximised, made the window jump.
+    if let Some([x, y, ..]) = settings::Settings::load(&cdp::home().join("rust-settings.json")).window {
+        viewport = viewport.with_position([x, y]);
     }
     let options = eframe::NativeOptions {
         viewport,
