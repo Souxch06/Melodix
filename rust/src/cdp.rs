@@ -125,7 +125,7 @@ fn launch(hidden: bool) -> Result<String> {
             "--autoplay-policy=no-user-gesture-required", "--disable-extensions", "--disable-sync", "--disable-default-apps",
             "--renderer-process-limit=2"])
         .args(if hidden { &["--window-position=-32000,-32000", "--blink-settings=imagesEnabled=false", "--disable-gpu"][..] } else { &["--window-position=120,80"][..] })
-        .arg(format!("--app={PLAYER}"))
+        .arg(format!("--app={PLAYER}{}", if hidden { "preferences" } else { "" }))
         .spawn()?;
     // Hidden as soon as it appears, and again each time it comes back, for as long as that Chrome runs.
     if hidden {
@@ -135,7 +135,8 @@ fn launch(hidden: bool) -> Result<String> {
                 let early = started.elapsed() < Duration::from_secs(10);
                 // Past the start, a window to hide again is worth knowing about.
                 if hide_windows(pid) && !early { log("fenêtre de Chrome réapparue, recachée"); }
-                std::thread::sleep(Duration::from_millis(if early { 2 } else { 500 }));
+                let age = started.elapsed().as_secs();
+                std::thread::sleep(Duration::from_millis(if age < 3 { 2 } else if early { 25 } else { 500 }));
             }
         });
     }
@@ -143,7 +144,7 @@ fn launch(hidden: bool) -> Result<String> {
     let until = Instant::now() + Duration::from_secs(30);
     while Instant::now() < until {
         if get(&format!("{address}/json/version")).is_ok() { return Ok(address); }
-        std::thread::sleep(Duration::from_millis(250));
+        std::thread::sleep(Duration::from_millis(40));
     }
     Err("Chrome ne répond pas : fermez l'autre Melodix puis réessayez".into())
 }
@@ -155,7 +156,7 @@ fn page_socket(address: &str) -> Result<String> {
         let page = list.as_array().into_iter().flatten()
             .find(|t| t["type"] == "page" && t["url"].as_str().is_some_and(|u| u.contains("spotify.com")));
         if let Some(url) = page.and_then(|p| p["webSocketDebuggerUrl"].as_str()) { return Ok(url.to_string()); }
-        std::thread::sleep(Duration::from_millis(250));
+        std::thread::sleep(Duration::from_millis(40));
     }
     Err("la page Spotify ne s'ouvre pas".into())
 }
@@ -612,7 +613,7 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
             if player.ended() { state.lock().unwrap().ended += 1; repaint(); }
         }
         // The script put back in a new page, and the sign-in looked for: often while starting, then every 2 s.
-        let every = if !ready && started.elapsed() < Duration::from_secs(30) { 300 } else { 2000 };
+        let every = if !ready && started.elapsed() < Duration::from_secs(30) { 150 } else { 2000 };
         if tick.elapsed() > Duration::from_millis(every) {
             tick = Instant::now();
             // The whole script (37 KB) goes only to a page without it; one that has it is just asked.
@@ -653,6 +654,7 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
                     repaint();
                 }
             }
+            if !ready && m["method"] == "Page.domContentEventFired" { tick = Instant::now() - Duration::from_secs(5); }
             // Reloaded: the script is gone, and is put back at the next tick.
             if m["id"] == probe && m["result"]["result"]["value"] == false { ready = false; }
             if m["method"] == "Runtime.bindingCalled" {

@@ -46,7 +46,7 @@ pub struct Settings {
 }
 
 impl Default for Settings {
-    fn default() -> Self { Settings { folders: Vec::new(), classic: false, accent: 0, theme: 0, zoom: 1.0, keep_volume: true, volume: -1.0, resume: false, free_memory: false, keep_ready: false, trim: true, trim_playing: false, cap: 0, quality: 0, window: None, hidden: Vec::new(), searches: Vec::new(), pinned: Vec::new() } }
+    fn default() -> Self { Settings { folders: Vec::new(), classic: false, accent: 0, theme: 0, zoom: 1.0, keep_volume: true, volume: -1.0, resume: false, free_memory: false, keep_ready: false, trim: true, trim_playing: false, cap: 200, quality: 0, window: None, hidden: Vec::new(), searches: Vec::new(), pinned: Vec::new() } }
 }
 
 impl Settings {
@@ -79,7 +79,7 @@ impl Settings {
             keep_ready: v["keepReady"].as_bool().unwrap_or(d.keep_ready),
             trim: v["trim"].as_bool().unwrap_or(d.trim),
             trim_playing: v["trimPlaying"].as_bool().unwrap_or(d.trim_playing),
-            cap: v["cap"].as_u64().map(|c| c as u32).filter(|c| CAPS.contains(c)).unwrap_or(0),
+            cap: v["cap"].as_u64().map(|c| c as u32).filter(|c| CAPS.contains(c)).unwrap_or(d.cap),
             quality: index("quality", QUALITIES.len()),
             window: v["window"].as_array().and_then(|a| {
                 let n: Vec<f32> = a.iter().filter_map(|x| x.as_f64().map(|x| x as f32)).collect();
