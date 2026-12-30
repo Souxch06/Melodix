@@ -4,6 +4,8 @@ name: Windows
 on:
   push:
     branches: [windows]
+    # The Rust app has its own workflow: its changes need no Kotlin installer.
+    paths-ignore: ['rust/**', '.github/workflows/rust.yml']
   workflow_dispatch:
 
 permissions:
