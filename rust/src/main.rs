@@ -243,10 +243,10 @@ impl eframe::App for App {
         // Lists found by other threads, and notices, show without waiting for the mouse.
         if matches!(self.page, Page::Local | Page::Radio) || s.notice.as_ref().is_some_and(|n| n.1.elapsed().as_secs() < 5) { ctx.request_repaint_after(Duration::from_millis(400)); }
         // The progress bar moves while a song plays.
-        // Behind a game, the screen is redrawn less often: twice a second in front, once behind, every two minimised
+        // Behind a game, the screen is redrawn less often: once a second in front, every two behind or minimised
         // (still often enough for the listening count and the hidden songs).
         let (away, behind) = ctx.input(|i| (i.viewport().minimized == Some(true), i.viewport().focused == Some(false)));
-        let beat = if away { 2000 } else if behind { 1000 } else { 500 };
+        let beat = if away || behind { 2000 } else { 1000 };
         if !s.paused { ctx.request_repaint_after(Duration::from_millis(beat)); }
         // The words come from another thread, even while the song is paused.
         if self.page == Page::Lyrics { ctx.request_repaint_after(Duration::from_millis(if away || behind { beat } else { 300 })); }
@@ -264,7 +264,7 @@ impl eframe::App for App {
 fn main() -> eframe::Result {
     // One Melodix at a time: two would fight over the same browser profile. The port is held until the program ends.
     let Ok(_alone) = std::net::TcpListener::bind("127.0.0.1:47833") else { return Ok(()) };
-    let state = Arc::new(Mutex::new(State { status: "Démarrage…".into(), paused: true, ..Default::default() }));
+    let state = Arc::new(Mutex::new(State { status: "Démarrage…".into(), paused: true, home: cdp::kept_home().map(Arc::new), ..Default::default() }));
     let (commands, received) = channel();
     let mut viewport = egui::ViewportBuilder::default().with_inner_size([1100.0, 720.0]).with_min_inner_size([760.0, 420.0]).with_title("Melodix (Rust)").with_maximized(true);
     if let Ok(icon) = image::load_from_memory(include_bytes!("../assets/icon-64.png")) {

@@ -19,6 +19,13 @@ pub enum Command { Call(&'static str, Value), Fetch(Fetch, Value), Change(Value,
 
 const BRIDGE: &str = include_str!("../../base/api-spotify/src/main/resources/bridge/player-bridge.js");
 const PLAYER: &str = "https://open.spotify.com/";
+const KEPT_HOME: &str = "rust-home.json";
+
+/** The home page of the last run, while the player starts. */
+pub fn kept_home() -> Option<crate::home::Home> {
+    if !home().join("signed-in").exists() { return None; }
+    crate::home::parse(&serde_json::from_slice(&std::fs::read(home().join(KEPT_HOME)).ok()?).ok()?)
+}
 
 type Socket = WebSocket<MaybeTlsStream<TcpStream>>;
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
@@ -286,6 +293,9 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
     // What each pending question is for; home is asked again until it answers.
     let mut asked = std::collections::HashMap::<u64, Fetch>::new();
     let mut home_asked = None::<Instant>;
+    // The last home page is shown at once by the next start; this is the one that brings it up to date.
+    let (mut home_id, mut got_home, mut cookie_id) = (0u64, false, 0u64);
+    let started = Instant::now();
     // The buttons' orders not yet answered, to name the one refused.
     let mut orders = std::collections::HashMap::<u64, &'static str>::new();
     let script = |id: u64, method: &str, args: &Value| format!("window.Myspoti && window.Myspoti.call({id}, '{method}', {args}).catch(() => {{}})");
@@ -337,6 +347,7 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
             Ok(Command::SignOut) => {
                 page.send("Network.clearBrowserCookies", json!({}))?;
                 let _ = std::fs::remove_file(&marker);
+                let _ = std::fs::remove_file(home().join(KEPT_HOME));
                 page.send("Browser.close", json!({}))?;
                 return Err("déconnecté, relancez Melodix pour vous reconnecter".into());
             }
@@ -367,8 +378,9 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
             if let Some(l) = counter.on(now, (!song.uri.is_empty()).then_some((&song, duration)), paused) { crate::history::add(&history, &l); }
             if player.ended() { state.lock().unwrap().ended += 1; repaint(); }
         }
-        // Every 2 s: the script put back in a new page, and the sign-in looked for.
-        if tick.elapsed() > Duration::from_secs(2) {
+        // The script put back in a new page, and the sign-in looked for: often while starting, then every 2 s.
+        let every = if !ready && started.elapsed() < Duration::from_secs(30) { 300 } else { 2000 };
+        if tick.elapsed() > Duration::from_millis(every) {
             tick = Instant::now();
             // The whole script (37 KB) goes only to a page without it; one that has it is just asked.
             if ready {
@@ -376,37 +388,32 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
             } else {
                 page.send("Runtime.evaluate", json!({ "expression": format!("if (location.host === 'open.spotify.com') {{ window.__mspPage = 0; window.__mspReannounce = true; {BRIDGE} }}") }))?;
             }
-            if !signed {
-                let id = page.send("Network.getCookies", json!({ "urls": [PLAYER] }))?;
-                let until = Instant::now() + Duration::from_secs(3);
-                while Instant::now() < until {
-                    let Some(m) = page.next()? else { continue };
-                    if m["id"] != id { continue; }
-                    signed = m["result"]["cookies"].as_array().is_some_and(|c| c.iter().any(|c| c["name"] == "sp_dc"));
-                    break;
-                }
-                if !signed {
-                    let mut s = state.lock().unwrap();
-                    s.status = "Connectez-vous dans la fenêtre Spotify".into();
-                    repaint();
-                }
-            }
+            // Answered below, among the other messages: waiting for it here lost the page's "ready".
+            if !signed { cookie_id = page.send("Network.getCookies", json!({ "urls": [PLAYER] }))?; }
             if signed && ready {
                 let _ = std::fs::write(&marker, "");
                 pid.into_iter().for_each(hide_windows);
-                if state.lock().unwrap().home.is_none() && home_asked.is_none_or(|t| t.elapsed() > Duration::from_secs(20)) {
-                    calls += 1;
-                    home_asked = Some(Instant::now());
-                    asked.insert(calls, Fetch::Home);
-                    page.send("Runtime.evaluate", json!({ "expression": script(calls, "gql.query", &crate::home::home_request("")) }))?;
-                    // The level the page plays at, for the slider.
-                    calls += 1;
-                    asked.insert(calls, Fetch::Volume);
-                    page.send("Runtime.evaluate", json!({ "expression": script(calls, "volume.get", &json!({})) }))?;
-                }
             }
         }
+        // As soon as both are known, not at the next tick.
+        if signed && ready && !got_home && home_asked.is_none_or(|t| t.elapsed() > Duration::from_secs(20)) {
+            calls += 1;
+            (home_id, home_asked) = (calls, Some(Instant::now()));
+            asked.insert(calls, Fetch::Home);
+            page.send("Runtime.evaluate", json!({ "expression": script(calls, "gql.query", &crate::home::home_request("")) }))?;
+            // The level the page plays at, for the slider.
+            calls += 1;
+            asked.insert(calls, Fetch::Volume);
+            page.send("Runtime.evaluate", json!({ "expression": script(calls, "volume.get", &json!({})) }))?;
+        }
         if let Some(m) = page.next()? {
+            if cookie_id != 0 && m["id"] == cookie_id {
+                signed = m["result"]["cookies"].as_array().is_some_and(|c| c.iter().any(|c| c["name"] == "sp_dc"));
+                if !signed {
+                    state.lock().unwrap().status = "Connectez-vous dans la fenêtre Spotify".into();
+                    repaint();
+                }
+            }
             // Reloaded: the script is gone, and is put back at the next tick.
             if m["id"] == probe && m["result"]["result"]["value"] == false { ready = false; }
             if m["method"] == "Runtime.bindingCalled" {
@@ -420,6 +427,10 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
                     // A refusal is written down: it says why a page stays empty.
                     let order = message["id"].as_u64().and_then(|id| orders.remove(&id)).unwrap_or("lecture de page");
                     if message["ok"] != true { log(&format!("refus ({order}) : {}", message["error"].as_str().unwrap_or("?"))); }
+                    if message["id"].as_u64() == Some(home_id) && message["ok"] == true && crate::home::parse(&message["value"]).is_some() {
+                        got_home = true;
+                        let _ = std::fs::write(home().join(KEPT_HOME), message["value"].to_string());
+                    }
                     if let Some(what) = message["id"].as_u64().and_then(|id| asked.remove(&id)) {
                         answer(&mut state.lock().unwrap(), what, message["ok"] == true, &message["value"]);
                     }
