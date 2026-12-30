@@ -25,6 +25,8 @@ pub struct Settings {
     pub resume: bool,
     /** Close Chrome after ten minutes of silence. */
     pub free_memory: bool,
+    /** Closing the window only minimises it: the player stays ready. */
+    pub keep_ready: bool,
     pub quality: usize,
     /** Songs never to be played: skipped when they come. */
     pub hidden: Vec<String>,
@@ -37,7 +39,7 @@ pub struct Settings {
 }
 
 impl Default for Settings {
-    fn default() -> Self { Settings { folders: Vec::new(), classic: false, accent: 0, theme: 0, zoom: 1.0, keep_volume: true, volume: -1.0, resume: false, free_memory: false, quality: 0, window: None, hidden: Vec::new(), searches: Vec::new(), pinned: Vec::new() } }
+    fn default() -> Self { Settings { folders: Vec::new(), classic: false, accent: 0, theme: 0, zoom: 1.0, keep_volume: true, volume: -1.0, resume: false, free_memory: false, keep_ready: false, quality: 0, window: None, hidden: Vec::new(), searches: Vec::new(), pinned: Vec::new() } }
 }
 
 impl Settings {
@@ -67,6 +69,7 @@ impl Settings {
             volume: v["volume"].as_f64().map_or(d.volume, |x| x as f32),
             resume: v["resume"].as_bool().unwrap_or(d.resume),
             free_memory: v["freeMemory"].as_bool().unwrap_or(d.free_memory),
+            keep_ready: v["keepReady"].as_bool().unwrap_or(d.keep_ready),
             quality: index("quality", QUALITIES.len()),
             window: v["window"].as_array().and_then(|a| {
                 let n: Vec<f32> = a.iter().filter_map(|x| x.as_f64().map(|x| x as f32)).collect();
@@ -77,7 +80,7 @@ impl Settings {
 
     pub fn text(&self) -> String {
         let v = json!({ "folders": self.folders, "classic": self.classic, "accent": self.accent, "theme": self.theme, "zoom": self.zoom, "keepVolume": self.keep_volume,
-            "volume": self.volume, "resume": self.resume, "freeMemory": self.free_memory, "quality": self.quality, "window": self.window, "hidden": self.hidden, "searches": self.searches, "pinned": self.pinned });
+            "volume": self.volume, "resume": self.resume, "freeMemory": self.free_memory, "keepReady": self.keep_ready, "quality": self.quality, "window": self.window, "hidden": self.hidden, "searches": self.searches, "pinned": self.pinned });
         v.to_string()
     }
 
@@ -119,7 +122,7 @@ pub fn starts_with_windows() -> bool { reg(&["query", RUN_KEY, "/v", RUN_NAME]) 
 pub fn set_start_with_windows(on: bool) -> bool {
     if !on { return reg(&["delete", RUN_KEY, "/v", RUN_NAME, "/f"]); }
     let Ok(exe) = std::env::current_exe() else { return false };
-    reg(&["add", RUN_KEY, "/v", RUN_NAME, "/d", &format!("\"{}\"", exe.display()), "/f"])
+    reg(&["add", RUN_KEY, "/v", RUN_NAME, "/d", &format!("\"{}\" --reduit", exe.display()), "/f"])
 }
 
 #[cfg(test)]
@@ -143,7 +146,7 @@ mod tests {
     #[test]
     fn settings_come_back_and_bad_values_are_left_out() {
         let file = std::env::temp_dir().join(format!("melodix-settings-{}.json", std::process::id()));
-        let s = Settings { folders: vec!["C:/x".into()], classic: true, accent: 2, theme: 1, zoom: 1.2, keep_volume: false, volume: 0.5, resume: true, free_memory: true, quality: 2, window: Some([20.0, 30.0, 900.0, 600.0]), hidden: vec!["spotify:track:1".into()], searches: vec!["a".into()], pinned: vec!["spotify:album:1".into()] };
+        let s = Settings { folders: vec!["C:/x".into()], classic: true, accent: 2, theme: 1, zoom: 1.2, keep_volume: false, volume: 0.5, resume: true, free_memory: true, keep_ready: true, quality: 2, window: Some([20.0, 30.0, 900.0, 600.0]), hidden: vec!["spotify:track:1".into()], searches: vec!["a".into()], pinned: vec!["spotify:album:1".into()] };
         s.save(&file);
         assert_eq!(Settings::load(&file), s);
         assert_eq!(Settings::restore(&s.text()), Some(s.clone()));

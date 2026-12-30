@@ -155,6 +155,8 @@ pub struct App {
     pub search_kind: &'static str,
     /** Since when nothing has been playing. */
     pub quiet_since: Option<std::time::Instant>,
+    /** "Quit" was pressed: the window closes for good. */
+    pub quitting: bool,
     /** What is asked once the player is there: the kept volume, the song left on, the quality. */
     restored: bool,
 }
@@ -224,6 +226,17 @@ impl eframe::App for App {
             if !self.settings.hidden.contains(&s.uri) { self.skipped = 0; }
             else if self.skipped < 5 { self.skipped += 1; self.skip(true); }
         }
+        if self.settings.keep_ready {
+            if !self.quitting && ctx.input(|i| i.viewport().close_requested()) {
+                ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+                ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
+                self.settings.save(&self.settings_file);
+            }
+            // Started with Windows: straight to the taskbar.
+            if usage::FRAMES.load(std::sync::atomic::Ordering::Relaxed) == 1 && std::env::args().any(|a| a == "--reduit") {
+                ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
+            }
+        }
         self.housekeeping(ctx, &s);
         self.save_memory(ctx, &s);
         self.shortcuts(ctx, &s);
@@ -258,7 +271,11 @@ impl eframe::App for App {
 fn main() -> eframe::Result {
     usage::start();
     // One Melodix at a time: two would fight over the same browser profile. The port is held until the program ends.
-    let Ok(_alone) = std::net::TcpListener::bind("127.0.0.1:47833") else { return Ok(()) };
+    let Ok(alone) = std::net::TcpListener::bind("127.0.0.1:47833") else {
+        // Already open: asked to come forward.
+        let _ = std::net::TcpStream::connect("127.0.0.1:47833");
+        return Ok(());
+    };
     let state = Arc::new(Mutex::new(State { status: "Démarrage…".into(), paused: true, home: cdp::kept_home().map(Arc::new), ..Default::default() }));
     let (commands, received) = channel();
     let mut viewport = egui::ViewportBuilder::default().with_inner_size([1100.0, 720.0]).with_min_inner_size([760.0, 420.0]).with_title("Melodix (Rust)").with_maximized(true);
@@ -314,11 +331,17 @@ fn main() -> eframe::Result {
                 }
             }
         });
+        let window = cc.egui_ctx.clone();
+        std::thread::spawn(move || for _ in alone.incoming() {
+            window.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+            window.send_viewport_cmd(egui::ViewportCommand::Focus);
+            window.request_repaint();
+        });
         let settings_file = cdp::home().join("rust-settings.json");
         let settings = settings::Settings::load(&settings_file);
         let app = App {
             state, commands, worker: Some(worker), covers: covers::Covers::new(cc.egui_ctx.clone()), settings, settings_file,
-            page: Page::Home, term: String::new(), focus_search: false, library_asked: None, browse_asked: None, creating: false, filter: "", list: None, asked_more: None, lyrics_line: None, new_playlist: String::new(), deleting: None, stats: None, stats_days: 30, local: Default::default(), stations: Default::default(), station_words: String::new(), playing_item: None, ended: 0, was_paused: true, mini: false, full: false, facet: "", sleep: None, back: Page::Home, song: String::new(), checked: Default::default(), volume: 0.5, seeking: None, autostart: false, restored: false, history: Vec::new(), shown: Page::Home, find: String::new(), order: 0, library_az: false, library_find: String::new(), renaming: None, skipped: 0, stop_after: false, muted: None, folder_name: String::new(), library_paged: 0, search_kind: "", quiet_since: None, backup: String::new(),
+            page: Page::Home, term: String::new(), focus_search: false, library_asked: None, browse_asked: None, creating: false, filter: "", list: None, asked_more: None, lyrics_line: None, new_playlist: String::new(), deleting: None, stats: None, stats_days: 30, local: Default::default(), stations: Default::default(), station_words: String::new(), playing_item: None, ended: 0, was_paused: true, mini: false, full: false, facet: "", sleep: None, back: Page::Home, song: String::new(), checked: Default::default(), volume: 0.5, seeking: None, autostart: false, restored: false, history: Vec::new(), shown: Page::Home, find: String::new(), order: 0, library_az: false, library_find: String::new(), renaming: None, skipped: 0, stop_after: false, muted: None, folder_name: String::new(), library_paged: 0, search_kind: "", quiet_since: None, quitting: false, backup: String::new(),
         };
         app.apply_look(&cc.egui_ctx);
         Ok(Box::new(app))

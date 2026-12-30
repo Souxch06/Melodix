@@ -113,7 +113,7 @@ fn launch(hidden: bool) -> Result<String> {
             "--autoplay-policy=no-user-gesture-required", "--disable-extensions", "--disable-sync", "--disable-default-apps",
             "--renderer-process-limit=2"])
         .args(if hidden { &["--window-position=-32000,-32000", "--blink-settings=imagesEnabled=false", "--disable-gpu"][..] } else { &["--window-position=120,80"][..] })
-        .arg(format!("--app={PLAYER}"))
+        .arg(format!("--app={PLAYER}{}", if hidden { "preferences" } else { "" }))
         .spawn()?;
     // Hidden as soon as it appears, not once it answers: it showed for a moment in the taskbar.
     if hidden {
@@ -281,7 +281,10 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
     let marker = home().join("signed-in");
     let hidden = marker.exists();
     let address = launch(hidden)?;
-    let mut page = Cdp::open(&page_socket(&address)?)?;
+    let socket = page_socket(&address)?;
+    // The page's own frame has the target's id: the small frames inside it are not a reload.
+    let main_frame = socket.rsplit('/').next().unwrap_or_default().to_string();
+    let mut page = Cdp::open(&socket)?;
     page.send("Runtime.enable", json!({}))?;
     page.send("Page.enable", json!({}))?;
     // Chrome loads no sound in a page nobody sees: the page is told it is in front.
@@ -440,7 +443,7 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
                 }
                 apply(&mut state.lock().unwrap(), &message);
                 repaint();
-            } else if m["method"] == "Page.frameStartedLoading" {
+            } else if m["method"] == "Page.frameStartedLoading" && m["params"]["frameId"] == main_frame.as_str() {
                 ready = false;
             }
         }

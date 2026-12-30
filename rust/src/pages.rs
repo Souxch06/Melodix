@@ -917,6 +917,11 @@ impl App {
             });
         });
         Self::group(ui, "Mémoire", |ui| {
+            look::switch(ui, &mut self.settings.keep_ready, "Garder le lecteur prêt", "La croix réduit Melodix : il reste prêt, et garde sa mémoire", accent);
+            if self.settings.keep_ready && chip(ui, "Quitter Melodix", false, accent) {
+                self.quitting = true;
+                ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+            }
             look::switch(ui, &mut self.settings.free_memory, "Mettre le lecteur en veille", "Après 10 minutes sans musique, Chrome est fermé", accent);
             let s = self.state.lock().unwrap();
             let (asleep, idle) = (s.asleep, s.ready && s.paused);
