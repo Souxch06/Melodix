@@ -279,6 +279,8 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
     let mut counter = crate::history::Counter::default();
     let history = home().join("listens.jsonl");
     let mut listened = Instant::now();
+    // The question "is the page script still there?" being answered.
+    let mut probe = 0u64;
     loop {
         let next = match held.pop_front() {
             Some(command) if ready => Ok(command),
@@ -345,7 +347,12 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
         // Every 2 s: the script put back in a new page, and the sign-in looked for.
         if tick.elapsed() > Duration::from_secs(2) {
             tick = Instant::now();
-            page.send("Runtime.evaluate", json!({ "expression": format!("if (location.host === 'open.spotify.com') {{ window.__mspPage = 0; window.__mspReannounce = {}; {BRIDGE} }}", !ready) }))?;
+            // The whole script (37 KB) goes only to a page without it; one that has it is just asked.
+            if ready {
+                probe = page.send("Runtime.evaluate", json!({ "expression": "!!window.Myspoti", "returnByValue": true }))?;
+            } else {
+                page.send("Runtime.evaluate", json!({ "expression": format!("if (location.host === 'open.spotify.com') {{ window.__mspPage = 0; window.__mspReannounce = true; {BRIDGE} }}") }))?;
+            }
             if !signed {
                 let id = page.send("Network.getCookies", json!({ "urls": [PLAYER] }))?;
                 let until = Instant::now() + Duration::from_secs(3);
@@ -377,6 +384,8 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
             }
         }
         if let Some(m) = page.next()? {
+            // Reloaded: the script is gone, and is put back at the next tick.
+            if m["id"] == probe && m["result"]["result"]["value"] == false { ready = false; }
             if m["method"] == "Runtime.bindingCalled" {
                 let message: Value = serde_json::from_str(m["params"]["payload"].as_str().unwrap_or("")).unwrap_or_default();
                 if message["type"] == "ready" {

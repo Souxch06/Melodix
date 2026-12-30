@@ -232,11 +232,13 @@ impl eframe::App for App {
         // Lists found by other threads, and notices, show without waiting for the mouse.
         if matches!(self.page, Page::Local | Page::Radio) || s.notice.as_ref().is_some_and(|n| n.1.elapsed().as_secs() < 5) { ctx.request_repaint_after(Duration::from_millis(400)); }
         // The progress bar moves while a song plays.
-        // While minimised (a game in front), only often enough for the listening count and the hidden songs.
-        let away = ctx.input(|i| i.viewport().minimized == Some(true));
-        if !s.paused { ctx.request_repaint_after(Duration::from_millis(if away { 2000 } else { 500 })); }
+        // Behind a game, the screen is redrawn less often: twice a second in front, once behind, every two minimised
+        // (still often enough for the listening count and the hidden songs).
+        let (away, behind) = ctx.input(|i| (i.viewport().minimized == Some(true), i.viewport().focused == Some(false)));
+        let beat = if away { 2000 } else if behind { 1000 } else { 500 };
+        if !s.paused { ctx.request_repaint_after(Duration::from_millis(beat)); }
         // The words come from another thread, even while the song is paused.
-        if self.page == Page::Lyrics { ctx.request_repaint_after(Duration::from_millis(300)); }
+        if self.page == Page::Lyrics { ctx.request_repaint_after(Duration::from_millis(if away || behind { beat } else { 300 })); }
     }
 
     fn on_exit(&mut self, _: Option<&eframe::glow::Context>) {
