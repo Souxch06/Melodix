@@ -15,24 +15,24 @@ jobs:
           $base = '--no-first-run','--no-default-browser-check','--disable-extensions','--disable-sync','--disable-default-apps',
             '--renderer-process-limit=2','--blink-settings=imagesEnabled=false','--disable-gpu','--window-position=-32000,-32000',
             '--autoplay-policy=no-user-gesture-required','--disable-background-timer-throttling'
-          $options = [ordered]@{
-            'as today'              = @()
-            'gpu in the browser'    = @('--in-process-gpu')
-            'one process per site'  = @('--process-per-site')
-            'services off'          = @('--disable-background-networking','--disable-features=Translate,MediaRouter,OptimizationHints,SpareRendererForSitePerProcess,BackForwardCache,CalculateNativeWinOcclusion,IntensiveWakeUpThrottling')
-            'smaller script heap'   = @('--js-flags=--max-old-space-size=192 --optimize-for-size')
-            'smaller caches'        = @('--disk-cache-size=33554432','--media-cache-size=33554432','--num-raster-threads=1')
-            'all of them'           = @('--in-process-gpu','--process-per-site','--disable-background-networking','--disable-features=Translate,MediaRouter,OptimizationHints,SpareRendererForSitePerProcess,BackForwardCache,CalculateNativeWinOcclusion,IntensiveWakeUpThrottling','--js-flags=--max-old-space-size=192 --optimize-for-size','--num-raster-threads=1')
-          }
-          foreach ($round in 1,2) {
-            foreach ($name in $options.Keys) {
-              Get-Process chrome -ErrorAction SilentlyContinue | Stop-Process -Force
+          # Chrome or Edge, and what stays in memory once Windows has taken back the pages (EmptyWorkingSet).
+          Add-Type -Name Ws -Namespace Win -MemberDefinition '[DllImport("psapi.dll")] public static extern bool EmptyWorkingSet(IntPtr process);'
+          $browsers = [ordered]@{ chrome = $chrome; msedge = "${env:ProgramFiles(x86)}/Microsoft/Edge/Application/msedge.exe" }
+          function mem($name) { ((Get-Counter "\Process($name*)\Working Set - Private" -ErrorAction SilentlyContinue).CounterSamples | Measure-Object CookedValue -Sum).Sum / 1MB }
+          foreach ($round in 1,2,3) {
+            foreach ($name in $browsers.Keys) {
+              Get-Process chrome, msedge -ErrorAction SilentlyContinue | Stop-Process -Force
               Start-Sleep 3
-              $dir = "$env:RUNNER_TEMP/p-$round-$([guid]::NewGuid())"
-              $args = @("--user-data-dir=$dir") + $base + $options[$name] + '--app=https://open.spotify.com/'
-              Start-Process $chrome -ArgumentList ($args | ForEach-Object { if ($_ -match ' ') { "`"$_`"" } else { $_ } })
+              $dir = "$env:RUNNER_TEMP/p-$([guid]::NewGuid())"
+              $args = @("--user-data-dir=$dir") + $base + '--app=https://open.spotify.com/'
+              Start-Process $browsers[$name] -ArgumentList ($args | ForEach-Object { if ($_ -match ' ') { "`"$_`"" } else { $_ } })
               Start-Sleep 45
-              $mem = (Get-Counter '\Process(chrome*)\Working Set - Private' -ErrorAction SilentlyContinue).CounterSamples | Measure-Object CookedValue -Sum
-              "CHROMEMEM round $round, {0}: {1:N0} MB in {2} processes" -f $name, ($mem.Sum / 1MB), @(Get-Process chrome -ErrorAction SilentlyContinue).Count
+              $before = mem $name
+              Get-Process $name -ErrorAction SilentlyContinue | ForEach-Object { [void][Win.Ws]::EmptyWorkingSet($_.Handle) }
+              Start-Sleep 10
+              $soon = mem $name
+              Start-Sleep 110
+              $later = mem $name
+              "CHROMEMEM round {0}, {1}: before {2:N0} MB, 10 s after the trim {3:N0} MB, 2 min after {4:N0} MB" -f $round, $name, $before, $soon, $later
             }
           }
