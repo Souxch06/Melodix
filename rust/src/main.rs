@@ -41,6 +41,8 @@ pub struct State {
     pub discography: Option<Arc<Vec<home::Card>>>,
     /** Chrome was closed to give its memory back. */
     pub asleep: bool,
+    /** The playlist or album the song plays from. */
+    pub context: String,
     /** The setting of the same name, for the thread that holds Chrome. */
     pub trim: bool,
     pub trim_playing: bool,

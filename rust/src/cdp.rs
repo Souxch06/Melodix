@@ -21,6 +21,24 @@ const BRIDGE: &str = include_str!("../../base/api-spotify/src/main/resources/bri
 const PLAYER: &str = "https://open.spotify.com/";
 const KEPT_HOME: &str = "rust-home.json";
 const KEPT_SONG: &str = "rust-song.json";
+/** The player has slept once: times since the start no longer mean anything. */
+static WOKEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/** What starts the last song again where it was. */
+fn replay(s: &State) -> Option<Value> {
+    if s.uri.is_empty() { return None; }
+    let context = if s.context.is_empty() { &s.uri } else { &s.context };
+    Some(json!({ "contextUri": context, "trackUri": s.uri, "positionMs": s.position as u64 }))
+}
+
+/** The state message that gives [s]'s song back at the next start. */
+fn keep(s: &State) {
+    if s.uri.is_empty() { return; }
+    let artists: Vec<Value> = s.artists.split(", ").map(|n| json!({ "name": n })).collect();
+    let song = json!({ "type": "state", "state": { "contextUri": s.context, "positionMs": s.position_now(), "durationMs": s.duration, "isPaused": true,
+        "track": { "uri": s.uri, "name": s.title, "image": s.image, "artists": artists } } });
+    let _ = std::fs::write(home().join(KEPT_SONG), song.to_string());
+}
 
 /** Refusals that pass on their own, as the phone knows them. */
 fn transient(error: &str) -> bool { ["No such device", "not ready", "page reloaded", "local player is disabled"].iter().any(|e| error.contains(e)) }
@@ -457,6 +475,7 @@ pub fn apply(state: &mut State, message: &Value) {
     if message["type"] != "state" || message["state"]["track"].is_null() { return; }
     let s = &message["state"];
     state.uri = s["track"]["uri"].as_str().unwrap_or_default().to_string();
+    state.context = s["contextUri"].as_str().unwrap_or_default().to_string();
     state.artist_uri = s["track"]["artists"][0]["uri"].as_str().unwrap_or_default().to_string();
     state.album = s["track"]["album"]["name"].as_str().unwrap_or_default().to_string();
     state.album_uri = s["track"]["album"]["uri"].as_str().unwrap_or_default().to_string();
@@ -524,9 +543,11 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
             Ok(command) if !ready && !matches!(command, Command::Quit | Command::SignOut | Command::Sleep) => held.push_back(command),
             Ok(Command::Sleep) => {
                 if let Some(l) = counter.finish() { crate::history::add(&history, &l); }
+                keep(&state.lock().unwrap());
                 close_browser(&mut page)?;
                 // The profile must be free before the next start.
                 std::thread::sleep(Duration::from_secs(2));
+                WOKEN.store(true, std::sync::atomic::Ordering::Relaxed);
                 return Ok(true);
             }
             Ok(Command::Call(method, args)) => {
@@ -563,6 +584,7 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
             }
             Ok(Command::Quit) => {
                 if let Some(l) = counter.finish() { crate::history::add(&history, &l); }
+                keep(&state.lock().unwrap());
                 close_browser(&mut page)?;
                 return Ok(false);
             }
@@ -661,7 +683,7 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
             if m["method"] == "Runtime.bindingCalled" {
                 let message: Value = serde_json::from_str(m["params"]["payload"].as_str().unwrap_or("")).unwrap_or_default();
                 if message["type"] == "ready" {
-                    if !ready && !got_home { crate::usage::since_start("lecteur prêt"); }
+                    if !ready && !got_home && !WOKEN.load(std::sync::atomic::Ordering::Relaxed) { crate::usage::since_start("lecteur prêt"); }
                     ready = true;
                     let mut s = state.lock().unwrap();
                     (s.ready, s.status) = (true, "Prêt : choisissez un titre".into());
@@ -674,7 +696,14 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
                         log(&format!("refus ({}) : {error}", order.as_ref().map_or("lecture de page", |o| o.0)));
                         // As the phone does: a player just started has no device for a moment.
                         if let Some((method, args, tries)) = order {
-                            if tries < 6 && transient(error) { again.push((Instant::now() + Duration::from_secs(1), method, args, tries + 1)); }
+                            if tries < 6 && transient(error) {
+                                // A page just loaded has nothing to resume: the song is started where it was left.
+                                let (method, args) = match replay(&state.lock().unwrap()) {
+                                    Some(play) if method == "player.resume" => ("player.play", play),
+                                    _ => (method, args),
+                                };
+                                again.push((Instant::now() + Duration::from_secs(1), method, args, tries + 1));
+                            }
                         }
                     }
                     if message["id"].as_u64() == Some(home_id) && message["ok"] == true && crate::home::parse(&message["value"]).is_some() {
@@ -687,13 +716,13 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
                         answer(&mut state.lock().unwrap(), what, message["ok"] == true, &message["value"]);
                     }
                 }
-                let kept = {
+                let changed = {
                     let mut s = state.lock().unwrap();
                     let before = s.uri.clone();
                     apply(&mut s, &message);
                     s.uri != before
                 };
-                if kept { let _ = std::fs::write(home().join(KEPT_SONG), message.to_string()); }
+                if changed { keep(&state.lock().unwrap()); }
                 repaint();
             } else if m["method"] == "Page.frameStartedLoading" && m["params"]["frameId"] == main_frame.as_str() {
                 ready = false;
@@ -725,6 +754,14 @@ mod tests {
     fn a_ceiling_is_shared_by_need() {
         assert_eq!(shares(300 << 20, &[200 << 20, 100 << 20]), vec![200 << 20, 100 << 20]);
         assert_eq!(shares(100 << 20, &[990 << 20, 10 << 20]), vec![99 << 20, 24 << 20]);
+    }
+
+    #[test]
+    fn the_last_song_is_started_where_it_was() {
+        let mut s = State::default();
+        assert!(replay(&s).is_none());
+        apply(&mut s, &json!({ "type": "state", "state": { "positionMs": 5000, "track": { "uri": "spotify:track:1", "name": "T" } } }));
+        assert_eq!(replay(&s), Some(json!({ "contextUri": "spotify:track:1", "trackUri": "spotify:track:1", "positionMs": 5000 })));
     }
 
     #[test]
