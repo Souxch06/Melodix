@@ -21,6 +21,11 @@ pub fn clock(ms: f64) -> String { let s = (ms / 1000.0).max(0.0) as u64; format!
 
 pub fn title(ui: &mut Ui, text: &str, size: f32) { ui.label(RichText::new(text).font(bold(size)).color(TEXT)); }
 
+/** The words typed, found in the title, the artists or the album. */
+fn matches(t: &Track, words: &str) -> bool {
+    words.is_empty() || [&t.title, &t.artists, &t.album].iter().any(|f| f.to_lowercase().contains(words))
+}
+
 impl App {
     pub fn accent(&self) -> Color32 {
         match ACCENTS[self.settings.accent].1 {
@@ -215,7 +220,7 @@ impl App {
         if !detail::opens(&card.uri) { return self.play(card); }
         {
             let mut s = self.state.lock().unwrap();
-            if s.opened != card.uri { (s.opened, s.tracks, s.more) = (card.uri.clone(), None, None); }
+            if s.opened != card.uri { (s.opened, s.tracks, s.more) = (card.uri.clone(), None, None); self.find.clear(); }
         }
         self.list = Some(card.clone());
         if self.page != Page::List { self.back = self.page; }
@@ -607,7 +612,12 @@ impl App {
         if tracks.is_empty() { ui.label(RichText::new("Rien à afficher ici.").color(MUTED)); }
         let new: Vec<String> = tracks.iter().filter(|t| !self.checked.contains(&t.uri)).take(50).map(|t| t.uri.clone()).collect();
         self.ask_liked(new);
-        for (i, t) in tracks.iter().enumerate() {
+        if tracks.len() > 8 {
+            ui.add(egui::TextEdit::singleline(&mut self.find).hint_text("Rechercher dans la liste").margin(vec2(12.0, 7.0)).desired_width(280.0));
+            ui.add_space(6.0);
+        }
+        let words = self.find.trim().to_lowercase();
+        for (i, t) in tracks.iter().enumerate().filter(|(_, t)| matches(t, &words)) {
             if self.song_row(ui, t, album.then_some(i + 1), s.liked.contains(&t.uri), t.uri == s.uri) {
                 self.call("player.play", json!({ "contextUri": card.uri, "trackUri": t.uri }));
             }
@@ -706,7 +716,7 @@ impl App {
         });
         Self::group(ui, "Raccourcis", |ui| {
             for (keys, what) in [("Espace", "Lecture ou pause"), ("Ctrl + Gauche / Droite", "Titre précédent ou suivant"), ("Ctrl + Haut / Bas", "Volume"),
-                ("Ctrl + S", "Aléatoire"), ("Ctrl + R", "Répétition"), ("Ctrl + F", "Rechercher")] {
+                ("Ctrl + S", "Aléatoire"), ("Ctrl + R", "Répétition"), ("Ctrl + F", "Rechercher"), ("Alt + Gauche, Échap", "Page précédente")] {
                 ui.horizontal(|ui| { ui.label(RichText::new(keys).color(accent)); ui.label(what); });
             }
         });
@@ -735,14 +745,24 @@ impl App {
         // Not while a field is typed in.
         if ctx.wants_keyboard_input() { return; }
         let pressed = |key| ctx.input(|i| i.key_pressed(key) && i.modifiers.command);
-        if ctx.input(|i| i.key_pressed(egui::Key::Escape)) { self.full = false; }
         if ctx.input(|i| i.key_pressed(egui::Key::Space) && !i.modifiers.command) { self.play_or_stop(s); }
         if pressed(egui::Key::ArrowRight) { self.skip(true); }
         if pressed(egui::Key::ArrowLeft) { self.skip(false); }
+        // Alt+Left goes back a page: see navigate().
         if pressed(egui::Key::ArrowUp) { self.set_volume(self.volume + 0.05); }
         if pressed(egui::Key::ArrowDown) { self.set_volume(self.volume - 0.05); }
         if pressed(egui::Key::S) { self.call("player.setShuffle", json!({ "on": !s.shuffle })); }
         if pressed(egui::Key::R) { self.call("player.setRepeat", json!({ "mode": (s.repeat + 1) % 3 })); }
         if pressed(egui::Key::F) { self.open(Page::Search); }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_list_is_searched_by_title_artist_and_album() {
+        let t = crate::detail::Track { uri: String::new(), uid: String::new(), title: "Borderline".into(), artists: "Tame Impala".into(), album: "The Slow Rush".into(), image: String::new(), ms: 0 };
+        for words in ["", "border", "impala", "slow"] { assert!(super::matches(&t, words), "{words}"); }
+        assert!(!super::matches(&t, "nirvana"));
     }
 }

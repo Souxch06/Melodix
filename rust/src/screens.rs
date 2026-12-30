@@ -267,7 +267,8 @@ impl App {
     /** The window shrunk to the player, over the other windows. */
     pub fn set_mini(&mut self, ctx: &egui::Context, on: bool) {
         self.mini = on;
-        let size = if on { vec2(420.0, 130.0) } else { vec2(1100.0, 720.0) };
+        // Out of the mini player, the window takes back its own size (in points, which follow the zoom).
+        let size = if on { vec2(420.0, 130.0) } else { self.settings.window.map_or(vec2(1100.0, 720.0), |w| vec2(w[2], w[3]) / ctx.zoom_factor()) };
         ctx.send_viewport_cmd(egui::ViewportCommand::MinInnerSize(if on { size } else { vec2(760.0, 420.0) }));
         ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(size));
         ctx.send_viewport_cmd(egui::ViewportCommand::WindowLevel(if on { egui::WindowLevel::AlwaysOnTop } else { egui::WindowLevel::Normal }));

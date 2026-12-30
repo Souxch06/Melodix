@@ -24,10 +24,12 @@ pub struct Settings {
     pub volume: f32,
     pub resume: bool,
     pub quality: usize,
+    /** Where the window was left: x, y, width, height. */
+    pub window: Option<[f32; 4]>,
 }
 
 impl Default for Settings {
-    fn default() -> Self { Settings { folders: Vec::new(), classic: false, accent: 0, theme: 0, zoom: 1.0, keep_volume: true, volume: -1.0, resume: false, quality: 0 } }
+    fn default() -> Self { Settings { folders: Vec::new(), classic: false, accent: 0, theme: 0, zoom: 1.0, keep_volume: true, volume: -1.0, resume: false, quality: 0, window: None } }
 }
 
 impl Settings {
@@ -45,14 +47,24 @@ impl Settings {
             volume: v["volume"].as_f64().map_or(d.volume, |x| x as f32),
             resume: v["resume"].as_bool().unwrap_or(d.resume),
             quality: index("quality", QUALITIES.len()),
+            window: v["window"].as_array().and_then(|a| {
+                let n: Vec<f32> = a.iter().filter_map(|x| x.as_f64().map(|x| x as f32)).collect();
+                <[f32; 4]>::try_from(n).ok().and_then(usable)
+            }),
         }
     }
 
     pub fn save(&self, file: &Path) {
         let v = json!({ "folders": self.folders, "classic": self.classic, "accent": self.accent, "theme": self.theme, "zoom": self.zoom, "keepVolume": self.keep_volume,
-            "volume": self.volume, "resume": self.resume, "quality": self.quality });
+            "volume": self.volume, "resume": self.resume, "quality": self.quality, "window": self.window });
         let _ = std::fs::write(file, v.to_string());
     }
+}
+
+/** A window worth putting back: not a minimised one (-32000), not smaller than the program allows. */
+pub fn usable(w: [f32; 4]) -> Option<[f32; 4]> {
+    let [x, y, width, height] = w;
+    (x > -50.0 && y > -50.0 && x < 6000.0 && y < 3000.0 && width >= 760.0 && height >= 420.0).then_some(w)
 }
 
 const RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
@@ -78,12 +90,18 @@ pub fn set_start_with_windows(on: bool) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn only_a_visible_window_is_put_back() {
+        assert!(super::usable([10.0, 10.0, 1100.0, 720.0]).is_some());
+        assert!(super::usable([-32000.0, -32000.0, 1100.0, 720.0]).is_none());
+        assert!(super::usable([0.0, 0.0, 420.0, 130.0]).is_none());
+    }
     use super::*;
 
     #[test]
     fn settings_come_back_and_bad_values_are_left_out() {
         let file = std::env::temp_dir().join(format!("melodix-settings-{}.json", std::process::id()));
-        let s = Settings { folders: vec!["C:/x".into()], classic: true, accent: 2, theme: 1, zoom: 1.2, keep_volume: false, volume: 0.5, resume: true, quality: 2 };
+        let s = Settings { folders: vec!["C:/x".into()], classic: true, accent: 2, theme: 1, zoom: 1.2, keep_volume: false, volume: 0.5, resume: true, quality: 2, window: Some([20.0, 30.0, 900.0, 600.0]) };
         s.save(&file);
         assert_eq!(Settings::load(&file), s);
         std::fs::write(&file, r#"{"accent": 99, "zoom": 9}"#).unwrap();

@@ -121,8 +121,46 @@ pub struct App {
     /** The progress bar while it is held. */
     pub seeking: Option<f64>,
     pub autostart: bool,
+    /** The pages gone through, for going back; [shown] is the one on screen last frame. */
+    pub history: Vec<Page>,
+    pub shown: Page,
+    /** What is typed in the search of a playlist. */
+    pub find: String,
     /** What is asked once the player is there: the kept volume, the song left on, the quality. */
     restored: bool,
+}
+
+impl App {
+    /** Alt+Left, the mouse's back button and Escape go to the page before.
+        shortcut: pages are remembered, not their content: an older playlist page shows the latest one. */
+    fn navigate(&mut self, ctx: &egui::Context) {
+        let (back, escape) = ctx.input(|i| (
+            i.pointer.button_pressed(egui::PointerButton::Extra1) || (i.modifiers.alt && i.key_pressed(egui::Key::ArrowLeft)),
+            i.key_pressed(egui::Key::Escape),
+        ));
+        if (back || escape) && self.full { self.full = false; }
+        else if back || (escape && !ctx.wants_keyboard_input()) {
+            if let Some(page) = self.history.pop() { (self.page, self.shown) = (page, page); }
+        }
+        if self.page != self.shown {
+            self.history.push(self.shown);
+            if self.history.len() > 30 { self.history.remove(0); }
+            self.shown = self.page;
+        }
+    }
+
+    fn keep_window(&mut self, ctx: &egui::Context) {
+        if self.mini { return; }
+        let zoom = ctx.zoom_factor();
+        let seen = ctx.input(|i| {
+            let v = i.viewport();
+            if v.minimized == Some(true) || v.maximized == Some(true) { return None; }
+            Some((v.outer_rect?.min, v.inner_rect?.size()))
+        });
+        if let Some((at, size)) = seen {
+            if let Some(window) = settings::usable([at.x * zoom, at.y * zoom, size.x * zoom, size.y * zoom]) { self.settings.window = Some(window); }
+        }
+    }
 }
 
 impl eframe::App for App {
@@ -143,6 +181,8 @@ impl eframe::App for App {
         }
         self.housekeeping(ctx, &s);
         self.shortcuts(ctx, &s);
+        self.navigate(ctx);
+        self.keep_window(ctx);
         if self.mini { self.mini_page(ctx, &s); } else if self.full { self.full_player(ctx, &s); } else {
             self.central(ctx, &s);
             self.bars(ctx, &s);
@@ -168,8 +208,16 @@ fn main() -> eframe::Result {
     let Ok(_alone) = std::net::TcpListener::bind("127.0.0.1:47833") else { return Ok(()) };
     let state = Arc::new(Mutex::new(State { status: "Démarrage…".into(), paused: true, ..Default::default() }));
     let (commands, received) = channel();
+    let mut viewport = egui::ViewportBuilder::default().with_inner_size([1100.0, 720.0]).with_min_inner_size([760.0, 420.0]).with_title("Melodix (Rust)");
+    if let Ok(icon) = image::load_from_memory(include_bytes!("../assets/icon-64.png")) {
+        let icon = icon.to_rgba8();
+        viewport = viewport.with_icon(egui::IconData { width: icon.width(), height: icon.height(), rgba: icon.into_raw() });
+    }
+    if let Some([x, y, width, height]) = settings::Settings::load(&cdp::home().join("rust-settings.json")).window {
+        viewport = viewport.with_position([x, y]).with_inner_size([width, height]);
+    }
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default().with_inner_size([1100.0, 720.0]).with_min_inner_size([760.0, 420.0]).with_title("Melodix (Rust)"),
+        viewport,
         persist_window: false,
         ..Default::default()
     };
@@ -188,7 +236,7 @@ fn main() -> eframe::Result {
         let settings = settings::Settings::load(&settings_file);
         let app = App {
             state, commands, worker: Some(worker), covers: covers::Covers::new(cc.egui_ctx.clone()), settings, settings_file,
-            page: Page::Home, term: String::new(), focus_search: false, library_asked: None, browse_asked: None, creating: false, filter: "", list: None, asked_more: None, lyrics_line: None, new_playlist: String::new(), deleting: None, stats: None, stats_days: 30, local: Default::default(), stations: Default::default(), station_words: String::new(), playing_item: None, ended: 0, was_paused: true, mini: false, full: false, facet: "", sleep: None, back: Page::Home, song: String::new(), checked: Default::default(), volume: 0.5, seeking: None, autostart: false, restored: false,
+            page: Page::Home, term: String::new(), focus_search: false, library_asked: None, browse_asked: None, creating: false, filter: "", list: None, asked_more: None, lyrics_line: None, new_playlist: String::new(), deleting: None, stats: None, stats_days: 30, local: Default::default(), stations: Default::default(), station_words: String::new(), playing_item: None, ended: 0, was_paused: true, mini: false, full: false, facet: "", sleep: None, back: Page::Home, song: String::new(), checked: Default::default(), volume: 0.5, seeking: None, autostart: false, restored: false, history: Vec::new(), shown: Page::Home, find: String::new(),
         };
         app.apply_look(&cc.egui_ctx);
         Ok(Box::new(app))
