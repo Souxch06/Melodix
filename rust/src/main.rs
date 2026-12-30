@@ -37,6 +37,10 @@ pub struct State {
     pub categories: Option<Arc<Vec<home::Card>>>,
     pub category: Option<Arc<home::Home>>,
     pub news: Option<Arc<Vec<home::Card>>>,
+    pub discography: Option<Arc<Vec<home::Card>>>,
+    /** The library folder asked for ("": the root), and where its next page starts. */
+    pub folder: String,
+    pub library_more: Option<usize>,
     /** How many local songs or streams reached their end. */
     pub ended: u64,
     /** The last change asked (a playlist, a transfer), and when. */
@@ -75,7 +79,7 @@ impl State {
 }
 
 #[derive(Clone, Copy, PartialEq)]
-pub enum Page { Home, Search, Library, Settings, List, Queue, Lyrics, Artist, Stats, Local, Radio, Devices, Category, News }
+pub enum Page { Home, Search, Library, Settings, List, Queue, Lyrics, Artist, Stats, Local, Radio, Devices, Category, News, Discography }
 
 pub struct App {
     state: Arc<Mutex<State>>,
@@ -141,6 +145,11 @@ pub struct App {
     pub muted: Option<f32>,
     /** The backup being pasted in the settings. */
     pub backup: String,
+    /** The open library folder's name, and the next page already asked. */
+    pub folder_name: String,
+    pub library_paged: usize,
+    /** The kind of search results shown: a shelf's title, empty for all. */
+    pub search_kind: &'static str,
     /** What is asked once the player is there: the kept volume, the song left on, the quality. */
     restored: bool,
 }
@@ -256,7 +265,7 @@ fn main() -> eframe::Result {
         let settings = settings::Settings::load(&settings_file);
         let app = App {
             state, commands, worker: Some(worker), covers: covers::Covers::new(cc.egui_ctx.clone()), settings, settings_file,
-            page: Page::Home, term: String::new(), focus_search: false, library_asked: None, browse_asked: None, creating: false, filter: "", list: None, asked_more: None, lyrics_line: None, new_playlist: String::new(), deleting: None, stats: None, stats_days: 30, local: Default::default(), stations: Default::default(), station_words: String::new(), playing_item: None, ended: 0, was_paused: true, mini: false, full: false, facet: "", sleep: None, back: Page::Home, song: String::new(), checked: Default::default(), volume: 0.5, seeking: None, autostart: false, restored: false, history: Vec::new(), shown: Page::Home, find: String::new(), order: 0, library_az: false, library_find: String::new(), renaming: None, skipped: 0, stop_after: false, muted: None, backup: String::new(),
+            page: Page::Home, term: String::new(), focus_search: false, library_asked: None, browse_asked: None, creating: false, filter: "", list: None, asked_more: None, lyrics_line: None, new_playlist: String::new(), deleting: None, stats: None, stats_days: 30, local: Default::default(), stations: Default::default(), station_words: String::new(), playing_item: None, ended: 0, was_paused: true, mini: false, full: false, facet: "", sleep: None, back: Page::Home, song: String::new(), checked: Default::default(), volume: 0.5, seeking: None, autostart: false, restored: false, history: Vec::new(), shown: Page::Home, find: String::new(), order: 0, library_az: false, library_find: String::new(), renaming: None, skipped: 0, stop_after: false, muted: None, folder_name: String::new(), library_paged: 0, search_kind: "", backup: String::new(),
         };
         app.apply_look(&cc.egui_ctx);
         Ok(Box::new(app))

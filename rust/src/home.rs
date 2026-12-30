@@ -20,10 +20,12 @@ pub fn home_request(facet: &str) -> Value {
         "homeEndUserIntegration": "INTEGRATION_WEB_PLAYER", "includeEpisodeContentRatingsV2": true, "includeHomeChapterVideoCards": false }))
 }
 
-pub fn library_request() -> Value {
+/** A page of the library: its root ("") or one folder, from [offset]. */
+pub fn library_request(folder: &str, offset: usize) -> Value {
+    let folder = (!folder.is_empty()).then_some(folder);
     query("libraryV3", json!({ "filters": [], "order": null, "textFilter": "",
         "features": ["LIKED_SONGS", "YOUR_EPISODES_V2", "PRERELEASES", "PRERELEASES_V2", "CLIPS", "EVENTS"],
-        "limit": 100, "offset": 0, "flatten": false, "expandedFolders": [], "folderUri": null, "includeFoldersWhenFlattening": true }))
+        "limit": 100, "offset": offset, "flatten": false, "expandedFolders": [], "folderUri": folder, "includeFoldersWhenFlattening": true }))
 }
 
 pub fn search_request(term: &str) -> Value {
@@ -92,6 +94,7 @@ pub fn card(wrapper: &Value) -> Option<Card> {
         "Album" | "Track" => names(&d["artists"]["items"]),
         "Podcast" => d["publisher"]["name"].as_str().unwrap_or_default().to_string(),
         "Artist" => "Artiste".to_string(),
+        "Folder" => "Dossier".to_string(),
         "PseudoPlaylist" => d["count"].as_u64().map(|n| format!("{n} titres")).unwrap_or_default(),
         _ => String::new(),
     };
@@ -122,10 +125,25 @@ pub fn parse(answer: &Value) -> Option<Home> {
     (!shelves.is_empty()).then(|| Home { greeting: home["greeting"]["transformedLabel"].as_str().unwrap_or_default().to_string(), shelves })
 }
 
-/** The library's rows; folders are left out until they can be opened. */
-pub fn parse_library(answer: &Value) -> Vec<Card> {
-    list(&answer["data"]["me"]["libraryV3"]["items"]).filter_map(|row| card(&row["item"]))
-        .filter(|c| !c.uri.contains(":folder:")).collect()
+/** One page of the library's rows, folders included, and where the next starts if there is more. */
+pub fn parse_library(answer: &Value, offset: usize) -> (Vec<Card>, Option<usize>) {
+    let library = &answer["data"]["me"]["libraryV3"];
+    let rows = list(&library["items"]).count();
+    let total = library["totalCount"].as_u64().unwrap_or(0) as usize;
+    let cards = list(&library["items"]).filter_map(|row| card(&row["item"])).collect();
+    (cards, (rows > 0 && offset + rows < total).then_some(offset + rows))
+}
+
+pub fn discography_request(uri: &str) -> Value { query("queryArtistDiscographyAll", json!({ "uri": uri, "offset": 0, "limit": 100, "order": "DATE_DESC" })) }
+
+/** Every release of an artist, the year under each. */
+pub fn parse_discography(answer: &Value) -> Vec<Card> {
+    list(&answer["data"]["artistUnion"]["discography"]["all"]["items"]).filter_map(|r| {
+        let release = &r["releases"]["items"][0];
+        let mut found = card(release)?;
+        if let Some(year) = release["date"]["year"].as_u64() { found.subtitle = year.to_string(); }
+        Some(found)
+    }).collect()
 }
 
 pub fn parse_search(answer: &Value) -> Vec<Shelf> {
@@ -166,9 +184,13 @@ mod tests {
 
     #[test]
     fn library_and_search_are_read() {
-        let folder = json!({ "uri": "spotify:user:u:folder:f", "name": "Dossier" });
+        let folder = json!({ "__typename": "Folder", "uri": "spotify:user:u:folder:f", "name": "Dossier" });
         let rows = json!([{ "item": { "data": album() } }, { "item": { "data": folder } }]);
-        assert_eq!(parse_library(&json!({ "data": { "me": { "libraryV3": { "items": rows } } } })).len(), 1);
+        let (cards, next) = parse_library(&json!({ "data": { "me": { "libraryV3": { "totalCount": 5, "items": rows } } } }), 0);
+        assert_eq!((cards.len(), cards[1].subtitle.as_str(), next), (2, "Dossier", Some(2)));
+        let release = json!({ "releases": { "items": [{ "uri": "spotify:album:9", "name": "N", "date": { "year": 2020 } }] } });
+        let all = parse_discography(&json!({ "data": { "artistUnion": { "discography": { "all": { "items": [release] } } } } }));
+        assert_eq!(all[0].subtitle, "2020");
         let track = json!({ "__typename": "Track", "uri": "spotify:track:t", "name": "Titre", "albumOfTrack": { "uri": "spotify:album:1" } });
         let found = parse_search(&json!({ "data": { "searchV2": {
             "tracksV2": { "items": [{ "item": { "data": track } }] }, "albumsV2": { "items": [{ "data": album() }] } } } }));
@@ -186,6 +208,6 @@ mod tests {
 
     #[test]
     fn every_request_has_its_hash() {
-        for request in [home_request("music-chip"), library_request(), search_request("x"), categories_request(), category_request("x"), news_request()] { assert!(request["hash"].is_string(), "{request}"); }
+        for request in [home_request("music-chip"), library_request("", 0), search_request("x"), discography_request("x"), categories_request(), category_request("x"), news_request()] { assert!(request["hash"].is_string(), "{request}"); }
     }
 }

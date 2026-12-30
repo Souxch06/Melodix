@@ -11,7 +11,7 @@ use tungstenite::{stream::MaybeTlsStream, Message, WebSocket};
 
 /** A question whose answer fills a screen. */
 #[derive(Clone, PartialEq)]
-pub enum Fetch { News, Categories, Category, Home, Library, Search, Volume, Tracks(String, usize), Liked(Vec<String>), Queue, Artist(String), Devices,
+pub enum Fetch { Discography(String), News, Categories, Category, Home, Library(String, usize), Search, Volume, Tracks(String, usize), Liked(Vec<String>), Queue, Artist(String), Devices,
     /** A change: what to say once it is done. */
     Change(&'static str) }
 
@@ -199,7 +199,14 @@ fn answer(state: &mut State, what: Fetch, ok: bool, value: &Value) {
     use std::sync::Arc;
     match what {
         Fetch::Home => if ok { state.home = crate::home::parse(value).map(Arc::new) },
-        Fetch::Library => state.library = Some(Arc::new(if ok { crate::home::parse_library(value) } else { Vec::new() })),
+        // An answer for a folder since left is dropped.
+        Fetch::Library(folder, offset) => if folder == state.folder {
+            let (cards, next) = if ok { crate::home::parse_library(value, offset) } else { Default::default() };
+            let mut all = state.library.as_deref().filter(|_| offset > 0).cloned().unwrap_or_default();
+            all.extend(cards);
+            (state.library, state.library_more) = (Some(Arc::new(all)), next);
+        },
+        Fetch::Discography(uri) => if uri == state.artist_of { state.discography = Some(Arc::new(if ok { crate::home::parse_discography(value) } else { Vec::new() })) },
         Fetch::Search => state.found = Some(Arc::new(if ok { crate::home::parse_search(value) } else { Vec::new() })),
         Fetch::Volume => if ok { state.volume = value.as_f64().map(|v| v as f32) },
         // An answer for a list since left is dropped.

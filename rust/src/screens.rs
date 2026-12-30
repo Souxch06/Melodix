@@ -49,6 +49,12 @@ impl App {
         for t in artist.top.iter().take(5) {
             if self.song_row(ui, t, None, s.liked.contains(&t.uri), t.uri == s.uri) { self.call("player.play", json!({ "contextUri": s.artist_of, "trackUri": t.uri })); }
         }
+        ui.add_space(8.0);
+        if chip(ui, "Toute la discographie", false, accent) {
+            self.state.lock().unwrap().discography = None;
+            let _ = self.commands.send(Command::Fetch(Fetch::Discography(s.artist_of.clone()), crate::home::discography_request(&s.artist_of)));
+            self.page = Page::Discography;
+        }
         for (n, shelf) in artist.shelves.iter().enumerate() { self.shelf(ui, 200 + n, shelf, false); }
     }
 

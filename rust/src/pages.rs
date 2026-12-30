@@ -93,7 +93,7 @@ impl App {
         self.page = page;
         self.full = false;
         // Read again at each visit.
-        if page == Page::Library { self.library_asked = None; }
+        if page == Page::Library { self.enter_folder("", ""); }
         if page == Page::Settings { self.autostart = settings::starts_with_windows(); }
         if page == Page::Search { self.focus_search = true; }
     }
@@ -239,6 +239,7 @@ impl App {
                     Page::Devices => self.devices_page(ui, s),
                     Page::Category => self.category_page(ui, s),
                     Page::News => self.news_page(ui, s),
+                    Page::Discography => self.discography_page(ui, s),
                 }
                 ui.add_space(ROOM);
                 });
@@ -249,9 +250,21 @@ impl App {
 
     fn play(&self, card: &Card) { self.call("player.play", card.play.clone()); }
 
+    /** The library's root ("") or one of its folders: its rows are read again. */
+    pub fn enter_folder(&mut self, uri: &str, name: &str) {
+        let mut s = self.state.lock().unwrap();
+        if s.folder != uri { (s.folder, s.library, s.library_more) = (uri.to_string(), None, None); }
+        drop(s);
+        (self.folder_name, self.library_asked, self.library_paged) = (name.to_string(), None, 0);
+    }
+
     /** A playlist, an album, a podcast and the liked songs open; an artist has a page; the rest plays. */
     fn choose(&mut self, card: &Card) {
         if card.uri.contains(":artist:") { return self.open_artist(&card.uri); }
+        if card.uri.contains(":folder:") {
+            self.page = Page::Library;
+            return self.enter_folder(&card.uri, &card.title);
+        }
         if !detail::opens(&card.uri) { return self.play(card); }
         {
             let mut s = self.state.lock().unwrap();
@@ -325,7 +338,8 @@ impl App {
     /** Play, pin, copy the link: the right click of a playlist, an album or an artist. */
     fn card_menu(&mut self, response: &egui::Response, card: &Card) {
         response.context_menu(|ui| {
-            if ui.button("Lire").clicked() { self.play(card); ui.close_menu(); }
+            if !card.uri.contains(":folder:") && ui.button("Lire").clicked() { self.play(card); ui.close_menu(); }
+            if card.uri.contains(":folder:") && ui.button("Ouvrir").clicked() { self.choose(card); ui.close_menu(); }
             let pinned = self.settings.pinned.contains(&card.uri);
             if detail::opens(&card.uri) && ui.button(if pinned { "Désépingler" } else { "Épingler dans la bibliothèque" }).clicked() {
                 if pinned { self.settings.pinned.retain(|u| u != &card.uri); } else { self.settings.pinned.push(card.uri.clone()); }
@@ -455,6 +469,15 @@ impl App {
         for card in news.iter() { self.row(ui, card); }
     }
 
+    fn discography_page(&mut self, ui: &mut Ui, s: &State) {
+        let accent = self.accent();
+        if chip(ui, "‹ Retour", false, accent) { self.page = Page::Artist; }
+        title(ui, "Discographie", 32.0);
+        let Some(all) = &s.discography else { ui.label(RichText::new("Chargement…").color(MUTED)); return };
+        if all.is_empty() { ui.label(RichText::new("Rien à afficher ici.").color(MUTED)); }
+        for card in all.iter() { self.row(ui, card); }
+    }
+
     fn filters(&mut self, ui: &mut Ui) {
         for (facet, label) in FILTERS {
             let on = self.facet == facet;
@@ -508,6 +531,16 @@ impl App {
         }
         let Some(found) = &s.found else { return };
         if found.is_empty() { ui.label("Aucun résultat."); }
+        let accent = self.accent();
+        ui.add_space(8.0);
+        ui.horizontal_wrapped(|ui| for (kind, label) in [("", "Tout"), ("Titres", "Titres"), ("Artistes", "Artistes"), ("Albums", "Albums"), ("Playlists", "Playlists")] {
+            if chip(ui, label, self.search_kind == kind, accent) { self.search_kind = kind; }
+        });
+        let only = self.search_kind;
+        if !only.is_empty() {
+            for card in found.iter().filter(|f| f.title == only).flat_map(|f| &f.cards) { self.row(ui, card); }
+            return;
+        }
         for (n, shelf) in found.iter().enumerate() {
             if shelf.title != "Titres" { self.shelf(ui, 100 + n, shelf, false); continue; }
             ui.add_space(16.0);
@@ -608,7 +641,14 @@ impl App {
         // Asked once the player is there, and again while no answer came.
         if s.ready && self.library_asked.is_none_or(|t| s.library.is_none() && t.elapsed().as_secs() > 15) {
             self.library_asked = Some(std::time::Instant::now());
-            let _ = self.commands.send(Command::Fetch(Fetch::Library, home::library_request()));
+            let folder = s.folder.clone();
+            let _ = self.commands.send(Command::Fetch(Fetch::Library(folder.clone(), 0), home::library_request(&folder, 0)));
+        }
+        if !s.folder.is_empty() {
+            ui.horizontal(|ui| {
+                if chip(ui, "‹ Bibliothèque", false, accent) { self.enter_folder("", ""); }
+                title(ui, &self.folder_name, 20.0);
+            });
         }
         let Some(rows) = &s.library else { ui.label(if s.ready { "Chargement…" } else { &s.status }); return };
         ui.horizontal(|ui| {
@@ -622,6 +662,14 @@ impl App {
         // A stable sort: the pinned come first, each group keeping its order.
         shown.sort_by_key(|c| !self.settings.pinned.contains(&c.uri));
         for card in shown { self.row(ui, card); }
+        // The next page, once the last one is in.
+        if let Some(next) = s.library_more {
+            if self.library_paged != next {
+                self.library_paged = next;
+                let folder = s.folder.clone();
+                let _ = self.commands.send(Command::Fetch(Fetch::Library(folder.clone(), next), home::library_request(&folder, next)));
+            }
+        }
     }
 
     /** One song of a list: cover (or its number), names, heart, length. True when clicked. */
@@ -712,6 +760,14 @@ impl App {
                 if look::wide_button(ui, spot, icon, label, accent) {
                     self.call("player.setShuffle", json!({ "on": shuffle }));
                     self.call("player.play", json!({ "contextUri": card.uri }));
+                }
+            }
+            if let Some(tracks) = s.tracks.as_ref().filter(|t| !t.is_empty()) {
+                ui.add_space(8.0);
+                if chip(ui, "Ajouter à la file d’attente", false, accent) {
+                    // shortcut: the first hundred only, what one request takes.
+                    let uris: Vec<&str> = tracks.iter().take(100).map(|t| t.uri.as_str()).collect();
+                    self.call("queue.add", json!({ "uris": uris }));
                 }
             }
             if album || card.uri.contains(":show:") {
@@ -812,6 +868,8 @@ impl App {
         if words.lines.is_empty() { ui.label(RichText::new("Pas de paroles pour ce titre.").color(MUTED)); return; }
         let now = s.position_now() as u64;
         let current = if words.synced { words.lines.iter().rposition(|(at, _)| *at <= now) } else { None };
+        let accent = self.accent();
+        if chip(ui, "Copier les paroles", false, accent) { ui.ctx().copy_text(words.lines.iter().map(|(_, l)| l.as_str()).collect::<Vec<_>>().join("\n")); }
         ui.spacing_mut().item_spacing.y = 14.0;
         for (i, (at, text)) in words.lines.iter().enumerate() {
             let color = if !words.synced || current == Some(i) { TEXT } else { Color32::from_white_alpha(90) };
