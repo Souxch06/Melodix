@@ -21,6 +21,18 @@ pub fn clock(ms: f64) -> String { let s = (ms / 1000.0).max(0.0) as u64; format!
 
 pub fn title(ui: &mut Ui, text: &str, size: f32) { ui.label(RichText::new(text).font(bold(size)).color(TEXT)); }
 
+/** The address a track, playlist, album or artist has on the web; none for local files and the liked songs. */
+fn link(uri: &str) -> Option<String> {
+    let (kind, id) = uri.strip_prefix("spotify:")?.split_once(':')?;
+    (["track", "playlist", "album", "artist", "show", "episode"].contains(&kind) && !id.is_empty()).then(|| format!("https://open.spotify.com/{kind}/{id}"))
+}
+
+/** "1 h 05 min", or "42 min". */
+fn long(ms: u64) -> String {
+    let minutes = ms / 60_000;
+    if minutes < 60 { format!("{minutes} min") } else { format!("{} h {:02} min", minutes / 60, minutes % 60) }
+}
+
 /** The words typed, found in the title, the artists or the album. */
 fn matches(t: &Track, words: &str) -> bool {
     words.is_empty() || [&t.title, &t.artists, &t.album].iter().any(|f| f.to_lowercase().contains(words))
@@ -90,6 +102,13 @@ impl App {
         self.volume = level.clamp(0.0, 1.0);
         self.settings.volume = self.volume;
         self.call("volume.set", json!({ "level": self.volume }));
+    }
+
+    pub fn mute(&mut self) {
+        match self.muted.take() {
+            Some(level) => self.set_volume(level),
+            None => { self.muted = Some(self.volume); self.set_volume(0.0); }
+        }
     }
 
     pub fn toggle_play(&self, s: &State) {
@@ -303,6 +322,20 @@ impl App {
         else { look::draw(ui, Icon::Note, at.center(), (at.width() * 0.36).min(40.0), Color32::from_white_alpha(70)); }
     }
 
+    /** Play, pin, copy the link: the right click of a playlist, an album or an artist. */
+    fn card_menu(&mut self, response: &egui::Response, card: &Card) {
+        response.context_menu(|ui| {
+            if ui.button("Lire").clicked() { self.play(card); ui.close_menu(); }
+            let pinned = self.settings.pinned.contains(&card.uri);
+            if detail::opens(&card.uri) && ui.button(if pinned { "Désépingler" } else { "Épingler dans la bibliothèque" }).clicked() {
+                if pinned { self.settings.pinned.retain(|u| u != &card.uri); } else { self.settings.pinned.push(card.uri.clone()); }
+                self.settings.save(&self.settings_file);
+                ui.close_menu();
+            }
+            if let Some(link) = link(&card.uri) { if ui.button("Copier le lien").clicked() { ui.ctx().copy_text(link); ui.close_menu(); } }
+        });
+    }
+
     /** A large card with its words over the darkened foot: the lead shelf in Immersive. */
     fn hero(&mut self, ui: &mut Ui, card: &Card) {
         let size = vec2(280.0, 300.0);
@@ -322,6 +355,7 @@ impl App {
             line(ui, pos2(space.left() + 16.0, space.bottom() - 74.0), size.x - 32.0, &card.title, bold(20.0), TEXT);
             lines(ui, pos2(space.left() + 16.0, space.bottom() - 46.0), size.x - 32.0, &card.subtitle, plain(14.0), Color32::from_white_alpha(185));
         }
+        self.card_menu(&response, card);
         if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() { self.choose(card); }
     }
 
@@ -343,6 +377,7 @@ impl App {
         }
         let disc = Rect::from_center_size(space.min + vec2(124.0, 124.0), vec2(38.0, 38.0));
         let on_disc = response.interact_pointer_pos().is_some_and(|p| disc.contains(p));
+        self.card_menu(&response, card);
         if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
             if on_disc { self.play(card); } else { self.choose(card); }
         }
@@ -357,8 +392,10 @@ impl App {
             self.picture(ui, cover, &card.image, if card.uri.contains(":artist:") { 26.0 } else { 6.0 });
             let room = space.width() - 70.0;
             line(ui, cover.right_top() + vec2(12.0, 7.0), room, &card.title, plain(16.0), TEXT);
-            line(ui, cover.right_top() + vec2(12.0, 29.0), room, &card.subtitle, plain(14.0), MUTED);
+            let below = if self.settings.pinned.contains(&card.uri) { format!("Épinglé · {}", card.subtitle) } else { card.subtitle.clone() };
+            line(ui, cover.right_top() + vec2(12.0, 29.0), room, &below, plain(14.0), MUTED);
         }
+        self.card_menu(&response, card);
         if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() { self.choose(card); }
     }
 
@@ -375,6 +412,7 @@ impl App {
                     ui.painter().rect_filled(space, round, if response.hovered() { Color32::from_rgb(48, 48, 52) } else { RAISED });
                     self.picture(ui, Rect::from_min_size(space.min, vec2(56.0, 56.0)), &card.image, round);
                     line(ui, space.min + vec2(66.0, 19.0), width - 74.0, &card.title, bold(13.5), TEXT);
+                    self.card_menu(&response, card);
                     if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() { self.choose(card); }
                 }
             });
@@ -581,6 +619,8 @@ impl App {
         let (kind, words) = (self.filter, self.library_find.trim().to_lowercase());
         let mut shown: Vec<&Card> = rows.iter().filter(|c| c.uri.contains(kind) && c.title.to_lowercase().contains(&words)).collect();
         if self.library_az { shown.sort_by_cached_key(|c| c.title.to_lowercase()); }
+        // A stable sort: the pinned come first, each group keeping its order.
+        shown.sort_by_key(|c| !self.settings.pinned.contains(&c.uri));
         for card in shown { self.row(ui, card); }
     }
 
@@ -626,9 +666,7 @@ impl App {
                 let _ = self.commands.send(Command::Fetch(Fetch::Queue, json!({})));
                 ui.close_menu();
             }
-            if let Some((kind, id)) = t.uri.strip_prefix("spotify:").and_then(|r| r.split_once(':')).filter(|(k, _)| *k != "local") {
-                if ui.button("Copier le lien").clicked() { ui.ctx().copy_text(format!("https://open.spotify.com/{kind}/{id}")); ui.close_menu(); }
-            }
+            if let Some(link) = link(&t.uri) { if ui.button("Copier le lien").clicked() { ui.ctx().copy_text(link); ui.close_menu(); } }
             if ui.button("Ajouter à la file d’attente").clicked() { self.call("queue.add", json!({ "uris": [t.uri] })); ui.close_menu(); }
             ui.menu_button("Ajouter à une playlist", |ui| {
                 if playlists.is_empty() { ui.label("Ouvre d’abord la Bibliothèque"); }
@@ -715,6 +753,11 @@ impl App {
         if tracks.is_empty() { ui.label(RichText::new("Rien à afficher ici.").color(MUTED)); }
         let new: Vec<String> = tracks.iter().filter(|t| !self.checked.contains(&t.uri)).take(50).map(|t| t.uri.clone()).collect();
         self.ask_liked(new);
+        if !tracks.is_empty() {
+            let more = if s.more.is_some() { " et plus" } else { "" };
+            ui.label(RichText::new(format!("{} titres{more} · {}", tracks.len(), long(tracks.iter().map(|t| t.ms).sum()))).color(MUTED));
+            ui.add_space(4.0);
+        }
         if tracks.len() > 8 {
             ui.add(egui::TextEdit::singleline(&mut self.find).hint_text("Rechercher dans la liste").margin(vec2(12.0, 7.0)).desired_width(280.0));
             ui.add_space(6.0);
@@ -824,8 +867,9 @@ impl App {
         });
         Self::group(ui, "Minuterie de sommeil", |ui| {
             ui.horizontal_wrapped(|ui| for (minutes, name) in [(0, "Désactivée"), (15, "15 min"), (30, "30 min"), (60, "1 h")] {
-                if chip(ui, name, minutes == 0 && self.sleep.is_none(), accent) { self.sleep_in(minutes); }
+                if chip(ui, name, minutes == 0 && self.sleep.is_none() && !self.stop_after, accent) { self.sleep_in(minutes); }
             });
+            if chip(ui, "À la fin du titre", self.stop_after, accent) { self.sleep = None; self.stop_after = !self.stop_after; }
             if let Some(at) = self.sleep {
                 let left = at.saturating_duration_since(std::time::Instant::now()).as_secs();
                 ui.label(format!("La musique s’arrêtera dans {} min {:02} s", left / 60, left % 60));
@@ -833,7 +877,7 @@ impl App {
         });
         Self::group(ui, "Raccourcis", |ui| {
             for (keys, what) in [("Espace", "Lecture ou pause"), ("Ctrl + Gauche / Droite", "Titre précédent ou suivant"), ("Ctrl + Haut / Bas", "Volume"),
-                ("Ctrl + S", "Aléatoire"), ("Ctrl + R", "Répétition"), ("Ctrl + F", "Rechercher"), ("Alt + Gauche, Échap", "Page précédente")] {
+                ("Ctrl + S", "Aléatoire"), ("Ctrl + R", "Répétition"), ("Ctrl + F", "Rechercher"), ("Ctrl + M", "Couper le son"), ("Alt + Gauche, Échap", "Page précédente")] {
                 ui.horizontal(|ui| { ui.label(RichText::new(keys).color(accent)); ui.label(what); });
             }
         });
@@ -844,6 +888,14 @@ impl App {
                 ui.ctx().copy_text(format!("Melodix (Rust) {}\n{}", env!("CARGO_PKG_VERSION"), lines.into_iter().rev().collect::<Vec<_>>().join("\n")));
             }
             ui.label(RichText::new("Les derniers refus de Spotify et erreurs, à coller dans un message.").color(MUTED));
+        });
+        Self::group(ui, "Sauvegarde", |ui| {
+            if chip(ui, "Copier mes réglages", false, accent) { ui.ctx().copy_text(self.settings.text()); }
+            ui.add(egui::TextEdit::singleline(&mut self.backup).hint_text("Colle ici une sauvegarde").margin(vec2(12.0, 7.0)).desired_width(320.0));
+            if let Some(found) = settings::Settings::restore(&self.backup) {
+                // The window stays where it is on this computer.
+                if chip(ui, "Restaurer", true, accent) { self.settings = settings::Settings { window: self.settings.window, ..found }; self.backup.clear(); }
+            } else if !self.backup.is_empty() { ui.label(RichText::new("Ce texte n’est pas une sauvegarde de Melodix.").color(MUTED)); }
         });
         Self::group(ui, "Compte", |ui| {
             if chip(ui, "Se déconnecter de Spotify", false, accent) { let _ = self.commands.send(Command::SignOut); }
@@ -871,6 +923,7 @@ impl App {
         if pressed(egui::Key::S) { self.call("player.setShuffle", json!({ "on": !s.shuffle })); }
         if pressed(egui::Key::R) { self.call("player.setRepeat", json!({ "mode": (s.repeat + 1) % 3 })); }
         if pressed(egui::Key::F) { self.open(Page::Search); }
+        if pressed(egui::Key::M) { self.mute(); }
     }
 }
 
@@ -881,6 +934,13 @@ mod tests {
         let t = |title: &str, ms| crate::detail::Track { title: title.into(), ms, ..Default::default() };
         let tracks = [t("b", 1), t("C", 3), t("a", 2)];
         assert_eq!((super::ordered(&tracks, 0), super::ordered(&tracks, 1), super::ordered(&tracks, 4)), (vec![0, 1, 2], vec![2, 0, 1], vec![0, 2, 1]));
+    }
+
+    #[test]
+    fn links_and_lengths_are_written() {
+        assert_eq!(super::link("spotify:album:1").as_deref(), Some("https://open.spotify.com/album/1"));
+        assert!(super::link("spotify:local:x").is_none() && super::link("spotify:collection:tracks").is_none());
+        assert_eq!((super::long(2_520_000).as_str(), super::long(3_900_000).as_str()), ("42 min", "1 h 05 min"));
     }
 
     #[test]

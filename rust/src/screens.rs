@@ -294,7 +294,7 @@ impl App {
         });
     }
 
-    pub fn sleep_in(&mut self, minutes: u64) { self.sleep = (minutes > 0).then(|| Instant::now() + Duration::from_secs(minutes * 60)); }
+    pub fn sleep_in(&mut self, minutes: u64) { self.stop_after = false; self.sleep = (minutes > 0).then(|| Instant::now() + Duration::from_secs(minutes * 60)); }
 
     /** The sleep timer, the end of a local song, and folders dropped on the window. */
     pub fn housekeeping(&mut self, ctx: &egui::Context, s: &State) {

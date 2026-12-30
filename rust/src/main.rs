@@ -135,6 +135,12 @@ pub struct App {
     pub renaming: Option<String>,
     /** Hidden songs skipped in a row: a list wholly hidden must not be run through for ever. */
     pub skipped: u8,
+    /** Pause when the song now playing ends. */
+    pub stop_after: bool,
+    /** The volume to come back to after mute. */
+    pub muted: Option<f32>,
+    /** The backup being pasted in the settings. */
+    pub backup: String,
     /** What is asked once the player is there: the kept volume, the song left on, the quality. */
     restored: bool,
 }
@@ -187,6 +193,7 @@ impl eframe::App for App {
         if s.uri != self.song && s.ready {
             self.song = s.uri.clone();
             self.song_changed(&s);
+            if std::mem::take(&mut self.stop_after) { self.call("player.pause", serde_json::json!({})); }
             if !self.settings.hidden.contains(&s.uri) { self.skipped = 0; }
             else if self.skipped < 5 { self.skipped += 1; self.skip(true); }
         }
@@ -249,7 +256,7 @@ fn main() -> eframe::Result {
         let settings = settings::Settings::load(&settings_file);
         let app = App {
             state, commands, worker: Some(worker), covers: covers::Covers::new(cc.egui_ctx.clone()), settings, settings_file,
-            page: Page::Home, term: String::new(), focus_search: false, library_asked: None, browse_asked: None, creating: false, filter: "", list: None, asked_more: None, lyrics_line: None, new_playlist: String::new(), deleting: None, stats: None, stats_days: 30, local: Default::default(), stations: Default::default(), station_words: String::new(), playing_item: None, ended: 0, was_paused: true, mini: false, full: false, facet: "", sleep: None, back: Page::Home, song: String::new(), checked: Default::default(), volume: 0.5, seeking: None, autostart: false, restored: false, history: Vec::new(), shown: Page::Home, find: String::new(), order: 0, library_az: false, library_find: String::new(), renaming: None, skipped: 0,
+            page: Page::Home, term: String::new(), focus_search: false, library_asked: None, browse_asked: None, creating: false, filter: "", list: None, asked_more: None, lyrics_line: None, new_playlist: String::new(), deleting: None, stats: None, stats_days: 30, local: Default::default(), stations: Default::default(), station_words: String::new(), playing_item: None, ended: 0, was_paused: true, mini: false, full: false, facet: "", sleep: None, back: Page::Home, song: String::new(), checked: Default::default(), volume: 0.5, seeking: None, autostart: false, restored: false, history: Vec::new(), shown: Page::Home, find: String::new(), order: 0, library_az: false, library_find: String::new(), renaming: None, skipped: 0, stop_after: false, muted: None, backup: String::new(),
         };
         app.apply_look(&cc.egui_ctx);
         Ok(Box::new(app))

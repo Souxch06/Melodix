@@ -97,7 +97,7 @@ impl App {
             y += 56.0;
 
             let volume = Rect::from_min_size(pos2(left + 30.0, y), vec2(width - 60.0, 8.0));
-            look::draw(ui, Icon::VolumeLow, pos2(left + 8.0, y + 4.0), 16.0, MUTED);
+            if look::button_at(ui, Rect::from_center_size(pos2(left + 8.0, y + 4.0), vec2(26.0, 26.0)), Icon::VolumeLow, 16.0, MUTED) { self.mute(); }
             look::draw(ui, Icon::Volume, pos2(left + width - 8.0, y + 4.0), 16.0, MUTED);
             let (held, set) = self.slider(ui, volume, self.volume, if classic { 4.0 } else { 6.0 }, classic, "volume");
             if let Some(v) = set.or(held) { if (v - self.volume).abs() > 0.01 { self.set_volume(v); } }
