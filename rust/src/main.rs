@@ -155,6 +155,8 @@ pub struct App {
     pub search_kind: &'static str,
     /** Since when nothing has been playing. */
     pub quiet_since: Option<std::time::Instant>,
+    /** When the last image was drawn. */
+    pub drawn: std::time::Instant,
     /** What is asked once the player is there: the kept volume, the song left on, the quality. */
     restored: bool,
 }
@@ -206,7 +208,12 @@ impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
         let s = self.state.lock().unwrap().clone();
         usage::FRAMES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        usage::SCREEN_MS.store(usage::times().1, std::sync::atomic::Ordering::Relaxed);
+        // Sixty images a second at most: without the screen's own pacing (see main), this is the limit.
+        let wait = Duration::from_millis(16).saturating_sub(self.drawn.elapsed());
+        if !wait.is_zero() { std::thread::sleep(wait); }
+        self.drawn = std::time::Instant::now();
+        let started = usage::times().1;
+        usage::SCREEN_MS.store(started, std::sync::atomic::Ordering::Relaxed);
         if s.ready && !self.restored && !s.title.is_empty() {
             self.restored = true;
             if self.settings.keep_volume && self.settings.volume >= 0.0 { self.set_volume(self.settings.volume); }
@@ -243,6 +250,7 @@ impl eframe::App for App {
         if !s.paused { ctx.request_repaint_after(Duration::from_millis(beat)); }
         // The words come from another thread, even while the song is paused.
         if self.page == Page::Lyrics { ctx.request_repaint_after(Duration::from_millis(if away || behind { beat } else { 300 })); }
+        usage::UI_MS.fetch_add(usage::times().1.saturating_sub(started), std::sync::atomic::Ordering::Relaxed);
     }
 
     fn on_exit(&mut self, _: Option<&eframe::glow::Context>) {
@@ -258,7 +266,7 @@ fn main() -> eframe::Result {
     let Ok(_alone) = std::net::TcpListener::bind("127.0.0.1:47833") else { return Ok(()) };
     let state = Arc::new(Mutex::new(State { status: "Démarrage…".into(), paused: true, ..Default::default() }));
     let (commands, received) = channel();
-    let mut viewport = egui::ViewportBuilder::default().with_inner_size([1100.0, 720.0]).with_min_inner_size([760.0, 420.0]).with_title("Melodix (Rust)");
+    let mut viewport = egui::ViewportBuilder::default().with_inner_size([1100.0, 720.0]).with_min_inner_size([760.0, 420.0]).with_title("Melodix (Rust)").with_maximized(true);
     if let Ok(icon) = image::load_from_memory(include_bytes!("../assets/icon-64.png")) {
         let icon = icon.to_rgba8();
         viewport = viewport.with_icon(egui::IconData { width: icon.width(), height: icon.height(), rgba: icon.into_raw() });
@@ -269,6 +277,8 @@ fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
         viewport,
         persist_window: false,
+        // Some graphics drivers keep a processor core busy while waiting for the screen.
+        vsync: false,
         ..Default::default()
     };
     eframe::run_native("Melodix (Rust)", options, Box::new(move |cc| {
@@ -310,7 +320,7 @@ fn main() -> eframe::Result {
         let settings = settings::Settings::load(&settings_file);
         let app = App {
             state, commands, worker: Some(worker), covers: covers::Covers::new(cc.egui_ctx.clone()), settings, settings_file,
-            page: Page::Home, term: String::new(), focus_search: false, library_asked: None, browse_asked: None, creating: false, filter: "", list: None, asked_more: None, lyrics_line: None, new_playlist: String::new(), deleting: None, stats: None, stats_days: 30, local: Default::default(), stations: Default::default(), station_words: String::new(), playing_item: None, ended: 0, was_paused: true, mini: false, full: false, facet: "", sleep: None, back: Page::Home, song: String::new(), checked: Default::default(), volume: 0.5, seeking: None, autostart: false, restored: false, history: Vec::new(), shown: Page::Home, find: String::new(), order: 0, library_az: false, library_find: String::new(), renaming: None, skipped: 0, stop_after: false, muted: None, folder_name: String::new(), library_paged: 0, search_kind: "", quiet_since: None, backup: String::new(),
+            page: Page::Home, term: String::new(), focus_search: false, library_asked: None, browse_asked: None, creating: false, filter: "", list: None, asked_more: None, lyrics_line: None, new_playlist: String::new(), deleting: None, stats: None, stats_days: 30, local: Default::default(), stations: Default::default(), station_words: String::new(), playing_item: None, ended: 0, was_paused: true, mini: false, full: false, facet: "", sleep: None, back: Page::Home, song: String::new(), checked: Default::default(), volume: 0.5, seeking: None, autostart: false, restored: false, history: Vec::new(), shown: Page::Home, find: String::new(), order: 0, library_az: false, library_find: String::new(), renaming: None, skipped: 0, stop_after: false, muted: None, folder_name: String::new(), library_paged: 0, search_kind: "", quiet_since: None, drawn: std::time::Instant::now(), backup: String::new(),
         };
         app.apply_look(&cc.egui_ctx);
         Ok(Box::new(app))

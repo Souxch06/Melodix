@@ -11,7 +11,7 @@ use eframe::egui::{self, pos2, vec2, Align2, Color32, Rect, RichText, Sense, Str
 use serde_json::json;
 
 pub const GUTTER: f32 = 20.0;
-const COLUMN: f32 = 1500.0;
+const COLUMN: f32 = 2600.0;
 pub const RAISED: Color32 = Color32::from_rgb(28, 28, 30);
 /** What a page leaves free at its end, under the bars. */
 const ROOM: f32 = 20.0;
@@ -936,7 +936,7 @@ impl App {
         });
         Self::group(ui, "Raccourcis", |ui| {
             for (keys, what) in [("Espace", "Lecture ou pause"), ("Ctrl + Gauche / Droite", "Titre précédent ou suivant"), ("Ctrl + Haut / Bas", "Volume"),
-                ("Ctrl + S", "Aléatoire"), ("Ctrl + R", "Répétition"), ("Ctrl + F", "Rechercher"), ("Ctrl + M", "Couper le son"), ("Alt + Gauche, Échap", "Page précédente")] {
+                ("Ctrl + S", "Aléatoire"), ("Ctrl + R", "Répétition"), ("Ctrl + F", "Rechercher"), ("Ctrl + M", "Couper le son"), ("F11", "Plein écran sans barre de titre"), ("Alt + Gauche, Échap", "Page précédente")] {
                 ui.horizontal(|ui| { ui.label(RichText::new(keys).color(accent)); ui.label(what); });
             }
         });
@@ -983,6 +983,10 @@ impl App {
         if pressed(egui::Key::R) { self.call("player.setRepeat", json!({ "mode": (s.repeat + 1) % 3 })); }
         if pressed(egui::Key::F) { self.open(Page::Search); }
         if pressed(egui::Key::M) { self.mute(); }
+        if ctx.input(|i| i.key_pressed(egui::Key::F11)) {
+            let full = ctx.input(|i| i.viewport().fullscreen == Some(true));
+            ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(!full));
+        }
     }
 }
 

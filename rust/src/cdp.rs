@@ -278,6 +278,8 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
     // What each pending question is for; home is asked again until it answers.
     let mut asked = std::collections::HashMap::<u64, Fetch>::new();
     let mut home_asked = None::<Instant>;
+    // The buttons' orders not yet answered, to name the one refused.
+    let mut orders = std::collections::HashMap::<u64, &'static str>::new();
     let script = |id: u64, method: &str, args: &Value| format!("window.Myspoti && window.Myspoti.call({id}, '{method}', {args}).catch(() => {{}})");
     let mut tick = Instant::now() - Duration::from_secs(5);
     let mut player = Player::default();
@@ -303,6 +305,7 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
             }
             Ok(Command::Call(method, args)) => {
                 calls += 1;
+                orders.insert(calls, method);
                 page.send("Runtime.evaluate", json!({ "expression": script(calls, method, &args) }))?;
             }
             Ok(Command::Fetch(what, args)) => {
@@ -407,7 +410,8 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
                 }
                 if message["type"] == "result" {
                     // A refusal is written down: it says why a page stays empty.
-                    if message["ok"] != true { log(&format!("refus : {}", message["error"].as_str().unwrap_or("?"))); }
+                    let order = message["id"].as_u64().and_then(|id| orders.remove(&id)).unwrap_or("lecture de page");
+                    if message["ok"] != true { log(&format!("refus ({order}) : {}", message["error"].as_str().unwrap_or("?"))); }
                     if let Some(what) = message["id"].as_u64().and_then(|id| asked.remove(&id)) {
                         answer(&mut state.lock().unwrap(), what, message["ok"] == true, &message["value"]);
                     }

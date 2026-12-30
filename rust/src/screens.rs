@@ -275,8 +275,12 @@ impl App {
         self.mini = on;
         // Out of the mini player, the window takes back its own size (in points, which follow the zoom).
         let size = if on { vec2(420.0, 130.0) } else { self.settings.window.map_or(vec2(1100.0, 720.0), |w| vec2(w[2], w[3]) / ctx.zoom_factor()) };
+        // A maximised window takes no size: the mini player leaves it, and gives it back.
+        ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(false));
+        ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(false));
         ctx.send_viewport_cmd(egui::ViewportCommand::MinInnerSize(if on { size } else { vec2(760.0, 420.0) }));
         ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(size));
+        if !on { ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(true)); }
         ctx.send_viewport_cmd(egui::ViewportCommand::WindowLevel(if on { egui::WindowLevel::AlwaysOnTop } else { egui::WindowLevel::Normal }));
     }
 
