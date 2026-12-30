@@ -8,6 +8,7 @@ pub const ACCENTS: [(&str, Option<[u8; 3]>); 6] = [("Automatique", None), ("Vert
     ("Violet", Some([175, 122, 246])), ("Rose", Some([255, 79, 123])), ("Orange", Some([255, 158, 61]))];
 /** Name and page grey; none: black in Immersive, the dark grey in Classic. */
 pub const THEMES: [(&str, Option<u8>); 3] = [("Automatique", None), ("Noir", Some(0)), ("Gris foncé", Some(18))];
+pub const CAPS: [u32; 4] = [0, 400, 300, 200];
 pub const QUALITIES: [(&str, &str); 3] = [("Automatique", "AUTO"), ("Normale", "HIGH"), ("Très haute", "VERY_HIGH")];
 
 #[derive(Clone, PartialEq, Debug)]
@@ -31,6 +32,8 @@ pub struct Settings {
     pub trim: bool,
     /** Also while music plays: lower figures, more processor and disk. */
     pub trim_playing: bool,
+    /** Ceiling on Chrome's memory, in MB; 0: none. */
+    pub cap: u32,
     pub quality: usize,
     /** Songs never to be played: skipped when they come. */
     pub hidden: Vec<String>,
@@ -43,7 +46,7 @@ pub struct Settings {
 }
 
 impl Default for Settings {
-    fn default() -> Self { Settings { folders: Vec::new(), classic: false, accent: 0, theme: 0, zoom: 1.0, keep_volume: true, volume: -1.0, resume: false, free_memory: false, keep_ready: false, trim: true, trim_playing: false, quality: 0, window: None, hidden: Vec::new(), searches: Vec::new(), pinned: Vec::new() } }
+    fn default() -> Self { Settings { folders: Vec::new(), classic: false, accent: 0, theme: 0, zoom: 1.0, keep_volume: true, volume: -1.0, resume: false, free_memory: false, keep_ready: false, trim: true, trim_playing: false, cap: 0, quality: 0, window: None, hidden: Vec::new(), searches: Vec::new(), pinned: Vec::new() } }
 }
 
 impl Settings {
@@ -76,6 +79,7 @@ impl Settings {
             keep_ready: v["keepReady"].as_bool().unwrap_or(d.keep_ready),
             trim: v["trim"].as_bool().unwrap_or(d.trim),
             trim_playing: v["trimPlaying"].as_bool().unwrap_or(d.trim_playing),
+            cap: v["cap"].as_u64().map(|c| c as u32).filter(|c| CAPS.contains(c)).unwrap_or(0),
             quality: index("quality", QUALITIES.len()),
             window: v["window"].as_array().and_then(|a| {
                 let n: Vec<f32> = a.iter().filter_map(|x| x.as_f64().map(|x| x as f32)).collect();
@@ -86,7 +90,7 @@ impl Settings {
 
     pub fn text(&self) -> String {
         let v = json!({ "folders": self.folders, "classic": self.classic, "accent": self.accent, "theme": self.theme, "zoom": self.zoom, "keepVolume": self.keep_volume,
-            "volume": self.volume, "resume": self.resume, "freeMemory": self.free_memory, "keepReady": self.keep_ready, "trim": self.trim, "trimPlaying": self.trim_playing, "quality": self.quality, "window": self.window, "hidden": self.hidden, "searches": self.searches, "pinned": self.pinned });
+            "volume": self.volume, "resume": self.resume, "freeMemory": self.free_memory, "keepReady": self.keep_ready, "trim": self.trim, "trimPlaying": self.trim_playing, "cap": self.cap, "quality": self.quality, "window": self.window, "hidden": self.hidden, "searches": self.searches, "pinned": self.pinned });
         v.to_string()
     }
 
@@ -152,7 +156,7 @@ mod tests {
     #[test]
     fn settings_come_back_and_bad_values_are_left_out() {
         let file = std::env::temp_dir().join(format!("melodix-settings-{}.json", std::process::id()));
-        let s = Settings { folders: vec!["C:/x".into()], classic: true, accent: 2, theme: 1, zoom: 1.2, keep_volume: false, volume: 0.5, resume: true, free_memory: true, keep_ready: true, trim: false, trim_playing: true, quality: 2, window: Some([20.0, 30.0, 900.0, 600.0]), hidden: vec!["spotify:track:1".into()], searches: vec!["a".into()], pinned: vec!["spotify:album:1".into()] };
+        let s = Settings { folders: vec!["C:/x".into()], classic: true, accent: 2, theme: 1, zoom: 1.2, keep_volume: false, volume: 0.5, resume: true, free_memory: true, keep_ready: true, trim: false, trim_playing: true, cap: 300, quality: 2, window: Some([20.0, 30.0, 900.0, 600.0]), hidden: vec!["spotify:track:1".into()], searches: vec!["a".into()], pinned: vec!["spotify:album:1".into()] };
         s.save(&file);
         assert_eq!(Settings::load(&file), s);
         assert_eq!(Settings::restore(&s.text()), Some(s.clone()));

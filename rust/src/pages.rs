@@ -920,6 +920,12 @@ impl App {
         });
         Self::group(ui, "Mémoire", |ui| {
             look::switch(ui, &mut self.settings.trim, "Alléger la mémoire en pause", "Windows reprend ce que Chrome n’utilise pas", accent);
+            ui.label(RichText::new("Limite de mémoire du lecteur").font(plain(16.0)));
+            ui.horizontal_wrapped(|ui| for cap in settings::CAPS {
+                let name = if cap == 0 { "Aucune".to_string() } else { format!("{cap} Mo") };
+                if chip(ui, &name, self.settings.cap == cap, accent) { self.settings.cap = cap; }
+            });
+            ui.label(RichText::new("Plus la limite est basse, plus le processeur et le disque travaillent. Si le son accroche, remonte-la.").color(MUTED));
             if self.settings.trim { look::switch(ui, &mut self.settings.trim_playing, "Aussi pendant la musique", "Chiffre plus bas mais instable, plus de processeur et de disque", accent); }
             look::switch(ui, &mut self.settings.keep_ready, "Garder le lecteur prêt", "La croix réduit Melodix : il reste prêt, et garde sa mémoire", accent);
             if self.settings.keep_ready && chip(ui, "Quitter Melodix", false, accent) {

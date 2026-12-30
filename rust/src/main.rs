@@ -44,6 +44,7 @@ pub struct State {
     /** The setting of the same name, for the thread that holds Chrome. */
     pub trim: bool,
     pub trim_playing: bool,
+    pub cap: u32,
     /** The library folder asked for ("": the root), and where its next page starts. */
     pub folder: String,
     pub library_more: Option<usize>,
@@ -209,7 +210,7 @@ impl App {
 
 impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
-        { let mut shared = self.state.lock().unwrap(); (shared.trim, shared.trim_playing) = (self.settings.trim, self.settings.trim_playing); }
+        { let mut shared = self.state.lock().unwrap(); (shared.trim, shared.trim_playing, shared.cap) = (self.settings.trim, self.settings.trim_playing, self.settings.cap); }
         let s = self.state.lock().unwrap().clone();
         if usage::FRAMES.fetch_add(1, std::sync::atomic::Ordering::Relaxed) == 0 { usage::since_start("première image"); }
         let started = usage::times().1;

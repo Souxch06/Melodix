@@ -228,19 +228,16 @@ fn family(root: u32, all: &[(u32, u32)]) -> Vec<u32> {
     found
 }
 
-/** Windows takes back the memory the player holds without using it: what it needs again comes back.
-    Gives the megabytes held before and just after, and the processor time Chrome has used so far (ms). */
+/** The browser and everything it started. */
 #[cfg(windows)]
-fn trim_memory(browser: u32) -> (u64, u64, u64) {
-    use windows_sys::Win32::Foundation::{CloseHandle, FILETIME, INVALID_HANDLE_VALUE};
+fn processes(browser: u32) -> Vec<u32> {
+    use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
     use windows_sys::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS};
-    use windows_sys::Win32::System::ProcessStatus::{K32EmptyWorkingSet, K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
-    use windows_sys::Win32::System::Threading::{GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_QUOTA};
     let mut all = Vec::new();
     // SAFETY: the snapshot is checked and closed; the entry is a local of the size it states.
     unsafe {
         let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-        if snapshot == INVALID_HANDLE_VALUE { return (0, 0, 0); }
+        if snapshot == INVALID_HANDLE_VALUE { return Vec::new(); }
         let mut entry: PROCESSENTRY32W = std::mem::zeroed();
         entry.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
         let mut more = Process32FirstW(snapshot, &mut entry);
@@ -250,8 +247,60 @@ fn trim_memory(browser: u32) -> (u64, u64, u64) {
         }
         CloseHandle(snapshot);
     }
+    family(browser, &all)
+}
+
+/** A ceiling of [cap] MB on what Chrome keeps in memory (0: none), shared as its processes need: Windows
+    then sets aside only what goes over, the least used first. Gives the megabytes held. */
+#[cfg(windows)]
+fn limit_memory(browser: u32, cap: u32) -> u64 {
+    use windows_sys::Win32::Foundation::CloseHandle;
+    use windows_sys::Win32::System::Memory::{SetProcessWorkingSetSizeEx, QUOTA_LIMITS_HARDWS_MAX_DISABLE, QUOTA_LIMITS_HARDWS_MAX_ENABLE, QUOTA_LIMITS_HARDWS_MIN_DISABLE};
+    use windows_sys::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
+    use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_QUOTA};
+    let mut open = Vec::new();
+    for pid in processes(browser) {
+        // SAFETY: the handle is checked before use and closed below; the counters are a local of the size passed.
+        unsafe {
+            let process = OpenProcess(PROCESS_SET_QUOTA | PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+            if process.is_null() { continue; }
+            let mut held: PROCESS_MEMORY_COUNTERS = std::mem::zeroed();
+            K32GetProcessMemoryInfo(process, &mut held, std::mem::size_of::<PROCESS_MEMORY_COUNTERS>() as u32);
+            // What it asked for (not what it holds, which the ceiling itself changes).
+            open.push((process, held.PagefileUsage as u64, held.WorkingSetSize as u64));
+        }
+    }
+    let asked: Vec<u64> = open.iter().map(|p| p.1).collect();
+    let total = open.iter().map(|p| p.2).sum::<u64>() >> 20;
+    for ((process, ..), share) in open.into_iter().zip(shares((cap as u64) << 20, &asked)) {
+        // SAFETY: a handle opened above, used and closed once.
+        unsafe {
+            if cap == 0 { SetProcessWorkingSetSizeEx(process, 2 << 20, 1 << 30, QUOTA_LIMITS_HARDWS_MAX_DISABLE | QUOTA_LIMITS_HARDWS_MIN_DISABLE); }
+            else { SetProcessWorkingSetSizeEx(process, 2 << 20, share as usize, QUOTA_LIMITS_HARDWS_MAX_ENABLE | QUOTA_LIMITS_HARDWS_MIN_DISABLE); }
+            CloseHandle(process);
+        }
+    }
+    total
+}
+#[cfg(not(windows))]
+fn limit_memory(_: u32, _: u32) -> u64 { 0 }
+
+/** [cap] bytes divided in proportion to [asked], no process under 24 MB. */
+#[cfg(any(windows, test))]
+fn shares(cap: u64, asked: &[u64]) -> Vec<u64> {
+    let total = asked.iter().sum::<u64>().max(1) as u128;
+    asked.iter().map(|&a| ((cap as u128 * a as u128 / total) as u64).max(24 << 20)).collect()
+}
+
+/** Windows takes back the memory the player holds without using it: what it needs again comes back.
+    Gives the megabytes held before and just after, and the processor time Chrome has used so far (ms). */
+#[cfg(windows)]
+fn trim_memory(browser: u32) -> (u64, u64, u64) {
+    use windows_sys::Win32::Foundation::{CloseHandle, FILETIME};
+    use windows_sys::Win32::System::ProcessStatus::{K32EmptyWorkingSet, K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
+    use windows_sys::Win32::System::Threading::{GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_QUOTA};
     let (mut before, mut after, mut used) = (0u64, 0u64, 0u64);
-    for pid in family(browser, &all) {
+    for pid in processes(browser) {
         // SAFETY: the handle is checked before use and closed after; the counters are a local of the size passed.
         unsafe {
             let process = OpenProcess(PROCESS_SET_QUOTA | PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
@@ -459,6 +508,8 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
     let history = home().join("listens.jsonl");
     let mut listened = Instant::now();
     // Lightened as soon as the home page is in, again shortly after, then every half minute.
+    // The ceiling in force, and when it was last shared out.
+    let (mut capped, mut capped_at) = (0u32, Instant::now());
     let (mut trimmed, mut trims, mut noted) = (Instant::now(), 0u32, (Instant::now(), 0u64));
     let (mut reported, mut before) = (Instant::now(), crate::usage::now());
     // The question "is the page script still there?" being answered.
@@ -516,6 +567,15 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
             }
             Err(std::sync::mpsc::TryRecvError::Disconnected) => return Ok(false),
             Err(_) => {}
+        }
+        // Set when changed, and shared out again now and then: Chrome's processes come and go.
+        let cap = state.lock().unwrap().cap;
+        if got_home && hidden && (cap != capped || (cap != 0 && capped_at.elapsed() > Duration::from_secs(30))) {
+            if let Some(pid) = pid {
+                let held = limit_memory(pid, cap);
+                if cap != capped { log(&format!("limite de mémoire de Chrome : {cap} Mo (0 : aucune), {held} Mo tenus avant")); }
+                (capped, capped_at) = (cap, Instant::now());
+            }
         }
         // Not while music plays, unless asked: what Chrome needs to play would only be paged out and read back.
         let pause = Duration::from_secs(match trims { 0 => 1, 1 => 4, _ => 30 });
@@ -656,6 +716,12 @@ mod tests {
     fn the_browsers_own_processes_are_found() {
         let all = [(10, 1), (11, 10), (12, 11), (13, 10), (20, 1), (0, 0)];
         assert_eq!(family(10, &all), vec![10, 11, 13, 12]);
+    }
+
+    #[test]
+    fn a_ceiling_is_shared_by_need() {
+        assert_eq!(shares(300 << 20, &[200 << 20, 100 << 20]), vec![200 << 20, 100 << 20]);
+        assert_eq!(shares(100 << 20, &[990 << 20, 10 << 20]), vec![99 << 20, 24 << 20]);
     }
 
     #[test]
