@@ -8,6 +8,15 @@ pub static SCREEN_MS: AtomicU64 = AtomicU64::new(0);
 /** The part of it spent building the interface; the rest is drawing and handing over to the graphics card. */
 pub static UI_MS: AtomicU64 = AtomicU64::new(0);
 
+static STARTED: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+
+pub fn start() { STARTED.get_or_init(std::time::Instant::now); }
+
+/** Writes down how long after the start [what] happened, for the diagnostic report. */
+pub fn since_start(what: &str) {
+    if let Some(at) = STARTED.get() { crate::cdp::log(&format!("démarrage : {what} en {} ms", at.elapsed().as_millis())); }
+}
+
 /** Milliseconds of processor used by: the whole program, the calling thread. Zero off Windows. */
 #[cfg(windows)]
 pub fn times() -> (u64, u64) {

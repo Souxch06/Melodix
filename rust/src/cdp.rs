@@ -348,6 +348,7 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
                 page.send("Network.clearBrowserCookies", json!({}))?;
                 let _ = std::fs::remove_file(&marker);
                 let _ = std::fs::remove_file(home().join(KEPT_HOME));
+                let _ = std::fs::remove_dir_all(crate::covers::folder());
                 page.send("Browser.close", json!({}))?;
                 return Err("déconnecté, relancez Melodix pour vous reconnecter".into());
             }
@@ -419,6 +420,7 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
             if m["method"] == "Runtime.bindingCalled" {
                 let message: Value = serde_json::from_str(m["params"]["payload"].as_str().unwrap_or("")).unwrap_or_default();
                 if message["type"] == "ready" {
+                    if !ready && !got_home { crate::usage::since_start("lecteur prêt"); }
                     ready = true;
                     let mut s = state.lock().unwrap();
                     (s.ready, s.status) = (true, "Prêt : choisissez un titre".into());
@@ -429,6 +431,7 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
                     if message["ok"] != true { log(&format!("refus ({order}) : {}", message["error"].as_str().unwrap_or("?"))); }
                     if message["id"].as_u64() == Some(home_id) && message["ok"] == true && crate::home::parse(&message["value"]).is_some() {
                         got_home = true;
+                        crate::usage::since_start("accueil à jour");
                         let _ = std::fs::write(home().join(KEPT_HOME), message["value"].to_string());
                     }
                     if let Some(what) = message["id"].as_u64().and_then(|id| asked.remove(&id)) {
