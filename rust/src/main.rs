@@ -11,6 +11,7 @@ mod extra;
 mod history;
 mod home;
 mod look;
+mod options;
 mod pages;
 mod player;
 mod screens;
@@ -41,6 +42,8 @@ pub struct State {
     pub discography: Option<Arc<Vec<home::Card>>>,
     /** Chrome was closed to give its memory back. */
     pub asleep: bool,
+    /** The account's name and picture. */
+    pub profile: Option<(String, String)>,
     /** The playlist or album the song plays from. */
     pub context: String,
     /** The setting of the same name, for the thread that holds Chrome. */
@@ -163,6 +166,14 @@ pub struct App {
     pub quiet_since: Option<std::time::Instant>,
     /** "Quit" was pressed: the window closes for good. */
     pub quitting: bool,
+    /** The settings page open, the words searched there, and what two of its pages need. */
+    pub sub: Option<options::Sub>,
+    pub query: String,
+    pub folder_input: String,
+    pub storage: Option<(u64, usize)>,
+    /** A second click is awaited. */
+    pub confirm: bool,
+    pub profile_asked: bool,
     /** What is asked once the player is there: the kept volume, the song left on, the quality. */
     restored: bool,
 }
@@ -186,6 +197,7 @@ impl App {
             i.key_pressed(egui::Key::Escape),
         ));
         if (back || escape) && self.full { self.full = false; }
+        else if (back || escape) && self.page == Page::Settings && self.sub.is_some() { self.sub = None; }
         else if back || (escape && !ctx.wants_keyboard_input()) {
             if let Some(page) = self.history.pop() { (self.page, self.shown) = (page, page); }
         }
@@ -213,6 +225,7 @@ impl App {
 impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
         { let mut shared = self.state.lock().unwrap(); (shared.trim, shared.trim_playing, shared.cap) = (self.settings.trim, self.settings.trim_playing, self.settings.cap); }
+        history::PAUSED.store(self.settings.pause_history, std::sync::atomic::Ordering::Relaxed);
         let s = self.state.lock().unwrap().clone();
         if usage::FRAMES.fetch_add(1, std::sync::atomic::Ordering::Relaxed) == 0 { usage::since_start("première image"); }
         let started = usage::times().1;
@@ -350,7 +363,7 @@ fn main() -> eframe::Result {
         let settings = settings::Settings::load(&settings_file);
         let app = App {
             state, commands, worker: Some(worker), covers: covers::Covers::new(cc.egui_ctx.clone()), settings, settings_file,
-            page: Page::Home, term: String::new(), focus_search: false, library_asked: None, browse_asked: None, creating: false, filter: "", list: None, asked_more: None, lyrics_line: None, new_playlist: String::new(), deleting: None, stats: None, stats_days: 30, local: Default::default(), stations: Default::default(), station_words: String::new(), playing_item: None, ended: 0, was_paused: true, mini: false, full: false, facet: "", sleep: None, back: Page::Home, song: String::new(), checked: Default::default(), volume: 0.5, seeking: None, autostart: false, restored: false, history: Vec::new(), shown: Page::Home, find: String::new(), order: 0, library_az: false, library_find: String::new(), renaming: None, skipped: 0, stop_after: false, muted: None, folder_name: String::new(), library_paged: 0, search_kind: "", quiet_since: None, quitting: false, backup: String::new(),
+            page: Page::Home, term: String::new(), focus_search: false, library_asked: None, browse_asked: None, creating: false, filter: "", list: None, asked_more: None, lyrics_line: None, new_playlist: String::new(), deleting: None, stats: None, stats_days: 30, local: Default::default(), stations: Default::default(), station_words: String::new(), playing_item: None, ended: 0, was_paused: true, mini: false, full: false, facet: "", sleep: None, back: Page::Home, song: String::new(), checked: Default::default(), volume: 0.5, seeking: None, autostart: false, restored: false, history: Vec::new(), shown: Page::Home, find: String::new(), order: 0, library_az: false, library_find: String::new(), renaming: None, skipped: 0, stop_after: false, muted: None, folder_name: String::new(), library_paged: 0, search_kind: "", quiet_since: None, quitting: false, sub: None, query: String::new(), folder_input: String::new(), storage: None, confirm: false, profile_asked: false, backup: String::new(),
         };
         app.apply_look(&cc.egui_ctx);
         Ok(Box::new(app))

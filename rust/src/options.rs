@@ -1,0 +1,436 @@
+//! The settings, laid out as the phone's: the account, four large "Essentiel" tiles, grouped rows that
+//! open their own page, and a search over all of them. Only what has an effect on a computer is here.
+
+use crate::cdp::{Command, Fetch};
+use crate::look::{self, bold, line, lines, plain, Icon, MUTED, TEXT};
+use crate::pages::{title, RAISED};
+use crate::settings::{self, ACCENTS, CAPS, QUALITIES, THEMES};
+use crate::{App, Page, State};
+use eframe::egui::{self, pos2, vec2, Align2, Color32, Rect, RichText, Sense, Ui};
+use serde_json::json;
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Sub { Appearance, Playback, Lyrics, Account, Library, Storage, Memory, Behaviour, Backup, Shortcuts, About }
+
+/** The pages: its group on the hub ("" for the tiles), icon, name and what it holds. */
+const PAGES: [(Sub, &str, Icon, &str, &str); 11] = [
+    (Sub::Appearance, "", Icon::Palette, "Apparence", "Affichage, fond, couleur et taille"),
+    (Sub::Playback, "", Icon::Note, "Lecture", "Qualité, volume, démarrage et minuterie"),
+    (Sub::Lyrics, "", Icon::Lyrics, "Paroles", "Taille, alignement et synchronisation"),
+    (Sub::Account, "Compte et bibliothèque", Icon::Person, "Compte", "Connexion à Spotify"),
+    (Sub::Library, "Compte et bibliothèque", Icon::Library, "Bibliothèque", "Dossiers de musique et titres masqués"),
+    (Sub::Memory, "Données et performances", Icon::Gauge, "Mémoire", "Limite, veille et lecteur prêt"),
+    (Sub::Storage, "Données et performances", Icon::Disk, "Stockage", "Pochettes gardées sur ce PC"),
+    (Sub::Behaviour, "Données et performances", Icon::Sliders, "Comportement", "Historique, recherches et diagnostic"),
+    (Sub::Backup, "Application", Icon::Backup, "Sauvegarde et restauration", "Copier et remettre vos réglages"),
+    (Sub::Shortcuts, "Application", Icon::Keyboard, "Raccourcis clavier", "Piloter Melodix au clavier"),
+    (Sub::About, "Application", Icon::Info, "À propos", "Version, licence et code source"),
+];
+
+/** What the search finds: a setting's words and the page that holds it. */
+const INDEX: [(&str, Sub); 26] = [
+    ("Affichage Immersif ou Classique", Sub::Appearance), ("Fond noir ou gris", Sub::Appearance), ("Couleur d’accentuation", Sub::Appearance),
+    ("Taille de l’affichage", Sub::Appearance), ("Qualité du streaming", Sub::Playback), ("Retenir le volume", Sub::Playback),
+    ("Reprendre la lecture à l’ouverture", Sub::Playback), ("Lancer au démarrage de Windows", Sub::Playback), ("Minuterie de sommeil", Sub::Playback),
+    ("Taille des paroles", Sub::Lyrics), ("Paroles centrées", Sub::Lyrics), ("Synchronisation des paroles", Sub::Lyrics),
+    ("Se déconnecter", Sub::Account), ("Dossiers de musique", Sub::Library), ("Titres masqués", Sub::Library),
+    ("Limite de mémoire", Sub::Memory), ("Alléger la mémoire", Sub::Memory), ("Garder le lecteur prêt", Sub::Memory),
+    ("Mettre le lecteur en veille", Sub::Memory), ("Effacer les pochettes", Sub::Storage), ("Historique d’écoute", Sub::Behaviour),
+    ("Recherches récentes", Sub::Behaviour), ("Rapport de diagnostic", Sub::Behaviour), ("Sauvegarder les réglages", Sub::Backup),
+    ("Raccourcis clavier", Sub::Shortcuts), ("Version et code source", Sub::About),
+];
+
+const SHORTCUTS: [(&str, &str); 10] = [("Espace", "Lecture ou pause"), ("Ctrl + Gauche / Droite", "Titre précédent ou suivant"), ("Ctrl + Haut / Bas", "Volume"),
+    ("Ctrl + S", "Aléatoire"), ("Ctrl + R", "Répétition"), ("Ctrl + F", "Rechercher"), ("Ctrl + M", "Couper le son"), ("F11", "Plein écran sans barre de titre"),
+    ("Alt + Gauche, Échap", "Page précédente"), ("Clic droit", "Menu d’un titre ou d’une playlist")];
+
+/** What stands at a row's right. */
+enum End { Open, Switch(bool), Radio(bool), Value(String), Nothing }
+
+/** One line of a group. True when clicked. */
+fn row(ui: &mut Ui, first: bool, icon: Option<Icon>, name: &str, detail: &str, end: End, accent: Color32) -> bool {
+    let height = if detail.is_empty() { 52.0 } else { 68.0 };
+    let (space, response) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::click());
+    if !first { ui.painter().hline(space.left() + 16.0..=space.right() - 16.0, space.top(), egui::Stroke::new(1.0_f32, Color32::from_white_alpha(20))); }
+    if response.hovered() { ui.painter().rect_filled(space.shrink2(vec2(4.0, 3.0)), 14.0, Color32::from_white_alpha(10)); }
+    let mut left = space.left() + 16.0;
+    if let Some(icon) = icon {
+        let centre = pos2(left + 20.0, space.center().y);
+        ui.painter().circle_filled(centre, 20.0, accent.gamma_multiply(0.18));
+        look::draw(ui, icon, centre, 20.0, accent);
+        left += 56.0;
+    }
+    let tail = match &end { End::Value(v) => 40.0 + v.chars().count() as f32 * 8.0, _ => 72.0 };
+    let room = space.right() - left - tail;
+    if detail.is_empty() { line(ui, pos2(left, space.center().y - 11.0), room, name, plain(16.0), TEXT); }
+    else {
+        line(ui, pos2(left, space.top() + 14.0), room, name, plain(16.0), TEXT);
+        line(ui, pos2(left, space.top() + 38.0), room, detail, plain(13.0), MUTED);
+    }
+    let at = pos2(space.right() - 30.0, space.center().y);
+    match end {
+        End::Open => look::draw(ui, Icon::Chevron, at, 18.0, MUTED),
+        End::Switch(on) => {
+            let pill = Rect::from_center_size(pos2(space.right() - 38.0, at.y), vec2(44.0, 26.0));
+            ui.painter().rect_filled(pill, 13.0, if on { accent } else { Color32::from_rgb(68, 68, 72) });
+            ui.painter().circle_filled(pos2(if on { pill.right() - 13.0 } else { pill.left() + 13.0 }, at.y), 10.0, TEXT);
+        }
+        End::Radio(on) => {
+            ui.painter().circle_stroke(at, 10.0, egui::Stroke::new(2.0_f32, if on { accent } else { MUTED }));
+            if on { ui.painter().circle_filled(at, 5.0, accent); }
+        }
+        End::Value(value) => { ui.painter().text(pos2(space.right() - 16.0, at.y), Align2::RIGHT_CENTER, value, plain(14.0), MUTED); }
+        End::Nothing => {}
+    }
+    response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
+}
+
+fn switch(ui: &mut Ui, first: bool, on: &mut bool, name: &str, detail: &str, accent: Color32) -> bool {
+    let flipped = row(ui, first, None, name, detail, End::Switch(*on), accent);
+    if flipped { *on = !*on; }
+    flipped
+}
+
+/** A titled, rounded card of rows, as the phone groups them. */
+fn group(ui: &mut Ui, header: &str, footer: &str, inside: impl FnOnce(&mut Ui)) {
+    ui.add_space(18.0);
+    if !header.is_empty() { ui.label(RichText::new(header).font(bold(14.0)).color(MUTED)); ui.add_space(4.0); }
+    egui::Frame::new().fill(RAISED).corner_radius(20.0).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.spacing_mut().item_spacing.y = 0.0;
+        inside(ui);
+    });
+    if !footer.is_empty() { ui.add_space(4.0); ui.label(RichText::new(footer).font(plain(12.0)).color(MUTED)); }
+}
+
+fn megabytes(bytes: u64) -> String { format!("{:.1} Mo", bytes as f64 / 1_048_576.0) }
+
+impl App {
+    pub fn settings_page(&mut self, ui: &mut Ui, s: &State) {
+        let before = self.settings.clone();
+        match self.sub { None => self.hub(ui, s), Some(sub) => self.sub_page(ui, s, sub) }
+        if self.settings != before {
+            self.apply_look(ui.ctx());
+            self.settings.save(&self.settings_file);
+        }
+    }
+
+    fn open_sub(&mut self, sub: Sub) {
+        self.sub = Some(sub);
+        self.query.clear();
+        self.confirm = false;
+        if sub == Sub::Storage { self.storage = Some(crate::covers::size()); }
+        if sub == Sub::Playback { self.autostart = settings::starts_with_windows(); }
+    }
+
+    fn hub(&mut self, ui: &mut Ui, s: &State) {
+        let accent = self.accent();
+        title(ui, "Paramètres", 32.0);
+        ui.add_space(8.0);
+        ui.scope(|ui| {
+            ui.visuals_mut().extreme_bg_color = RAISED;
+            ui.add(egui::TextEdit::singleline(&mut self.query).hint_text("Rechercher un paramètre").margin(vec2(16.0, 12.0)).desired_width(f32::INFINITY));
+        });
+        let words = self.query.trim().to_lowercase();
+        if !words.is_empty() {
+            let found: Vec<(&str, Sub)> = INDEX.iter().filter(|(name, _)| name.to_lowercase().contains(&words)).copied().collect();
+            if found.is_empty() { ui.add_space(12.0); ui.label(RichText::new("Aucun paramètre trouvé.").color(MUTED)); return; }
+            group(ui, "", "", |ui| for (i, (name, sub)) in found.iter().enumerate() {
+                let page = PAGES.iter().find(|p| p.0 == *sub).map_or("", |p| p.3);
+                if row(ui, i == 0, None, name, page, End::Open, accent) { self.open_sub(*sub); }
+            });
+            return;
+        }
+        self.profile_card(ui, s);
+        ui.add_space(18.0);
+        ui.label(RichText::new("Essentiel").font(bold(14.0)).color(MUTED));
+        ui.add_space(4.0);
+        // The three first pages and the listening figures, as large tiles.
+        let across = if ui.available_width() > 600.0 { 4 } else { 2 };
+        let width = (ui.available_width() - 10.0 * (across - 1) as f32) / across as f32;
+        let tiles = [(Icon::Palette, "Apparence", "Thèmes et affichage", Some(Sub::Appearance)), (Icon::Note, "Lecture", "Audio et démarrage", Some(Sub::Playback)),
+            (Icon::Lyrics, "Paroles", "Affichage et calage", Some(Sub::Lyrics)), (Icon::Stats, "Statistiques d’écoute", "Votre récap", None)];
+        for chunk in tiles.chunks(across) {
+            ui.horizontal(|ui| {
+                for &(icon, name, detail, sub) in chunk {
+                    let (space, response) = ui.allocate_exact_size(vec2(width, 148.0), Sense::click());
+                    ui.painter().rect_filled(space, 20.0, if response.hovered() { Color32::from_rgb(44, 44, 48) } else { RAISED });
+                    let glyph = space.min + vec2(40.0, 42.0);
+                    ui.painter().circle_filled(glyph, 26.0, accent.gamma_multiply(0.18));
+                    look::draw(ui, icon, glyph, 26.0, accent);
+                    line(ui, space.min + vec2(14.0, 88.0), width - 28.0, name, bold(16.0), TEXT);
+                    lines(ui, space.min + vec2(14.0, 112.0), width - 28.0, detail, plain(12.0), MUTED);
+                    if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                        match sub { Some(sub) => self.open_sub(sub), None => { self.page = Page::Stats; self.stats = None; } }
+                    }
+                }
+            });
+            ui.add_space(6.0);
+        }
+        let mut header = "";
+        for chunk in PAGES.chunk_by(|a, b| a.1 == b.1) {
+            if chunk[0].1.is_empty() || chunk[0].1 == header { continue; }
+            header = chunk[0].1;
+            group(ui, header, "", |ui| for (i, &(sub, _, icon, name, detail)) in chunk.iter().enumerate() {
+                if row(ui, i == 0, Some(icon), name, detail, End::Open, accent) { self.open_sub(sub); }
+            });
+        }
+    }
+
+    /** The signed-in account at the top, as on the phone. */
+    fn profile_card(&mut self, ui: &mut Ui, s: &State) {
+        if s.ready && !self.profile_asked {
+            self.profile_asked = true;
+            let _ = self.commands.send(Command::Fetch(Fetch::Profile, crate::home::query("profileAttributes", json!({}))));
+        }
+        ui.add_space(14.0);
+        let (space, response) = ui.allocate_exact_size(vec2(ui.available_width(), 116.0), Sense::click());
+        let accent = self.accent();
+        ui.painter().rect_filled(space, 20.0, accent.gamma_multiply(0.22));
+        let face = Rect::from_min_size(space.min + vec2(18.0, 14.0), vec2(88.0, 88.0));
+        let (name, image) = s.profile.clone().unwrap_or_default();
+        ui.painter().circle_filled(face.center(), 48.0, accent);
+        if image.is_empty() { look::draw(ui, Icon::Person, face.center(), 40.0, Color32::BLACK); }
+        else { self.picture(ui, face, &image, 44.0); }
+        line(ui, pos2(face.right() + 18.0, space.top() + 36.0), space.width() - 150.0, if name.is_empty() { "Compte Spotify" } else { &name }, bold(22.0), TEXT);
+        line(ui, pos2(face.right() + 18.0, space.top() + 68.0), space.width() - 150.0, "Gérer le compte", plain(13.0), MUTED);
+        if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() { self.open_sub(Sub::Account); }
+    }
+
+    fn sub_page(&mut self, ui: &mut Ui, s: &State, sub: Sub) {
+        let accent = self.accent();
+        let name = PAGES.iter().find(|p| p.0 == sub).map_or("", |p| p.3);
+        ui.horizontal(|ui| {
+            if look::button(ui, Icon::Left, 22.0, TEXT) { self.sub = None; }
+            title(ui, name, 28.0);
+        });
+        match sub {
+            Sub::Appearance => self.appearance(ui, accent),
+            Sub::Playback => self.playback(ui, accent),
+            Sub::Lyrics => {
+                group(ui, "Taille du texte", "", |ui| for (i, label) in ["Petite", "Moyenne", "Grande"].iter().enumerate() {
+                    if row(ui, i == 0, None, label, "", End::Radio(self.settings.lyrics_size == i), accent) { self.settings.lyrics_size = i; }
+                });
+                group(ui, "Affichage", "", |ui| { switch(ui, true, &mut self.settings.lyrics_center, "Paroles centrées", "Au milieu de la page plutôt qu’à gauche", accent); });
+                group(ui, "Synchronisation", "Si les paroles sont en avance, choisissez une valeur négative ; en retard, positive. Source : LRCLIB.", |ui| {
+                    for (i, ms) in [-1000, -500, -250, 0, 250, 500, 1000].into_iter().enumerate() {
+                        let label = if ms == 0 { "Aucun décalage".to_string() } else { format!("{ms:+} ms") };
+                        if row(ui, i == 0, None, &label, "", End::Radio(self.settings.lyrics_offset == ms), accent) { self.settings.lyrics_offset = ms; }
+                    }
+                });
+            }
+            Sub::Account => {
+                self.profile_card(ui, s);
+                group(ui, "", "La déconnexion efface aussi l’accueil, les pochettes et le dernier titre gardés sur ce PC.", |ui| {
+                    let label = if self.confirm { "Confirmer la déconnexion" } else { "Se déconnecter de Spotify" };
+                    if row(ui, true, Some(Icon::Person), label, "Melodix devra être relancé pour vous reconnecter", End::Nothing, accent) {
+                        if self.confirm { let _ = self.commands.send(Command::SignOut); } else { self.confirm = true; }
+                    }
+                });
+            }
+            Sub::Library => self.library_settings(ui, accent),
+            Sub::Memory => self.memory_settings(ui, s, accent),
+            Sub::Storage => {
+                let (bytes, files) = self.storage.unwrap_or_default();
+                group(ui, "Pochettes", "Gardées pour s’afficher sans être retéléchargées. Au-delà de 800, les plus anciennes partent d’elles-mêmes.", |ui| {
+                    row(ui, true, Some(Icon::Disk), "Place utilisée", &format!("{files} pochettes"), End::Value(megabytes(bytes)), accent);
+                    if row(ui, false, None, "Effacer les pochettes", "Elles seront retéléchargées au besoin", End::Nothing, accent) {
+                        let _ = std::fs::remove_dir_all(crate::covers::folder());
+                        self.covers.clear();
+                        self.storage = Some(crate::covers::size());
+                    }
+                });
+            }
+            Sub::Behaviour => self.behaviour(ui, accent),
+            Sub::Backup => {
+                group(ui, "Sauvegarde", "Le texte copié contient vos réglages, pas votre connexion Spotify.", |ui| {
+                    if row(ui, true, Some(Icon::Backup), "Copier mes réglages", "Collez-les dans un fichier ou un message", End::Nothing, accent) {
+                        ui.ctx().copy_text(self.settings.text());
+                        self.say("Réglages copiés");
+                    }
+                });
+                group(ui, "Restauration", "", |ui| {
+                    ui.add_space(12.0);
+                    ui.horizontal(|ui| {
+                        ui.add_space(14.0);
+                        ui.add(egui::TextEdit::singleline(&mut self.backup).hint_text("Collez ici une sauvegarde").margin(vec2(12.0, 9.0)).desired_width(ui.available_width() - 28.0));
+                    });
+                    ui.add_space(12.0);
+                    match settings::Settings::restore(&self.backup) {
+                        Some(found) => if row(ui, false, None, "Restaurer ces réglages", "Ils remplacent les réglages actuels", End::Open, accent) {
+                            self.settings = settings::Settings { window: self.settings.window, ..found };
+                            self.backup.clear();
+                            self.say("Réglages restaurés");
+                        },
+                        None => if !self.backup.is_empty() { row(ui, false, None, "Ce texte n’est pas une sauvegarde de Melodix", "", End::Nothing, accent); }
+                    }
+                });
+            }
+            Sub::Shortcuts => group(ui, "", "", |ui| for (i, (keys, what)) in SHORTCUTS.iter().enumerate() {
+                row(ui, i == 0, None, what, "", End::Value(keys.to_string()), accent);
+            }),
+            Sub::About => {
+                group(ui, "", "Melodix est un logiciel libre sous licence GPL-3.0, d’après Myspoti (github.com/kota-zo/myspoti). Sans lien avec Spotify.", |ui| {
+                    row(ui, true, Some(Icon::Info), "Version", "Melodix pour Windows", End::Value(env!("CARGO_PKG_VERSION").to_string()), accent);
+                    if row(ui, false, None, "Code source", "github.com/Souxch06/Melodix", End::Open, accent) {
+                        ui.ctx().open_url(egui::OpenUrl::new_tab("https://github.com/Souxch06/Melodix"));
+                    }
+                    if row(ui, false, None, "Origine du projet", "github.com/kota-zo/myspoti", End::Open, accent) {
+                        ui.ctx().open_url(egui::OpenUrl::new_tab("https://github.com/kota-zo/myspoti"));
+                    }
+                });
+            }
+        }
+    }
+
+    /** A word said under the song for a few seconds. */
+    pub fn say(&self, words: &str) { self.state.lock().unwrap().notice = Some((words.to_string(), std::time::Instant::now())); }
+
+    fn appearance(&mut self, ui: &mut Ui, accent: Color32) {
+        group(ui, "Affichage", "", |ui| for (i, (classic, name, detail)) in [(false, "Immersif", "Barres flottantes, noir profond"), (true, "Classique", "Barres fixes, gris et vert")].into_iter().enumerate() {
+            if row(ui, i == 0, None, name, detail, End::Radio(self.settings.classic == classic), accent) { self.settings.classic = classic; }
+        });
+        group(ui, "Fond", "", |ui| for (i, (name, _)) in THEMES.iter().enumerate() {
+            if row(ui, i == 0, None, name, "", End::Radio(self.settings.theme == i), accent) { self.settings.theme = i; }
+        });
+        group(ui, "Couleur d’accentuation", "", |ui| {
+            ui.add_space(14.0);
+            ui.horizontal(|ui| {
+                ui.add_space(16.0);
+                for (i, (name, colour)) in ACCENTS.iter().enumerate() {
+                    let shown = colour.map_or(if self.settings.classic { Color32::from_rgb(30, 215, 96) } else { Color32::from_rgb(255, 79, 123) }, |[r, g, b]| Color32::from_rgb(r, g, b));
+                    let (space, response) = ui.allocate_exact_size(vec2(44.0, 44.0), Sense::click());
+                    ui.painter().circle_filled(space.center(), 17.0, shown);
+                    if i == 0 { ui.painter().text(space.center(), Align2::CENTER_CENTER, "A", bold(14.0), Color32::BLACK); }
+                    if self.settings.accent == i { ui.painter().circle_stroke(space.center(), 21.0, egui::Stroke::new(2.0_f32, TEXT)); }
+                    if response.on_hover_text(*name).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() { self.settings.accent = i; }
+                }
+            });
+            ui.add_space(14.0);
+        });
+        group(ui, "Taille de l’affichage", "", |ui| for (i, (zoom, name)) in [(0.8, "Très petite"), (0.9, "Petite"), (1.0, "Normale"), (1.2, "Grande")].into_iter().enumerate() {
+            if row(ui, i == 0, None, name, "", End::Radio(self.settings.zoom == zoom), accent) { self.settings.zoom = zoom; }
+        });
+    }
+
+    fn playback(&mut self, ui: &mut Ui, accent: Color32) {
+        group(ui, "Qualité du streaming", "La qualité maximale dépend de votre compte Spotify.", |ui| for (i, (name, level)) in QUALITIES.iter().enumerate() {
+            if row(ui, i == 0, None, name, "", End::Radio(self.settings.quality == i), accent) {
+                self.settings.quality = i;
+                self.call("player.setAudioQuality", json!({ "level": level }));
+            }
+        });
+        group(ui, "Volume et reprise", "", |ui| {
+            switch(ui, true, &mut self.settings.keep_volume, "Retenir le volume", "Le même à la prochaine ouverture", accent);
+            switch(ui, false, &mut self.settings.resume, "Reprendre la lecture", "Le titre laissé repart à l’ouverture", accent);
+            if switch(ui, false, &mut self.autostart, "Lancer au démarrage", "Melodix s’ouvre avec Windows", accent) {
+                if !settings::set_start_with_windows(self.autostart) { self.say("Windows a refusé"); }
+                self.autostart = settings::starts_with_windows();
+            }
+        });
+        let left = self.sleep.map(|at| at.saturating_duration_since(std::time::Instant::now()).as_secs());
+        let footer = left.map(|s| format!("La musique s’arrêtera dans {} min {:02} s.", s / 60, s % 60)).unwrap_or_default();
+        group(ui, "Minuterie de sommeil", &footer, |ui| {
+            for (i, (minutes, name)) in [(0, "Désactivée"), (15, "15 minutes"), (30, "30 minutes"), (45, "45 minutes"), (60, "1 heure")].into_iter().enumerate() {
+                let on = minutes == 0 && self.sleep.is_none() && !self.stop_after;
+                if row(ui, i == 0, None, name, "", End::Radio(on), accent) { self.sleep_in(minutes); }
+            }
+            if row(ui, false, None, "À la fin du titre", "", End::Radio(self.stop_after), accent) { self.sleep = None; self.stop_after = !self.stop_after; }
+        });
+    }
+
+    fn library_settings(&mut self, ui: &mut Ui, accent: Color32) {
+        let mut removed = None;
+        group(ui, "Dossiers de musique", "Sans dossier ajouté, Melodix lit le dossier Musique. Vous pouvez aussi déposer un dossier sur la fenêtre.", |ui| {
+            for (i, folder) in self.settings.folders.iter().enumerate() {
+                if row(ui, i == 0, Some(Icon::Library), folder, "Cliquer pour retirer", End::Nothing, accent) { removed = Some(i); }
+            }
+            ui.add_space(12.0);
+            ui.horizontal(|ui| {
+                ui.add_space(14.0);
+                let field = ui.add(egui::TextEdit::singleline(&mut self.folder_input).hint_text("Chemin d’un dossier, puis Entrée").margin(vec2(12.0, 9.0)).desired_width(ui.available_width() - 28.0));
+                if field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                    let path = self.folder_input.trim().trim_matches('"').to_string();
+                    if !std::path::Path::new(&path).is_dir() { self.say("Ce dossier n’existe pas"); }
+                    else if !self.settings.folders.contains(&path) { self.settings.folders.push(path); self.folder_input.clear(); self.say("Dossier ajouté"); }
+                }
+            });
+            ui.add_space(12.0);
+            if row(ui, false, None, "Voir les fichiers locaux", "", End::Open, accent) { self.open_local(); }
+        });
+        if let Some(i) = removed { self.settings.folders.remove(i); }
+        let mut back = None;
+        group(ui, "Titres masqués", "Un titre masqué est passé automatiquement. Clic droit sur un titre pour le masquer.", |ui| {
+            if self.settings.hidden.is_empty() { row(ui, true, None, "Aucun titre masqué", "", End::Nothing, accent); }
+            for (i, uri) in self.settings.hidden.iter().enumerate() {
+                let name = self.settings.hidden_names.iter().find_map(|n| n.strip_prefix(uri.as_str())?.strip_prefix('\t')).unwrap_or(uri);
+                if row(ui, i == 0, None, name, "Cliquer pour ne plus masquer", End::Nothing, accent) { back = Some(uri.clone()); }
+            }
+        });
+        if let Some(uri) = back { self.settings.hide(&uri, None); }
+    }
+
+    fn memory_settings(&mut self, ui: &mut Ui, s: &State, accent: Color32) {
+        group(ui, "Limite de mémoire du lecteur", "Plus la limite est basse, plus le processeur et le disque travaillent. Si le son accroche, remontez-la.", |ui| {
+            for (i, cap) in CAPS.into_iter().enumerate() {
+                let label = if cap == 0 { "Aucune".to_string() } else { format!("{cap} Mo") };
+                if row(ui, i == 0, None, &label, "", End::Radio(self.settings.cap == cap), accent) { self.settings.cap = cap; }
+            }
+        });
+        group(ui, "Allègement", "", |ui| {
+            switch(ui, true, &mut self.settings.trim, "Alléger la mémoire en pause", "Windows reprend ce que Chrome n’utilise pas", accent);
+            if self.settings.trim { switch(ui, false, &mut self.settings.trim_playing, "Aussi pendant la musique", "Plus bas mais instable, et plus de processeur", accent); }
+        });
+        group(ui, "Lecteur", "", |ui| {
+            switch(ui, true, &mut self.settings.keep_ready, "Garder le lecteur prêt", "La croix réduit Melodix, qui reste prêt à jouer", accent);
+            switch(ui, false, &mut self.settings.free_memory, "Mettre le lecteur en veille", "Après 10 minutes sans musique, Chrome est fermé", accent);
+            if s.asleep { row(ui, false, None, "Le lecteur est en veille", "Lancez un titre pour le réveiller", End::Nothing, accent); }
+            else if s.ready && s.paused && row(ui, false, None, "Libérer la mémoire maintenant", "Ferme Chrome jusqu’au prochain titre", End::Nothing, accent) {
+                let _ = self.commands.send(Command::Sleep);
+            }
+            if self.settings.keep_ready && row(ui, false, None, "Quitter Melodix", "Ferme vraiment l’application", End::Nothing, accent) {
+                self.quitting = true;
+                ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+            }
+        });
+    }
+
+    fn behaviour(&mut self, ui: &mut Ui, accent: Color32) {
+        group(ui, "Historique d’écoute", "Il sert aux statistiques et reste sur ce PC.", |ui| {
+            switch(ui, true, &mut self.settings.pause_history, "Mettre l’historique en pause", "Les écoutes ne sont plus comptées", accent);
+            let label = if self.confirm { "Confirmer : tout effacer" } else { "Effacer l’historique" };
+            if row(ui, false, None, label, "Définitif : les statistiques repartent de zéro", End::Nothing, accent) {
+                if self.confirm {
+                    let _ = std::fs::remove_file(crate::cdp::home().join("listens.jsonl"));
+                    (self.confirm, self.stats) = (false, None);
+                    self.say("Historique effacé");
+                } else { self.confirm = true; }
+            }
+        });
+        group(ui, "Recherche", "", |ui| {
+            if row(ui, true, None, "Effacer les recherches récentes", &format!("{} gardées", self.settings.searches.len()), End::Nothing, accent) {
+                self.settings.searches.clear();
+                self.say("Recherches effacées");
+            }
+        });
+        group(ui, "Diagnostic", "", |ui| {
+            if row(ui, true, Some(Icon::Info), "Copier le rapport", "Erreurs, temps de démarrage et consommation", End::Nothing, accent) {
+                let log = std::fs::read_to_string(crate::cdp::home().join("rust.log")).unwrap_or_default();
+                let last: Vec<&str> = log.lines().rev().take(150).collect();
+                ui.ctx().copy_text(format!("Melodix (Rust) {}\n{}", env!("CARGO_PKG_VERSION"), last.into_iter().rev().collect::<Vec<_>>().join("\n")));
+                self.say("Rapport copié");
+            }
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_page_can_be_reached() {
+        for (sub, ..) in PAGES { assert!(INDEX.iter().any(|(_, s)| *s == sub), "{sub:?} is found by no search"); }
+        assert_eq!(megabytes(1_572_864), "1.5 Mo");
+    }
+}

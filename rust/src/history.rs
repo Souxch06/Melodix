@@ -34,7 +34,11 @@ impl Counter {
     }
 }
 
+/** Set from the settings: nothing is written down while it is on. */
+pub static PAUSED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 pub fn add(file: &Path, l: &Listen) {
+    if PAUSED.load(std::sync::atomic::Ordering::Relaxed) { return; }
     use std::io::Write;
     let line = json!({ "at": l.at, "uri": l.uri, "title": l.title, "artists": l.artists, "artistUri": l.artist_uri,
         "album": l.album, "albumUri": l.album_uri, "cover": l.cover, "ms": l.ms });

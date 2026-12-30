@@ -10,6 +10,13 @@ pub struct Home { pub greeting: String, pub shelves: Vec<Shelf> }
 
 const OPS: &str = include_str!("../../base/api-spotify/src/main/resources/spotify/gql-ops.json");
 
+/** The account's name and picture. */
+pub fn parse_profile(answer: &Value) -> (String, String) {
+    let profile = &answer["data"]["me"]["profile"];
+    let picture = profile["avatar"]["sources"].as_array().into_iter().flatten().max_by_key(|i| i["width"].as_u64()).and_then(|i| i["url"].as_str()).map(cover_url);
+    (profile["name"].as_str().unwrap_or_default().to_string(), picture.unwrap_or_default())
+}
+
 pub fn query(name: &str, variables: Value) -> Value {
     let ops: Value = serde_json::from_str(OPS).unwrap_or_default();
     json!({ "name": name, "operation": "query", "hash": ops["operations"][name]["hash"], "variables": variables })
@@ -208,6 +215,13 @@ mod tests {
             "tracksV2": { "items": [{ "item": { "data": track } }] }, "albumsV2": { "items": [{ "data": album() }] } } } }));
         assert_eq!(found.iter().map(|s| s.title.as_str()).collect::<Vec<_>>(), ["Titres", "Albums"]);
         assert_eq!(found[0].cards[0].play, json!({ "contextUri": "spotify:album:1", "trackUri": "spotify:track:t" }));
+    }
+
+    #[test]
+    fn the_account_is_read() {
+        let answer = json!({ "data": { "me": { "profile": { "name": "Moi", "avatar": { "sources": [{ "url": "a", "width": 64 }, { "url": "b", "width": 300 }] } } } } });
+        assert_eq!(parse_profile(&answer), ("Moi".to_string(), "b".to_string()));
+        assert!(query("profileAttributes", json!({}))["hash"].is_string());
     }
 
     #[test]

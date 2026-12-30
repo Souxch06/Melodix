@@ -37,6 +37,14 @@ pub struct Settings {
     pub quality: usize,
     /** Songs never to be played: skipped when they come. */
     pub hidden: Vec<String>,
+    /** "uri\tname" of the hidden songs, for showing them. */
+    pub hidden_names: Vec<String>,
+    /** The words' size (0 small, 1, 2 large), their place, and their shift in ms. */
+    pub lyrics_size: usize,
+    pub lyrics_center: bool,
+    pub lyrics_offset: i32,
+    /** No listen is written down. */
+    pub pause_history: bool,
     /** Playlists and albums kept at the top of the library. */
     pub pinned: Vec<String>,
     /** The last words searched, the latest first. */
@@ -46,7 +54,7 @@ pub struct Settings {
 }
 
 impl Default for Settings {
-    fn default() -> Self { Settings { folders: Vec::new(), classic: false, accent: 0, theme: 0, zoom: 1.0, keep_volume: true, volume: -1.0, resume: false, free_memory: false, keep_ready: false, trim: true, trim_playing: false, cap: 150, quality: 0, window: None, hidden: Vec::new(), searches: Vec::new(), pinned: Vec::new() } }
+    fn default() -> Self { Settings { folders: Vec::new(), classic: false, accent: 0, theme: 0, zoom: 1.0, keep_volume: true, volume: -1.0, resume: false, free_memory: false, keep_ready: false, trim: true, trim_playing: false, cap: 150, quality: 0, window: None, hidden: Vec::new(), searches: Vec::new(), pinned: Vec::new(), hidden_names: Vec::new(), lyrics_size: 1, lyrics_center: false, lyrics_offset: 0, pause_history: false } }
 }
 
 impl Settings {
@@ -68,6 +76,11 @@ impl Settings {
             hidden: texts(&v["hidden"]),
             searches: texts(&v["searches"]),
             pinned: texts(&v["pinned"]),
+            hidden_names: texts(&v["hiddenNames"]),
+            lyrics_size: v["lyricsSize"].as_u64().map_or(d.lyrics_size, |i| (i as usize).min(2)),
+            lyrics_center: v["lyricsCenter"].as_bool().unwrap_or(false),
+            lyrics_offset: v["lyricsOffset"].as_i64().map_or(0, |i| i.clamp(-5000, 5000) as i32),
+            pause_history: v["pauseHistory"].as_bool().unwrap_or(false),
             classic: v["classic"].as_bool().unwrap_or(false),
             accent: index("accent", ACCENTS.len()),
             theme: index("theme", THEMES.len()),
@@ -88,9 +101,20 @@ impl Settings {
         }
     }
 
+    /** Hides the song under [name], or shows it again when there is none. */
+    pub fn hide(&mut self, uri: &str, name: Option<&str>) {
+        self.hidden.retain(|u| u != uri);
+        self.hidden_names.retain(|n| n.split('\t').next() != Some(uri));
+        if let Some(name) = name {
+            self.hidden.push(uri.to_string());
+            self.hidden_names.push(format!("{uri}\t{name}"));
+        }
+    }
+
     pub fn text(&self) -> String {
         let v = json!({ "folders": self.folders, "classic": self.classic, "accent": self.accent, "theme": self.theme, "zoom": self.zoom, "keepVolume": self.keep_volume,
-            "volume": self.volume, "resume": self.resume, "freeMemory": self.free_memory, "keepReady": self.keep_ready, "trim": self.trim, "trimPlaying": self.trim_playing, "limit": self.cap, "quality": self.quality, "window": self.window, "hidden": self.hidden, "searches": self.searches, "pinned": self.pinned });
+            "volume": self.volume, "resume": self.resume, "freeMemory": self.free_memory, "keepReady": self.keep_ready, "trim": self.trim, "trimPlaying": self.trim_playing, "limit": self.cap, "quality": self.quality, "window": self.window, "hidden": self.hidden, "searches": self.searches, "pinned": self.pinned, "hiddenNames": self.hidden_names, "lyricsSize": self.lyrics_size, "lyricsCenter": self.lyrics_center,
+            "lyricsOffset": self.lyrics_offset, "pauseHistory": self.pause_history });
         v.to_string()
     }
 
@@ -138,6 +162,16 @@ pub fn set_start_with_windows(on: bool) -> bool {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn a_hidden_song_goes_and_comes_back() {
+        let mut s = super::Settings::default();
+        s.hide("spotify:track:1", Some("A"));
+        s.hide("spotify:track:1", Some("A"));
+        assert_eq!((s.hidden.len(), s.hidden_names.len()), (1, 1));
+        s.hide("spotify:track:1", None);
+        assert!(s.hidden.is_empty() && s.hidden_names.is_empty());
+    }
+
+    #[test]
     fn recent_searches_come_first_once() {
         let mut s: Vec<String> = (0..8).map(|i| i.to_string()).collect();
         super::remember(&mut s, "3");
@@ -156,7 +190,7 @@ mod tests {
     #[test]
     fn settings_come_back_and_bad_values_are_left_out() {
         let file = std::env::temp_dir().join(format!("melodix-settings-{}.json", std::process::id()));
-        let s = Settings { folders: vec!["C:/x".into()], classic: true, accent: 2, theme: 1, zoom: 1.2, keep_volume: false, volume: 0.5, resume: true, free_memory: true, keep_ready: true, trim: false, trim_playing: true, cap: 100, quality: 2, window: Some([20.0, 30.0, 900.0, 600.0]), hidden: vec!["spotify:track:1".into()], searches: vec!["a".into()], pinned: vec!["spotify:album:1".into()] };
+        let s = Settings { folders: vec!["C:/x".into()], classic: true, accent: 2, theme: 1, zoom: 1.2, keep_volume: false, volume: 0.5, resume: true, free_memory: true, keep_ready: true, trim: false, trim_playing: true, cap: 100, quality: 2, window: Some([20.0, 30.0, 900.0, 600.0]), hidden: vec!["spotify:track:1".into()], searches: vec!["a".into()], pinned: vec!["spotify:album:1".into()], hidden_names: vec!["spotify:track:1\tT".into()], lyrics_size: 2, lyrics_center: true, lyrics_offset: -250, pause_history: true };
         s.save(&file);
         assert_eq!(Settings::load(&file), s);
         assert_eq!(Settings::restore(&s.text()), Some(s.clone()));

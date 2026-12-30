@@ -43,7 +43,9 @@ impl App {
             let left = screen.center().x - width / 2.0;
             // What the controls need under the cover; the cover takes what is left.
             let under = if classic { 250.0 } else { 270.0 };
-            let side = (screen.height() - under - 70.0).clamp(120.0, width);
+            let room = (screen.height() - under - 70.0).clamp(120.0, width);
+            // As on the phone, the cover rests smaller while paused.
+            let side = if s.paused && self.playing_item.is_none() { room * 0.9 } else { room };
             let mut y = screen.top() + 14.0;
             if classic {
                 if look::button_at(ui, Rect::from_min_size(pos2(left - 8.0, y - 4.0), vec2(36.0, 36.0)), Icon::Down, 22.0, TEXT) { self.full = false; }
@@ -57,15 +59,19 @@ impl App {
             y += 42.0;
             let cover = Rect::from_min_size(pos2(screen.center().x - side / 2.0, y), vec2(side, side));
             self.picture(ui, cover, &s.image, if classic { 6.0 } else { 12.0 });
-            y = cover.bottom() + 22.0;
+            y = cover.bottom() + 22.0 + (room - side) / 2.0;
 
             let (name, below, paused) = self.now(s);
-            line(ui, pos2(left, y), width - 46.0, &name, bold(if classic { 21.0 } else { 19.0 }), TEXT);
-            line(ui, pos2(left, y + 27.0), width - 46.0, &below, plain(if classic { 15.0 } else { 18.0 }), Color32::from_white_alpha(165));
+            line(ui, pos2(left, y), width - 90.0, &name, bold(if classic { 21.0 } else { 19.0 }), TEXT);
+            let artist = ui.interact(Rect::from_min_size(pos2(left, y + 25.0), vec2(width - 90.0, 24.0)), ui.id().with("artist"), Sense::click());
+            if artist.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() && !s.artist_uri.is_empty() { self.full = false; self.open_artist(&s.artist_uri.clone()); }
+            line(ui, pos2(left, y + 27.0), width - 90.0, &below, plain(if classic { 15.0 } else { 18.0 }), Color32::from_white_alpha(165));
             let liked = s.liked.contains(&s.uri);
             let heart = Rect::from_center_size(pos2(left + width - 16.0, y + 24.0), vec2(34.0, 34.0));
             if !classic { ui.painter().circle_filled(heart.center(), 16.0, Color32::from_white_alpha(40)); }
             if !s.uri.is_empty() && look::button_at(ui, heart, if liked { Icon::HeartFull } else { Icon::Heart }, 18.0, if liked { self.accent() } else { TEXT }) { self.like(&s.uri); }
+            let more = Rect::from_center_size(pos2(left + width - 58.0, y + 24.0), vec2(34.0, 34.0));
+            if !s.uri.is_empty() && self.playing_item.is_none() { self.more_menu(ui, more, s); }
             y += 66.0;
 
             let length = s.duration.max(1.0);
@@ -110,5 +116,48 @@ impl App {
             if look::button_at(ui, spot(screen.center().x + width * 0.1), Icon::Queue, 21.0, dim) { self.show_queue(); }
             if look::button_at(ui, spot(screen.center().x + width * 0.3), Icon::Shrink, 21.0, dim) { self.full = false; self.set_mini(ui.ctx(), true); }
         });
+    }
+
+    /** The phone's "more" of the player. */
+    fn more_menu(&mut self, ui: &mut Ui, at: Rect, s: &State) {
+        let playlists: Vec<(String, String)> = s.library.as_deref().into_iter().flatten()
+            .filter(|c| c.uri.contains(":playlist:")).map(|c| (c.uri.clone(), c.title.clone())).collect();
+        ui.painter().circle_filled(at.center(), 16.0, Color32::from_white_alpha(40));
+        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(at));
+        child.visuals_mut().widgets.inactive.weak_bg_fill = Color32::TRANSPARENT;
+        let menu = child.menu_button("       ", |ui| {
+            if ui.button("Aller à l’artiste").clicked() { self.full = false; self.open_artist(&s.artist_uri.clone()); ui.close_menu(); }
+            if !s.album_uri.is_empty() && ui.button("Aller à l’album").clicked() {
+                self.full = false;
+                let album = crate::home::Card { uri: s.album_uri.clone(), title: s.album.clone(), subtitle: s.artists.clone(), image: s.image.clone(), play: json!({ "contextUri": s.album_uri }) };
+                self.choose(&album);
+                ui.close_menu();
+            }
+            ui.menu_button("Ajouter à une playlist", |ui| {
+                if playlists.is_empty() { ui.label("Ouvrez d’abord la Bibliothèque"); }
+                for (uri, name) in &playlists {
+                    if ui.button(name).clicked() {
+                        let _ = self.commands.send(crate::cdp::Command::Change(crate::extra::add_to_playlist(uri, &s.uri), "gql.query", "Titre ajouté"));
+                        ui.close_menu();
+                    }
+                }
+            });
+            if let Some(id) = s.uri.strip_prefix("spotify:track:") {
+                if ui.button("Copier le lien").clicked() { ui.ctx().copy_text(format!("https://open.spotify.com/track/{id}")); ui.close_menu(); }
+            }
+            if ui.button("Masquer ce titre").clicked() {
+                self.settings.hide(&s.uri, Some(&format!("{} — {}", s.title, s.artists)));
+                self.settings.save(&self.settings_file);
+                self.skip(true);
+                ui.close_menu();
+            }
+            ui.menu_button("Minuterie de sommeil", |ui| {
+                for (minutes, name) in [(0, "Désactivée"), (15, "15 minutes"), (30, "30 minutes"), (60, "1 heure")] {
+                    if ui.button(name).clicked() { self.sleep_in(minutes); ui.close_menu(); }
+                }
+                if ui.button("À la fin du titre").clicked() { (self.sleep, self.stop_after) = (None, true); ui.close_menu(); }
+            });
+        });
+        for x in [-6.0, 0.0, 6.0] { ui.painter().circle_filled(menu.response.rect.center() + vec2(x, 0.0), 2.0, TEXT); }
     }
 }

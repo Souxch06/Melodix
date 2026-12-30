@@ -5,7 +5,7 @@ use crate::cdp::{Command, Fetch};
 use crate::detail::{self, Track};
 use crate::home::{self, Card};
 use crate::look::{self, bold, chip, line, lines, plain, Icon, MUTED, TEXT};
-use crate::settings::{self, ACCENTS, QUALITIES, THEMES};
+use crate::settings::{self, ACCENTS, THEMES};
 use crate::{App, Page, State};
 use eframe::egui::{self, pos2, vec2, Align2, Color32, Rect, RichText, Sense, Stroke, StrokeKind, Ui};
 use serde_json::json;
@@ -96,7 +96,7 @@ impl App {
         self.full = false;
         // Read again at each visit.
         if page == Page::Library { self.enter_folder("", ""); }
-        if page == Page::Settings { self.autostart = settings::starts_with_windows(); }
+        if page == Page::Settings { self.sub = None; self.query.clear(); }
         if page == Page::Search { self.focus_search = true; }
     }
 
@@ -238,7 +238,7 @@ impl App {
             egui::ScrollArea::vertical().id_salt(self.page as u8).auto_shrink(false).show(ui, |ui| {
                 let room = ui.available_width() - 12.0;
                 // Settings are read, not browsed: a narrower column.
-                let width = room.min(if self.page == Page::Settings { 760.0 } else { COLUMN });
+                let width = room.min(if self.page == Page::Settings { 840.0 } else { COLUMN });
                 ui.horizontal_top(|ui| {
                 ui.add_space((room - width) / 2.0);
                 ui.vertical(|ui| {
@@ -247,7 +247,7 @@ impl App {
                     Page::Home => self.home(ui, s),
                     Page::Search => self.search(ui, s),
                     Page::Library => self.library(ui, s),
-                    Page::Settings => self.settings_page(ui),
+                    Page::Settings => self.settings_page(ui, s),
                     Page::List => self.list_page(ui, s),
                     Page::Queue => self.queue_page(ui, s),
                     Page::Lyrics => self.lyrics_page(ui, s),
@@ -278,7 +278,7 @@ impl App {
     }
 
     /** A playlist, an album, a podcast and the liked songs open; an artist has a page; the rest plays. */
-    fn choose(&mut self, card: &Card) {
+    pub fn choose(&mut self, card: &Card) {
         if card.uri.contains(":artist:") { return self.open_artist(&card.uri); }
         if card.uri.contains(":folder:") {
             self.page = Page::Library;
@@ -700,7 +700,7 @@ impl App {
             if !t.artist_uri.is_empty() && ui.button("Aller à l’artiste").clicked() { go = Some((t.artist_uri.clone(), t.artists.clone())); ui.close_menu(); }
             if !t.album_uri.is_empty() && ui.button("Aller à l’album").clicked() { go = Some((t.album_uri.clone(), t.album.clone())); ui.close_menu(); }
             if ui.button(if hidden { "Ne plus masquer" } else { "Masquer ce titre" }).clicked() {
-                if hidden { self.settings.hidden.retain(|u| u != &t.uri); } else { self.settings.hidden.push(t.uri.clone()); }
+                self.settings.hide(&t.uri, (!hidden).then(|| format!("{} — {}", t.title, t.artists)).as_deref());
                 self.settings.save(&self.settings_file);
                 ui.close_menu();
             }
@@ -861,14 +861,14 @@ impl App {
             return;
         };
         if words.lines.is_empty() { ui.label(RichText::new("Pas de paroles pour ce titre.").color(MUTED)); return; }
-        let now = s.position_now() as u64;
+        let now = (s.position_now() + self.settings.lyrics_offset as f64).max(0.0) as u64;
         let current = if words.synced { words.lines.iter().rposition(|(at, _)| *at <= now) } else { None };
         let accent = self.accent();
         if chip(ui, "Copier les paroles", false, accent) { ui.ctx().copy_text(words.lines.iter().map(|(_, l)| l.as_str()).collect::<Vec<_>>().join("\n")); }
         ui.spacing_mut().item_spacing.y = 14.0;
         for (i, (at, text)) in words.lines.iter().enumerate() {
             let color = if !words.synced || current == Some(i) { TEXT } else { Color32::from_white_alpha(90) };
-            let shown = ui.add(egui::Label::new(RichText::new(if text.is_empty() { "♪" } else { text }).font(bold(26.0)).color(color)).sense(Sense::click()).wrap());
+            let shown = ui.add(egui::Label::new(RichText::new(if text.is_empty() { "♪" } else { text }).font(bold([20.0, 26.0, 32.0][self.settings.lyrics_size.min(2)])).color(color)).sense(Sense::click()).wrap().halign(if self.settings.lyrics_center { egui::Align::Center } else { egui::Align::LEFT }));
             if words.synced && shown.clicked() { self.call("player.seek", json!({ "positionMs": at })); }
             // Followed as the song goes: the line being sung is brought to the middle once.
             if current == Some(i) && self.lyrics_line != Some((uri.clone(), i)) {
@@ -877,111 +877,6 @@ impl App {
             }
         }
         ui.label(RichText::new("Paroles : LRCLIB").size(11.0).color(MUTED));
-    }
-
-    /** A titled card of settings, as the phone groups them. */
-    fn group(ui: &mut Ui, name: &str, inside: impl FnOnce(&mut Ui)) {
-        ui.add_space(14.0);
-        ui.label(RichText::new(name).font(bold(14.0)).color(MUTED));
-        ui.add_space(4.0);
-        egui::Frame::new().fill(RAISED).corner_radius(14.0).inner_margin(14.0).show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.spacing_mut().item_spacing = vec2(8.0, 10.0);
-            inside(ui);
-        });
-    }
-
-    fn settings_page(&mut self, ui: &mut Ui) {
-        let before = self.settings.clone();
-        let accent = self.accent();
-        title(ui, "Paramètres", 32.0);
-        Self::group(ui, "Apparence", |ui| {
-            look::switch(ui, &mut self.settings.classic, "Affichage Classique", "Les barres, la police et les couleurs du mode Classique", accent);
-            ui.label(RichText::new("Fond").font(plain(16.0)));
-            ui.horizontal_wrapped(|ui| for (i, (name, _)) in THEMES.iter().enumerate() { if chip(ui, name, self.settings.theme == i, accent) { self.settings.theme = i; } });
-            ui.label(RichText::new("Couleur d’accentuation").font(plain(16.0)));
-            ui.horizontal_wrapped(|ui| for (i, (name, _)) in ACCENTS.iter().enumerate() { if chip(ui, name, self.settings.accent == i, accent) { self.settings.accent = i; } });
-            ui.label(RichText::new("Taille de l’affichage").font(plain(16.0)));
-            ui.horizontal_wrapped(|ui| for (zoom, name) in [(0.8, "Très petite"), (0.9, "Petite"), (1.0, "Normale"), (1.2, "Grande")] {
-                if chip(ui, name, self.settings.zoom == zoom, accent) { self.settings.zoom = zoom; }
-            });
-        });
-        Self::group(ui, "Lecture", |ui| {
-            look::switch(ui, &mut self.settings.keep_volume, "Retenir le volume", "Le même à la prochaine ouverture", accent);
-            look::switch(ui, &mut self.settings.resume, "Reprendre la lecture", "Le titre laissé repart à l’ouverture", accent);
-            if look::switch(ui, &mut self.autostart, "Lancer au démarrage", "Avec Windows", accent) {
-                settings::set_start_with_windows(self.autostart);
-                self.autostart = settings::starts_with_windows();
-            }
-            ui.label(RichText::new("Qualité du streaming").font(plain(16.0)));
-            ui.horizontal_wrapped(|ui| for (i, (name, level)) in QUALITIES.iter().enumerate() {
-                if chip(ui, name, self.settings.quality == i, accent) { self.settings.quality = i; self.call("player.setAudioQuality", json!({ "level": level })); }
-            });
-        });
-        Self::group(ui, "Mémoire", |ui| {
-            look::switch(ui, &mut self.settings.trim, "Alléger la mémoire en pause", "Windows reprend ce que Chrome n’utilise pas", accent);
-            ui.label(RichText::new("Limite de mémoire du lecteur").font(plain(16.0)));
-            ui.horizontal_wrapped(|ui| for cap in settings::CAPS {
-                let name = if cap == 0 { "Aucune".to_string() } else { format!("{cap} Mo") };
-                if chip(ui, &name, self.settings.cap == cap, accent) { self.settings.cap = cap; }
-            });
-            ui.label(RichText::new("Plus la limite est basse, plus le processeur et le disque travaillent. Si le son accroche, remonte-la.").color(MUTED));
-            if self.settings.trim { look::switch(ui, &mut self.settings.trim_playing, "Aussi pendant la musique", "Chiffre plus bas mais instable, plus de processeur et de disque", accent); }
-            look::switch(ui, &mut self.settings.keep_ready, "Garder le lecteur prêt", "La croix réduit Melodix : il reste prêt, et garde sa mémoire", accent);
-            if self.settings.keep_ready && chip(ui, "Quitter Melodix", false, accent) {
-                self.quitting = true;
-                ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
-            }
-            look::switch(ui, &mut self.settings.free_memory, "Mettre le lecteur en veille", "Après 10 minutes sans musique, Chrome est fermé", accent);
-            let s = self.state.lock().unwrap();
-            let (asleep, idle) = (s.asleep, s.ready && s.paused);
-            drop(s);
-            if asleep { ui.label(RichText::new("Le lecteur est en veille : lance un titre pour le réveiller.").color(MUTED)); }
-            else if idle && chip(ui, "Libérer la mémoire maintenant", false, accent) { let _ = self.commands.send(Command::Sleep); }
-        });
-        Self::group(ui, "Minuterie de sommeil", |ui| {
-            ui.horizontal_wrapped(|ui| for (minutes, name) in [(0, "Désactivée"), (15, "15 min"), (30, "30 min"), (60, "1 h")] {
-                if chip(ui, name, minutes == 0 && self.sleep.is_none() && !self.stop_after, accent) { self.sleep_in(minutes); }
-            });
-            if chip(ui, "À la fin du titre", self.stop_after, accent) { self.sleep = None; self.stop_after = !self.stop_after; }
-            if let Some(at) = self.sleep {
-                let left = at.saturating_duration_since(std::time::Instant::now()).as_secs();
-                ui.label(format!("La musique s’arrêtera dans {} min {:02} s", left / 60, left % 60));
-            }
-        });
-        Self::group(ui, "Raccourcis", |ui| {
-            for (keys, what) in [("Espace", "Lecture ou pause"), ("Ctrl + Gauche / Droite", "Titre précédent ou suivant"), ("Ctrl + Haut / Bas", "Volume"),
-                ("Ctrl + S", "Aléatoire"), ("Ctrl + R", "Répétition"), ("Ctrl + F", "Rechercher"), ("Ctrl + M", "Couper le son"), ("F11", "Plein écran sans barre de titre"), ("Alt + Gauche, Échap", "Page précédente")] {
-                ui.horizontal(|ui| { ui.label(RichText::new(keys).color(accent)); ui.label(what); });
-            }
-        });
-        Self::group(ui, "Diagnostic", |ui| {
-            if chip(ui, "Copier le rapport", false, accent) {
-                let log = std::fs::read_to_string(crate::cdp::home().join("rust.log")).unwrap_or_default();
-                let lines: Vec<&str> = log.lines().rev().take(100).collect();
-                ui.ctx().copy_text(format!("Melodix (Rust) {}\n{}", env!("CARGO_PKG_VERSION"), lines.into_iter().rev().collect::<Vec<_>>().join("\n")));
-            }
-            ui.label(RichText::new("Les derniers refus de Spotify et erreurs, à coller dans un message.").color(MUTED));
-        });
-        Self::group(ui, "Sauvegarde", |ui| {
-            if chip(ui, "Copier mes réglages", false, accent) { ui.ctx().copy_text(self.settings.text()); }
-            ui.add(egui::TextEdit::singleline(&mut self.backup).hint_text("Colle ici une sauvegarde").margin(vec2(12.0, 7.0)).desired_width(320.0));
-            if let Some(found) = settings::Settings::restore(&self.backup) {
-                // The window stays where it is on this computer.
-                if chip(ui, "Restaurer", true, accent) { self.settings = settings::Settings { window: self.settings.window, ..found }; self.backup.clear(); }
-            } else if !self.backup.is_empty() { ui.label(RichText::new("Ce texte n’est pas une sauvegarde de Melodix.").color(MUTED)); }
-        });
-        Self::group(ui, "Compte", |ui| {
-            if chip(ui, "Se déconnecter de Spotify", false, accent) { let _ = self.commands.send(Command::SignOut); }
-        });
-        Self::group(ui, "À propos", |ui| {
-            ui.label(format!("Melodix (Rust) {} · GPL-3.0, d’après Myspoti", env!("CARGO_PKG_VERSION")));
-            ui.hyperlink_to("Code source", "https://github.com/Souxch06/Melodix");
-        });
-        if self.settings != before {
-            self.apply_look(ui.ctx());
-            self.settings.save(&self.settings_file);
-        }
     }
 
     pub fn shortcuts(&mut self, ctx: &egui::Context, s: &State) {

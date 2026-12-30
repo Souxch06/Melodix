@@ -23,6 +23,11 @@ fn mean(picture: &egui::ColorImage) -> egui::Color32 {
 /** Where the covers are kept between runs. */
 pub fn folder() -> std::path::PathBuf { crate::cdp::home().join("covers") }
 
+/** Bytes and number of the covers kept. */
+pub fn size() -> (u64, usize) {
+    std::fs::read_dir(folder()).into_iter().flatten().flatten().filter_map(|f| f.metadata().ok()).fold((0, 0), |(bytes, files), m| (bytes + m.len(), files + 1))
+}
+
 /** A file name that stays the same from one version to the next. */
 fn name(url: &str) -> String { format!("{:016x}", url.bytes().fold(0xcbf29ce484222325u64, |h, b| (h ^ b as u64).wrapping_mul(0x100000001b3))) }
 

@@ -32,7 +32,7 @@ pub fn fonts(ctx: &egui::Context, classic: bool) {
 }
 
 #[derive(Clone, Copy, PartialEq)]
-pub enum Icon { Home, Library, Search, Settings, Play, Pause, Previous, Next, Shuffle, Repeat, Heart, HeartFull, Queue, Lyrics, Note, Down, Rewind, Forward, Volume, VolumeLow, Devices, Shrink, Bell }
+pub enum Icon { Home, Library, Search, Settings, Play, Pause, Previous, Next, Shuffle, Repeat, Heart, HeartFull, Queue, Lyrics, Note, Down, Rewind, Forward, Volume, VolumeLow, Devices, Shrink, Bell, Palette, Person, Disk, Gauge, Sliders, Backup, Keyboard, Info, Stats, Chevron, Left }
 
 /** Drawn in a square of side [s] centred on [c]. */
 pub fn draw(ui: &Ui, icon: Icon, c: Pos2, s: f32, color: Color32) {
@@ -92,6 +92,17 @@ pub fn draw(ui: &Ui, icon: Icon, c: Pos2, s: f32, color: Color32) {
         }
         Icon::Devices => { line(&[(3.0, 8.0), (3.0, 5.0), (21.0, 5.0), (21.0, 19.0), (14.0, 19.0)]); line(&[(3.0, 12.0), (7.0, 13.5), (9.5, 16.0), (11.0, 19.0)]); line(&[(3.0, 16.0), (5.5, 17.0), (7.0, 19.0)]); }
         Icon::Shrink => { line(&[(3.0, 5.0), (21.0, 5.0), (21.0, 19.0), (3.0, 19.0), (3.0, 5.0)]); block(12.0, 11.0, 7.0, 6.0); }
+        Icon::Chevron => line(&[(9.0, 5.0), (16.0, 12.0), (9.0, 19.0)]),
+        Icon::Left => { line(&[(20.0, 12.0), (5.0, 12.0)]); line(&[(11.0, 6.0), (5.0, 12.0), (11.0, 18.0)]); }
+        Icon::Palette => { line(&[(12.0, 3.0), (18.0, 5.0), (21.0, 11.0), (19.0, 15.0), (14.0, 15.0), (13.0, 18.0), (14.0, 20.0), (9.0, 20.0), (4.0, 16.0), (3.0, 11.0), (6.0, 5.0), (12.0, 3.0)]); block(6.5, 9.0, 3.0, 3.0); block(11.0, 6.5, 3.0, 3.0); block(15.5, 9.0, 3.0, 3.0); }
+        Icon::Person => { block(9.0, 4.0, 6.0, 6.5); poly(&[(5.0, 20.0), (7.0, 14.0), (12.0, 13.0), (17.0, 14.0), (19.0, 20.0)]); }
+        Icon::Disk => { line(&[(4.0, 5.0), (20.0, 5.0), (20.0, 19.0), (4.0, 19.0), (4.0, 5.0)]); line(&[(4.0, 13.0), (20.0, 13.0)]); block(15.0, 15.0, 2.5, 2.0); }
+        Icon::Gauge => { line(&[(4.0, 18.0), (3.0, 13.0), (6.0, 7.0), (12.0, 5.0), (18.0, 7.0), (21.0, 13.0), (20.0, 18.0)]); line(&[(12.0, 15.0), (17.0, 9.0)]); block(10.5, 13.5, 3.0, 3.0); }
+        Icon::Sliders => { line(&[(4.0, 7.0), (20.0, 7.0)]); line(&[(4.0, 12.0), (20.0, 12.0)]); line(&[(4.0, 17.0), (20.0, 17.0)]); block(14.0, 5.0, 3.0, 4.0); block(7.0, 10.0, 3.0, 4.0); block(12.0, 15.0, 3.0, 4.0); }
+        Icon::Backup => { line(&[(7.0, 18.0), (4.0, 15.0), (5.0, 11.0), (8.0, 10.0), (10.0, 6.0), (15.0, 6.0), (17.0, 10.0), (20.0, 12.0), (19.0, 17.0), (16.0, 18.0)]); line(&[(12.0, 20.0), (12.0, 12.0)]); line(&[(9.0, 15.0), (12.0, 12.0), (15.0, 15.0)]); }
+        Icon::Keyboard => { line(&[(3.0, 6.0), (21.0, 6.0), (21.0, 18.0), (3.0, 18.0), (3.0, 6.0)]); for x in [6.0, 10.0, 14.0] { block(x, 9.0, 2.0, 2.0); } block(17.0, 9.0, 1.5, 2.0); line(&[(8.0, 15.0), (16.0, 15.0)]); }
+        Icon::Info => { line(&[(12.0, 3.0), (18.0, 5.5), (21.0, 12.0), (18.0, 18.5), (12.0, 21.0), (6.0, 18.5), (3.0, 12.0), (6.0, 5.5), (12.0, 3.0)]); line(&[(12.0, 11.0), (12.0, 16.5)]); block(11.0, 7.0, 2.0, 2.0); }
+        Icon::Stats => { block(4.0, 12.0, 4.0, 8.0); block(10.0, 5.0, 4.0, 15.0); block(16.0, 9.0, 4.0, 11.0); }
         Icon::Bell => { line(&[(5.0, 17.0), (7.0, 15.0), (7.0, 10.0), (9.0, 6.0), (12.0, 5.0), (15.0, 6.0), (17.0, 10.0), (17.0, 15.0), (19.0, 17.0), (5.0, 17.0)]); line(&[(10.0, 20.0), (14.0, 20.0)]); }
         Icon::Repeat => {
             line(&[(4.0, 12.0), (4.0, 7.0), (19.0, 7.0)]); line(&[(16.0, 3.5), (20.0, 7.0), (16.0, 10.5)]);
@@ -123,19 +134,6 @@ pub fn wide_button(ui: &mut Ui, spot: Rect, icon: Icon, label: &str, accent: Col
     draw(ui, icon, pos2(left + 8.0, spot.center().y), 16.0, accent);
     ui.painter().galley(pos2(left + 24.0, spot.center().y - words.size().y / 2.0), words, accent);
     response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
-}
-
-/** A setting's line: its name, what it does, the switch at the right. True when it was flipped. */
-pub fn switch(ui: &mut Ui, on: &mut bool, name: &str, detail: &str, accent: Color32) -> bool {
-    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 40.0), Sense::click());
-    line(ui, rect.min + vec2(0.0, 1.0), rect.width() - 60.0, name, plain(16.0), TEXT);
-    line(ui, rect.min + vec2(0.0, 22.0), rect.width() - 60.0, detail, plain(13.0), MUTED);
-    let pill = Rect::from_center_size(pos2(rect.right() - 22.0, rect.center().y), vec2(42.0, 24.0));
-    ui.painter().rect_filled(pill, 12.0, if *on { accent } else { Color32::from_rgb(68, 68, 72) });
-    ui.painter().circle_filled(pos2(if *on { pill.right() - 12.0 } else { pill.left() + 12.0 }, pill.center().y), 9.0, TEXT);
-    let flipped = response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked();
-    if flipped { *on = !*on; }
-    flipped
 }
 
 /** One line, cut with "…" at [width]. */

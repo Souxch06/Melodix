@@ -11,7 +11,7 @@ use tungstenite::{stream::MaybeTlsStream, Message, WebSocket};
 
 /** A question whose answer fills a screen. */
 #[derive(Clone, PartialEq)]
-pub enum Fetch { Discography(String), News, Categories, Category, Home, Library(String, usize), Search, Volume, Tracks(String, usize), Liked(Vec<String>), Queue, Artist(String), Devices,
+pub enum Fetch { Profile, Discography(String), News, Categories, Category, Home, Library(String, usize), Search, Volume, Tracks(String, usize), Liked(Vec<String>), Queue, Artist(String), Devices,
     /** A change: what to say once it is done. */
     Change(&'static str) }
 
@@ -462,6 +462,7 @@ fn answer(state: &mut State, what: Fetch, ok: bool, value: &Value) {
         Fetch::Queue => state.queue = Some(Arc::new(if ok { crate::detail::parse_queue(value) } else { Default::default() })),
         Fetch::Artist(uri) => if uri == state.artist_of { state.artist = Some(Arc::new(if ok { crate::extra::parse_artist(value) } else { Default::default() })) },
         Fetch::News => state.news = Some(Arc::new(if ok { crate::home::parse_news(value) } else { Vec::new() })),
+        Fetch::Profile => if ok { state.profile = Some(crate::home::parse_profile(value)) },
         Fetch::Categories => state.categories = Some(Arc::new(if ok { crate::home::parse_categories(value) } else { Vec::new() })),
         Fetch::Category => state.category = Some(Arc::new(if ok { crate::home::parse_category(value) } else { Default::default() })),
         Fetch::Devices => state.devices = Some(Arc::new(if ok { crate::extra::parse_devices(value) } else { Vec::new() })),
