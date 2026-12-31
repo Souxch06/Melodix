@@ -163,7 +163,7 @@ impl App {
         let across = if ui.available_width() > 600.0 { 4 } else { 2 };
         let width = (ui.available_width() - 10.0 * (across - 1) as f32) / across as f32;
         let tiles = [(Icon::Palette, "Apparence", "Thèmes et affichage", Some(Sub::Appearance)), (Icon::Note, "Lecture", "Audio et démarrage", Some(Sub::Playback)),
-            (Icon::Lyrics, "Paroles", "Affichage et calage", Some(Sub::Lyrics)), (Icon::Stats, "Statistiques d’écoute", "Votre récap", None)];
+            (Icon::Lyrics, "Paroles", "Affichage et calage", Some(Sub::Lyrics)), (Icon::Stats, "Statistiques", "Votre récap d’écoute", None)];
         for chunk in tiles.chunks(across) {
             ui.horizontal(|ui| {
                 for &(icon, name, detail, sub) in chunk {

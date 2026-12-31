@@ -43,6 +43,9 @@ fn shown_at_home(c: &Card, no_podcasts: bool, no_audiobooks: bool, no_dj: bool) 
     !(no_podcasts && is_podcast(&c.uri) && !audiobook) && !(no_audiobooks && audiobook) && !(no_dj && c.uri == home::DJ)
 }
 
+/** The side of a page's large picture: about a third of the window's height, [full] at most. */
+pub fn header_art(height: f32, full: f32) -> f32 { (height * 0.3).clamp(120.0, full) }
+
 /** The words typed, found in the title, the artists or the album. */
 fn matches(t: &Track, words: &str) -> bool {
     words.is_empty() || [&t.title, &t.artists, &t.album].iter().any(|f| f.to_lowercase().contains(words))
@@ -869,11 +872,12 @@ impl App {
             ui.painter().add(wash);
         }
         ui.vertical_centered(|ui| {
-            let (space, _) = ui.allocate_exact_size(vec2(260.0, 260.0), Sense::hover());
+            let side = header_art(ui.ctx().screen_rect().height(), 260.0);
+            let (space, _) = ui.allocate_exact_size(vec2(side, side), Sense::hover());
             ui.painter().rect_filled(space.translate(vec2(0.0, 10.0)).expand(4.0), 16.0, Color32::from_black_alpha(80));
             self.picture(ui, space, &card.image, 12.0);
             ui.add_space(18.0);
-            title(ui, &card.title, 30.0);
+            title(ui, &card.title, if side < 200.0 { 24.0 } else { 30.0 });
             if !card.subtitle.is_empty() { ui.label(RichText::new(&card.subtitle).font(plain(17.0)).color(accent)); }
             let kind = if album { "Album" } else if card.uri.contains(":show:") { "Podcast" } else { "Playlist" };
             let about = match &s.tracks {
@@ -1069,6 +1073,11 @@ mod tests {
         let (show, book, dj) = (card("spotify:show:1", "Ed"), card("spotify:show:2", crate::home::AUDIOBOOK), card(crate::home::DJ, ""));
         assert!(!super::shown_at_home(&show, true, false, false) && super::shown_at_home(&book, true, false, false));
         assert!(!super::shown_at_home(&book, false, true, false) && !super::shown_at_home(&dj, false, false, true) && super::shown_at_home(&dj, true, true, false));
+    }
+
+    #[test]
+    fn large_pictures_leave_room_under_them() {
+        assert_eq!((super::header_art(620.0, 260.0), super::header_art(1010.0, 260.0), super::header_art(200.0, 260.0)), (186.0, 260.0, 120.0));
     }
 
     #[test]

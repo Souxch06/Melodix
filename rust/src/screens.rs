@@ -69,9 +69,10 @@ impl App {
             ui.painter().add(wash);
         }
         ui.vertical_centered(|ui| {
-            let (space, _) = ui.allocate_exact_size(vec2(240.0, 240.0), Sense::hover());
-            ui.painter().circle_filled(space.center() + vec2(0.0, 10.0), 124.0, Color32::from_black_alpha(80));
-            self.picture(ui, space, &artist.image, 120.0);
+            let side = crate::pages::header_art(ui.ctx().screen_rect().height(), 240.0);
+            let (space, _) = ui.allocate_exact_size(vec2(side, side), Sense::hover());
+            ui.painter().circle_filled(space.center() + vec2(0.0, 10.0), side / 2.0 + 4.0, Color32::from_black_alpha(80));
+            self.picture(ui, space, &artist.image, side / 2.0);
             ui.add_space(16.0);
             title(ui, &artist.name, 40.0);
             if artist.listeners > 0 { ui.label(RichText::new(format!("{} auditeurs par mois", thousands(artist.listeners))).color(faded())); }
