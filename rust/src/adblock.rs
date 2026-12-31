@@ -54,6 +54,8 @@ pub fn patterns() -> Vec<Value> {
         out.push(json!({ "urlPattern": format!("*://{}{}*", rule.host, suffix), "requestStage": "Request" }));
         out.push(json!({ "urlPattern": format!("*://*.{}{}*", rule.host, suffix), "requestStage": "Request" }));
     }
+    // Inspect only the Web Player's track-playback state replies, as Android's HTTP relay does.
+    out.push(json!({ "urlPattern": "*://*/track-playback/v1/devices/*/state*", "requestStage": "Response" }));
     out
 }
 
