@@ -6,6 +6,8 @@ package com.melodix.desktop
 import app.myspoti.host.cdp.CdpBrowser
 import app.myspoti.host.cdp.CdpHost
 import app.myspoti.spotify.SpotifyApi
+import app.myspoti.spotify.AccountPlan
+import app.myspoti.spotify.bridge.AdBlock
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -142,7 +144,44 @@ class DesktopSession(
                         waitedMs += POLL_MS
                     }
                 }
-                loops = listOf(loadLoop, pollLoop)
+                // Desktop runs the local Web Player. Match Android's account-plan gate:
+                // unknown plans fail closed, and Premium accounts never activate ad filtering.
+                val adBlockLoop = scope.launch {
+                    var lastSignedIn = false
+                    while (isActive) {
+                        val signedIn = readyAndSignedIn(spotify)
+                        if (!signedIn) {
+                            if (lastSignedIn || AccountPlan.premium.value != null) {
+                                AccountPlan.set(null)
+                                AdBlock.setActive(false)
+                                log("ad blocker off: account not signed in")
+                            }
+                            lastSignedIn = false
+                        } else {
+                            lastSignedIn = true
+                            if (AccountPlan.premium.value == null) {
+                                val plan = runCatching {
+                                    AccountPlan.fromAnswer(
+                                        spotify.raw.gql("accountAttributes", kotlinx.serialization.json.buildJsonObject { })
+                                    )
+                                }.getOrNull()
+                                if (plan != null) {
+                                    AccountPlan.set(plan)
+                                    AdBlock.setActive(AdBlock.activeFor(
+                                        elsewhere = false, activeId = null, chosenId = null,
+                                        jamMember = false, premium = plan, mirroring = false,
+                                    ))
+                                    log("ad blocker ${if (plan) "off (Premium)" else "on (free account)"}")
+                                } else {
+                                    AdBlock.setActive(false)
+                                    log("account plan unavailable; ad blocker remains off")
+                                }
+                            }
+                        }
+                        delay(PLAN_CHECK_MS)
+                    }
+                }
+                loops = listOf(loadLoop, pollLoop, adBlockLoop)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -152,6 +191,11 @@ class DesktopSession(
             }
         }
     }
+
+    private suspend fun readyAndSignedIn(spotify: SpotifyApi): Boolean =
+        spotify.ready.value && withTimeoutOrNull(4_000) {
+            runCatching { spotify.isSignedIn() }.getOrDefault(false)
+        } == true
 
     /** True when the Melodix Chrome profile holds Spotify's session cookie (names only, see [CdpBrowser]). */
     private suspend fun cookieSignedIn(): Boolean {
@@ -177,6 +221,8 @@ class DesktopSession(
     /** Forgets the Spotify sign-in of this PC and starts again at the sign-in window. */
     fun signOut() = restart {
         runCatching { host?.clearCookies() }.onFailure { log("sign out failed: ${it.message}") }
+        AdBlock.setActive(false)
+        AccountPlan.set(null)
         forgetAccount()
     }
 
@@ -207,5 +253,6 @@ class DesktopSession(
 
     private companion object {
         const val POLL_MS = 2_000L
+        const val PLAN_CHECK_MS = 60_000L
     }
 }
