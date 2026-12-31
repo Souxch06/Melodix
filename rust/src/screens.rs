@@ -109,27 +109,6 @@ impl App {
         for (n, shelf) in artist.shelves.iter().enumerate() { self.shelf(ui, 200 + n, shelf); }
     }
 
-    /** What the library leads to besides the account's lists: four cards with their icon. */
-    pub fn library_links(&mut self, ui: &mut Ui) {
-        let accent = self.accent();
-        let links = [(Icon::Stats, "Statistiques"), (Icon::Disk, "Fichiers locaux"), (Icon::Volume, "Radio en direct"), (Icon::Devices, "Appareils")];
-        let each = (ui.available_width() - 30.0) / 4.0;
-        ui.horizontal(|ui| for (i, (icon, name)) in links.into_iter().enumerate() {
-            let (space, response) = ui.allocate_exact_size(vec2(each, 84.0), Sense::click());
-            ui.painter().rect_filled(space, look::corner(18.0), if response.hovered() { raised().gamma_multiply(1.5) } else { raised() });
-            look::draw(ui, icon, space.center() - vec2(0.0, 13.0), 24.0, accent);
-            ui.painter().text(space.center() + vec2(0.0, 22.0), Align2::CENTER_CENTER, name, plain(13.0), ink());
-            if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                match i {
-                    0 => { self.page = Page::Stats; self.stats = None; }
-                    1 => self.open_local(),
-                    2 => { self.page = Page::Radio; self.search_stations(); }
-                    _ => self.open_devices(),
-                }
-            }
-        });
-    }
-
     /** The name of a new playlist, asked under the library's "+". */
     pub fn new_playlist_field(&mut self, ui: &mut Ui) {
         if !self.creating { return; }

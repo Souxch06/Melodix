@@ -50,7 +50,7 @@ pub fn corner(full: f32) -> f32 {
 }
 
 #[derive(Clone, Copy, PartialEq)]
-pub enum Icon { Home, Library, Search, Settings, Play, Pause, Previous, Next, Shuffle, Repeat, Heart, HeartFull, Queue, Lyrics, Note, Down, Rewind, Forward, Volume, VolumeLow, Devices, Shrink, Bell, Palette, Person, Disk, Gauge, Sliders, Backup, Keyboard, Info, Stats, Chevron, Left, Close, Link, Edit, Plus, Grid, Back, Star, StarFull }
+pub enum Icon { Home, Library, Search, Settings, Play, Pause, Previous, Next, Shuffle, Repeat, Heart, HeartFull, Queue, Lyrics, Note, Down, Rewind, Forward, Volume, VolumeLow, Devices, Shrink, Bell, Palette, Person, Disk, Gauge, Sliders, Backup, Keyboard, Info, Stats, Chevron, Left, Close, Link, Edit, Plus, Grid, Back, Star, StarFull, Sort }
 
 /** Drawn in a square of side [s] centred on [c]. */
 pub fn draw(ui: &Ui, icon: Icon, c: Pos2, s: f32, color: Color32) {
@@ -121,6 +121,10 @@ pub fn draw(ui: &Ui, icon: Icon, c: Pos2, s: f32, color: Color32) {
             } else {
                 p.add(Shape::closed_line(points, Stroke::new(s / 14.0, color)));
             }
+        }
+        Icon::Sort => {
+            line(&[(8.0, 19.0), (8.0, 5.0)]); line(&[(4.0, 9.0), (8.0, 5.0), (12.0, 9.0)]);
+            line(&[(16.0, 5.0), (16.0, 19.0)]); line(&[(12.0, 15.0), (16.0, 19.0), (20.0, 15.0)]);
         }
         Icon::Queue => { block(3.0, 5.0, 18.0, 2.0); block(3.0, 11.0, 11.0, 2.0); block(3.0, 17.0, 11.0, 2.0); poly(&[(16.0, 12.0), (22.0, 16.0), (16.0, 20.0)]); }
         Icon::Lyrics => {

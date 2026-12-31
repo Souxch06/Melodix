@@ -152,6 +152,8 @@ pub struct App {
     pub order: usize,
     pub library_az: bool,
     pub library_find: String,
+    /** The library's search field is open. */
+    pub library_searching: bool,
     /** The new name being typed for the open playlist. */
     pub renaming: Option<String>,
     /** Hidden songs skipped in a row: a list wholly hidden must not be run through for ever. */
@@ -559,7 +561,7 @@ fn main() -> eframe::Result {
         let first = [Page::Home, Page::Library, Page::Search][settings.start_page.min(2)];
         let mut app = App {
             state, commands, worker: Some(worker), covers: covers::Covers::new(cc.egui_ctx.clone()), settings, settings_file,
-            page: first, term: String::new(), focus_search: false, library_asked: None, browse_asked: None, creating: false, filter: "", list: None, asked_more: None, lyrics_line: None, new_playlist: String::new(), deleting: None, stats: None, stats_days: 30, local: Default::default(), stations: Default::default(), station_words: String::new(), playing_item: None, ended: 0, was_paused: true, mini: false, full: false, facet: "", sleep: None, back: Page::Home, song: String::new(), checked: Default::default(), volume: 0.5, seeking: None, autostart: false, restored: false, history: Vec::new(), shown: first, find: String::new(), order: 0, library_az: false, library_find: String::new(), renaming: None, skipped: 0, stop_after: false, muted: None, folder_name: String::new(), library_paged: 0, search_kind: "", quiet_since: None, quitting: false, sub: None, query: String::new(), folder_input: String::new(), storage: None, confirm: false, profile_asked: false, cover_accent: None, fonts: None, icon_shown: usize::MAX, theme_file: String::new(), titled: String::new(), raised_window: false, fading: false, faded: None, section: None, playing: String::new(), suggested: String::new(), scroll: None, veil: Some((std::time::Instant::now(), 0)), picks: None, backup: String::new(),
+            page: first, term: String::new(), focus_search: false, library_asked: None, browse_asked: None, creating: false, filter: "", list: None, asked_more: None, lyrics_line: None, new_playlist: String::new(), deleting: None, stats: None, stats_days: 30, local: Default::default(), stations: Default::default(), station_words: String::new(), playing_item: None, ended: 0, was_paused: true, mini: false, full: false, facet: "", sleep: None, back: Page::Home, song: String::new(), checked: Default::default(), volume: 0.5, seeking: None, autostart: false, restored: false, history: Vec::new(), shown: first, find: String::new(), order: 0, library_az: false, library_find: String::new(), library_searching: false, renaming: None, skipped: 0, stop_after: false, muted: None, folder_name: String::new(), library_paged: 0, search_kind: "", quiet_since: None, quitting: false, sub: None, query: String::new(), folder_input: String::new(), storage: None, confirm: false, profile_asked: false, cover_accent: None, fonts: None, icon_shown: usize::MAX, theme_file: String::new(), titled: String::new(), raised_window: false, fading: false, faded: None, section: None, playing: String::new(), suggested: String::new(), scroll: None, veil: Some((std::time::Instant::now(), 0)), picks: None, backup: String::new(),
         };
         app.apply_look(&cc.egui_ctx);
         cdp::cloak(true);

@@ -93,6 +93,25 @@ fn liked_sleeve(ui: &Ui, at: Rect) {
     look::draw(ui, Icon::HeartFull, at.center(), at.width() * 0.42, Color32::WHITE);
 }
 
+/** Whether a library row answers the chip picked; "me": a playlist one made. */
+pub fn of_kind(card: &Card, kind: &str, me: &str) -> bool {
+    if kind == "me" { card.uri.contains(":playlist:") && !me.is_empty() && card.subtitle.ends_with(me) } else { card.uri.contains(kind) }
+}
+
+/** The entries that stay on top of the library, when [shown]: liked songs (under "Playlists" only when the
+    account lists them), local files and radio (only when everything is shown). */
+pub fn library_fixed(shown: bool, kind: &str, liked_listed: bool) -> Vec<Card> {
+    if !shown { return Vec::new(); }
+    let card = |uri: &str, title: &str, subtitle: &str, image: &str| Card { play: serde_json::json!({ "contextUri": uri }), uri: uri.into(), title: title.into(), subtitle: subtitle.into(), image: image.into() };
+    let mut fixed = Vec::new();
+    if kind.is_empty() || liked_listed { fixed.push(card("spotify:collection:tracks", "Titres likés", "Playlist", "melodix:liked")); }
+    if kind.is_empty() {
+        fixed.push(card("melodix:local", "Fichiers locaux", "La musique de ce PC", "melodix:local"));
+        fixed.push(card("melodix:radio", "Radio en direct", "Les stations du monde", "melodix:radio"));
+    }
+    fixed
+}
+
 /** The id of the "Sélection rapide" row among the sections. */
 const PICKS: usize = usize::MAX;
 
@@ -487,6 +506,8 @@ impl App {
 
     /** A playlist, an album, a podcast and the liked songs open; an artist has a page; the rest plays. */
     pub fn choose(&mut self, card: &Card) {
+        if card.uri == "melodix:local" { return self.open_local(); }
+        if card.uri == "melodix:radio" { self.page = Page::Radio; return self.search_stations(); }
         if card.uri.contains(":artist:") { return self.open_artist(&card.uri); }
         if card.uri.contains(":folder:") {
             self.page = Page::Library;
@@ -557,6 +578,12 @@ impl App {
 
     pub fn picture(&mut self, ui: &mut Ui, at: Rect, url: &str, radius: f32) {
         if !ui.is_rect_visible(at) { return; }
+        if let Some(kind) = url.strip_prefix("melodix:") {
+            if kind == "liked" { return liked_sleeve(ui, at); }
+            let (icon, back) = if kind == "local" { (Icon::Disk, Color32::from_rgb(20, 110, 90)) } else { (Icon::Volume, Color32::from_rgb(178, 62, 46)) };
+            ui.painter().rect_filled(at, radius, back);
+            return look::draw(ui, icon, at.center(), at.width() * 0.46, Color32::WHITE);
+        }
         ui.painter().rect_filled(at, radius, Color32::from_gray(36));
         // Drawn large, the sharp picture; the small one stands in while it comes.
         if at.width() > crate::covers::SMALL {
@@ -568,7 +595,11 @@ impl App {
 
     /** Play, pin, copy the link: the right click of a playlist, an album or an artist. */
     fn card_menu(&mut self, response: &egui::Response, card: &Card) {
-        response.context_menu(|ui| {
+        if card.uri.starts_with("melodix:") { return; }
+        response.context_menu(|ui| self.card_actions(ui, card));
+    }
+
+    fn card_actions(&mut self, ui: &mut Ui, card: &Card) {
             if !card.uri.contains(":folder:") && ui.button("Lire").clicked() { self.play(card); ui.close_menu(); }
             if card.uri.contains(":folder:") && ui.button("Ouvrir").clicked() { self.choose(card); ui.close_menu(); }
             let pinned = self.settings.pinned.contains(&card.uri);
@@ -578,7 +609,6 @@ impl App {
                 ui.close_menu();
             }
             if let Some(link) = link(&card.uri) { if ui.button("Copier le lien").clicked() { ui.ctx().copy_text(link); ui.close_menu(); } }
-        });
     }
 
     /** A shelf card as the phone draws it: a square cover, its title, two lines below. */
@@ -644,13 +674,21 @@ impl App {
             let side = if compact { 40.0 } else { 52.0 };
             let cover = Rect::from_min_size(space.min + vec2(0.0, 4.0), vec2(side, side));
             self.picture(ui, cover, &card.image, if card.uri.contains(":artist:") { side / 2.0 } else { 6.0 });
-            let room = space.width() - 70.0;
+            let room = space.width() - 116.0;
             line(ui, cover.right_top() + vec2(12.0, if compact { 2.0 } else { 7.0 }), room, &card.title, plain(16.0), ink());
             let below = if self.settings.pinned.contains(&card.uri) { format!("Épinglé · {}", card.subtitle) } else { card.subtitle.clone() };
             line(ui, cover.right_top() + vec2(12.0, if compact { 22.0 } else { 29.0 }), room, &below, plain(if compact { 12.0 } else { 14.0 }), faded());
         }
         self.card_menu(&response, card);
-        if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() { self.choose(card); }
+        let mut on_dots = false;
+        if self.page == Page::Library && !card.uri.starts_with("melodix:") && ui.is_rect_visible(space) {
+            let dots = Rect::from_center_size(space.right_center() - vec2(22.0, 0.0), vec2(34.0, 34.0));
+            let mut child = ui.new_child(egui::UiBuilder::new().max_rect(dots).id_salt(("card-dots", &card.uri)).layout(egui::Layout::centered_and_justified(egui::Direction::LeftToRight)));
+            child.visuals_mut().widgets.inactive.weak_bg_fill = Color32::TRANSPARENT;
+            on_dots = child.menu_button("       ", |ui| self.card_actions(ui, card)).response.clicked();
+            for x in [-6.0, 0.0, 6.0] { ui.painter().circle_filled(dots.center() + vec2(x, 0.0), 2.0, faded()); }
+        }
+        if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() && !on_dots { self.choose(card); }
     }
 
     /** The shortcut tiles at the top of the home page: 56 high, two across on a phone. */
@@ -1007,25 +1045,41 @@ impl App {
     }
 
     fn library(&mut self, ui: &mut Ui, s: &State) {
+        let accent = self.accent();
         ui.horizontal(|ui| {
-            self.avatar(ui, s);
-            title(ui, if self.settings.classic { "Bibliothèque" } else { "Votre bibliothèque" }, if self.settings.classic { 24.0 } else { 30.0 });
+            title(ui, "Bibliothèque", if self.settings.classic { 24.0 } else { 32.0 });
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                self.avatar(ui, s);
+                if look::round(ui, Icon::Search, "Rechercher dans la bibliothèque", if self.library_searching { accent } else { ink() }) {
+                    self.library_searching = !self.library_searching;
+                    self.library_find.clear();
+                }
                 if look::round(ui, if self.creating { Icon::Close } else { Icon::Plus }, "Nouvelle playlist", ink()) { self.creating = !self.creating; }
-                if look::round(ui, if self.settings.library_grid { Icon::Sliders } else { Icon::Grid }, if self.settings.library_grid { "Afficher en liste" } else { "Afficher en grille" }, ink()) {
+            });
+        });
+        ui.add_space(8.0);
+        self.new_playlist_field(ui);
+        ui.horizontal(|ui| {
+            let order = if self.library_az { "Ordre alphabétique" } else { "Récents" };
+            let (mark, _) = ui.allocate_exact_size(vec2(18.0, 18.0), Sense::hover());
+            look::draw(ui, Icon::Sort, mark.center(), 18.0, ink());
+            if ui.add(egui::Button::new(RichText::new(order).font(bold(14.0)).color(ink())).frame(false)).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() { self.library_az = !self.library_az; }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if look::button(ui, if self.settings.library_grid { Icon::Queue } else { Icon::Grid }, 20.0, ink()) {
                     self.settings.library_grid = !self.settings.library_grid;
                     self.settings.save(&self.settings_file);
                 }
             });
         });
-        ui.add_space(10.0);
-        self.new_playlist_field(ui);
-        self.library_links(ui);
-        ui.add_space(14.0);
-        let accent = self.accent();
+        if self.library_searching {
+            ui.add_space(4.0);
+            ui.add(egui::TextEdit::singleline(&mut self.library_find).hint_text("Rechercher dans la bibliothèque").margin(vec2(14.0, 10.0)).desired_width(ui.available_width() - 28.0)).request_focus();
+        }
+        ui.add_space(8.0);
         ui.horizontal_wrapped(|ui| {
-            for (kind, label) in [("", "Tout"), (":playlist:", "Playlists"), (":artist:", "Artistes"), (":album:", "Albums"), (":show:", "Podcasts")] {
-                if chip(ui, label, self.filter == kind, accent) { self.filter = kind; }
+            for (kind, label) in [(":playlist:", "Playlists"), ("me", "Par moi"), (":artist:", "Artistes"), (":album:", "Albums"), (":show:", "Podcasts")] {
+                // Picked again, a chip shows everything once more, as on the phone.
+                if chip(ui, label, self.filter == kind, accent) { self.filter = if self.filter == kind { "" } else { kind }; }
             }
         });
         ui.add_space(8.0);
@@ -1042,16 +1096,16 @@ impl App {
             });
         }
         let Some(rows) = &s.library else { ui.label(if s.ready { "Chargement…" } else { &s.status }); return };
-        ui.horizontal(|ui| {
-            ui.add(egui::TextEdit::singleline(&mut self.library_find).hint_text("Rechercher dans la bibliothèque").margin(vec2(14.0, 10.0)).desired_width((ui.available_width() - 120.0).max(160.0)));
-            if chip(ui, if self.library_az { "A → Z" } else { "Récents" }, false, accent) { self.library_az = !self.library_az; }
-        });
-        ui.add_space(10.0);
         let (kind, words) = (self.filter, self.library_find.trim().to_lowercase());
-        let mut shown: Vec<&Card> = rows.iter().filter(|c| c.uri.contains(kind) && c.title.to_lowercase().contains(&words)).collect();
+        let me = s.profile.as_ref().map(|p| p.0.clone()).unwrap_or_default();
+        let mut shown: Vec<&Card> = rows.iter().filter(|c| of_kind(c, kind, &me) && c.title.to_lowercase().contains(&words)).collect();
         if self.library_az { shown.sort_by_cached_key(|c| c.title.to_lowercase()); }
         // A stable sort: the pinned come first, each group keeping its order.
         shown.sort_by_key(|c| !self.settings.pinned.contains(&c.uri));
+        // Liked songs, the computer's files and the radio stay on top, as on the phone.
+        let fixed = library_fixed(s.folder.is_empty() && words.is_empty() && matches!(kind, "" | ":playlist:"), kind, rows.iter().any(|c| c.uri.contains(":collection")));
+        shown.retain(|c| !(c.uri.contains(":collection") && !fixed.is_empty()));
+        for (i, card) in fixed.iter().enumerate() { shown.insert(i, card); }
         if shown.is_empty() { crate::screens::empty(ui, Icon::Library, "Rien à afficher ici."); }
         if self.settings.library_grid { self.grid(ui, &shown); } else { self.rows(ui, &shown); }
         // The next page, once the last one is in.
@@ -1506,6 +1560,9 @@ mod tests {
         assert_eq!((super::fitted(1360.0, 440.0, 10.0), super::fitted(300.0, 440.0, 10.0)), ((1360.0 - 20.0) / 3.0, 300.0));
         assert!(super::plays("spotify:album:a", "spotify:album:a") && super::plays("spotify:user:u:collection", "spotify:collection:tracks"));
         assert!(!super::plays("", "") && !super::plays("spotify:album:a", "spotify:album:b"));
+        let mine = crate::home::Card { uri: "spotify:playlist:1".into(), title: "t".into(), subtitle: "Playlist · Lucas".into(), image: String::new(), play: serde_json::json!({}) };
+        assert!(super::of_kind(&mine, "me", "Lucas") && !super::of_kind(&mine, "me", "Ana") && !super::of_kind(&mine, "me", "") && super::of_kind(&mine, "", ""));
+        assert_eq!((super::library_fixed(true, "", false).len(), super::library_fixed(true, ":playlist:", false).len(), super::library_fixed(false, "", true).len()), (3, 0, 0));
         let cut = super::crop(eframe::egui::vec2(100.0, 100.0), eframe::egui::vec2(200.0, 100.0));
         assert_eq!((cut.width(), cut.height()), (1.0, 0.5));
     }
