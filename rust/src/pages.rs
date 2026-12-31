@@ -62,7 +62,7 @@ impl App {
     pub fn accent(&self) -> Color32 {
         if let Some(colour) = self.cover_accent.filter(|_| self.settings.dynamic_accent) { return colour; }
         if let Some(typed) = settings::hex(&self.settings.custom) { return look::rgb(typed); }
-        if self.settings.preset != 0 && self.settings.accent == 0 { return look::rgb(settings::PRESETS[self.settings.preset].1[0]); }
+        if self.settings.preset != 0 && self.settings.accent == 0 { return look::rgb(self.settings.colours()[0]); }
         match ACCENTS[self.settings.accent].1 {
             Some([r, g, b]) => Color32::from_rgb(r, g, b),
             // The phone's own: green in Classic, pink in Immersive.
@@ -74,7 +74,7 @@ impl App {
     pub fn page_fill(&self) -> Color32 {
         match THEMES[self.settings.theme].1 {
             Some(grey) => Color32::from_gray(grey),
-            None if self.settings.preset != 0 => look::rgb(settings::PRESETS[self.settings.preset].1[1]),
+            None if self.settings.preset != 0 => look::rgb(self.settings.colours()[1]),
             None => Color32::from_gray(if self.settings.classic { 18 } else { 0 }),
         }
     }
@@ -93,7 +93,7 @@ impl App {
             s.text_styles.insert(egui::TextStyle::Button, plain(14.0));
             s.text_styles.insert(egui::TextStyle::Small, plain(12.0));
         });
-        let [_, _, cards, text, faded] = settings::PRESETS[self.settings.preset].1;
+        let [_, _, cards, text, faded] = self.settings.colours();
         look::set_style(text, faded, cards, self.settings.shape);
         // The fonts are only set again when they change: reading them is slow.
         let wanted = (self.settings.classic, self.settings.font);
@@ -243,8 +243,10 @@ impl App {
             let chosen = self.page == page;
             if chosen && !classic { ui.painter().rect_filled(cell.shrink2(vec2(2.0, 0.0)), cell.height() / 2.0, Color32::from_white_alpha(14)); }
             let color = if !chosen { faded() } else if classic { ink() } else { self.accent() };
-            look::draw(ui, icon, cell.center() - vec2(0.0, 7.0), 21.0, color);
-            ui.painter().text(cell.center() + vec2(0.0, 13.0), Align2::CENTER_CENTER, label, plain(10.5), color);
+            if self.settings.tab_labels {
+                look::draw(ui, icon, cell.center() - vec2(0.0, 7.0), 21.0, color);
+                ui.painter().text(cell.center() + vec2(0.0, 13.0), Align2::CENTER_CENTER, label, plain(10.5), color);
+            } else { look::draw(ui, icon, cell.center(), 25.0, color); }
             if touch.clicked() { self.open(page); }
         }
     }
@@ -260,7 +262,7 @@ impl App {
                     // Filling the window, the overflow cut off.
                     let scale = (screen.width() / size.x).max(screen.height() / size.y);
                     let at = Rect::from_center_size(screen.center(), size * scale);
-                    egui::Image::new(picture).tint(Color32::from_gray(90)).paint_at(ui, at);
+                    egui::Image::new(picture).tint(Color32::from_gray([150, 90, 45][self.settings.dim.min(2)])).paint_at(ui, at);
                 }
             }
             egui::ScrollArea::vertical().id_salt(self.page as u8).auto_shrink(false).show(ui, |ui| {
@@ -420,20 +422,21 @@ impl App {
     /** A shelf card as the phone draws it: a square cover, its title, two lines below. */
     fn card(&mut self, ui: &mut Ui, card: &Card) {
         let classic = self.settings.classic;
+        let side = [138.0, COVER, 212.0][self.settings.card_size.min(2)];
         let artist = card.uri.contains(":artist:");
-        let (space, response) = ui.allocate_exact_size(vec2(COVER, COVER + 64.0), Sense::click());
+        let (space, response) = ui.allocate_exact_size(vec2(side, side + 64.0), Sense::click());
         if ui.is_rect_visible(space) {
-            let cover = Rect::from_min_size(space.min, vec2(COVER, COVER));
-            self.picture(ui, cover, &card.image, if artist { COVER / 2.0 } else { look::corner(if classic { 4.0 } else { 10.0 }) });
-            line(ui, cover.left_bottom() + vec2(0.0, 10.0), COVER, &card.title, bold(if classic { 14.0 } else { 15.0 }), ink());
-            lines(ui, cover.left_bottom() + vec2(0.0, 31.0), COVER, &card.subtitle, plain(if classic { 12.0 } else { 13.0 }), faded());
+            let cover = Rect::from_min_size(space.min, vec2(side, side));
+            self.picture(ui, cover, &card.image, if artist { side / 2.0 } else { look::corner(if classic { 4.0 } else { 10.0 }) });
+            line(ui, cover.left_bottom() + vec2(0.0, 10.0), side, &card.title, bold(if classic { 14.0 } else { 15.0 }), ink());
+            lines(ui, cover.left_bottom() + vec2(0.0, 31.0), side, &card.subtitle, plain(if classic { 12.0 } else { 13.0 }), faded());
             if response.hovered() {
                 let c = cover.right_bottom() - vec2(26.0, 26.0);
                 ui.painter().circle_filled(c, 19.0, self.accent());
                 look::draw(ui, Icon::Play, c, 17.0, Color32::BLACK);
             }
         }
-        let disc = Rect::from_center_size(space.min + vec2(COVER - 26.0, COVER - 26.0), vec2(38.0, 38.0));
+        let disc = Rect::from_center_size(space.min + vec2(side - 26.0, side - 26.0), vec2(38.0, 38.0));
         let on_disc = response.interact_pointer_pos().is_some_and(|p| disc.contains(p));
         self.card_menu(&response, card);
         if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
@@ -443,15 +446,17 @@ impl App {
 
     /** One row of a list: a 52 cover, the title at 16, the rest at 14. */
     fn row(&mut self, ui: &mut Ui, card: &Card) {
-        let (space, response) = ui.allocate_exact_size(vec2(ui.available_width(), 60.0), Sense::click());
+        let compact = self.settings.compact;
+        let (space, response) = ui.allocate_exact_size(vec2(ui.available_width(), if compact { 48.0 } else { 60.0 }), Sense::click());
         if ui.is_rect_visible(space) {
             if response.hovered() { ui.painter().rect_filled(space, 10.0, Color32::from_white_alpha(14)); }
-            let cover = Rect::from_min_size(space.min + vec2(0.0, 4.0), vec2(52.0, 52.0));
-            self.picture(ui, cover, &card.image, if card.uri.contains(":artist:") { 26.0 } else { 6.0 });
+            let side = if compact { 40.0 } else { 52.0 };
+            let cover = Rect::from_min_size(space.min + vec2(0.0, 4.0), vec2(side, side));
+            self.picture(ui, cover, &card.image, if card.uri.contains(":artist:") { side / 2.0 } else { 6.0 });
             let room = space.width() - 70.0;
-            line(ui, cover.right_top() + vec2(12.0, 7.0), room, &card.title, plain(16.0), ink());
+            line(ui, cover.right_top() + vec2(12.0, if compact { 2.0 } else { 7.0 }), room, &card.title, plain(16.0), ink());
             let below = if self.settings.pinned.contains(&card.uri) { format!("Épinglé · {}", card.subtitle) } else { card.subtitle.clone() };
-            line(ui, cover.right_top() + vec2(12.0, 29.0), room, &below, plain(14.0), faded());
+            line(ui, cover.right_top() + vec2(12.0, if compact { 22.0 } else { 29.0 }), room, &below, plain(if compact { 12.0 } else { 14.0 }), faded());
         }
         self.card_menu(&response, card);
         if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() { self.choose(card); }
@@ -547,7 +552,7 @@ impl App {
         ui.add_space(12.0);
         // The first shelf, untitled by Spotify, is the grid of shortcuts.
         let grid = home.shelves.first().is_some_and(|f| f.title.is_empty());
-        if grid { self.tiles(ui, &home.shelves[0].cards); }
+        if grid && self.settings.tiles { self.tiles(ui, &home.shelves[0].cards); }
         for (n, shelf) in home.shelves.iter().enumerate().skip(grid as usize) {
             if !self.settings.hide_podcasts { self.shelf(ui, n, shelf); continue; }
             let cards: Vec<Card> = shelf.cards.iter().filter(|c| !is_podcast(&c.uri)).cloned().collect();

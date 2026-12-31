@@ -22,6 +22,8 @@ pub const PRESETS: [(&str, [u32; 5]); 17] = [
     ("Gruvbox Orange", [0xFE8019, 0x282828, 0x3C3836, 0xEBDBB2, 0xA89984]),
     ("Tokyo Night", [0x7AA2F7, 0x1A1B26, 0x24283B, 0xC0CAF5, 0x9AA5CE]), ("Tokyo Night Storm", [0x7AA2F7, 0x24283B, 0x2F334D, 0xC0CAF5, 0x9AA5CE]),
 ];
+/** The window's icon: its name, and the colour of its waves (0: as drawn). */
+pub const ICONS: [(&str, u32); 6] = [("Melodix", 0), ("Rose", 0xFF4F7B), ("Bleu", 0x509BF5), ("Violet", 0xAF7AF6), ("Orange", 0xFF9E3D), ("Blanc", 0xF0F0F0)];
 pub const CAPS: [u32; 5] = [0, 300, 200, 150, 100];
 pub const QUALITIES: [(&str, &str); 3] = [("Automatique", "AUTO"), ("Normale", "HIGH"), ("Très haute", "VERY_HIGH")];
 
@@ -74,6 +76,16 @@ pub struct Settings {
     pub font: usize,
     pub custom: String,
     pub wallpaper: String,
+    /** "My theme": accent, background, cards, text, faded text. */
+    pub mine: [u32; 5],
+    /** Home covers (0 small, 1 medium, 2 large), compact rows, names under the tabs, the shortcut tiles,
+        how dark the wallpaper is (0..2) and the window's icon colour (0: Melodix's own). */
+    pub card_size: usize,
+    pub compact: bool,
+    pub tab_labels: bool,
+    pub tiles: bool,
+    pub dim: usize,
+    pub icon: usize,
     /** No listen is written down. */
     pub pause_history: bool,
     /** Playlists and albums kept at the top of the library. */
@@ -85,7 +97,7 @@ pub struct Settings {
 }
 
 impl Default for Settings {
-    fn default() -> Self { Settings { folders: Vec::new(), classic: false, accent: 0, theme: 0, zoom: 1.0, keep_volume: true, volume: -1.0, resume: false, free_memory: false, keep_ready: false, trim: true, trim_playing: false, cap: 150, quality: 0, window: None, hidden: Vec::new(), searches: Vec::new(), pinned: Vec::new(), hidden_names: Vec::new(), lyrics_size: 1, lyrics_center: false, lyrics_offset: 0, pause_history: false, slider: 0, cover_scale: 100, handle: true, volume_bar: true, player_actions: true, dynamic_accent: false, hide_podcasts: false, preset: 0, shape: 0, bars: 0, font: 0, custom: String::new(), wallpaper: String::new() } }
+    fn default() -> Self { Settings { folders: Vec::new(), classic: false, accent: 0, theme: 0, zoom: 1.0, keep_volume: true, volume: -1.0, resume: false, free_memory: false, keep_ready: false, trim: true, trim_playing: false, cap: 150, quality: 0, window: None, hidden: Vec::new(), searches: Vec::new(), pinned: Vec::new(), hidden_names: Vec::new(), lyrics_size: 1, lyrics_center: false, lyrics_offset: 0, pause_history: false, slider: 0, cover_scale: 100, handle: true, volume_bar: true, player_actions: true, dynamic_accent: false, hide_podcasts: false, preset: 0, shape: 0, bars: 0, font: 0, custom: String::new(), wallpaper: String::new(), mine: [0xFF4F7B, 0x101014, 0x1C1C1E, 0xFFFFFF, 0xAAAAAA], card_size: 1, compact: false, tab_labels: true, tiles: true, dim: 1, icon: 0 } }
 }
 
 impl Settings {
@@ -119,12 +131,19 @@ impl Settings {
             player_actions: v["playerActions"].as_bool().unwrap_or(true),
             dynamic_accent: v["dynamicAccent"].as_bool().unwrap_or(false),
             hide_podcasts: v["hidePodcasts"].as_bool().unwrap_or(false),
-            preset: index("preset", PRESETS.len()),
+            preset: index("preset", PRESETS.len() + 1),
             shape: index("shape", 3),
             bars: index("bars", 3),
             font: index("font", 4),
             custom: v["custom"].as_str().unwrap_or_default().to_string(),
             wallpaper: v["wallpaper"].as_str().unwrap_or_default().to_string(),
+            mine: v["mine"].as_array().and_then(|a| <[u32; 5]>::try_from(a.iter().filter_map(|x| x.as_u64().map(|x| x as u32 & 0xFFFFFF)).collect::<Vec<_>>()).ok()).unwrap_or(d.mine),
+            card_size: v["cardSize"].as_u64().map_or(1, |i| (i as usize).min(2)),
+            compact: v["compact"].as_bool().unwrap_or(false),
+            tab_labels: v["tabLabels"].as_bool().unwrap_or(true),
+            tiles: v["tiles"].as_bool().unwrap_or(true),
+            dim: v["dim"].as_u64().map_or(1, |i| (i as usize).min(2)),
+            icon: index("icon", ICONS.len()),
             classic: v["classic"].as_bool().unwrap_or(false),
             accent: index("accent", ACCENTS.len()),
             theme: index("theme", THEMES.len()),
@@ -155,13 +174,30 @@ impl Settings {
         }
     }
 
+    /** The chosen theme's five colours: a built-in one, or one's own after them. */
+    pub fn colours(&self) -> [u32; 5] { PRESETS.get(self.preset).map_or(self.mine, |p| p.1) }
+
+    /** A theme file of the phone's (BuiltInThemes' format): its default colour scheme becomes "my theme". */
+    pub fn import_theme(&mut self, text: &str) -> bool {
+        let Ok(v) = serde_json::from_str::<Value>(text.trim()) else { return false };
+        let Some(schemes) = v["schemes"].as_object() else { return false };
+        let Some(scheme) = v["default"].as_str().and_then(|d| schemes.get(d)).or_else(|| schemes.values().next()) else { return false };
+        let mut found = 0;
+        for (slot, key) in self.mine.iter_mut().zip(["accent", "background", "surface", "text", "muted"]) {
+            if let Some(colour) = scheme[key].as_str().and_then(hex) { *slot = colour; found += 1; }
+        }
+        if found > 0 { self.preset = PRESETS.len(); }
+        found > 0
+    }
+
     pub fn text(&self) -> String {
         let v = json!({ "folders": self.folders, "classic": self.classic, "accent": self.accent, "theme": self.theme, "zoom": self.zoom, "keepVolume": self.keep_volume,
             "volume": self.volume, "resume": self.resume, "freeMemory": self.free_memory, "keepReady": self.keep_ready, "trim": self.trim, "trimPlaying": self.trim_playing, "limit": self.cap, "quality": self.quality, "window": self.window, "hidden": self.hidden, "searches": self.searches, "pinned": self.pinned, "hiddenNames": self.hidden_names, "lyricsSize": self.lyrics_size, "lyricsCenter": self.lyrics_center,
             "lyricsOffset": self.lyrics_offset, "pauseHistory": self.pause_history,
             "slider": self.slider, "coverScale": self.cover_scale, "handle": self.handle, "volumeBar": self.volume_bar, "playerActions": self.player_actions,
             "dynamicAccent": self.dynamic_accent, "hidePodcasts": self.hide_podcasts,
-            "preset": self.preset, "shape": self.shape, "bars": self.bars, "font": self.font, "custom": self.custom, "wallpaper": self.wallpaper });
+            "preset": self.preset, "shape": self.shape, "bars": self.bars, "font": self.font, "custom": self.custom, "wallpaper": self.wallpaper,
+            "mine": self.mine, "cardSize": self.card_size, "compact": self.compact, "tabLabels": self.tab_labels, "tiles": self.tiles, "dim": self.dim, "icon": self.icon });
         v.to_string()
     }
 
@@ -215,6 +251,14 @@ pub fn set_start_with_windows(on: bool) -> bool {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn a_phone_theme_becomes_mine() {
+        let mut s = super::Settings::default();
+        assert!(!s.import_theme("bonjour") && !s.import_theme("{}"));
+        assert!(s.import_theme(r##"{"name":"X","default":"B","schemes":{"A":{"accent":"#000000"},"B":{"accent":"#112233","background":"#445566"}}}"##));
+        assert_eq!((s.preset, s.colours()[0], s.colours()[1]), (super::PRESETS.len(), 0x112233, 0x445566));
+    }
+
+    #[test]
     fn a_typed_colour_is_read() {
         assert_eq!((super::hex("#ff8800"), super::hex("00FF00"), super::hex("vert"), super::hex("#fff")), (Some(0xff8800), Some(0x00ff00), None, None));
     }
@@ -248,7 +292,7 @@ mod tests {
     #[test]
     fn settings_come_back_and_bad_values_are_left_out() {
         let file = std::env::temp_dir().join(format!("melodix-settings-{}.json", std::process::id()));
-        let s = Settings { folders: vec!["C:/x".into()], classic: true, accent: 2, theme: 1, zoom: 1.2, keep_volume: false, volume: 0.5, resume: true, free_memory: true, keep_ready: true, trim: false, trim_playing: true, cap: 100, quality: 2, window: Some([20.0, 30.0, 900.0, 600.0]), hidden: vec!["spotify:track:1".into()], searches: vec!["a".into()], pinned: vec!["spotify:album:1".into()], hidden_names: vec!["spotify:track:1\tT".into()], lyrics_size: 2, lyrics_center: true, lyrics_offset: -250, pause_history: true, slider: 2, cover_scale: 70, handle: false, volume_bar: false, player_actions: false, dynamic_accent: true, hide_podcasts: true, preset: 3, shape: 2, bars: 1, font: 3, custom: "#ff8800".into(), wallpaper: "C:/x.png".into() };
+        let s = Settings { folders: vec!["C:/x".into()], classic: true, accent: 2, theme: 1, zoom: 1.2, keep_volume: false, volume: 0.5, resume: true, free_memory: true, keep_ready: true, trim: false, trim_playing: true, cap: 100, quality: 2, window: Some([20.0, 30.0, 900.0, 600.0]), hidden: vec!["spotify:track:1".into()], searches: vec!["a".into()], pinned: vec!["spotify:album:1".into()], hidden_names: vec!["spotify:track:1\tT".into()], lyrics_size: 2, lyrics_center: true, lyrics_offset: -250, pause_history: true, slider: 2, cover_scale: 70, handle: false, volume_bar: false, player_actions: false, dynamic_accent: true, hide_podcasts: true, preset: 3, shape: 2, bars: 1, font: 3, custom: "#ff8800".into(), wallpaper: "C:/x.png".into(), mine: [1, 2, 3, 4, 5], card_size: 2, compact: true, tab_labels: false, tiles: false, dim: 2, icon: 3 };
         s.save(&file);
         assert_eq!(Settings::load(&file), s);
         assert_eq!(Settings::restore(&s.text()), Some(s.clone()));

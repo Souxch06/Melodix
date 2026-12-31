@@ -1,6 +1,7 @@
 //! Melodix in Rust (GPL-3.0, based on Myspoti: https://github.com/kota-zo/myspoti).
 //! Same way of playing as the Kotlin app: Chrome holds the Web Player, its window out of sight,
 //! and the same page script (player-bridge.js) drives it.
+#![recursion_limit = "256"]
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod audio;
@@ -178,6 +179,10 @@ pub struct App {
     pub cover_accent: Option<egui::Color32>,
     /** The fonts in place: (classic, choice). */
     pub fonts: Option<(bool, usize)>,
+    /** The icon colour in place. */
+    pub icon_shown: usize,
+    /** A theme file being pasted. */
+    pub theme_file: String,
     /** What is asked once the player is there: the kept volume, the song left on, the quality. */
     restored: bool,
 }
@@ -226,6 +231,23 @@ impl App {
     }
 }
 
+/** The window's icon, its waves in the chosen colour. */
+fn app_icon(choice: usize) -> Option<egui::IconData> {
+    let mut picture = image::load_from_memory(include_bytes!("../assets/icon-64.png")).ok()?.to_rgba8();
+    let colour = settings::ICONS[choice.min(settings::ICONS.len() - 1)].1;
+    if colour != 0 {
+        for p in picture.pixels_mut() {
+            // The waves are the bright, coloured pixels; the dark ground stays.
+            let (high, low) = (p[0].max(p[1]).max(p[2]), p[0].min(p[1]).min(p[2]));
+            if high > 90 && high - low > 40 {
+                let shade = high as u32;
+                (p[0], p[1], p[2]) = (((colour >> 16 & 255) * shade / 255) as u8, ((colour >> 8 & 255) * shade / 255) as u8, ((colour & 255) * shade / 255) as u8);
+            }
+        }
+    }
+    Some(egui::IconData { width: picture.width(), height: picture.height(), rgba: picture.into_raw() })
+}
+
 /** A cover's mean colour is often dull: brought up until it reads on black. */
 fn bright(c: egui::Color32) -> egui::Color32 {
     let lift = 210.0 / c.r().max(c.g()).max(c.b()).max(1) as f32;
@@ -269,6 +291,10 @@ impl eframe::App for App {
             }
         }
         self.housekeeping(ctx, &s);
+        if self.icon_shown != self.settings.icon {
+            self.icon_shown = self.settings.icon;
+            ctx.send_viewport_cmd(egui::ViewportCommand::Icon(app_icon(self.settings.icon).map(Arc::new)));
+        }
         if self.settings.dynamic_accent {
             let colour = self.covers.tint(&s.image).map(bright);
             if colour.is_some() && colour != self.cover_accent { self.cover_accent = colour; self.apply_look(ctx); }
@@ -315,10 +341,7 @@ fn main() -> eframe::Result {
     cdp::kept_song(&mut state.lock().unwrap());
     let (commands, received) = channel();
     let mut viewport = egui::ViewportBuilder::default().with_inner_size([1100.0, 720.0]).with_min_inner_size([760.0, 420.0]).with_title("Melodix (Rust)").with_maximized(true);
-    if let Ok(icon) = image::load_from_memory(include_bytes!("../assets/icon-64.png")) {
-        let icon = icon.to_rgba8();
-        viewport = viewport.with_icon(egui::IconData { width: icon.width(), height: icon.height(), rgba: icon.into_raw() });
-    }
+    if let Some(icon) = app_icon(settings::Settings::load(&cdp::home().join("rust-settings.json")).icon) { viewport = viewport.with_icon(icon); }
     // Only the place (it picks the screen): a size restored first, then maximised, made the window jump.
     if let Some([x, y, ..]) = settings::Settings::load(&cdp::home().join("rust-settings.json")).window {
         viewport = viewport.with_position([x, y]);
@@ -378,7 +401,7 @@ fn main() -> eframe::Result {
         let settings = settings::Settings::load(&settings_file);
         let mut app = App {
             state, commands, worker: Some(worker), covers: covers::Covers::new(cc.egui_ctx.clone()), settings, settings_file,
-            page: Page::Home, term: String::new(), focus_search: false, library_asked: None, browse_asked: None, creating: false, filter: "", list: None, asked_more: None, lyrics_line: None, new_playlist: String::new(), deleting: None, stats: None, stats_days: 30, local: Default::default(), stations: Default::default(), station_words: String::new(), playing_item: None, ended: 0, was_paused: true, mini: false, full: false, facet: "", sleep: None, back: Page::Home, song: String::new(), checked: Default::default(), volume: 0.5, seeking: None, autostart: false, restored: false, history: Vec::new(), shown: Page::Home, find: String::new(), order: 0, library_az: false, library_find: String::new(), renaming: None, skipped: 0, stop_after: false, muted: None, folder_name: String::new(), library_paged: 0, search_kind: "", quiet_since: None, quitting: false, sub: None, query: String::new(), folder_input: String::new(), storage: None, confirm: false, profile_asked: false, cover_accent: None, fonts: None, backup: String::new(),
+            page: Page::Home, term: String::new(), focus_search: false, library_asked: None, browse_asked: None, creating: false, filter: "", list: None, asked_more: None, lyrics_line: None, new_playlist: String::new(), deleting: None, stats: None, stats_days: 30, local: Default::default(), stations: Default::default(), station_words: String::new(), playing_item: None, ended: 0, was_paused: true, mini: false, full: false, facet: "", sleep: None, back: Page::Home, song: String::new(), checked: Default::default(), volume: 0.5, seeking: None, autostart: false, restored: false, history: Vec::new(), shown: Page::Home, find: String::new(), order: 0, library_az: false, library_find: String::new(), renaming: None, skipped: 0, stop_after: false, muted: None, folder_name: String::new(), library_paged: 0, search_kind: "", quiet_since: None, quitting: false, sub: None, query: String::new(), folder_input: String::new(), storage: None, confirm: false, profile_asked: false, cover_accent: None, fonts: None, icon_shown: usize::MAX, theme_file: String::new(), backup: String::new(),
         };
         app.apply_look(&cc.egui_ctx);
         Ok(Box::new(app))
