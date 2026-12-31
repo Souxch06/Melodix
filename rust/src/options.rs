@@ -31,7 +31,8 @@ const PAGES: [(Sub, &str, Icon, &str, &str); 13] = [
 ];
 
 /** What the search finds: a setting's words and the page that holds it. */
-const INDEX: [(&str, Sub); 53] = [
+const INDEX: [(&str, Sub); 56] = [
+    ("Fondu entre les titres", Sub::Playback), ("Aléatoire et répétition à l’ouverture", Sub::Playback), ("Démarrer en mini-lecteur", Sub::Window),
     ("Masquer les livres audio", Sub::Appearance), ("Masquer le DJ", Sub::Appearance), ("Pochettes, cœurs et durées des listes", Sub::Appearance),
     ("Exporter l’historique", Sub::Behaviour),
     ("Page ouverte au lancement", Sub::Window), ("Titre dans la barre des tâches", Sub::Window), ("Toujours au premier plan", Sub::Window),
@@ -224,6 +225,7 @@ impl App {
                 group(ui, "Fenêtre", "", |ui| {
                     switch(ui, true, &mut self.settings.title_song, "Titre dans la barre des tâches", "La fenêtre porte le nom du titre en cours", accent);
                     switch(ui, false, &mut self.settings.on_top, "Toujours au premier plan", "Melodix reste au-dessus des autres fenêtres", accent);
+                    switch(ui, false, &mut self.settings.start_mini, "Démarrer en mini-lecteur", "Une petite fenêtre dès que le lecteur est prêt", accent);
                 });
                 group(ui, "Pas du volume au clavier", "Avec Ctrl + Haut ou Bas.", |ui| for (i, step) in STEPS.iter().enumerate() {
                     if row(ui, i == 0, None, &format!("{step} %"), "", End::Radio(self.settings.step == i), accent) { self.settings.step = i; }
@@ -494,6 +496,17 @@ impl App {
             if row(ui, i == 0, None, &name, "", End::Radio(self.settings.speed == i), accent) {
                 self.settings.speed = i;
                 self.call("player.setSpeed", json!({ "speed": speed }));
+            }
+        });
+        group(ui, "Fondu entre les titres", "Le son baisse à la fin d’un titre et remonte au suivant ; les deux ne se superposent pas.", |ui| {
+            for (i, (seconds, name)) in [(0, "Désactivé"), (3, "3 secondes"), (6, "6 secondes"), (10, "10 secondes")].into_iter().enumerate() {
+                if row(ui, i == 0, None, name, "", End::Radio(self.settings.fade == seconds), accent) { self.settings.fade = seconds; }
+            }
+        });
+        group(ui, "À chaque ouverture", "", |ui| {
+            switch(ui, true, &mut self.settings.start_shuffle, "Activer l’aléatoire", "", accent);
+            for (i, name) in ["Répétition : comme laissée", "Répéter la liste", "Répéter le titre"].into_iter().enumerate() {
+                if row(ui, false, None, name, "", End::Radio(self.settings.start_repeat == i), accent) { self.settings.start_repeat = i; }
             }
         });
         group(ui, "Fin de la minuterie", "", |ui| { switch(ui, true, &mut self.settings.fade_sleep, "Baisser le son en douceur", "Pendant les 20 dernières secondes", accent); });

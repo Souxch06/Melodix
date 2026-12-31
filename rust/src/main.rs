@@ -187,11 +187,27 @@ pub struct App {
     pub titled: String,
     pub raised_window: bool,
     pub fading: bool,
+    /** The level last sent for the fade between songs; none while it is the plain one. */
+    pub faded: Option<f32>,
     /** What is asked once the player is there: the kept volume, the song left on, the quality. */
     restored: bool,
 }
 
 impl App {
+    /** Lowers the sound at a song's end and brings it up at the next one's start; the plain level comes back
+        as soon as there is nothing to fade (paused, turned off, sleep timer at work). */
+    fn fade_songs(&mut self, ctx: &egui::Context, s: &State) {
+        let on = self.settings.fade > 0 && s.ready && !s.paused && !self.fading && self.playing_item.is_none();
+        let level = if on { settings::faded_level(self.volume, s.position_now(), s.duration, self.settings.fade) } else { self.volume };
+        if on { ctx.request_repaint_after(Duration::from_millis(200)); }
+        if (level - self.volume).abs() < 0.005 {
+            if self.faded.take().is_some() && !self.fading { self.call("volume.set", serde_json::json!({ "level": self.volume })); }
+        } else if self.faded.is_none_or(|sent| (sent - level).abs() > 0.02) {
+            self.faded = Some(level);
+            self.call("volume.set", serde_json::json!({ "level": level }));
+        }
+    }
+
     /** A window out of sight keeps no pictures; a player nobody listens to for ten minutes is closed, if asked for. */
     fn save_memory(&mut self, ctx: &egui::Context, s: &State) {
         if ctx.input(|i| i.viewport().minimized == Some(true)) { self.covers.clear(); }
@@ -272,6 +288,9 @@ impl eframe::App for App {
             if self.settings.keep_volume && self.settings.volume >= 0.0 { self.set_volume(self.settings.volume); }
             if self.settings.quality != 0 { self.call("player.setAudioQuality", serde_json::json!({ "level": settings::QUALITIES[self.settings.quality].1 })); }
             if self.settings.speed != 1 { self.call("player.setSpeed", serde_json::json!({ "speed": settings::SPEEDS[self.settings.speed] })); }
+            if self.settings.start_shuffle { self.call("player.setShuffle", serde_json::json!({ "on": true })); }
+            if self.settings.start_repeat != 0 { self.call("player.setRepeat", serde_json::json!({ "mode": self.settings.start_repeat })); }
+            if self.settings.start_mini { self.set_mini(ctx, true); }
             if self.settings.resume && s.paused { self.call("player.resume", serde_json::json!({})); }
         } else if let Some(level) = s.volume {
             // Never before the kept volume is back: the page's own would overwrite it.
@@ -296,6 +315,7 @@ impl eframe::App for App {
             }
         }
         self.housekeeping(ctx, &s);
+        self.fade_songs(ctx, &s);
         let wanted = if self.settings.title_song && !s.title.is_empty() { format!("{} — {} · Melodix", s.title, s.artists) } else { "Melodix (Rust)".to_string() };
         if wanted != self.titled { self.titled = wanted.clone(); ctx.send_viewport_cmd(egui::ViewportCommand::Title(wanted)); }
         if !self.mini && self.raised_window != self.settings.on_top {
@@ -413,7 +433,7 @@ fn main() -> eframe::Result {
         let first = [Page::Home, Page::Library, Page::Search][settings.start_page.min(2)];
         let mut app = App {
             state, commands, worker: Some(worker), covers: covers::Covers::new(cc.egui_ctx.clone()), settings, settings_file,
-            page: first, term: String::new(), focus_search: false, library_asked: None, browse_asked: None, creating: false, filter: "", list: None, asked_more: None, lyrics_line: None, new_playlist: String::new(), deleting: None, stats: None, stats_days: 30, local: Default::default(), stations: Default::default(), station_words: String::new(), playing_item: None, ended: 0, was_paused: true, mini: false, full: false, facet: "", sleep: None, back: Page::Home, song: String::new(), checked: Default::default(), volume: 0.5, seeking: None, autostart: false, restored: false, history: Vec::new(), shown: first, find: String::new(), order: 0, library_az: false, library_find: String::new(), renaming: None, skipped: 0, stop_after: false, muted: None, folder_name: String::new(), library_paged: 0, search_kind: "", quiet_since: None, quitting: false, sub: None, query: String::new(), folder_input: String::new(), storage: None, confirm: false, profile_asked: false, cover_accent: None, fonts: None, icon_shown: usize::MAX, theme_file: String::new(), titled: String::new(), raised_window: false, fading: false, backup: String::new(),
+            page: first, term: String::new(), focus_search: false, library_asked: None, browse_asked: None, creating: false, filter: "", list: None, asked_more: None, lyrics_line: None, new_playlist: String::new(), deleting: None, stats: None, stats_days: 30, local: Default::default(), stations: Default::default(), station_words: String::new(), playing_item: None, ended: 0, was_paused: true, mini: false, full: false, facet: "", sleep: None, back: Page::Home, song: String::new(), checked: Default::default(), volume: 0.5, seeking: None, autostart: false, restored: false, history: Vec::new(), shown: first, find: String::new(), order: 0, library_az: false, library_find: String::new(), renaming: None, skipped: 0, stop_after: false, muted: None, folder_name: String::new(), library_paged: 0, search_kind: "", quiet_since: None, quitting: false, sub: None, query: String::new(), folder_input: String::new(), storage: None, confirm: false, profile_asked: false, cover_accent: None, fonts: None, icon_shown: usize::MAX, theme_file: String::new(), titled: String::new(), raised_window: false, fading: false, faded: None, backup: String::new(),
         };
         app.apply_look(&cc.egui_ctx);
         Ok(Box::new(app))

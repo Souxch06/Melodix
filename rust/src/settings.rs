@@ -26,6 +26,17 @@ pub const PRESETS: [(&str, [u32; 5]); 17] = [
 pub const ICONS: [(&str, u32); 6] = [("Melodix", 0), ("Rose", 0xFF4F7B), ("Bleu", 0x509BF5), ("Violet", 0xAF7AF6), ("Orange", 0xFF9E3D), ("Blanc", 0xF0F0F0)];
 pub const SPEEDS: [f32; 6] = [0.8, 1.0, 1.2, 1.5, 1.75, 2.0];
 pub const STEPS: [u32; 3] = [2, 5, 10];
+/** The level to play at [position] of a song [duration] long (ms) with [fade] seconds of fade: going down
+    over the last ones, coming up over half as long at the start. */
+pub fn faded_level(volume: f32, position: f64, duration: f64, fade: u32) -> f32 {
+    let ms = fade as f64 * 1000.0;
+    // Nothing for a song too short for it, or whose length is not known.
+    if fade == 0 || duration < 3.0 * ms { return volume; }
+    let down = ((duration - position) / ms).clamp(0.0, 1.0);
+    let up = (position / (ms / 2.0)).clamp(0.15, 1.0);
+    volume * down.min(up) as f32
+}
+
 pub const CAPS: [u32; 5] = [0, 300, 200, 150, 100];
 pub const QUALITIES: [(&str, &str); 3] = [("Automatique", "AUTO"), ("Normale", "HIGH"), ("Très haute", "VERY_HIGH")];
 
@@ -106,6 +117,11 @@ pub struct Settings {
     pub row_cover: bool,
     pub row_heart: bool,
     pub row_length: bool,
+    /** Seconds of fade at the end of a song (0: none); shuffle and repeat set at each start; start as the mini player. */
+    pub fade: u32,
+    pub start_shuffle: bool,
+    pub start_repeat: usize,
+    pub start_mini: bool,
     /** No listen is written down. */
     pub pause_history: bool,
     /** Playlists and albums kept at the top of the library. */
@@ -117,7 +133,7 @@ pub struct Settings {
 }
 
 impl Default for Settings {
-    fn default() -> Self { Settings { folders: Vec::new(), classic: false, accent: 0, theme: 0, zoom: 1.0, keep_volume: true, volume: -1.0, resume: false, free_memory: false, keep_ready: false, trim: true, trim_playing: false, cap: 150, quality: 0, window: None, hidden: Vec::new(), searches: Vec::new(), pinned: Vec::new(), hidden_names: Vec::new(), lyrics_size: 1, lyrics_center: false, lyrics_offset: 0, pause_history: false, slider: 0, cover_scale: 100, handle: true, volume_bar: true, player_actions: true, dynamic_accent: false, hide_podcasts: false, preset: 0, shape: 0, bars: 0, font: 0, custom: String::new(), wallpaper: String::new(), mine: [0xFF4F7B, 0x101014, 0x1C1C1E, 0xFFFFFF, 0xAAAAAA], card_size: 1, compact: false, tab_labels: true, tiles: true, dim: 1, icon: 0, speed: 1, fade_sleep: true, start_page: 0, step: 1, lyrics_tint: true, lyrics_accent: false, title_song: true, on_top: false, hide_audiobooks: false, hide_dj: false, row_cover: true, row_heart: true, row_length: true } }
+    fn default() -> Self { Settings { folders: Vec::new(), classic: false, accent: 0, theme: 0, zoom: 1.0, keep_volume: true, volume: -1.0, resume: false, free_memory: false, keep_ready: false, trim: true, trim_playing: false, cap: 150, quality: 0, window: None, hidden: Vec::new(), searches: Vec::new(), pinned: Vec::new(), hidden_names: Vec::new(), lyrics_size: 1, lyrics_center: false, lyrics_offset: 0, pause_history: false, slider: 0, cover_scale: 100, handle: true, volume_bar: true, player_actions: true, dynamic_accent: false, hide_podcasts: false, preset: 0, shape: 0, bars: 0, font: 0, custom: String::new(), wallpaper: String::new(), mine: [0xFF4F7B, 0x101014, 0x1C1C1E, 0xFFFFFF, 0xAAAAAA], card_size: 1, compact: false, tab_labels: true, tiles: true, dim: 1, icon: 0, speed: 1, fade_sleep: true, start_page: 0, step: 1, lyrics_tint: true, lyrics_accent: false, title_song: true, on_top: false, hide_audiobooks: false, hide_dj: false, row_cover: true, row_heart: true, row_length: true, fade: 0, start_shuffle: false, start_repeat: 0, start_mini: false } }
 }
 
 impl Settings {
@@ -177,6 +193,10 @@ impl Settings {
             row_cover: v["rowCover"].as_bool().unwrap_or(true),
             row_heart: v["rowHeart"].as_bool().unwrap_or(true),
             row_length: v["rowLength"].as_bool().unwrap_or(true),
+            fade: v["fade"].as_u64().map_or(0, |s| (s as u32).min(12)),
+            start_shuffle: v["startShuffle"].as_bool().unwrap_or(false),
+            start_repeat: index("startRepeat", 3),
+            start_mini: v["startMini"].as_bool().unwrap_or(false),
             classic: v["classic"].as_bool().unwrap_or(false),
             accent: index("accent", ACCENTS.len()),
             theme: index("theme", THEMES.len()),
@@ -233,7 +253,8 @@ impl Settings {
             "mine": self.mine, "cardSize": self.card_size, "compact": self.compact, "tabLabels": self.tab_labels, "tiles": self.tiles, "dim": self.dim, "icon": self.icon,
             "speed": self.speed, "fadeSleep": self.fade_sleep, "startPage": self.start_page, "volumeStep": self.step, "lyricsTint": self.lyrics_tint,
             "lyricsAccent": self.lyrics_accent, "titleSong": self.title_song, "onTop": self.on_top,
-            "hideAudiobooks": self.hide_audiobooks, "hideDj": self.hide_dj, "rowCover": self.row_cover, "rowHeart": self.row_heart, "rowLength": self.row_length });
+            "hideAudiobooks": self.hide_audiobooks, "hideDj": self.hide_dj, "rowCover": self.row_cover, "rowHeart": self.row_heart, "rowLength": self.row_length,
+            "fade": self.fade, "startShuffle": self.start_shuffle, "startRepeat": self.start_repeat, "startMini": self.start_mini });
         v.to_string()
     }
 
@@ -295,6 +316,14 @@ mod tests {
     }
 
     #[test]
+    fn a_song_fades_at_both_ends_only() {
+        let level = |at| super::faded_level(0.8, at, 200_000.0, 4);
+        assert_eq!((level(100_000.0), level(198_000.0), level(200_000.0)), (0.8, 0.4, 0.0));
+        assert!(level(0.0) > 0.0 && level(1000.0) == 0.4);
+        assert_eq!((super::faded_level(0.8, 0.0, 200_000.0, 0), super::faded_level(0.8, 0.0, 5_000.0, 4)), (0.8, 0.8));
+    }
+
+    #[test]
     fn a_typed_colour_is_read() {
         assert_eq!((super::hex("#ff8800"), super::hex("00FF00"), super::hex("vert"), super::hex("#fff")), (Some(0xff8800), Some(0x00ff00), None, None));
     }
@@ -328,7 +357,7 @@ mod tests {
     #[test]
     fn settings_come_back_and_bad_values_are_left_out() {
         let file = std::env::temp_dir().join(format!("melodix-settings-{}.json", std::process::id()));
-        let s = Settings { folders: vec!["C:/x".into()], classic: true, accent: 2, theme: 1, zoom: 1.2, keep_volume: false, volume: 0.5, resume: true, free_memory: true, keep_ready: true, trim: false, trim_playing: true, cap: 100, quality: 2, window: Some([20.0, 30.0, 900.0, 600.0]), hidden: vec!["spotify:track:1".into()], searches: vec!["a".into()], pinned: vec!["spotify:album:1".into()], hidden_names: vec!["spotify:track:1\tT".into()], lyrics_size: 2, lyrics_center: true, lyrics_offset: -250, pause_history: true, slider: 2, cover_scale: 70, handle: false, volume_bar: false, player_actions: false, dynamic_accent: true, hide_podcasts: true, preset: 3, shape: 2, bars: 1, font: 3, custom: "#ff8800".into(), wallpaper: "C:/x.png".into(), mine: [1, 2, 3, 4, 5], card_size: 2, compact: true, tab_labels: false, tiles: false, dim: 2, icon: 3, speed: 4, fade_sleep: false, start_page: 2, step: 2, lyrics_tint: false, lyrics_accent: true, title_song: false, on_top: true, hide_audiobooks: true, hide_dj: true, row_cover: false, row_heart: false, row_length: false };
+        let s = Settings { folders: vec!["C:/x".into()], classic: true, accent: 2, theme: 1, zoom: 1.2, keep_volume: false, volume: 0.5, resume: true, free_memory: true, keep_ready: true, trim: false, trim_playing: true, cap: 100, quality: 2, window: Some([20.0, 30.0, 900.0, 600.0]), hidden: vec!["spotify:track:1".into()], searches: vec!["a".into()], pinned: vec!["spotify:album:1".into()], hidden_names: vec!["spotify:track:1\tT".into()], lyrics_size: 2, lyrics_center: true, lyrics_offset: -250, pause_history: true, slider: 2, cover_scale: 70, handle: false, volume_bar: false, player_actions: false, dynamic_accent: true, hide_podcasts: true, preset: 3, shape: 2, bars: 1, font: 3, custom: "#ff8800".into(), wallpaper: "C:/x.png".into(), mine: [1, 2, 3, 4, 5], card_size: 2, compact: true, tab_labels: false, tiles: false, dim: 2, icon: 3, speed: 4, fade_sleep: false, start_page: 2, step: 2, lyrics_tint: false, lyrics_accent: true, title_song: false, on_top: true, hide_audiobooks: true, hide_dj: true, row_cover: false, row_heart: false, row_length: false, fade: 6, start_shuffle: true, start_repeat: 2, start_mini: true };
         s.save(&file);
         assert_eq!(Settings::load(&file), s);
         assert_eq!(Settings::restore(&s.text()), Some(s.clone()));
