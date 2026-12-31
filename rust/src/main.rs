@@ -189,8 +189,8 @@ pub struct App {
     pub fading: bool,
     /** The level last sent for the fade between songs; none while it is the plain one. */
     pub faded: Option<f32>,
-    /** What is left to scroll of the wheel's notches, and when the last one came. */
-    wheel: (egui::Vec2, f64),
+    /** The scrolling being timed, for the report. */
+    scroll: Option<Scroll>,
     /** The home's "Sélection rapide", read from the history once. */
     pub picks: Option<Vec<home::Card>>,
     /** The section shown whole. */
@@ -212,29 +212,6 @@ impl App {
             self.faded = Some(level);
             self.call("volume.set", serde_json::json!({ "level": level }));
         }
-    }
-
-    /** The mouse wheel's notches spread over a fifth of a second, as a browser does: egui's own smoothing is
-        over in a few frames and reads as jumps. A touchpad's points are left as they come. */
-    fn glide(&mut self, ctx: &egui::Context) {
-        let speed = ctx.options(|o| o.line_scroll_speed);
-        let (notches, now, dt) = ctx.input(|i| {
-            let mut sum = egui::Vec2::ZERO;
-            for event in &i.raw.events {
-                if let egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Line, delta, modifiers } = event {
-                    if modifiers.ctrl || modifiers.command { continue; }
-                    sum += if modifiers.shift { egui::vec2(delta.x + delta.y, 0.0) } else { *delta };
-                }
-            }
-            (sum, i.time, i.stable_dt.min(1.0 / 30.0))
-        });
-        if notches != egui::Vec2::ZERO { (self.wheel.0, self.wheel.1) = (self.wheel.0 + notches * speed, now); }
-        // Also while egui still hands out its own share of the last notch.
-        if self.wheel.0 == egui::Vec2::ZERO && now - self.wheel.1 > 0.5 { return; }
-        let step = egui::vec2(glide_step(self.wheel.0.x, dt), glide_step(self.wheel.0.y, dt));
-        self.wheel.0 -= step;
-        ctx.input_mut(|i| i.smooth_scroll_delta = step);
-        if self.wheel.0 != egui::Vec2::ZERO { ctx.request_repaint(); }
     }
 
     /** A window out of sight keeps no pictures; a player nobody listens to for ten minutes is closed, if asked for. */
@@ -306,6 +283,12 @@ fn bright(c: egui::Color32) -> egui::Color32 {
 
 impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
+        let began = std::time::Instant::now();
+        let turned = ctx.input(|i| i.raw.events.iter().any(|e| matches!(e, egui::Event::MouseWheel { .. })));
+        if turned {
+            let scroll = self.scroll.get_or_insert(Scroll { wheel: began, last: began, frames: 0, total: 0.0, worst: 0.0, ui: 0.0 });
+            scroll.wheel = began;
+        }
         { let mut shared = self.state.lock().unwrap(); (shared.trim, shared.trim_playing) = (self.settings.trim, self.settings.trim_playing);
             let behind = self.settings.light_behind && !self.mini && ctx.input(|i| i.viewport().minimized == Some(true) || i.viewport().focused == Some(false));
             shared.cap = settings::cap_now(self.settings.cap, behind, shared.paused); }
@@ -348,7 +331,6 @@ impl eframe::App for App {
         if usage::FRAMES.load(std::sync::atomic::Ordering::Relaxed) == 1 && std::env::args().any(|a| a == "--reduit") {
             ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
         }
-        self.glide(ctx);
         self.housekeeping(ctx, &s);
         self.fade_songs(ctx, &s);
         let wanted = if self.settings.title_song && !s.title.is_empty() { format!("{} — {} · Melodix", s.title, s.artists) } else { "Melodix (Rust)".to_string() };
@@ -381,6 +363,18 @@ impl eframe::App for App {
             self.central(ctx, &s);
         }
         self.toast(ctx, &s);
+        if let Some(scroll) = &mut self.scroll {
+            // Only the frames that follow each other: the page at rest is not drawn.
+            if began.duration_since(scroll.wheel) < Duration::from_millis(150) {
+                let gap = began.duration_since(scroll.last).as_secs_f32() * 1000.0;
+                if gap > 0.0 && gap < 1000.0 { scroll.frames += 1; scroll.total += gap; scroll.worst = scroll.worst.max(gap); scroll.ui += began.elapsed().as_secs_f32() * 1000.0; }
+                scroll.last = began;
+                ctx.request_repaint_after(Duration::from_millis(700));
+            } else if scroll.wheel.elapsed() > Duration::from_millis(600) {
+                if scroll.frames >= 10 { cdp::log(&scroll.line(self.covers.count())); }
+                self.scroll = None;
+            }
+        }
         // Lists found by other threads, and notices, show without waiting for the mouse.
         if matches!(self.page, Page::Local | Page::Radio) || s.notice.as_ref().is_some_and(|n| n.1.elapsed().as_secs() < 5) { ctx.request_repaint_after(Duration::from_millis(400)); }
         // The progress bar moves while a song plays.
@@ -404,10 +398,14 @@ impl eframe::App for App {
     }
 }
 
-/** How much of [left] to scroll in a frame lasting [dt] seconds. */
-fn glide_step(left: f32, dt: f32) -> f32 {
-    let part = left * (1.0 - (-dt / 0.09).exp());
-    if (left - part).abs() < 0.5 { left } else { part }
+/** How one stretch of scrolling went: frames while the wheel turns, the slowest, and the share spent building the page. */
+struct Scroll { wheel: std::time::Instant, last: std::time::Instant, frames: u32, total: f32, worst: f32, ui: f32 }
+
+impl Scroll {
+    fn line(&self, textures: usize) -> String {
+        let each = |sum: f32| sum / self.frames.max(1) as f32;
+        format!("défilement : {} images, {:.0} ms en moyenne (interface {:.0} ms), la plus lente {:.0} ms, {textures} pochettes en mémoire", self.frames, each(self.total), each(self.ui), self.worst)
+    }
 }
 
 /** The program is on its way out, its window already gone. */
@@ -472,7 +470,7 @@ fn main() -> eframe::Result {
     };
     eframe::run_native("Melodix (Rust)", options, Box::new(move |cc| {
         let (shared, ctx) = (state.clone(), cc.egui_ctx.clone());
-        // A notch of the wheel goes further than egui's 40 points (see `glide` for the way there).
+        // A notch of the wheel goes further than egui's 40 points .
         cc.egui_ctx.options_mut(|o| o.line_scroll_speed = 90.0);
         let worker = std::thread::spawn(move || {
             for _ in 0..200 {
@@ -533,7 +531,7 @@ fn main() -> eframe::Result {
         let first = [Page::Home, Page::Library, Page::Search][settings.start_page.min(2)];
         let mut app = App {
             state, commands, worker: Some(worker), covers: covers::Covers::new(cc.egui_ctx.clone()), settings, settings_file,
-            page: first, term: String::new(), focus_search: false, library_asked: None, browse_asked: None, creating: false, filter: "", list: None, asked_more: None, lyrics_line: None, new_playlist: String::new(), deleting: None, stats: None, stats_days: 30, local: Default::default(), stations: Default::default(), station_words: String::new(), playing_item: None, ended: 0, was_paused: true, mini: false, full: false, facet: "", sleep: None, back: Page::Home, song: String::new(), checked: Default::default(), volume: 0.5, seeking: None, autostart: false, restored: false, history: Vec::new(), shown: first, find: String::new(), order: 0, library_az: false, library_find: String::new(), renaming: None, skipped: 0, stop_after: false, muted: None, folder_name: String::new(), library_paged: 0, search_kind: "", quiet_since: None, quitting: false, sub: None, query: String::new(), folder_input: String::new(), storage: None, confirm: false, profile_asked: false, cover_accent: None, fonts: None, icon_shown: usize::MAX, theme_file: String::new(), titled: String::new(), raised_window: false, fading: false, faded: None, section: None, wheel: (egui::Vec2::ZERO, -1.0), picks: None, backup: String::new(),
+            page: first, term: String::new(), focus_search: false, library_asked: None, browse_asked: None, creating: false, filter: "", list: None, asked_more: None, lyrics_line: None, new_playlist: String::new(), deleting: None, stats: None, stats_days: 30, local: Default::default(), stations: Default::default(), station_words: String::new(), playing_item: None, ended: 0, was_paused: true, mini: false, full: false, facet: "", sleep: None, back: Page::Home, song: String::new(), checked: Default::default(), volume: 0.5, seeking: None, autostart: false, restored: false, history: Vec::new(), shown: first, find: String::new(), order: 0, library_az: false, library_find: String::new(), renaming: None, skipped: 0, stop_after: false, muted: None, folder_name: String::new(), library_paged: 0, search_kind: "", quiet_since: None, quitting: false, sub: None, query: String::new(), folder_input: String::new(), storage: None, confirm: false, profile_asked: false, cover_accent: None, fonts: None, icon_shown: usize::MAX, theme_file: String::new(), titled: String::new(), raised_window: false, fading: false, faded: None, section: None, scroll: None, picks: None, backup: String::new(),
         };
         app.apply_look(&cc.egui_ctx);
         Ok(Box::new(app))
@@ -543,10 +541,10 @@ fn main() -> eframe::Result {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn a_notch_glides_to_its_end() {
-        let (mut left, mut frames) = (90.0_f32, 0);
-        while left != 0.0 { left -= super::glide_step(left, 1.0 / 60.0); frames += 1; }
-        assert!((12..40).contains(&frames), "{frames}");
+    fn a_stretch_of_scrolling_is_summed_up() {
+        let now = std::time::Instant::now();
+        let line = super::Scroll { wheel: now, last: now, frames: 20, total: 400.0, worst: 90.0, ui: 100.0 }.line(42);
+        assert_eq!(line, "défilement : 20 images, 20 ms en moyenne (interface 5 ms), la plus lente 90 ms, 42 pochettes en mémoire");
     }
 
     #[test]
