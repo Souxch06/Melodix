@@ -100,6 +100,12 @@ pub struct Settings {
     /** The song's name in the window's title, and the window kept above the others. */
     pub title_song: bool,
     pub on_top: bool,
+    /** Audiobooks and the DJ left out of the home page; what a song's row shows besides its names. */
+    pub hide_audiobooks: bool,
+    pub hide_dj: bool,
+    pub row_cover: bool,
+    pub row_heart: bool,
+    pub row_length: bool,
     /** No listen is written down. */
     pub pause_history: bool,
     /** Playlists and albums kept at the top of the library. */
@@ -111,7 +117,7 @@ pub struct Settings {
 }
 
 impl Default for Settings {
-    fn default() -> Self { Settings { folders: Vec::new(), classic: false, accent: 0, theme: 0, zoom: 1.0, keep_volume: true, volume: -1.0, resume: false, free_memory: false, keep_ready: false, trim: true, trim_playing: false, cap: 150, quality: 0, window: None, hidden: Vec::new(), searches: Vec::new(), pinned: Vec::new(), hidden_names: Vec::new(), lyrics_size: 1, lyrics_center: false, lyrics_offset: 0, pause_history: false, slider: 0, cover_scale: 100, handle: true, volume_bar: true, player_actions: true, dynamic_accent: false, hide_podcasts: false, preset: 0, shape: 0, bars: 0, font: 0, custom: String::new(), wallpaper: String::new(), mine: [0xFF4F7B, 0x101014, 0x1C1C1E, 0xFFFFFF, 0xAAAAAA], card_size: 1, compact: false, tab_labels: true, tiles: true, dim: 1, icon: 0, speed: 1, fade_sleep: true, start_page: 0, step: 1, lyrics_tint: true, lyrics_accent: false, title_song: true, on_top: false } }
+    fn default() -> Self { Settings { folders: Vec::new(), classic: false, accent: 0, theme: 0, zoom: 1.0, keep_volume: true, volume: -1.0, resume: false, free_memory: false, keep_ready: false, trim: true, trim_playing: false, cap: 150, quality: 0, window: None, hidden: Vec::new(), searches: Vec::new(), pinned: Vec::new(), hidden_names: Vec::new(), lyrics_size: 1, lyrics_center: false, lyrics_offset: 0, pause_history: false, slider: 0, cover_scale: 100, handle: true, volume_bar: true, player_actions: true, dynamic_accent: false, hide_podcasts: false, preset: 0, shape: 0, bars: 0, font: 0, custom: String::new(), wallpaper: String::new(), mine: [0xFF4F7B, 0x101014, 0x1C1C1E, 0xFFFFFF, 0xAAAAAA], card_size: 1, compact: false, tab_labels: true, tiles: true, dim: 1, icon: 0, speed: 1, fade_sleep: true, start_page: 0, step: 1, lyrics_tint: true, lyrics_accent: false, title_song: true, on_top: false, hide_audiobooks: false, hide_dj: false, row_cover: true, row_heart: true, row_length: true } }
 }
 
 impl Settings {
@@ -166,6 +172,11 @@ impl Settings {
             lyrics_accent: v["lyricsAccent"].as_bool().unwrap_or(false),
             title_song: v["titleSong"].as_bool().unwrap_or(true),
             on_top: v["onTop"].as_bool().unwrap_or(false),
+            hide_audiobooks: v["hideAudiobooks"].as_bool().unwrap_or(false),
+            hide_dj: v["hideDj"].as_bool().unwrap_or(false),
+            row_cover: v["rowCover"].as_bool().unwrap_or(true),
+            row_heart: v["rowHeart"].as_bool().unwrap_or(true),
+            row_length: v["rowLength"].as_bool().unwrap_or(true),
             classic: v["classic"].as_bool().unwrap_or(false),
             accent: index("accent", ACCENTS.len()),
             theme: index("theme", THEMES.len()),
@@ -221,7 +232,8 @@ impl Settings {
             "preset": self.preset, "shape": self.shape, "bars": self.bars, "font": self.font, "custom": self.custom, "wallpaper": self.wallpaper,
             "mine": self.mine, "cardSize": self.card_size, "compact": self.compact, "tabLabels": self.tab_labels, "tiles": self.tiles, "dim": self.dim, "icon": self.icon,
             "speed": self.speed, "fadeSleep": self.fade_sleep, "startPage": self.start_page, "volumeStep": self.step, "lyricsTint": self.lyrics_tint,
-            "lyricsAccent": self.lyrics_accent, "titleSong": self.title_song, "onTop": self.on_top });
+            "lyricsAccent": self.lyrics_accent, "titleSong": self.title_song, "onTop": self.on_top,
+            "hideAudiobooks": self.hide_audiobooks, "hideDj": self.hide_dj, "rowCover": self.row_cover, "rowHeart": self.row_heart, "rowLength": self.row_length });
         v.to_string()
     }
 
@@ -316,7 +328,7 @@ mod tests {
     #[test]
     fn settings_come_back_and_bad_values_are_left_out() {
         let file = std::env::temp_dir().join(format!("melodix-settings-{}.json", std::process::id()));
-        let s = Settings { folders: vec!["C:/x".into()], classic: true, accent: 2, theme: 1, zoom: 1.2, keep_volume: false, volume: 0.5, resume: true, free_memory: true, keep_ready: true, trim: false, trim_playing: true, cap: 100, quality: 2, window: Some([20.0, 30.0, 900.0, 600.0]), hidden: vec!["spotify:track:1".into()], searches: vec!["a".into()], pinned: vec!["spotify:album:1".into()], hidden_names: vec!["spotify:track:1\tT".into()], lyrics_size: 2, lyrics_center: true, lyrics_offset: -250, pause_history: true, slider: 2, cover_scale: 70, handle: false, volume_bar: false, player_actions: false, dynamic_accent: true, hide_podcasts: true, preset: 3, shape: 2, bars: 1, font: 3, custom: "#ff8800".into(), wallpaper: "C:/x.png".into(), mine: [1, 2, 3, 4, 5], card_size: 2, compact: true, tab_labels: false, tiles: false, dim: 2, icon: 3, speed: 4, fade_sleep: false, start_page: 2, step: 2, lyrics_tint: false, lyrics_accent: true, title_song: false, on_top: true };
+        let s = Settings { folders: vec!["C:/x".into()], classic: true, accent: 2, theme: 1, zoom: 1.2, keep_volume: false, volume: 0.5, resume: true, free_memory: true, keep_ready: true, trim: false, trim_playing: true, cap: 100, quality: 2, window: Some([20.0, 30.0, 900.0, 600.0]), hidden: vec!["spotify:track:1".into()], searches: vec!["a".into()], pinned: vec!["spotify:album:1".into()], hidden_names: vec!["spotify:track:1\tT".into()], lyrics_size: 2, lyrics_center: true, lyrics_offset: -250, pause_history: true, slider: 2, cover_scale: 70, handle: false, volume_bar: false, player_actions: false, dynamic_accent: true, hide_podcasts: true, preset: 3, shape: 2, bars: 1, font: 3, custom: "#ff8800".into(), wallpaper: "C:/x.png".into(), mine: [1, 2, 3, 4, 5], card_size: 2, compact: true, tab_labels: false, tiles: false, dim: 2, icon: 3, speed: 4, fade_sleep: false, start_page: 2, step: 2, lyrics_tint: false, lyrics_accent: true, title_song: false, on_top: true, hide_audiobooks: true, hide_dj: true, row_cover: false, row_heart: false, row_length: false };
         s.save(&file);
         assert_eq!(Settings::load(&file), s);
         assert_eq!(Settings::restore(&s.text()), Some(s.clone()));

@@ -91,6 +91,11 @@ pub fn cover_url(url: &str) -> String {
     url.to_string()
 }
 
+/** What an audiobook says under its title: how the home page recognises one. */
+pub const AUDIOBOOK: &str = "Livre audio";
+/** Spotify's DJ, a playlist like no other. */
+pub const DJ: &str = "spotify:playlist:37i9dQZF1EYkqdzj48dyYq";
+
 pub fn card(wrapper: &Value) -> Option<Card> {
     let d = if wrapper["data"].is_object() { &wrapper["data"] } else { wrapper };
     let uri = text(&[&d["uri"], &wrapper["_uri"], &wrapper["uri"]])?;
@@ -102,6 +107,7 @@ pub fn card(wrapper: &Value) -> Option<Card> {
         "Podcast" => d["publisher"]["name"].as_str().unwrap_or_default().to_string(),
         "Artist" => "Artiste".to_string(),
         "Folder" => "Dossier".to_string(),
+        "Audiobook" => AUDIOBOOK.to_string(),
         "PseudoPlaylist" => d["count"].as_u64().map(|n| format!("{n} titres")).unwrap_or_default(),
         _ => String::new(),
     };

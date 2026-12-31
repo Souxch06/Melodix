@@ -38,6 +38,11 @@ fn long(ms: u64) -> String {
 
 fn is_podcast(uri: &str) -> bool { uri.contains(":show:") || uri.contains(":episode:") }
 
+fn shown_at_home(c: &Card, no_podcasts: bool, no_audiobooks: bool, no_dj: bool) -> bool {
+    let audiobook = c.subtitle == home::AUDIOBOOK;
+    !(no_podcasts && is_podcast(&c.uri) && !audiobook) && !(no_audiobooks && audiobook) && !(no_dj && c.uri == home::DJ)
+}
+
 /** The words typed, found in the title, the artists or the album. */
 fn matches(t: &Track, words: &str) -> bool {
     words.is_empty() || [&t.title, &t.artists, &t.album].iter().any(|f| f.to_lowercase().contains(words))
@@ -526,7 +531,7 @@ impl App {
 
     fn filters(&mut self, ui: &mut Ui) {
         for (facet, label) in FILTERS {
-            if self.settings.hide_podcasts && facet == "podcasts-chip" { continue; }
+            if (self.settings.hide_podcasts && facet == "podcasts-chip") || (self.settings.hide_audiobooks && facet == "audiobooks-chip") { continue; }
             let on = self.facet == facet;
             // Immersive picks in white, Classic in its accent.
             let fill = if self.settings.classic { self.accent() } else { ink() };
@@ -552,10 +557,15 @@ impl App {
         ui.add_space(12.0);
         // The first shelf, untitled by Spotify, is the grid of shortcuts.
         let grid = home.shelves.first().is_some_and(|f| f.title.is_empty());
-        if grid && self.settings.tiles { self.tiles(ui, &home.shelves[0].cards); }
+        if grid && self.settings.tiles {
+            let st = &self.settings;
+            let cards: Vec<Card> = home.shelves[0].cards.iter().filter(|c| shown_at_home(c, st.hide_podcasts, st.hide_audiobooks, st.hide_dj)).cloned().collect();
+            self.tiles(ui, &cards);
+        }
         for (n, shelf) in home.shelves.iter().enumerate().skip(grid as usize) {
-            if !self.settings.hide_podcasts { self.shelf(ui, n, shelf); continue; }
-            let cards: Vec<Card> = shelf.cards.iter().filter(|c| !is_podcast(&c.uri)).cloned().collect();
+            let st = &self.settings;
+            if !(st.hide_podcasts || st.hide_audiobooks || st.hide_dj) { self.shelf(ui, n, shelf); continue; }
+            let cards: Vec<Card> = shelf.cards.iter().filter(|c| shown_at_home(c, st.hide_podcasts, st.hide_audiobooks, st.hide_dj)).cloned().collect();
             if !cards.is_empty() { self.shelf(ui, n, &home::Shelf { title: shelf.title.clone(), cards }); }
         }
     }
@@ -731,18 +741,19 @@ impl App {
                 ui.painter().text(pos2(space.left() + 12.0, space.center().y), Align2::CENTER_CENTER, n.to_string(), plain(16.0), if playing { self.accent() } else { faded() });
                 space.left() + 36.0
             }
-            None => {
+            None if self.settings.row_cover => {
                 self.picture(ui, Rect::from_min_size(space.min + vec2(0.0, 4.0), vec2(52.0, 52.0)), &t.image, 6.0);
                 space.left() + 64.0
             }
+            None => space.left() + 8.0,
         };
         let room = space.right() - left - 170.0;
         line(ui, pos2(left, space.top() + 11.0), room, &t.title, plain(16.0), if playing { self.accent() } else { ink() });
         line(ui, pos2(left, space.top() + 33.0), room, &t.artists, plain(14.0), faded());
-        ui.painter().text(space.right_center() - vec2(8.0, 0.0), Align2::RIGHT_CENTER, clock(t.ms as f64), plain(12.0), faded());
+        if self.settings.row_length { ui.painter().text(space.right_center() - vec2(8.0, 0.0), Align2::RIGHT_CENTER, clock(t.ms as f64), plain(12.0), faded()); }
         let heart = Rect::from_center_size(space.right_center() - vec2(112.0, 0.0), vec2(34.0, 34.0));
-        let touch = ui.interact(heart, ui.id().with(("heart", &t.uri, &t.uid)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
-        look::draw(ui, if liked { Icon::HeartFull } else { Icon::Heart }, heart.center(), 18.0, if liked { self.accent() } else { faded() });
+        let touch = ui.interact(heart, ui.id().with(("heart", &t.uri, &t.uid)), if self.settings.row_heart { Sense::click() } else { Sense::hover() }).on_hover_cursor(egui::CursorIcon::PointingHand);
+        if self.settings.row_heart { look::draw(ui, if liked { Icon::HeartFull } else { Icon::Heart }, heart.center(), 18.0, if liked { self.accent() } else { faded() }); }
         if touch.clicked() { self.like(&t.uri); }
         if self.settings.hidden.contains(&t.uri) { ui.painter().rect_filled(space, 10.0, self.page_fill().gamma_multiply(0.65)); }
         let mut go = None;
@@ -999,6 +1010,14 @@ mod tests {
         assert_eq!(super::link("spotify:album:1").as_deref(), Some("https://open.spotify.com/album/1"));
         assert!(super::link("spotify:local:x").is_none() && super::link("spotify:collection:tracks").is_none());
         assert_eq!((super::long(2_520_000).as_str(), super::long(3_900_000).as_str()), ("42 min", "1 h 05 min"));
+    }
+
+    #[test]
+    fn the_home_page_leaves_out_what_is_asked() {
+        let card = |uri: &str, subtitle: &str| crate::home::Card { uri: uri.into(), title: String::new(), subtitle: subtitle.into(), image: String::new(), play: serde_json::json!({}) };
+        let (show, book, dj) = (card("spotify:show:1", "Ed"), card("spotify:show:2", crate::home::AUDIOBOOK), card(crate::home::DJ, ""));
+        assert!(!super::shown_at_home(&show, true, false, false) && super::shown_at_home(&book, true, false, false));
+        assert!(!super::shown_at_home(&book, false, true, false) && !super::shown_at_home(&dj, false, false, true) && super::shown_at_home(&dj, true, true, false));
     }
 
     #[test]

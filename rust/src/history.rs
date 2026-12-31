@@ -34,6 +34,18 @@ impl Counter {
     }
 }
 
+/** The listens as a table any spreadsheet opens: date (ms), title, artists, album, length listened (ms). */
+pub fn csv(listens: &[Listen]) -> String {
+    let cell = |s: &str| format!("\"{}\"", s.replace('"', "\"\""));
+    let mut out = String::from("\u{feff}date_ms;titre;artistes;album;duree_ms\r\n");
+    for l in listens {
+        // A title starting like a formula is kept as words by the spreadsheet.
+        let safe = |s: &str| cell(&if s.starts_with(['=', '+', '-', '@']) { format!("'{s}") } else { s.to_string() });
+        out.push_str(&format!("{};{};{};{};{}\r\n", l.at, safe(&l.title), safe(&l.artists.join(", ")), safe(&l.album), l.ms));
+    }
+    out
+}
+
 /** Set from the settings: nothing is written down while it is on. */
 pub static PAUSED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -112,6 +124,13 @@ pub fn stats(all: &[Listen], days: u64, now: u64) -> Stats {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_table_keeps_words_as_words() {
+        let listen = super::Listen { at: 5, title: "=1+1; \"x\"".into(), artists: vec!["A".into()], ms: 7, ..Default::default() };
+        let table = super::csv(&[listen]);
+        assert!(table.ends_with("5;\"'=1+1; \"\"x\"\"\";\"A\";\"\";7\r\n"), "{table}");
+    }
+
     use super::*;
 
     fn song(uri: &str) -> Listen { Listen { uri: uri.into(), title: "T".into(), artists: vec!["A".into()], album: "Al".into(), ..Default::default() } }

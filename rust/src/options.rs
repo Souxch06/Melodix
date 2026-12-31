@@ -31,7 +31,9 @@ const PAGES: [(Sub, &str, Icon, &str, &str); 13] = [
 ];
 
 /** What the search finds: a setting's words and the page that holds it. */
-const INDEX: [(&str, Sub); 49] = [
+const INDEX: [(&str, Sub); 53] = [
+    ("Masquer les livres audio", Sub::Appearance), ("Masquer le DJ", Sub::Appearance), ("Pochettes, cœurs et durées des listes", Sub::Appearance),
+    ("Exporter l’historique", Sub::Behaviour),
     ("Page ouverte au lancement", Sub::Window), ("Titre dans la barre des tâches", Sub::Window), ("Toujours au premier plan", Sub::Window),
     ("Pas du volume au clavier", Sub::Window), ("Vitesse des podcasts", Sub::Playback), ("Couleur des paroles", Sub::Lyrics),
     ("Mon thème et couleurs", Sub::Themes), ("Importer un thème", Sub::Themes), ("Taille des pochettes d’accueil", Sub::Themes),
@@ -459,7 +461,14 @@ impl App {
             switch(ui, false, &mut self.settings.volume_bar, "Barre de volume", "Sous les commandes du lecteur", accent);
             switch(ui, false, &mut self.settings.player_actions, "Boutons du bas", "Paroles, appareils, file d’attente et mini-lecteur", accent);
         });
-        group(ui, "Accueil", "", |ui| { switch(ui, true, &mut self.settings.hide_podcasts, "Masquer les podcasts", "Retire les émissions et épisodes de l’accueil", accent); });
+        group(ui, "Accueil", "", |ui| { switch(ui, true, &mut self.settings.hide_podcasts, "Masquer les podcasts", "Retire les émissions et épisodes de l’accueil", accent);
+            switch(ui, false, &mut self.settings.hide_audiobooks, "Masquer les livres audio", "Sur l’accueil", accent);
+            switch(ui, false, &mut self.settings.hide_dj, "Masquer le DJ", "Retire le DJ de Spotify de l’accueil", accent);
+        });
+        group(ui, "Listes de titres", "", |ui| {
+            switch(ui, true, &mut self.settings.row_cover, "Pochettes", "Devant chaque titre", accent);
+            switch(ui, false, &mut self.settings.row_heart, "Cœurs", "Pour aimer un titre depuis la liste", accent);
+            switch(ui, false, &mut self.settings.row_length, "Durées", "Au bout de chaque ligne", accent); });
         group(ui, "Taille de l’affichage", "", |ui| for (i, (zoom, name)) in [(0.8, "Très petite"), (0.9, "Petite"), (1.0, "Normale"), (1.2, "Grande")].into_iter().enumerate() {
             if row(ui, i == 0, None, name, "", End::Radio(self.settings.zoom == zoom), accent) { self.settings.zoom = zoom; }
         });
@@ -565,6 +574,18 @@ impl App {
                     (self.confirm, self.stats) = (false, None);
                     self.say("Historique effacé");
                 } else { self.confirm = true; }
+            }
+        });
+        group(ui, "Export", "Un tableau CSV dans votre dossier Documents.", |ui| {
+            if row(ui, true, Some(Icon::Backup), "Exporter l’historique d’écoute", "Titres, artistes, albums et durées", End::Nothing, accent) {
+                let listens = crate::history::read(&crate::cdp::home().join("listens.jsonl"));
+                let folder = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).map(std::path::PathBuf::from).unwrap_or_default().join("Documents");
+                let file = folder.join("melodix-historique.csv");
+                let _ = std::fs::create_dir_all(&folder);
+                match std::fs::write(&file, crate::history::csv(&listens)) {
+                    Ok(()) => self.say("Historique exporté dans Documents"),
+                    Err(_) => self.say("Impossible d’écrire dans Documents"),
+                }
             }
         });
         group(ui, "Recherche", "", |ui| {
