@@ -59,6 +59,23 @@ pub fn patterns() -> Vec<Value> {
     out
 }
 
+/// Spotify sometimes serializes integer indices and ad flags as JSON strings. Android's
+/// JsonPrimitive.contentOrNull accepts both, so keep the same tolerant interpretation here.
+fn integer(value: &Value) -> Option<usize> {
+    value.as_u64().and_then(|n| usize::try_from(n).ok())
+        .or_else(|| value.as_str().and_then(|s| s.parse::<usize>().ok()))
+}
+
+fn truthy_flag(value: Option<&Value>) -> bool {
+    value.is_some_and(|v| v.as_bool() == Some(true)
+        || v.as_str().is_some_and(|s| s.eq_ignore_ascii_case("true")))
+}
+
+fn has_ad_id(value: Option<&Value>) -> bool {
+    value.is_some_and(|v| !v.is_null() && !v.as_str().is_some_and(str::is_empty)
+        && !v.as_u64().is_some_and(|n| n == 0))
+}
+
 /// Mirrors Android AdBlock.withoutAds: redirect advance past an AD state when skip_next
 /// points to a non-ad state. Invalid or unrelated JSON is returned unchanged.
 pub fn without_ads(body: &str, active: bool) -> String {
@@ -68,23 +85,23 @@ pub fn without_ads(body: &str, active: bool) -> String {
     let Some(tracks) = machine.get("tracks").and_then(Value::as_array).cloned() else { return body.to_owned() };
     let Some(states) = machine.get_mut("states").and_then(Value::as_array_mut) else { return body.to_owned() };
     let ad_states: Vec<bool> = (0..states.len()).map(|index| {
-        let Some(track_index) = states.get(index).and_then(|s| s.get("track")).and_then(Value::as_u64) else { return false };
-        let Some(track) = tracks.get(track_index as usize) else { return false };
+        let Some(track_index) = states.get(index).and_then(|s| s.get("track")).and_then(integer) else { return false };
+        let Some(track) = tracks.get(track_index) else { return false };
         if track.get("content_type").and_then(Value::as_str) == Some("AD") { return true; }
         let Some(meta) = track.get("metadata") else { return false };
-        meta.get("is_advertisement").and_then(Value::as_bool) == Some(true)
+        truthy_flag(meta.get("is_advertisement"))
             || meta.get("uri").and_then(Value::as_str).is_some_and(|u| u.starts_with("spotify:ad:"))
-            || meta.get("ad_id").is_some_and(|v| !v.is_null() && !v.as_str().unwrap_or("").is_empty())
+            || has_ad_id(meta.get("ad_id"))
     }).collect();
     let mut changed = false;
     for index in 0..states.len() {
         if ad_states[index] { continue; }
         let Some(transitions) = states[index].get("transitions").and_then(Value::as_object).cloned() else { continue };
-        let Some(advance) = transitions.get("advance").and_then(|v| v.get("state_index")).and_then(Value::as_u64) else { continue };
-        if !ad_states.get(advance as usize).copied().unwrap_or(false) { continue; }
+        let Some(advance) = transitions.get("advance").and_then(|v| v.get("state_index")).and_then(integer) else { continue };
+        if !ad_states.get(advance).copied().unwrap_or(false) { continue; }
         let Some(skip) = transitions.get("skip_next").cloned() else { continue };
-        let Some(skip_index) = skip.get("state_index").and_then(Value::as_u64) else { continue };
-        if ad_states.get(skip_index as usize).copied().unwrap_or(false) { continue; }
+        let Some(skip_index) = skip.get("state_index").and_then(integer) else { continue };
+        if ad_states.get(skip_index).copied().unwrap_or(false) { continue; }
         if let Some(map) = states[index].get_mut("transitions").and_then(Value::as_object_mut) {
             map.insert("advance".to_owned(), skip);
             changed = true;
@@ -105,6 +122,25 @@ mod tests {
         assert!(!is_blocked("https://i.scdn.co/image/cover"));
         assert!(!is_blocked("https://evil.com/adstudio-assets.scdn.co/x"));
         assert!(!is_blocked("https://notadxcel.com/a"));
+    }
+
+    #[test]
+    fn matches_android_string_indices_and_ad_markers() {
+        let body = r#"{ "state_machine": {
+            "tracks": [
+                {"content_type":"TRACK"},
+                {"metadata":{"is_advertisement":"true","ad_id":42}},
+                {"content_type":"TRACK"}
+            ],
+            "states": [
+                {"track":"0","transitions":{"advance":{"state_index":"1"},"skip_next":{"state_index":"2"}}},
+                {"track":"1","transitions":{}},
+                {"track":"2","transitions":{}}
+            ]
+        }}"#;
+        let rewritten = without_ads(body, true);
+        let value: Value = serde_json::from_str(&rewritten).unwrap();
+        assert_eq!(value["state_machine"]["states"][0]["transitions"]["advance"]["state_index"], "2");
     }
 
     #[test]
