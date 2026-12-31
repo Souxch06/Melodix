@@ -502,10 +502,14 @@ fn main() -> eframe::Result {
         if !cards.is_empty() { state.lock().unwrap().library = Some(Arc::new(cards)); }
     }
     let (commands, received) = channel();
+    // Read settings once. The previous startup parsed the same file twice before the window
+    // appeared, once for its icon and again for its position.
+    let settings_file = cdp::home().join("rust-settings.json");
+    let settings = settings::Settings::load(&settings_file);
     let mut viewport = egui::ViewportBuilder::default().with_inner_size([1100.0, 720.0]).with_min_inner_size([760.0, 420.0]).with_title("Melodix (Rust)");
-    if let Some(icon) = app_icon(settings::Settings::load(&cdp::home().join("rust-settings.json")).icon) { viewport = viewport.with_icon(icon); }
+    if let Some(icon) = app_icon(settings.icon) { viewport = viewport.with_icon(icon); }
     // Only the place (it picks the screen): maximised once running, behind the veil (see `unveil`).
-    if let Some([x, y, ..]) = settings::Settings::load(&cdp::home().join("rust-settings.json")).window {
+    if let Some([x, y, ..]) = settings.window {
         viewport = viewport.with_position([x, y]);
     }
     let options = eframe::NativeOptions {
@@ -517,11 +521,10 @@ fn main() -> eframe::Result {
         let (shared, ctx) = (state.clone(), cc.egui_ctx.clone());
         // A notch of the wheel goes further than egui's 40 points .
         cc.egui_ctx.options_mut(|o| o.line_scroll_speed = 90.0);
+        // Start the Spotify worker immediately in parallel with the first egui frame.
+        // Waiting for FRAMES here added up to two seconds to every cold start without
+        // protecting shared state: the worker already owns its own thread and mutex.
         let worker = std::thread::spawn(move || {
-            for _ in 0..200 {
-                if usage::FRAMES.load(std::sync::atomic::Ordering::Relaxed) > 0 { break; }
-                std::thread::sleep(Duration::from_millis(10));
-            }
             let mut first = None;
             loop {
                 match cdp::run(&shared, &received, first.take(), || ctx.request_repaint_after(Duration::from_millis(200))) {
@@ -571,8 +574,6 @@ fn main() -> eframe::Result {
                 std::process::exit(0);
             }
         });
-        let settings_file = cdp::home().join("rust-settings.json");
-        let settings = settings::Settings::load(&settings_file);
         let first = [Page::Home, Page::Library, Page::Search][settings.start_page.min(2)];
         let mut app = App {
             state, commands, worker: Some(worker), covers: covers::Covers::new(cc.egui_ctx.clone()), settings, settings_file,
