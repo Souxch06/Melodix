@@ -85,7 +85,7 @@ impl Covers {
         let (ask, asked) = channel::<String>();
         let (done, asked) = (Done::default(), Arc::new(Mutex::new(asked)));
         std::thread::spawn(prune);
-        for _ in 0..6 {
+        for _ in 0..3 {
             let (asked, done, ctx) = (asked.clone(), done.clone(), ctx.clone());
             std::thread::spawn(move || loop {
                 let Ok(url) = asked.lock().unwrap().recv() else { return };

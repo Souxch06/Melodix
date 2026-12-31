@@ -134,7 +134,11 @@ fn launch(hidden: bool) -> Result<String> {
     close_leftover(&profile);
     // Loopback only, so Windows' firewall asks nothing.
     let port = std::net::TcpListener::bind("127.0.0.1:0")?.local_addr()?.port();
-    let mut child = std::process::Command::new(browser()?)
+    let mut command = std::process::Command::new(browser()?);
+    // While it loads, the hidden browser gives way to the screen: its start takes every core for ten seconds.
+    #[cfg(windows)]
+    if hidden { std::os::windows::process::CommandExt::creation_flags(&mut command, windows_sys::Win32::System::Threading::BELOW_NORMAL_PRIORITY_CLASS); }
+    let mut child = command
         .arg(format!("--user-data-dir={}", profile.display()))
         .arg(format!("--remote-debugging-port={port}"))
         .args(["--remote-debugging-address=127.0.0.1", "--remote-allow-origins=*", "--no-first-run", "--no-default-browser-check",
@@ -342,6 +346,23 @@ fn trim_memory(browser: u32) -> (u64, u64, u64) {
 #[cfg(not(windows))]
 fn trim_memory(_: u32) -> (u64, u64, u64) { (0, 0, 0) }
 
+#[cfg(windows)]
+fn usual_priority(browser: u32) {
+    use windows_sys::Win32::Foundation::CloseHandle;
+    use windows_sys::Win32::System::Threading::{OpenProcess, SetPriorityClass, NORMAL_PRIORITY_CLASS, PROCESS_SET_INFORMATION};
+    for pid in processes(browser) {
+        // SAFETY: the handle is checked before use and closed after.
+        unsafe {
+            let process = OpenProcess(PROCESS_SET_INFORMATION, 0, pid);
+            if process.is_null() { continue; }
+            SetPriorityClass(process, NORMAL_PRIORITY_CLASS);
+            CloseHandle(process);
+        }
+    }
+}
+#[cfg(not(windows))]
+fn usual_priority(_: u32) {}
+
 /** The port on the first line of Chrome's DevToolsActivePort file. */
 #[cfg(any(windows, test))]
 fn active_port(file: &str) -> Option<u16> { file.lines().next()?.trim().parse().ok() }
@@ -538,6 +559,7 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
     let (mut reported, mut before) = (Instant::now(), crate::usage::now());
     // The question "is the page script still there?" being answered.
     let mut probe = 0u64;
+    let mut eased = true;
     loop {
         let next = match held.pop_front() {
             Some(command) if ready => Ok(command),
@@ -598,6 +620,8 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
         // Set when changed, and shared out again now and then: Chrome's processes come and go.
         let loaded = born.elapsed() > Duration::from_secs(60);
         let cap = if loaded { state.lock().unwrap().cap } else { 0 };
+        // Loaded, it gets its usual turn back, so that music holds behind a game.
+        if loaded && eased { eased = false; pid.into_iter().for_each(usual_priority); }
         if got_home && hidden && (cap != capped || (cap != 0 && capped_at.elapsed() > Duration::from_secs(30))) {
             if let Some(pid) = pid {
                 let held = limit_memory(pid, cap);
