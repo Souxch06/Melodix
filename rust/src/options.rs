@@ -118,7 +118,7 @@ fn group(ui: &mut Ui, header: &str, footer: &str, inside: impl FnOnce(&mut Ui)) 
     if !footer.is_empty() { ui.add_space(4.0); ui.label(RichText::new(footer).font(plain(12.0)).color(faded())); }
 }
 
-fn megabytes(bytes: u64) -> String { format!("{:.1} Mo", bytes as f64 / 1_048_576.0) }
+fn megabytes(bytes: u64) -> String { format!("{:.1} Mo", bytes as f64 / 1_048_576.0).replace('.', ",") }
 
 impl App {
     pub fn settings_page(&mut self, ui: &mut Ui, s: &State) {
@@ -554,7 +554,7 @@ impl App {
     }
 
     fn memory_settings(&mut self, ui: &mut Ui, s: &State, accent: Color32) {
-        group(ui, "Limite de mémoire du lecteur", "Plus la limite est basse, plus le processeur et le disque travaillent. Si le son accroche, remontez-la.", |ui| {
+        group(ui, "Limite de mémoire du lecteur", "Appliquée une minute après le lancement, le temps que le lecteur se charge. Plus elle est basse, plus le processeur et le disque travaillent. Si le son accroche, remontez-la.", |ui| {
             for (i, cap) in CAPS.into_iter().enumerate() {
                 let label = if cap == 0 { "Aucune".to_string() } else { format!("{cap} Mo") };
                 if row(ui, i == 0, None, &label, "", End::Radio(self.settings.cap == cap), accent) { self.settings.cap = cap; }
@@ -629,6 +629,6 @@ mod tests {
     #[test]
     fn every_page_can_be_reached() {
         for (sub, ..) in PAGES { assert!(INDEX.iter().any(|(_, s)| *s == sub), "{sub:?} is found by no search"); }
-        assert_eq!(megabytes(1_572_864), "1.5 Mo");
+        assert_eq!(megabytes(1_572_864), "1,5 Mo");
     }
 }

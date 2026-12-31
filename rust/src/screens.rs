@@ -58,15 +58,7 @@ impl App {
         let accent = self.accent();
         let Some(artist) = &s.artist else { empty(ui, Icon::Person, "Chargement…"); return };
         if let Some(tint) = self.covers.tint(&artist.image) {
-            let clip = ui.clip_rect();
-            let foot = ui.min_rect().top() + 400.0;
-            let mut wash = egui::Mesh::default();
-            for (x, y, color) in [(clip.left(), clip.top(), tint.gamma_multiply(0.7)), (clip.right(), clip.top(), tint.gamma_multiply(0.7)), (clip.right(), foot, Color32::TRANSPARENT), (clip.left(), foot, Color32::TRANSPARENT)] {
-                wash.colored_vertex(pos2(x, y), color);
-            }
-            wash.add_triangle(0, 1, 2);
-            wash.add_triangle(0, 2, 3);
-            ui.painter().add(wash);
+            crate::pages::wash(ui, tint.gamma_multiply(0.7), Some(ui.min_rect().top() + 400.0), Color32::TRANSPARENT);
         }
         ui.vertical_centered(|ui| {
             let side = crate::pages::header_art(ui.ctx().screen_rect().height(), 240.0);

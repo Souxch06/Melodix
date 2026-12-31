@@ -56,6 +56,21 @@ fn wrapped(ui: &Ui, at: egui::Pos2, width: f32, text: &str, font: egui::FontId, 
     ui.painter().galley(pos2(at.x, at.y - galley.size().y / 2.0), galley, color);
 }
 
+/** A colour fading down the page from the top of the window, edge to edge; to its foot when [foot] is none. */
+pub fn wash(ui: &Ui, top: Color32, foot: Option<f32>, low: Color32) {
+    let screen = ui.ctx().screen_rect();
+    let foot = foot.unwrap_or(screen.bottom());
+    let mut painter = ui.painter().clone();
+    painter.set_clip_rect(screen);
+    let mut mesh = egui::Mesh::default();
+    for (x, y, color) in [(screen.left(), screen.top(), top), (screen.right(), screen.top(), top), (screen.right(), foot, low), (screen.left(), foot, low)] {
+        mesh.colored_vertex(pos2(x, y), color);
+    }
+    mesh.add_triangle(0, 1, 2);
+    mesh.add_triangle(0, 2, 3);
+    painter.add(mesh);
+}
+
 /** The id of the "Sélection rapide" row among the sections. */
 const PICKS: usize = usize::MAX;
 
@@ -580,12 +595,10 @@ impl App {
 
     /** Covers side by side, as many across as the page holds. */
     fn grid(&mut self, ui: &mut Ui, cards: &[&Card]) {
-        let side = [138.0, COVER, 212.0][self.settings.card_size.min(2)];
-        let across = (((ui.available_width() + 14.0) / (side + 14.0)) as usize).max(1);
-        let margin = ((ui.available_width() - across as f32 * (side + 14.0) + 14.0) / 2.0).max(0.0);
+        let side = fitted(ui.available_width(), [138.0, COVER, 212.0][self.settings.card_size.min(2)], 14.0);
+        let across = (((ui.available_width() + 14.0) / (side + 14.0)).round() as usize).max(1);
         for chunk in cards.chunks(across) {
             ui.horizontal_top(|ui| {
-                ui.add_space(margin);
                 ui.spacing_mut().item_spacing.x = 14.0;
                 for card in chunk { self.card(ui, card, side); }
             });
@@ -862,7 +875,7 @@ impl App {
             visuals.extreme_bg_color = if classic { ink() } else { raised() };
             if classic { visuals.override_text_color = Some(Color32::BLACK); }
             ui.add(egui::TextEdit::singleline(&mut self.term).hint_text("Que souhaitez-vous écouter ?")
-                .font(plain(16.0)).margin(vec2(14.0, 11.0)).desired_width(ui.available_width().min(560.0)))
+                .font(plain(16.0)).margin(vec2(14.0, 11.0)).desired_width(ui.available_width() - 28.0))
         }).inner;
         if self.focus_search { field.request_focus(); self.focus_search = false; }
         if field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) && !self.term.trim().is_empty() {
@@ -1107,15 +1120,7 @@ impl App {
         let album = card.uri.contains(":album:");
         let playlist = card.uri.contains(":playlist:");
         if let Some(tint) = self.covers.tint(&card.image) {
-            let clip = ui.clip_rect();
-            let (top, foot) = (clip.top(), ui.min_rect().top() + 420.0);
-            let mut wash = egui::Mesh::default();
-            for (x, y, color) in [(clip.left(), top, tint.gamma_multiply(0.75)), (clip.right(), top, tint.gamma_multiply(0.75)), (clip.right(), foot, Color32::TRANSPARENT), (clip.left(), foot, Color32::TRANSPARENT)] {
-                wash.colored_vertex(pos2(x, y), color);
-            }
-            wash.add_triangle(0, 1, 2);
-            wash.add_triangle(0, 2, 3);
-            ui.painter().add(wash);
+            wash(ui, tint.gamma_multiply(0.75), Some(ui.min_rect().top() + 420.0), Color32::TRANSPARENT);
         }
         ui.vertical_centered(|ui| {
             let side = header_art(ui.ctx().screen_rect().height(), 260.0);
@@ -1237,14 +1242,7 @@ impl App {
 
     fn lyrics_page(&mut self, ui: &mut Ui, s: &State) {
         if let Some(tint) = self.covers.tint(&s.image).filter(|_| self.settings.lyrics_tint) {
-            let clip = ui.clip_rect();
-            let mut wash = egui::Mesh::default();
-            for (p, color) in [(clip.left_top(), tint.gamma_multiply(0.6)), (clip.right_top(), tint.gamma_multiply(0.6)), (clip.right_bottom(), tint.gamma_multiply(0.15)), (clip.left_bottom(), tint.gamma_multiply(0.15))] {
-                wash.colored_vertex(p, color);
-            }
-            wash.add_triangle(0, 1, 2);
-            wash.add_triangle(0, 2, 3);
-            ui.painter().add(wash);
+            wash(ui, tint.gamma_multiply(0.6), None, tint.gamma_multiply(0.15));
         }
         let (head, _) = ui.allocate_exact_size(vec2(ui.available_width(), 72.0), Sense::hover());
         let cover = Rect::from_min_size(head.min, vec2(72.0, 72.0));
@@ -1253,10 +1251,10 @@ impl App {
         line(ui, cover.right_top() + vec2(14.0, 44.0), head.width() - 90.0, &s.artists, plain(14.0), faded());
         ui.add_space(20.0);
         let Some((uri, words)) = s.lyrics.as_ref().filter(|(uri, _)| *uri == s.uri) else {
-            ui.label(RichText::new(if s.uri.is_empty() { "Rien en lecture" } else { "Recherche des paroles…" }).color(faded()));
+            crate::screens::empty(ui, Icon::Note, if s.uri.is_empty() { "Rien en lecture" } else { "Recherche des paroles…" });
             return;
         };
-        if words.lines.is_empty() { ui.label(RichText::new("Pas de paroles pour ce titre.").color(faded())); return; }
+        if words.lines.is_empty() { return crate::screens::empty(ui, Icon::Note, "Pas de paroles pour ce titre."); }
         let now = (s.position_now() + self.settings.lyrics_offset as f64).max(0.0) as u64;
         let current = if words.synced { words.lines.iter().rposition(|(at, _)| *at <= now) } else { None };
         let accent = self.accent();
