@@ -246,7 +246,7 @@ impl App {
         let accent = self.accent();
         ui.vertical_centered(|ui| title(ui, "Ton récap", 32.0));
         ui.add_space(10.0);
-        let periods = [(7, "7 jours"), (30, "30 jours"), (0, "Depuis le début")];
+        let periods = [(30, "1 mois"), (365, "1 an"), (0, "Tout")];
         let on = periods.iter().position(|p| p.0 == self.stats_days).unwrap_or(1);
         let two = ui.available_width() >= crate::pages::TWO_PANES;
         let width = if two { ui.available_width() } else { ui.available_width().min(720.0) };
@@ -293,6 +293,7 @@ impl App {
         egui::Frame::new().fill(card).corner_radius(20.0).inner_margin(16.0).show(ui, |ui| {
             ui.set_width(ui.available_width());
             title(ui, "Minutes par semaine", 17.0);
+            ui.label(RichText::new(format!("Cette semaine : {} min", stats.weeks[7])).font(plain(13.0)).color(faded()));
             let (space, _) = ui.allocate_exact_size(vec2(ui.available_width(), 120.0), Sense::hover());
             let most = stats.weeks.iter().copied().max().unwrap_or(1).max(1) as f32;
             let each = space.width() / 8.0;
@@ -330,6 +331,8 @@ impl App {
             line(ui, space.min + vec2(116.0, 78.0), space.width() - 130.0, &format!("{} écoutes", song.count), plain(13.0), accent);
             if response.clicked() && !song.uri.is_empty() { self.call("player.play", json!({ "contextUri": song.uri })); }
         }
+        ui.add_space(4.0);
+        note(ui, "Calculé sur ce PC à partir de ce que Melodix a joué : rien n’est envoyé.");
         for (name, list) in [("Artistes", &stats.artists), ("Titres", &stats.songs), ("Albums", &stats.albums)] {
             ui.add_space(16.0);
             title(ui, name, 20.0);

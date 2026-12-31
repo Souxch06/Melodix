@@ -128,7 +128,7 @@ impl App {
             ui.horizontal_top(|ui| {
                 ui.vertical(|ui| {
                     ui.set_width(440.0);
-                    egui::ScrollArea::vertical().id_salt("settings-list").max_height(tall).auto_shrink(false).show(ui, |ui| { ui.set_width(428.0); self.hub(ui, s); });
+                    egui::ScrollArea::vertical().id_salt("settings-list").max_height(tall).auto_shrink(false).show(ui, |ui| { ui.set_width(428.0); self.hub(ui, s, Some(self.sub.unwrap_or(Sub::Appearance))); });
                 });
                 ui.add_space(20.0);
                 ui.vertical(|ui| {
@@ -140,7 +140,7 @@ impl App {
                 });
             });
         } else {
-            match self.sub { None => self.hub(ui, s), Some(sub) => self.sub_page(ui, s, sub) }
+            match self.sub { None => self.hub(ui, s, None), Some(sub) => self.sub_page(ui, s, sub) }
         }
         if self.settings != before {
             self.apply_look(ui.ctx());
@@ -156,7 +156,8 @@ impl App {
         if sub == Sub::Playback { self.autostart = settings::starts_with_windows(); }
     }
 
-    fn hub(&mut self, ui: &mut Ui, s: &State) {
+    /// `open`: the page shown beside the list, marked in it.
+    fn hub(&mut self, ui: &mut Ui, s: &State, open: Option<Sub>) {
         let accent = self.accent();
         title(ui, "Paramètres", 32.0);
         ui.add_space(8.0);
@@ -188,6 +189,7 @@ impl App {
                 for &(icon, name, detail, sub) in chunk {
                     let (space, response) = ui.allocate_exact_size(vec2(width, 148.0), Sense::click());
                     ui.painter().rect_filled(space, 20.0, if response.hovered() { Color32::from_rgb(44, 44, 48) } else { raised() });
+                    if sub.is_some() && sub == open { ui.painter().rect_stroke(space, 20.0, egui::Stroke::new(2.0_f32, accent), egui::StrokeKind::Inside); }
                     let glyph = space.min + vec2(40.0, 42.0);
                     ui.painter().circle_filled(glyph, 26.0, accent.gamma_multiply(0.18));
                     look::draw(ui, icon, glyph, 26.0, accent);
@@ -205,7 +207,12 @@ impl App {
             if chunk[0].1.is_empty() || chunk[0].1 == header { continue; }
             header = chunk[0].1;
             group(ui, header, "", |ui| for (i, &(sub, _, icon, name, detail)) in chunk.iter().enumerate() {
+                let top = ui.cursor().top();
                 if row(ui, i == 0, Some(icon), name, detail, End::Open, accent) { self.open_sub(sub); }
+                if open == Some(sub) {
+                    let mark = egui::Rect::from_min_max(egui::pos2(ui.min_rect().left() + 2.0, top + 10.0), egui::pos2(ui.min_rect().left() + 6.0, ui.min_rect().bottom() - 10.0));
+                    ui.painter().rect_filled(mark, 2.0, accent);
+                }
             });
         }
     }
