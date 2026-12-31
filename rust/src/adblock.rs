@@ -1,5 +1,6 @@
 //! Lightweight network rules shared with the Android ad-block list.
 use serde_json::{json, Value};
+use std::sync::OnceLock;
 
 const LIST: &str = include_str!("../../base/api-spotify/src/main/resources/bridge/page-filter.txt");
 
@@ -13,7 +14,9 @@ impl Rule {
     }
 }
 
-fn rules() -> Vec<Rule> {
+fn rules() -> &'static [Rule] {
+    static RULES: OnceLock<Vec<Rule>> = OnceLock::new();
+    RULES.get_or_init(|| {
     let mut section = "";
     let mut out = Vec::new();
     for raw in LIST.lines() {
@@ -28,6 +31,7 @@ fn rules() -> Vec<Rule> {
         out.push(Rule { host: host.to_ascii_lowercase(), path });
     }
     out
+    })
 }
 
 /// True only for a host/path explicitly present in page-filter.txt.
