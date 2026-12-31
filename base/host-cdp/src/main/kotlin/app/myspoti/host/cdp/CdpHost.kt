@@ -1,6 +1,7 @@
 package app.myspoti.host.cdp
 
 import app.myspoti.spotify.bridge.AdBlock
+import app.myspoti.spotify.bridge.AdSchedule
 import app.myspoti.spotify.bridge.BridgeHost
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -156,6 +157,7 @@ class CdpHost private constructor(private val socket: WebSocket, private val lis
                     String(Base64.getDecoder().decode(bodyText), StandardCharsets.UTF_8)
                 } else bodyText
                 val rewritten = AdBlock.withoutAds(original)
+                AdSchedule.record(rewritten)
                 if (rewritten == original) {
                     continueResponse()
                     return
