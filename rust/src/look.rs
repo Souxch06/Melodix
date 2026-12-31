@@ -150,9 +150,12 @@ pub fn button(ui: &mut Ui, icon: Icon, size: f32, color: Color32) -> bool {
 }
 
 /** The wide "Play" and "Shuffle" of a playlist: a raised rectangle, its icon and word in the accent. */
-pub fn wide_button(ui: &mut Ui, spot: Rect, icon: Icon, label: &str, accent: Color32) -> bool {
+pub fn wide_button(ui: &mut Ui, spot: Rect, icon: Icon, label: &str, accent: Color32, lit: bool) -> bool {
     let response = ui.interact(spot, ui.id().with(label), Sense::click());
-    ui.painter().rect_filled(spot, corner(23.0), if response.hovered() { Color32::from_rgb(48, 48, 52) } else { raised() });
+    // Lit: filled with the accent, its words in black.
+    let back = if lit { accent } else if response.hovered() { Color32::from_rgb(48, 48, 52) } else { raised() };
+    let accent = if lit { Color32::BLACK } else { accent };
+    ui.painter().rect_filled(spot, corner(23.0), back);
     let words = ui.painter().layout_no_wrap(label.to_string(), bold(15.0), accent);
     let left = spot.center().x - (words.size().x + 24.0) / 2.0;
     draw(ui, icon, pos2(left + 8.0, spot.center().y), 16.0, accent);

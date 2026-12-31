@@ -72,7 +72,7 @@ impl App {
             let (row, _) = ui.allocate_exact_size(vec2(392.0, 46.0), Sense::hover());
             for (i, (icon, label, shuffle)) in [(Icon::Play, "Lire", false), (Icon::Shuffle, "Aléatoire", true)].into_iter().enumerate() {
                 let spot = Rect::from_min_size(row.min + vec2(i as f32 * 202.0, 0.0), vec2(190.0, 46.0));
-                if look::wide_button(ui, spot, icon, label, accent) {
+                if look::wide_button(ui, spot, icon, label, accent, false) {
                     self.call("player.setShuffle", json!({ "on": shuffle }));
                     self.call("player.play", json!({ "contextUri": s.artist_of }));
                 }

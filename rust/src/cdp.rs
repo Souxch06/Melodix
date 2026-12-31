@@ -11,7 +11,7 @@ use tungstenite::{stream::MaybeTlsStream, Message, WebSocket};
 
 /** A question whose answer fills a screen. */
 #[derive(Clone, PartialEq)]
-pub enum Fetch { Profile, Discography(String), News, Categories, Category, Home, Library(String, usize), Search, Volume, Tracks(String, usize), Liked(Vec<String>), Queue, Artist(String), Devices,
+pub enum Fetch { Profile, Discography(String), News, Categories, Category, Home, Library(String, usize), Search, Volume, Tracks(String, usize), Recommended(String), Liked(Vec<String>), Queue, Artist(String), Devices,
     /** A change: what to say once it is done. */
     Change(&'static str) }
 
@@ -490,11 +490,16 @@ fn answer(state: &mut State, what: Fetch, ok: bool, value: &Value) {
         Fetch::Volume => if ok { state.volume = value.as_f64().map(|v| v as f32) },
         // An answer for a list since left is dropped.
         Fetch::Tracks(uri, offset) => if uri == state.opened {
+            if ok && offset == 0 && uri.contains(":playlist:") { state.about = Some((uri.clone(), crate::detail::about(value))); }
             let page = if ok { crate::detail::parse(&uri, offset, value) } else { Default::default() };
             let mut tracks = state.tracks.as_deref().filter(|_| offset > 0).cloned().unwrap_or_default();
             tracks.extend(page.tracks);
             (state.tracks, state.more) = (Some(Arc::new(tracks)), page.next);
         },
+        Fetch::Recommended(uri) => {
+            if !ok { log(&format!("titres recommandés refusés : {value}")); }
+            state.recommended = Some((uri, Arc::new(if ok { crate::detail::parse_recommended(value) } else { Vec::new() })));
+        }
         Fetch::Liked(uris) => if ok {
             let liked = Arc::make_mut(&mut state.liked);
             for (uri, yes) in uris.iter().zip(value.as_array().into_iter().flatten()) {
@@ -605,7 +610,7 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
             Ok(Command::Fetch(what, args)) => {
                 calls += 1;
                 if what == Fetch::Search { state.lock().unwrap().found = None; }
-                let method = match what { Fetch::Liked(_) => "library.contains", Fetch::Queue => "player.queue", Fetch::Devices => "service.call", _ => "gql.query" };
+                let method = match what { Fetch::Liked(_) => "library.contains", Fetch::Queue => "player.queue", Fetch::Devices => "service.call", Fetch::Recommended(_) => "playlist.recommend", _ => "gql.query" };
                 asked.insert(calls, what);
                 page.send("Runtime.evaluate", json!({ "expression": script(calls, method, &args) }))?;
             }

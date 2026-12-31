@@ -12,6 +12,40 @@ pub struct Page { pub tracks: Vec<Track>, pub next: Option<usize> }
 
 const PAGE: usize = 100;
 
+/** What a playlist says of itself: who made it, their picture, and its description. */
+#[derive(Default, Clone)]
+pub struct About { pub owner: String, pub image: String, pub description: String }
+
+pub fn about(answer: &Value) -> About {
+    let p = &answer["data"]["playlistV2"];
+    // A description may carry links and escaped marks: only its words are shown.
+    let mut words = String::new();
+    let mut tag = false;
+    for c in p["description"].as_str().unwrap_or_default().chars() {
+        match c { '<' => tag = true, '>' => tag = false, c if !tag => words.push(c), _ => {} }
+    }
+    let words = words.replace("&#x27;", "'").replace("&#39;", "'").replace("&quot;", "\"").replace("&#x2F;", "/").replace("&amp;", "&");
+    let owner = &p["ownerV2"]["data"];
+    About { owner: owner["name"].as_str().unwrap_or_default().to_string(), image: picture(&owner["avatar"]["sources"]), description: words.trim().to_string() }
+}
+
+/** The songs Spotify suggests under a playlist, as its own page answers them. */
+pub fn parse_recommended(answer: &Value) -> Vec<Track> {
+    let text = |v: &Value| v.as_str().unwrap_or_default().to_string();
+    answer.as_array().into_iter().flatten().filter_map(|t| {
+        let uri = t["originalId"].as_str().map(str::to_string).or_else(|| t["id"].as_str().map(|id| format!("spotify:track:{id}")))?;
+        Some(Track {
+            uri,
+            title: crate::home::plain(t["name"].as_str()?),
+            artists: t["artists"].as_array().into_iter().flatten().filter_map(|a| a["name"].as_str()).collect::<Vec<_>>().join(", "),
+            album: text(&t["album"]["name"]),
+            image: crate::home::cover_url(t["album"]["imageUrl"].as_str().or(t["album"]["largeImageUrl"].as_str()).unwrap_or_default()),
+            ms: t["duration"].as_u64().unwrap_or(0),
+            ..Default::default()
+        })
+    }).collect()
+}
+
 /** Playlists, albums and the liked songs can be opened; artists and the rest only play. */
 pub fn opens(uri: &str) -> bool { uri.contains(":playlist:") || uri.contains(":album:") || uri.contains(":collection") || uri.contains(":show:") }
 
@@ -175,5 +209,13 @@ mod tests {
         let l = read_lyrics(&json!({ "syncedLyrics": "[00:01.50] un\n[01:00.00] deux" }));
         assert_eq!((l.synced, l.lines), (true, vec![(1500, "un".to_string()), (60000, "deux".to_string())]));
         assert!(!read_lyrics(&json!({ "plainLyrics": "un" })).synced);
+    }
+
+    #[test]
+    fn a_playlist_tells_who_made_it_and_suggests_songs() {
+        let a = super::about(&json!({ "data": { "playlistV2": { "description": "Du <a href=spotify:x>calme</a> &amp; du son", "ownerV2": { "data": { "name": "Souxch" } } } } }));
+        assert_eq!((a.owner.as_str(), a.description.as_str()), ("Souxch", "Du calme & du son"));
+        let r = super::parse_recommended(&json!([{ "id": "abc", "name": "N", "artists": [{ "name": "A" }, { "name": "B" }], "duration": 61000 }]));
+        assert_eq!((r[0].uri.as_str(), r[0].artists.as_str(), r[0].ms), ("spotify:track:abc", "A, B", 61000));
     }
 }
