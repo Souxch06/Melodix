@@ -277,7 +277,9 @@ fn bright(c: egui::Color32) -> egui::Color32 {
 
 impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
-        { let mut shared = self.state.lock().unwrap(); (shared.trim, shared.trim_playing, shared.cap) = (self.settings.trim, self.settings.trim_playing, self.settings.cap); }
+        { let mut shared = self.state.lock().unwrap(); (shared.trim, shared.trim_playing) = (self.settings.trim, self.settings.trim_playing);
+            let behind = self.settings.light_behind && !self.mini && ctx.input(|i| i.viewport().minimized == Some(true) || i.viewport().focused == Some(false));
+            shared.cap = settings::cap_now(self.settings.cap, behind, shared.paused); }
         history::PAUSED.store(self.settings.pause_history, std::sync::atomic::Ordering::Relaxed);
         let s = self.state.lock().unwrap().clone();
         if usage::FRAMES.fetch_add(1, std::sync::atomic::Ordering::Relaxed) == 0 { usage::since_start("première image"); }
@@ -312,10 +314,10 @@ impl eframe::App for App {
                 ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
                 self.settings.save(&self.settings_file);
             }
-            // Started with Windows: straight to the taskbar.
-            if usage::FRAMES.load(std::sync::atomic::Ordering::Relaxed) == 1 && std::env::args().any(|a| a == "--reduit") {
-                ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
-            }
+        }
+        // Started with Windows: straight to the taskbar, where the player gets ready.
+        if usage::FRAMES.load(std::sync::atomic::Ordering::Relaxed) == 1 && std::env::args().any(|a| a == "--reduit") {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
         }
         self.housekeeping(ctx, &s);
         self.fade_songs(ctx, &s);

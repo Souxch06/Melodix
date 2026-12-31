@@ -31,7 +31,8 @@ const PAGES: [(Sub, &str, Icon, &str, &str); 13] = [
 ];
 
 /** What the search finds: a setting's words and the page that holds it. */
-const INDEX: [(&str, Sub); 56] = [
+const INDEX: [(&str, Sub); 57] = [
+    ("Mémoire en arrière-plan", Sub::Memory),
     ("Fondu entre les titres", Sub::Playback), ("Aléatoire et répétition à l’ouverture", Sub::Playback), ("Démarrer en mini-lecteur", Sub::Window),
     ("Masquer les livres audio", Sub::Appearance), ("Masquer le DJ", Sub::Appearance), ("Pochettes, cœurs et durées des listes", Sub::Appearance),
     ("Exporter l’historique", Sub::Behaviour),
@@ -558,6 +559,9 @@ impl App {
                 let label = if cap == 0 { "Aucune".to_string() } else { format!("{cap} Mo") };
                 if row(ui, i == 0, None, &label, "", End::Radio(self.settings.cap == cap), accent) { self.settings.cap = cap; }
             }
+        });
+        group(ui, "En arrière-plan", "Réduit ou derrière une autre fenêtre : 120 Mo au plus en lecture, 60 en pause. Si le son accroche en jeu, désactivez.", |ui| {
+            switch(ui, true, &mut self.settings.light_behind, "Consommer moins", "La limite baisse tant que Melodix n’est pas devant", accent);
         });
         group(ui, "Allègement", "", |ui| {
             switch(ui, true, &mut self.settings.trim, "Alléger la mémoire en pause", "Windows reprend ce que Chrome n’utilise pas", accent);
