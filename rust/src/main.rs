@@ -339,6 +339,7 @@ impl eframe::App for App {
             self.bars(ctx, &s);
             self.central(ctx, &s);
         }
+        self.toast(ctx, &s);
         // Lists found by other threads, and notices, show without waiting for the mouse.
         if matches!(self.page, Page::Local | Page::Radio) || s.notice.as_ref().is_some_and(|n| n.1.elapsed().as_secs() < 5) { ctx.request_repaint_after(Duration::from_millis(400)); }
         // The progress bar moves while a song plays.

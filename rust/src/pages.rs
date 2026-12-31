@@ -136,12 +136,11 @@ impl App {
     /** What the players show: the local song or station when one plays, else Spotify's. */
     pub fn now(&self, s: &State) -> (String, String, bool) {
         if let Some(item) = self.playing_item.as_ref().and_then(|(l, i)| l.get(*i)) { return (item.title.clone(), item.detail.clone(), false); }
-        let notice = s.notice.as_ref().filter(|n| n.1.elapsed().as_secs() < 5).map(|n| n.0.clone());
         let name = if s.title.is_empty() { "Rien en lecture".to_string() } else { s.title.clone() };
         let below = if s.asleep { "En veille : lecture pour réveiller".to_string() } else { String::new() };
         // Orders given meanwhile wait for the player, and then go.
         let below = if below.is_empty() && !s.ready && !s.title.is_empty() && !s.status.starts_with("Erreur") { format!("{} · préparation du lecteur…", s.artists) } else { below };
-        let below = if !below.is_empty() { below } else { notice.unwrap_or_else(|| if s.title.is_empty() { s.status.clone() } else { s.artists.clone() }) };
+        let below = if !below.is_empty() { below } else if s.title.is_empty() { s.status.clone() } else { s.artists.clone() };
         (name, below, s.paused)
     }
 
@@ -184,6 +183,19 @@ impl App {
                 ui.add_space(8.0);
                 self.tab_bar(ui, width);
             }
+        });
+    }
+
+    /** What was just done, in a bubble above the bars. */
+    pub fn toast(&self, ctx: &egui::Context, s: &State) {
+        let Some((words, at)) = &s.notice else { return };
+        if at.elapsed().as_secs() >= 4 { return; }
+        ctx.request_repaint_after(std::time::Duration::from_millis(500));
+        let lift = if self.settings.classic { -130.0 } else if ctx.screen_rect().width() >= 900.0 { -86.0 } else { -146.0 };
+        egui::Area::new("toast".into()).anchor(Align2::CENTER_BOTTOM, vec2(0.0, lift)).order(egui::Order::Tooltip).interactable(false).show(ctx, |ui| {
+            egui::Frame::new().fill(ink()).corner_radius(look::corner(22.0)).inner_margin(egui::Margin::symmetric(20, 10)).show(ui, |ui| {
+                ui.add(egui::Label::new(RichText::new(words).font(bold(14.0)).color(Color32::BLACK)).extend());
+            });
         });
     }
 
@@ -455,6 +467,21 @@ impl App {
         }
     }
 
+    /** Covers side by side, as many across as the page holds. */
+    fn grid(&mut self, ui: &mut Ui, cards: &[&Card]) {
+        let side = [138.0, COVER, 212.0][self.settings.card_size.min(2)];
+        let across = (((ui.available_width() + 14.0) / (side + 14.0)) as usize).max(1);
+        let margin = ((ui.available_width() - across as f32 * (side + 14.0) + 14.0) / 2.0).max(0.0);
+        for chunk in cards.chunks(across) {
+            ui.horizontal_top(|ui| {
+                ui.add_space(margin);
+                ui.spacing_mut().item_spacing.x = 14.0;
+                for card in chunk { self.card(ui, card); }
+            });
+            ui.add_space(8.0);
+        }
+    }
+
     /** One row of a list: a 52 cover, the title at 16, the rest at 14. */
     fn row(&mut self, ui: &mut Ui, card: &Card) {
         let compact = self.settings.compact;
@@ -525,14 +552,14 @@ impl App {
         title(ui, "Nouveautés", 32.0);
         let Some(news) = &s.news else { ui.label(RichText::new("Chargement…").color(faded())); return };
         if news.is_empty() { ui.label(RichText::new("Rien de neuf chez les artistes suivis.").color(faded())); }
-        for card in news.iter() { self.row(ui, card); }
+        self.grid(ui, &news.iter().collect::<Vec<_>>());
     }
 
     fn discography_page(&mut self, ui: &mut Ui, s: &State) {
         title(ui, "Discographie", 32.0);
         let Some(all) = &s.discography else { ui.label(RichText::new("Chargement…").color(faded())); return };
         if all.is_empty() { ui.label(RichText::new("Rien à afficher ici.").color(faded())); }
-        for card in all.iter() { self.row(ui, card); }
+        self.grid(ui, &all.iter().collect::<Vec<_>>());
     }
 
     fn filters(&mut self, ui: &mut Ui) {
@@ -691,18 +718,26 @@ impl App {
     fn library(&mut self, ui: &mut Ui, s: &State) {
         ui.horizontal(|ui| {
             self.avatar(ui);
-            title(ui, if self.settings.classic { "Bibliothèque" } else { "Votre bibliothèque" }, if self.settings.classic { 22.0 } else { 28.0 });
+            title(ui, if self.settings.classic { "Bibliothèque" } else { "Votre bibliothèque" }, if self.settings.classic { 24.0 } else { 30.0 });
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if look::round(ui, if self.creating { Icon::Close } else { Icon::Plus }, "Nouvelle playlist", ink()) { self.creating = !self.creating; }
+                if look::round(ui, if self.settings.library_grid { Icon::Sliders } else { Icon::Grid }, if self.settings.library_grid { "Afficher en liste" } else { "Afficher en grille" }, ink()) {
+                    self.settings.library_grid = !self.settings.library_grid;
+                    self.settings.save(&self.settings_file);
+                }
+            });
         });
-        ui.add_space(8.0);
+        ui.add_space(10.0);
+        self.new_playlist_field(ui);
+        self.library_links(ui);
+        ui.add_space(14.0);
         let accent = self.accent();
         ui.horizontal_wrapped(|ui| {
             for (kind, label) in [("", "Tout"), (":playlist:", "Playlists"), (":artist:", "Artistes"), (":album:", "Albums"), (":show:", "Podcasts")] {
                 if chip(ui, label, self.filter == kind, accent) { self.filter = kind; }
             }
         });
-        ui.add_space(10.0);
-        self.library_links(ui);
-        ui.add_space(6.0);
+        ui.add_space(8.0);
         // Asked once the player is there, and again while no answer came.
         if s.ready && self.library_asked.is_none_or(|t| s.library.is_none() && t.elapsed().as_secs() > 15) {
             self.library_asked = Some(std::time::Instant::now());
@@ -717,16 +752,17 @@ impl App {
         }
         let Some(rows) = &s.library else { ui.label(if s.ready { "Chargement…" } else { &s.status }); return };
         ui.horizontal(|ui| {
-            ui.add(egui::TextEdit::singleline(&mut self.library_find).hint_text("Rechercher dans la bibliothèque").margin(vec2(12.0, 7.0)).desired_width(280.0));
+            ui.add(egui::TextEdit::singleline(&mut self.library_find).hint_text("Rechercher dans la bibliothèque").margin(vec2(14.0, 10.0)).desired_width((ui.available_width() - 120.0).max(160.0)));
             if chip(ui, if self.library_az { "A → Z" } else { "Récents" }, false, accent) { self.library_az = !self.library_az; }
         });
-        ui.add_space(6.0);
+        ui.add_space(10.0);
         let (kind, words) = (self.filter, self.library_find.trim().to_lowercase());
         let mut shown: Vec<&Card> = rows.iter().filter(|c| c.uri.contains(kind) && c.title.to_lowercase().contains(&words)).collect();
         if self.library_az { shown.sort_by_cached_key(|c| c.title.to_lowercase()); }
         // A stable sort: the pinned come first, each group keeping its order.
         shown.sort_by_key(|c| !self.settings.pinned.contains(&c.uri));
-        for card in shown { self.row(ui, card); }
+        if shown.is_empty() { crate::screens::empty(ui, Icon::Library, "Rien à afficher ici."); }
+        if self.settings.library_grid { self.grid(ui, &shown); } else { for card in shown { self.row(ui, card); } }
         // The next page, once the last one is in.
         if let Some(next) = s.library_more {
             if self.library_paged != next {

@@ -50,7 +50,7 @@ pub fn corner(full: f32) -> f32 {
 }
 
 #[derive(Clone, Copy, PartialEq)]
-pub enum Icon { Home, Library, Search, Settings, Play, Pause, Previous, Next, Shuffle, Repeat, Heart, HeartFull, Queue, Lyrics, Note, Down, Rewind, Forward, Volume, VolumeLow, Devices, Shrink, Bell, Palette, Person, Disk, Gauge, Sliders, Backup, Keyboard, Info, Stats, Chevron, Left, Close, Link, Edit }
+pub enum Icon { Home, Library, Search, Settings, Play, Pause, Previous, Next, Shuffle, Repeat, Heart, HeartFull, Queue, Lyrics, Note, Down, Rewind, Forward, Volume, VolumeLow, Devices, Shrink, Bell, Palette, Person, Disk, Gauge, Sliders, Backup, Keyboard, Info, Stats, Chevron, Left, Close, Link, Edit, Plus, Grid }
 
 /** Drawn in a square of side [s] centred on [c]. */
 pub fn draw(ui: &Ui, icon: Icon, c: Pos2, s: f32, color: Color32) {
@@ -121,6 +121,8 @@ pub fn draw(ui: &Ui, icon: Icon, c: Pos2, s: f32, color: Color32) {
         Icon::Keyboard => { line(&[(3.0, 6.0), (21.0, 6.0), (21.0, 18.0), (3.0, 18.0), (3.0, 6.0)]); for x in [6.0, 10.0, 14.0] { block(x, 9.0, 2.0, 2.0); } block(17.0, 9.0, 1.5, 2.0); line(&[(8.0, 15.0), (16.0, 15.0)]); }
         Icon::Info => { line(&[(12.0, 3.0), (18.0, 5.5), (21.0, 12.0), (18.0, 18.5), (12.0, 21.0), (6.0, 18.5), (3.0, 12.0), (6.0, 5.5), (12.0, 3.0)]); line(&[(12.0, 11.0), (12.0, 16.5)]); block(11.0, 7.0, 2.0, 2.0); }
         Icon::Stats => { block(4.0, 12.0, 4.0, 8.0); block(10.0, 5.0, 4.0, 15.0); block(16.0, 9.0, 4.0, 11.0); }
+        Icon::Plus => { line(&[(12.0, 5.0), (12.0, 19.0)]); line(&[(5.0, 12.0), (19.0, 12.0)]); }
+        Icon::Grid => { block(4.0, 4.0, 7.0, 7.0); block(13.0, 4.0, 7.0, 7.0); block(4.0, 13.0, 7.0, 7.0); block(13.0, 13.0, 7.0, 7.0); }
         Icon::Close => { line(&[(6.0, 6.0), (18.0, 18.0)]); line(&[(18.0, 6.0), (6.0, 18.0)]); }
         Icon::Link => { line(&[(10.0, 14.0), (14.0, 10.0)]); line(&[(11.0, 7.0), (15.0, 4.0), (20.0, 9.0), (17.0, 13.0)]); line(&[(13.0, 17.0), (9.0, 20.0), (4.0, 15.0), (7.0, 11.0)]); }
         Icon::Edit => { line(&[(4.0, 20.0), (5.0, 15.0), (16.0, 4.0), (20.0, 8.0), (9.0, 19.0), (4.0, 20.0)]); line(&[(14.0, 6.0), (18.0, 10.0)]); }
