@@ -528,6 +528,9 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
     let mut counter = crate::history::Counter::default();
     let history = home().join("listens.jsonl");
     let mut listened = Instant::now();
+    // Chrome is left alone while it loads: squeezed then, it spends the whole first minute reading itself back
+    // from the disk (49 s of processor in 60 measured), and the whole PC stutters with it.
+    let born = Instant::now();
     // Lightened as soon as the home page is in, again shortly after, then every half minute.
     // The ceiling in force, and when it was last shared out.
     let (mut capped, mut capped_at) = (0u32, Instant::now());
@@ -593,7 +596,8 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
             Err(_) => {}
         }
         // Set when changed, and shared out again now and then: Chrome's processes come and go.
-        let cap = state.lock().unwrap().cap;
+        let loaded = born.elapsed() > Duration::from_secs(60);
+        let cap = if loaded { state.lock().unwrap().cap } else { 0 };
         if got_home && hidden && (cap != capped || (cap != 0 && capped_at.elapsed() > Duration::from_secs(30))) {
             if let Some(pid) = pid {
                 let held = limit_memory(pid, cap);
@@ -605,7 +609,7 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
         // Quiet, nothing is touched again: emptying often costs next to nothing.
         let pause = Duration::from_secs(match trims { 0 => 1, 1 => 4, _ if state.lock().unwrap().paused => 10, _ => 30 });
         let wanted = { let s = state.lock().unwrap(); s.trim && (s.paused || s.trim_playing) };
-        if got_home && hidden && wanted && trimmed.elapsed() > pause {
+        if loaded && got_home && hidden && wanted && trimmed.elapsed() > pause {
             trimmed = Instant::now();
             if let Some(pid) = pid {
                 let (held, left, used) = trim_memory(pid);
