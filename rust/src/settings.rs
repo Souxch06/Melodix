@@ -135,7 +135,7 @@ pub struct Settings {
 }
 
 impl Default for Settings {
-    fn default() -> Self { Settings { folders: Vec::new(), classic: false, accent: 0, theme: 0, zoom: 1.0, keep_volume: true, volume: -1.0, resume: false, free_memory: false, keep_ready: false, trim: true, trim_playing: false, cap: 150, quality: 0, window: None, hidden: Vec::new(), searches: Vec::new(), pinned: Vec::new(), hidden_names: Vec::new(), lyrics_size: 1, lyrics_center: false, lyrics_offset: 0, pause_history: false, slider: 0, cover_scale: 100, handle: true, volume_bar: true, player_actions: true, dynamic_accent: false, hide_podcasts: false, preset: 0, shape: 0, bars: 0, font: 0, custom: String::new(), wallpaper: String::new(), mine: [0xFF4F7B, 0x101014, 0x1C1C1E, 0xFFFFFF, 0xAAAAAA], card_size: 1, compact: false, tab_labels: true, tiles: true, dim: 1, icon: 0, speed: 1, fade_sleep: true, start_page: 0, step: 1, lyrics_tint: true, lyrics_accent: false, title_song: true, on_top: false, hide_audiobooks: false, hide_dj: false, row_cover: true, row_heart: true, row_length: true, fade: 0, start_shuffle: false, start_repeat: 0, start_mini: false, library_grid: false } }
+    fn default() -> Self { Settings { folders: Vec::new(), classic: false, accent: 0, theme: 0, zoom: 1.0, keep_volume: true, volume: -1.0, resume: false, free_memory: false, keep_ready: true, trim: true, trim_playing: false, cap: 150, quality: 0, window: None, hidden: Vec::new(), searches: Vec::new(), pinned: Vec::new(), hidden_names: Vec::new(), lyrics_size: 1, lyrics_center: false, lyrics_offset: 0, pause_history: false, slider: 0, cover_scale: 100, handle: true, volume_bar: true, player_actions: true, dynamic_accent: false, hide_podcasts: false, preset: 0, shape: 0, bars: 0, font: 0, custom: String::new(), wallpaper: String::new(), mine: [0xFF4F7B, 0x101014, 0x1C1C1E, 0xFFFFFF, 0xAAAAAA], card_size: 1, compact: false, tab_labels: true, tiles: true, dim: 1, icon: 0, speed: 1, fade_sleep: true, start_page: 0, step: 1, lyrics_tint: true, lyrics_accent: false, title_song: true, on_top: false, hide_audiobooks: false, hide_dj: false, row_cover: true, row_heart: true, row_length: true, fade: 0, start_shuffle: false, start_repeat: 0, start_mini: false, library_grid: false } }
 }
 
 impl Settings {
@@ -208,7 +208,7 @@ impl Settings {
             volume: v["volume"].as_f64().map_or(d.volume, |x| x as f32),
             resume: v["resume"].as_bool().unwrap_or(d.resume),
             free_memory: v["freeMemory"].as_bool().unwrap_or(d.free_memory),
-            keep_ready: v["keepReady"].as_bool().unwrap_or(d.keep_ready),
+            keep_ready: v["stayReady"].as_bool().unwrap_or(d.keep_ready),
             trim: v["trim"].as_bool().unwrap_or(d.trim),
             trim_playing: v["trimPlaying"].as_bool().unwrap_or(d.trim_playing),
             cap: v["limit"].as_u64().map(|c| c as u32).filter(|c| CAPS.contains(c)).unwrap_or(d.cap),
@@ -248,7 +248,7 @@ impl Settings {
 
     pub fn text(&self) -> String {
         let v = json!({ "folders": self.folders, "classic": self.classic, "accent": self.accent, "theme": self.theme, "zoom": self.zoom, "keepVolume": self.keep_volume,
-            "volume": self.volume, "resume": self.resume, "freeMemory": self.free_memory, "keepReady": self.keep_ready, "trim": self.trim, "trimPlaying": self.trim_playing, "limit": self.cap, "quality": self.quality, "window": self.window, "hidden": self.hidden, "searches": self.searches, "pinned": self.pinned, "hiddenNames": self.hidden_names, "lyricsSize": self.lyrics_size, "lyricsCenter": self.lyrics_center,
+            "volume": self.volume, "resume": self.resume, "freeMemory": self.free_memory, "stayReady": self.keep_ready, "trim": self.trim, "trimPlaying": self.trim_playing, "limit": self.cap, "quality": self.quality, "window": self.window, "hidden": self.hidden, "searches": self.searches, "pinned": self.pinned, "hiddenNames": self.hidden_names, "lyricsSize": self.lyrics_size, "lyricsCenter": self.lyrics_center,
             "lyricsOffset": self.lyrics_offset, "pauseHistory": self.pause_history,
             "slider": self.slider, "coverScale": self.cover_scale, "handle": self.handle, "volumeBar": self.volume_bar, "playerActions": self.player_actions,
             "dynamicAccent": self.dynamic_accent, "hidePodcasts": self.hide_podcasts,

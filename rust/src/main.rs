@@ -304,8 +304,11 @@ impl eframe::App for App {
             else if self.skipped < 5 { self.skipped += 1; self.skip(true); }
         }
         if self.settings.keep_ready {
-            if !self.quitting && ctx.input(|i| i.viewport().close_requested()) {
+            if !self.quitting && !REPLACED.load(std::sync::atomic::Ordering::Relaxed) && ctx.input(|i| i.viewport().close_requested()) {
                 ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+                // Closed is quiet: the music does not go on from a window that looks gone.
+                let now = self.state.lock().unwrap().clone();
+                if self.playing_item.is_some() { self.stop_item(); } else if !now.paused { self.call("player.pause", serde_json::json!({})); }
                 ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
                 self.settings.save(&self.settings_file);
             }
@@ -361,14 +364,47 @@ impl eframe::App for App {
     }
 }
 
+/** Another version of the program has asked this one to leave. */
+static REPLACED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+const PLACE: &str = "127.0.0.1:47833";
+
+fn own_path() -> String { std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_default() }
+
+/** The one-at-a-time place, or None when the same program already holds it (it has been brought forward). */
+fn take_place() -> Option<std::net::TcpListener> {
+    use std::io::{Read, Write};
+    if let Ok(free) = std::net::TcpListener::bind(PLACE) { return Some(free); }
+    let mut holder = std::net::TcpStream::connect(PLACE).ok()?;
+    let _ = holder.set_read_timeout(Some(Duration::from_secs(2)));
+    let _ = writeln!(holder, "{}", own_path());
+    let mut reply = [0u8; 3];
+    if holder.read_exact(&mut reply).is_err() || &reply != b"bye" { return None; }
+    drop(holder);
+    for _ in 0..80 {
+        std::thread::sleep(Duration::from_millis(100));
+        if let Ok(free) = std::net::TcpListener::bind(PLACE) { return Some(free); }
+    }
+    None
+}
+
+/** True: it is this same program calling, to be brought forward. False: told that this one leaves. */
+fn answer_caller(mut caller: std::net::TcpStream) -> bool {
+    use std::io::{BufRead, Write};
+    let _ = caller.set_read_timeout(Some(Duration::from_secs(2)));
+    let mut path = String::new();
+    let _ = std::io::BufReader::new(&mut caller).read_line(&mut path);
+    // A caller saying nothing is an older version: it only wants the window.
+    let same = path.trim().is_empty() || path.trim() == own_path();
+    let _ = caller.write_all(if same { b"yes" } else { b"bye" });
+    same
+}
+
 fn main() -> eframe::Result {
     usage::start();
     // One Melodix at a time: two would fight over the same browser profile. The port is held until the program ends.
-    let Ok(alone) = std::net::TcpListener::bind("127.0.0.1:47833") else {
-        // Already open: asked to come forward.
-        let _ = std::net::TcpStream::connect("127.0.0.1:47833");
-        return Ok(());
-    };
+    // Already open: the same program is asked to come forward, another version to make way.
+    let Some(alone) = take_place() else { return Ok(()) };
     let state = Arc::new(Mutex::new(State { status: "Démarrage…".into(), paused: true, home: cdp::kept_home().map(Arc::new), ..Default::default() }));
     cdp::kept_song(&mut state.lock().unwrap());
     let (commands, received) = channel();
@@ -424,10 +460,19 @@ fn main() -> eframe::Result {
             }
         });
         let window = cc.egui_ctx.clone();
-        std::thread::spawn(move || for _ in alone.incoming() {
-            window.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
-            window.send_viewport_cmd(egui::ViewportCommand::Focus);
-            window.request_repaint();
+        std::thread::spawn(move || for caller in alone.incoming().flatten() {
+            if answer_caller(caller) {
+                window.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+                window.send_viewport_cmd(egui::ViewportCommand::Focus);
+                window.request_repaint();
+            } else {
+                REPLACED.store(true, std::sync::atomic::Ordering::Relaxed);
+                window.send_viewport_cmd(egui::ViewportCommand::Close);
+                window.request_repaint();
+                // A minimised window may not answer: leave anyway. The newcomer closes the Chrome left behind.
+                std::thread::sleep(Duration::from_secs(4));
+                std::process::exit(0);
+            }
         });
         let settings_file = cdp::home().join("rust-settings.json");
         let settings = settings::Settings::load(&settings_file);
@@ -439,4 +484,22 @@ fn main() -> eframe::Result {
         app.apply_look(&cc.egui_ctx);
         Ok(Box::new(app))
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn only_another_program_takes_the_place() {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let at = listener.local_addr().unwrap();
+        for (said, same) in [(super::own_path(), true), ("C:/other/Melodix.exe".to_string(), false)] {
+            let mut caller = std::net::TcpStream::connect(at).unwrap();
+            writeln!(caller, "{said}").unwrap();
+            assert_eq!(super::answer_caller(listener.accept().unwrap().0), same);
+            let mut reply = [0u8; 3];
+            caller.read_exact(&mut reply).unwrap();
+            assert_eq!(&reply, if same { b"yes" } else { b"bye" });
+        }
+    }
 }

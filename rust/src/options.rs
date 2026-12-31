@@ -564,7 +564,7 @@ impl App {
             if self.settings.trim { switch(ui, false, &mut self.settings.trim_playing, "Aussi pendant la musique", "Plus bas mais instable, et plus de processeur", accent); }
         });
         group(ui, "Lecteur", "", |ui| {
-            switch(ui, true, &mut self.settings.keep_ready, "Garder le lecteur prêt", "La croix réduit Melodix, qui reste prêt à jouer", accent);
+            switch(ui, true, &mut self.settings.keep_ready, "Garder le lecteur prêt", "La croix met en pause et réduit Melodix : la lecture repart aussitôt", accent);
             switch(ui, false, &mut self.settings.free_memory, "Mettre le lecteur en veille", "Après 10 minutes sans musique, Chrome est fermé", accent);
             if s.asleep { row(ui, false, None, "Le lecteur est en veille", "Lancez un titre pour le réveiller", End::Nothing, accent); }
             else if s.ready && s.paused && row(ui, false, None, "Libérer la mémoire maintenant", "Ferme Chrome jusqu’au prochain titre", End::Nothing, accent) {
