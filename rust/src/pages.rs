@@ -43,6 +43,48 @@ fn shown_at_home(c: &Card, no_podcasts: bool, no_audiobooks: bool, no_dj: bool) 
     !(no_podcasts && is_podcast(&c.uri) && !audiobook) && !(no_audiobooks && audiobook) && !(no_dj && c.uri == home::DJ)
 }
 
+/** The part of a picture of [size] that fills a frame of [shape] without stretching. */
+pub fn crop(size: egui::Vec2, shape: egui::Vec2) -> Rect {
+    let (picture, frame) = (size.x / size.y.max(1.0), shape.x / shape.y.max(1.0));
+    let kept = if frame > picture { vec2(1.0, picture / frame) } else { vec2(frame / picture, 1.0) };
+    Rect::from_center_size(pos2(0.5, 0.5), kept)
+}
+
+/** A shade growing towards the foot of a card, following its round corners. */
+fn shade(ui: &Ui, card: Rect, height: f32, radius: f32) {
+    let bottom = egui::CornerRadius { nw: 0, ne: 0, sw: radius as u8, se: radius as u8 };
+    for step in 1..=48 {
+        let top = card.bottom() - height * step as f32 / 48.0;
+        ui.painter().rect_filled(Rect::from_min_max(pos2(card.left(), top), card.max), bottom, Color32::from_black_alpha(7));
+    }
+}
+
+/** Spotify's own grid does not always carry the liked songs: put first when missing, eight tiles kept. */
+pub fn liked_first(mut cards: Vec<Card>) -> Vec<Card> {
+    if !cards.iter().any(|c| c.uri.contains(":collection")) {
+        let uri = "spotify:collection:tracks".to_string();
+        cards.insert(0, Card { play: serde_json::json!({ "contextUri": uri }), uri, title: "Titres likés".into(), subtitle: String::new(), image: "https://misc.scdn.co/liked-songs/liked-songs-640.png".into() });
+    }
+    cards.truncate(8);
+    cards
+}
+
+/** The songs most heard on this PC, the latest first among equals, one an artist. */
+pub fn picks(listens: &[crate::history::Listen]) -> Vec<Card> {
+    let mut songs: std::collections::HashMap<&str, (usize, &crate::history::Listen)> = Default::default();
+    for l in listens {
+        let song = songs.entry(&l.uri).or_insert((0, l));
+        song.0 += 1;
+        if l.at >= song.1.at { song.1 = l; }
+    }
+    let mut songs: Vec<_> = songs.into_values().collect();
+    songs.sort_by(|a, b| (b.0, b.1.at).cmp(&(a.0, a.1.at)));
+    let mut heard = std::collections::HashSet::new();
+    songs.into_iter().filter(|(_, l)| heard.insert(l.artists.first().cloned().unwrap_or_default())).take(12).map(|(_, l)| Card {
+        play: serde_json::json!({ "contextUri": l.uri }), uri: l.uri.clone(), title: l.title.clone(), subtitle: l.artists.join(", "), image: l.cover.clone(),
+    }).collect()
+}
+
 /** The side of a page's large picture: about a third of the window's height, [full] at most. */
 pub fn header_art(height: f32, full: f32) -> f32 { (height * 0.3).clamp(120.0, full) }
 
@@ -564,32 +606,69 @@ impl App {
         ui.data_mut(|d| d.insert_temp(id, (at, (shown.content_size.x - shown.inner_rect.width()).max(0.0))));
     }
 
-    /** The phone's large card: the cover whole, its words under it on the cover's own colour (never over it:
-        many covers carry words of their own). */
+    /** The phone's large card: the cover, and its words over a shade at its foot. */
     fn hero(&mut self, ui: &mut Ui, card: &Card) {
-        let side = [240.0, 290.0, 340.0][self.settings.card_size.min(2)];
-        let (space, response) = ui.allocate_exact_size(vec2(side, side + 78.0), Sense::click());
+        let width = [250.0, 310.0, 360.0][self.settings.card_size.min(2)];
+        let (space, response) = ui.allocate_exact_size(vec2(width, width / 0.92), Sense::click());
         if ui.is_rect_visible(space) {
-            let round = look::corner(16.0);
-            let under = self.covers.tint(&card.image).map_or(raised(), |t| Color32::from_rgb((t.r() as f32 * 0.45) as u8, (t.g() as f32 * 0.45) as u8, (t.b() as f32 * 0.45) as u8));
-            ui.painter().rect_filled(space, round, under);
-            let cover = Rect::from_min_size(space.min, vec2(side, side));
-            self.picture(ui, cover, &card.image, round);
-            line(ui, pos2(space.left() + 16.0, cover.bottom() + 14.0), side - 32.0, &card.title, bold(19.0), ink());
-            line(ui, pos2(space.left() + 16.0, cover.bottom() + 45.0), side - 32.0, &card.subtitle, plain(13.0), Color32::from_white_alpha(185));
+            let round = 18.0;
+            self.cover_fill(ui, space, &card.image, round);
+            shade(ui, space, space.height() * 0.45, round);
+            line(ui, pos2(space.left() + 16.0, space.bottom() - 68.0), width - 32.0, &card.title, bold(19.0), Color32::WHITE);
+            lines(ui, pos2(space.left() + 16.0, space.bottom() - 41.0), width - 32.0, &card.subtitle, plain(13.0), Color32::from_white_alpha(185));
             ui.painter().rect_stroke(space, round, Stroke::new(1.0_f32, Color32::from_white_alpha(if response.hovered() { 90 } else { 28 })), StrokeKind::Inside);
             if response.hovered() {
-                let c = cover.right_bottom() - vec2(34.0, 34.0);
+                let c = space.right_top() + vec2(-34.0, 34.0);
                 ui.painter().circle_filled(c, 24.0, self.accent());
                 look::draw(ui, Icon::Play, c, 22.0, Color32::BLACK);
             }
         }
         self.card_menu(&response, card);
-        let disc = Rect::from_center_size(space.min + vec2(side - 34.0, side - 34.0), vec2(48.0, 48.0));
+        let disc = Rect::from_center_size(space.right_top() + vec2(-34.0, 34.0), vec2(48.0, 48.0));
         let on_disc = response.interact_pointer_pos().is_some_and(|p| disc.contains(p));
         if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
             if on_disc { self.play(card); } else { self.choose(card); }
         }
+    }
+
+    /** A cover filling [at] whatever its shape: cut to it, never stretched. */
+    fn cover_fill(&mut self, ui: &mut Ui, at: Rect, url: &str, radius: f32) {
+        ui.painter().rect_filled(at, radius, Color32::from_gray(36));
+        let sharp = self.covers.get(ui.ctx(), &crate::covers::big(url)).map(|p| (p.id(), p.size_vec2()));
+        let Some((id, size)) = sharp.or_else(|| self.covers.get(ui.ctx(), url).map(|p| (p.id(), p.size_vec2()))) else { return };
+        egui::Image::new((id, size)).uv(crop(size, at.size())).corner_radius(radius).paint_at(ui, at);
+    }
+
+    /** The phone's "Sélection rapide": large cards of songs to start again, here the ones most heard on this PC. */
+    fn quick_picks(&mut self, ui: &mut Ui) {
+        if self.picks.is_none() {
+            self.picks = Some(picks(&crate::history::read(&crate::cdp::home().join("listens.jsonl"))));
+        }
+        let cards = self.picks.clone().unwrap_or_default();
+        if cards.is_empty() { return; }
+        ui.add_space(20.0);
+        title(ui, "Sélection rapide", 22.0);
+        ui.add_space(8.0);
+        egui::ScrollArea::horizontal().id_salt("picks").scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden).show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 10.0;
+                let width = (ui.ctx().screen_rect().width() - 80.0).clamp(232.0, 440.0);
+                for card in &cards {
+                    let (space, response) = ui.allocate_exact_size(vec2(width, 340.0), Sense::click());
+                    if ui.is_rect_visible(space) {
+                        self.cover_fill(ui, space, &card.image, 28.0);
+                        shade(ui, space, 170.0, 28.0);
+                        line(ui, pos2(space.left() + 20.0, space.bottom() - 76.0), width - 120.0, &card.title, bold(23.0), Color32::WHITE);
+                        line(ui, pos2(space.left() + 20.0, space.bottom() - 44.0), width - 120.0, &card.subtitle, plain(14.5), Color32::from_white_alpha(200));
+                        let c = space.right_bottom() - vec2(48.0, 48.0);
+                        ui.painter().circle_filled(c, if response.hovered() { 34.0 } else { 32.0 }, self.accent());
+                        look::draw(ui, Icon::Play, c, 28.0, Color32::WHITE);
+                    }
+                    self.card_menu(&response, card);
+                    if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() { self.play(card); }
+                }
+            });
+        });
     }
 
     /** "Tout afficher": every card of a section, side by side. */
@@ -660,8 +739,10 @@ impl App {
         if grid && self.settings.tiles {
             let st = &self.settings;
             let cards: Vec<Card> = home.shelves[0].cards.iter().filter(|c| shown_at_home(c, st.hide_podcasts, st.hide_audiobooks, st.hide_dj)).cloned().collect();
+            let cards = liked_first(cards);
             self.tiles(ui, &cards);
         }
+        if !self.settings.classic { self.quick_picks(ui); }
         for (n, shelf) in home.shelves.iter().enumerate().skip(grid as usize) {
             let st = &self.settings;
             let lead = n == grid as usize;
@@ -1138,6 +1219,19 @@ mod tests {
         let (show, book, dj) = (card("spotify:show:1", "Ed"), card("spotify:show:2", crate::home::AUDIOBOOK), card(crate::home::DJ, ""));
         assert!(!super::shown_at_home(&show, true, false, false) && super::shown_at_home(&book, true, false, false));
         assert!(!super::shown_at_home(&book, false, true, false) && !super::shown_at_home(&dj, false, false, true) && super::shown_at_home(&dj, true, true, false));
+    }
+
+    #[test]
+    fn home_cards_are_chosen_and_cut() {
+        use crate::history::Listen;
+        let l = |at, uri: &str, artist: &str| Listen { at, uri: uri.into(), title: uri.into(), artists: vec![artist.into()], ..Default::default() };
+        let picks = super::picks(&[l(1, "a", "X"), l(2, "b", "Y"), l(3, "b", "Y"), l(4, "c", "X")]);
+        assert_eq!(picks.iter().map(|c| c.uri.as_str()).collect::<Vec<_>>(), ["b", "c"]);
+        let first = super::liked_first(picks.clone());
+        assert_eq!((first.len(), first[0].uri.as_str()), (3, "spotify:collection:tracks"));
+        assert_eq!(super::liked_first(first).len(), 3);
+        let cut = super::crop(eframe::egui::vec2(100.0, 100.0), eframe::egui::vec2(200.0, 100.0));
+        assert_eq!((cut.width(), cut.height()), (1.0, 0.5));
     }
 
     #[test]
