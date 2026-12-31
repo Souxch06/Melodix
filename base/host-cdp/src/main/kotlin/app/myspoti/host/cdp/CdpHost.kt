@@ -3,6 +3,9 @@ package app.myspoti.host.cdp
 import app.myspoti.spotify.bridge.AdBlock
 import app.myspoti.spotify.bridge.BridgeHost
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -11,6 +14,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.int
@@ -24,6 +29,8 @@ import okhttp3.Request
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
+import java.util.Base64
+import java.nio.charset.StandardCharsets
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -81,6 +88,7 @@ class CdpHost private constructor(private val socket: WebSocket, private val lis
     internal class Listener : WebSocketListener() {
         val messages = MutableSharedFlow<String>(extraBufferCapacity = 256)
         private val ids = AtomicInteger(0)
+        private val workScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         private val pending = ConcurrentHashMap<Int, CompletableDeferred<JsonObject>>()
         val opened = CompletableDeferred<Unit>()
         private val loads = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
@@ -112,16 +120,68 @@ class CdpHost private constructor(private val socket: WebSocket, private val lis
                     val requestId = params["requestId"]!!.jsonPrimitive.content
                     val request = params["request"]!!.jsonObject
                     val url = request["url"]!!.jsonPrimitive.content
-                    // The device registration goes through as the Web Player sends it (see
-                    // DeviceRegistration.withDeviceName): the desktop host keeps the browser's own name.
-                    val reply = if (AdBlock.isBlocked(url)) {
-                        buildJsonObject { put("id", ids.incrementAndGet()); put("method", "Fetch.failRequest"); putJsonObject("params") { put("requestId", requestId); put("errorReason", "BlockedByClient") } }
+                    if (params["responseStatusCode"] != null) {
+                        // Only the track-playback response pattern reaches this branch. Work off
+                        // the WebSocket callback so a response body never blocks CDP event delivery.
+                        workScope.launch { rewritePlaybackResponse(webSocket, params) }
                     } else {
-                        buildJsonObject { put("id", ids.incrementAndGet()); put("method", "Fetch.continueRequest"); putJsonObject("params") { put("requestId", requestId) } }
+                        // The device registration goes through as the Web Player sends it (see
+                        // DeviceRegistration.withDeviceName): the desktop host keeps the browser's own name.
+                        val reply = if (AdBlock.isBlocked(url)) {
+                            buildJsonObject { put("id", ids.incrementAndGet()); put("method", "Fetch.failRequest"); putJsonObject("params") { put("requestId", requestId); put("errorReason", "BlockedByClient") } }
+                        } else {
+                            buildJsonObject { put("id", ids.incrementAndGet()); put("method", "Fetch.continueRequest"); putJsonObject("params") { put("requestId", requestId) } }
+                        }
+                        webSocket.send(reply.toString())
                     }
-                    webSocket.send(reply.toString())
                 }
                 "Page.loadEventFired" -> loads.tryEmit(Unit)
+            }
+        }
+
+        private suspend fun rewritePlaybackResponse(webSocket: WebSocket, paused: JsonObject) {
+            val requestId = paused["requestId"]?.jsonPrimitive?.content ?: return
+            suspend fun continueResponse() {
+                runCatching { send(webSocket, "Fetch.continueResponse", buildJsonObject { put("requestId", requestId) }) }
+            }
+            try {
+                val status = paused["responseStatusCode"]?.jsonPrimitive?.int ?: return continueResponse()
+                if (status !in 200..299 || !AdBlock.active.value || app.myspoti.spotify.AccountPlan.isPremium) {
+                    continueResponse()
+                    return
+                }
+                val result = send(webSocket, "Fetch.getResponseBody", buildJsonObject { put("requestId", requestId) })
+                val bodyText = result["body"]?.jsonPrimitive?.content ?: return continueResponse()
+                val original = if (result["base64Encoded"]?.jsonPrimitive?.content == "true") {
+                    String(Base64.getDecoder().decode(bodyText), StandardCharsets.UTF_8)
+                } else bodyText
+                val rewritten = AdBlock.withoutAds(original)
+                if (rewritten == original) {
+                    continueResponse()
+                    return
+                }
+                val bytes = rewritten.toByteArray(StandardCharsets.UTF_8)
+                val headers = (paused["responseHeaders"] as? JsonArray).orEmpty().mapNotNull { item ->
+                    val header = item as? JsonObject ?: return@mapNotNull null
+                    val name = header["name"]?.jsonPrimitive?.content ?: return@mapNotNull null
+                    val value = header["value"]?.jsonPrimitive?.content ?: return@mapNotNull null
+                    if (name.equals("content-length", true) || name.equals("content-encoding", true) ||
+                        name.equals("transfer-encoding", true)) null
+                    else buildJsonObject { put("name", name); put("value", value) }
+                }
+                val safeHeaders = JsonArray(headers + buildJsonObject {
+                    put("name", "content-length")
+                    put("value", bytes.size.toString())
+                })
+                send(webSocket, "Fetch.fulfillRequest", buildJsonObject {
+                    put("requestId", requestId)
+                    put("responseCode", status)
+                    put("responseHeaders", safeHeaders)
+                    put("body", Base64.getEncoder().encodeToString(bytes))
+                })
+            } catch (_: Exception) {
+                // Ad filtering must never break playback: keep Spotify's original response.
+                continueResponse()
             }
         }
 
@@ -159,6 +219,10 @@ class CdpHost private constructor(private val socket: WebSocket, private val lis
                 put("patterns", buildJsonArray {
                     AdBlock.hosts.forEach { h -> add(buildJsonObject { put("urlPattern", "*://$h/*") }) }
                     add(buildJsonObject { put("urlPattern", "*/track-playback/v1/devices") })
+                    add(buildJsonObject {
+                        put("urlPattern", "*/track-playback/*")
+                        put("requestStage", "Response")
+                    })
                 })
             })
             return host
