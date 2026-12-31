@@ -542,6 +542,11 @@ impl App {
             let mut s = self.state.lock().unwrap();
             if s.opened != card.uri {
                 (s.opened, s.tracks, s.more) = (card.uri.clone(), None, None);
+                if let Some(answer) = crate::kept::load(&crate::kept::folder(), &card.uri) {
+                    let page = crate::detail::parse(&card.uri, 0, &answer);
+                    if card.uri.contains(":playlist:") { s.about = Some((card.uri.clone(), crate::detail::about(&answer))); }
+                    if !page.tracks.is_empty() { s.tracks = Some(std::sync::Arc::new(page.tracks)); }
+                }
                 (self.order, self.renaming) = (0, None);
                 self.find.clear();
             }

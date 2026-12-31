@@ -479,7 +479,8 @@ fn answer(state: &mut State, what: Fetch, ok: bool, value: &Value) {
     match what {
         Fetch::Home => if ok { state.home = crate::home::parse(value).map(Arc::new) },
         // An answer for a folder since left is dropped.
-        Fetch::Library(folder, offset) => if folder == state.folder {
+        Fetch::Library(folder, offset) => if folder == state.folder && !(!ok && offset == 0 && state.library.is_some()) {
+            if ok && offset == 0 && folder.is_empty() { crate::kept::save(&crate::kept::folder(), "library", value); }
             let (cards, next) = if ok { crate::home::parse_library(value, offset) } else { Default::default() };
             let mut all = state.library.as_deref().filter(|_| offset > 0).cloned().unwrap_or_default();
             all.extend(cards);
@@ -489,7 +490,8 @@ fn answer(state: &mut State, what: Fetch, ok: bool, value: &Value) {
         Fetch::Search => state.found = Some(Arc::new(if ok { crate::home::parse_search(value) } else { Vec::new() })),
         Fetch::Volume => if ok { state.volume = value.as_f64().map(|v| v as f32) },
         // An answer for a list since left is dropped.
-        Fetch::Tracks(uri, offset) => if uri == state.opened {
+        Fetch::Tracks(uri, offset) => if uri == state.opened && !(!ok && offset == 0 && state.tracks.is_some()) {
+            if ok && offset == 0 { crate::kept::save(&crate::kept::folder(), &uri, value); }
             if ok && offset == 0 && uri.contains(":playlist:") { state.about = Some((uri.clone(), crate::detail::about(value))); }
             let page = if ok { crate::detail::parse(&uri, offset, value) } else { Default::default() };
             let mut tracks = state.tracks.as_deref().filter(|_| offset > 0).cloned().unwrap_or_default();
@@ -548,7 +550,9 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
     let marker = home().join("signed-in");
     let hidden = marker.exists();
     let address = launch(hidden)?;
+    if !WOKEN.load(std::sync::atomic::Ordering::Relaxed) { crate::usage::since_start("Chrome lancé"); }
     let socket = page_socket(&address)?;
+    if !WOKEN.load(std::sync::atomic::Ordering::Relaxed) { crate::usage::since_start("page de Spotify ouverte"); }
     // The page's own frame has the target's id: the small frames inside it are not a reload.
     let main_frame = socket.rsplit('/').next().unwrap_or_default().to_string();
     let mut page = Cdp::open(&socket)?;
@@ -578,6 +582,7 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
     // Chrome is left alone while it loads: squeezed then, it spends the whole first minute reading itself back
     // from the disk (49 s of processor in 60 measured), and the whole PC stutters with it.
     let born = Instant::now();
+    let mut busy = Instant::now();
     // Lightened as soon as the home page is in, again shortly after, then every half minute.
     // The ceiling in force, and when it was last shared out.
     let (mut capped, mut capped_at) = (0u32, Instant::now());
@@ -591,6 +596,11 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
             Some(command) if ready => Ok(command),
             waiting => { if let Some(command) = waiting { held.push_front(command); } commands.try_recv() }
         };
+        if let Ok(command) = &next {
+            let waited = matches!(command, Command::Change(..) | Command::Call("player.play", _)
+                | Command::Fetch(Fetch::Tracks(..) | Fetch::Search | Fetch::Artist(_) | Fetch::Library(..) | Fetch::Home | Fetch::Category | Fetch::Discography(_) | Fetch::Queue | Fetch::News, _));
+            if waited { busy = Instant::now() + Duration::from_secs(12); }
+        }
         match next {
             Ok(command) if !ready && !matches!(command, Command::Quit | Command::SignOut | Command::Sleep) => held.push_back(command),
             Ok(Command::Sleep) => {
@@ -630,6 +640,7 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
                 let _ = std::fs::remove_file(home().join(KEPT_HOME));
                 let _ = std::fs::remove_file(home().join(KEPT_SONG));
                 let _ = std::fs::remove_dir_all(crate::covers::folder());
+                let _ = std::fs::remove_dir_all(crate::kept::folder());
                 close_browser(&mut page)?;
                 return Err("déconnecté, relancez Melodix pour vous reconnecter".into());
             }
@@ -643,10 +654,10 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
             Err(_) => {}
         }
         // Set when changed, and shared out again now and then: Chrome's processes come and go.
-        let loaded = born.elapsed() > Duration::from_secs(60);
+        let loaded = born.elapsed() > Duration::from_secs(60) && Instant::now() > busy;
         let cap = if loaded { state.lock().unwrap().cap } else { 0 };
         // Loaded, it gets its usual turn back, so that music holds behind a game.
-        if loaded && eased { eased = false; pid.into_iter().for_each(usual_priority); }
+        if (got_home || loaded) && eased { eased = false; pid.into_iter().for_each(usual_priority); }
         if got_home && hidden && (cap != capped || (cap != 0 && capped_at.elapsed() > Duration::from_secs(30))) {
             if let Some(pid) = pid {
                 let held = limit_memory(pid, cap);

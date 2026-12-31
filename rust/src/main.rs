@@ -11,6 +11,7 @@ mod covers;
 mod detail;
 mod extra;
 mod history;
+mod kept;
 mod home;
 mod look;
 mod options;
@@ -491,6 +492,10 @@ fn main() -> eframe::Result {
     let Some(alone) = take_place() else { return Ok(()) };
     let state = Arc::new(Mutex::new(State { status: "Démarrage…".into(), paused: true, home: cdp::kept_home().map(Arc::new), ..Default::default() }));
     cdp::kept_song(&mut state.lock().unwrap());
+    if let Some(answer) = kept::load(&kept::folder(), "library") {
+        let (cards, _) = home::parse_library(&answer, 0);
+        if !cards.is_empty() { state.lock().unwrap().library = Some(Arc::new(cards)); }
+    }
     let (commands, received) = channel();
     let mut viewport = egui::ViewportBuilder::default().with_inner_size([1100.0, 720.0]).with_min_inner_size([760.0, 420.0]).with_title("Melodix (Rust)");
     if let Some(icon) = app_icon(settings::Settings::load(&cdp::home().join("rust-settings.json")).icon) { viewport = viewport.with_icon(icon); }
