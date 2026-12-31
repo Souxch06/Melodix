@@ -593,6 +593,8 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
     let (mut reported, mut before) = (Instant::now(), crate::usage::now());
     // The question "is the page script still there?" being answered.
     let mut probe = 0u64;
+    // CDP command id -> paused track-playback response metadata.
+    let mut response_bodies = std::collections::HashMap::<u64, (String, u64, Vec<Value>)>::new();
     // Spotify exposes the plan in appServerConfig. Unknown plans fail open; Premium is never filtered.
     let (mut premium_probe, mut premium, mut premium_checked) = (0u64, None::<bool>, Instant::now() - Duration::from_secs(30));
     let mut eased = true;
@@ -759,13 +761,45 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
                 }
                 premium_probe = 0;
             }
-            // Fetch pauses only URLs listed in page-filter.txt. If the plan is unknown or Premium,
-            // let the request through; otherwise refuse only the matching ad/tracker request.
+            // Complete a deferred track-playback body read without blocking the CDP event loop.
+            if let Some((request_id, status, mut headers)) = m["id"].as_u64().and_then(|id| response_bodies.remove(&id)) {
+                let encoded = m["result"]["base64Encoded"].as_bool().unwrap_or(false);
+                let body = m["result"]["body"].as_str().unwrap_or("");
+                let decoded = if encoded {
+                    use base64::Engine as _;
+                    base64::engine::general_purpose::STANDARD.decode(body).ok()
+                } else { Some(body.as_bytes().to_vec()) };
+                let rewritten = decoded.and_then(|bytes| String::from_utf8(bytes).ok())
+                    .map(|body| crate::adblock::without_ads(&body, true));
+                if let Some(body) = rewritten.filter(|body| body != m["result"]["body"].as_str().unwrap_or("")) {
+                    headers.retain(|h| !h["name"].as_str().is_some_and(|n| n.eq_ignore_ascii_case("content-length") || n.eq_ignore_ascii_case("content-encoding")));
+                    use base64::Engine as _;
+                    let body = base64::engine::general_purpose::STANDARD.encode(body.as_bytes());
+                    page.send("Fetch.fulfillRequest", json!({ "requestId": request_id, "responseCode": status, "responseHeaders": headers, "body": body }))?;
+                    log("track-playback : transition publicitaire ignorée");
+                } else {
+                    page.send("Fetch.continueResponse", json!({ "requestId": request_id }))?;
+                }
+                continue;
+            }
+            // Fetch pauses only URLs listed in page-filter.txt and track-playback replies.
+            // Unknown plans fail open; Premium accounts are never filtered.
             if m["method"] == "Fetch.requestPaused" {
                 let request_id = m["params"]["requestId"].as_str().unwrap_or_default();
                 let url = m["params"]["request"]["url"].as_str().unwrap_or_default();
                 if !request_id.is_empty() {
-                    if premium == Some(false) && crate::adblock::is_blocked(url) {
+                    if m["params"]["responseStatusCode"].as_u64().is_some() && url.contains("/track-playback/v1/devices/") {
+                        if premium == Some(false) {
+                            let command = page.send("Fetch.getResponseBody", json!({ "requestId": request_id }))?;
+                            response_bodies.insert(command, (
+                                request_id.to_owned(),
+                                m["params"]["responseStatusCode"].as_u64().unwrap_or(200),
+                                m["params"]["responseHeaders"].as_array().cloned().unwrap_or_default(),
+                            ));
+                        } else {
+                            page.send("Fetch.continueResponse", json!({ "requestId": request_id }))?;
+                        }
+                    } else if premium == Some(false) && crate::adblock::is_blocked(url) {
                         page.send("Fetch.failRequest", json!({ "requestId": request_id, "errorReason": "BlockedByClient" }))?;
                         log(&format!("publicité/traceur bloqué : {}", url.split('?').next().unwrap_or(url).chars().take(110).collect::<String>()));
                     } else {
