@@ -811,6 +811,7 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
             if cookie_id != 0 && m["id"] == cookie_id {
                 signed = m["result"]["cookies"].as_array().is_some_and(|c| c.iter().any(|c| c["name"] == "sp_dc"));
                 if !signed {
+                    premium = None;
                     state.lock().unwrap().status = "Connectez-vous dans la fenêtre Spotify".into();
                     repaint();
                 }
@@ -868,6 +869,8 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
                 repaint();
             } else if m["method"] == "Page.frameStartedLoading" && m["params"]["frameId"] == main_frame.as_str() {
                 ready = false;
+                premium = None;
+                premium_probe = 0;
             }
         }
     }
