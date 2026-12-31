@@ -363,6 +363,27 @@ fn usual_priority(browser: u32) {
 #[cfg(not(windows))]
 fn usual_priority(_: u32) {}
 
+/** Keeps this program's windows off the screen while Windows treats them as shown (`false` shows them). */
+#[cfg(windows)]
+pub fn cloak(on: bool) {
+    use windows_sys::Win32::Foundation::{BOOL, HWND, LPARAM};
+    use windows_sys::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_CLOAK};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{EnumWindows, GetWindowThreadProcessId};
+    unsafe extern "system" fn each(window: HWND, on: LPARAM) -> BOOL {
+        let mut owner = 0;
+        GetWindowThreadProcessId(window, &mut owner);
+        if owner == std::process::id() {
+            let on = on as BOOL;
+            DwmSetWindowAttribute(window, DWMWA_CLOAK as u32, &on as *const BOOL as *const _, std::mem::size_of::<BOOL>() as u32);
+        }
+        1
+    }
+    // SAFETY: the callback only reads the value passed, and calls back on this thread.
+    unsafe { EnumWindows(Some(each), on as LPARAM); }
+}
+#[cfg(not(windows))]
+pub fn cloak(_: bool) {}
+
 /** The port on the first line of Chrome's DevToolsActivePort file. */
 #[cfg(any(windows, test))]
 fn active_port(file: &str) -> Option<u16> { file.lines().next()?.trim().parse().ok() }

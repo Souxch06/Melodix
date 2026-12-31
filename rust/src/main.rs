@@ -189,6 +189,8 @@ pub struct App {
     pub fading: bool,
     /** The level last sent for the fade between songs; none while it is the plain one. */
     pub faded: Option<f32>,
+    /** The window still unseen: since its first frame, and the frames drawn. */
+    veil: Option<(std::time::Instant, u32)>,
     /** The scrolling being timed, for the report. */
     scroll: Option<Scroll>,
     /** The home's "Sélection rapide", read from the history once. */
@@ -212,6 +214,21 @@ impl App {
             self.faded = Some(level);
             self.call("volume.set", serde_json::json!({ "level": level }));
         }
+    }
+
+    /** The window opens off the screen: maximised, drawn and given its pictures there, then shown whole. */
+    fn unveil(&mut self, ctx: &egui::Context) {
+        let Some((since, frames)) = &mut self.veil else { return };
+        if *frames == 0 {
+            *since = std::time::Instant::now();
+            ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(true));
+        }
+        *frames += 1;
+        if *frames > 3 && since.elapsed() >= Duration::from_millis(250) {
+            cdp::cloak(false);
+            self.veil = None;
+            usage::since_start("fenêtre montrée");
+        } else { ctx.request_repaint(); }
     }
 
     /** A window out of sight keeps no pictures; a player nobody listens to for ten minutes is closed, if asked for. */
@@ -244,7 +261,7 @@ impl App {
     }
 
     fn keep_window(&mut self, ctx: &egui::Context) {
-        if self.mini { return; }
+        if self.mini || self.veil.is_some() { return; }
         let zoom = ctx.zoom_factor();
         let seen = ctx.input(|i| {
             let v = i.viewport();
@@ -327,6 +344,7 @@ impl eframe::App for App {
                 self.settings.save(&self.settings_file);
             }
         }
+        self.unveil(ctx);
         // Started with Windows: straight to the taskbar, where the player gets ready.
         if usage::FRAMES.load(std::sync::atomic::Ordering::Relaxed) == 1 && std::env::args().any(|a| a == "--reduit") {
             ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
@@ -459,9 +477,9 @@ fn main() -> eframe::Result {
     let state = Arc::new(Mutex::new(State { status: "Démarrage…".into(), paused: true, home: cdp::kept_home().map(Arc::new), ..Default::default() }));
     cdp::kept_song(&mut state.lock().unwrap());
     let (commands, received) = channel();
-    let mut viewport = egui::ViewportBuilder::default().with_inner_size([1100.0, 720.0]).with_min_inner_size([760.0, 420.0]).with_title("Melodix (Rust)").with_maximized(true);
+    let mut viewport = egui::ViewportBuilder::default().with_inner_size([1100.0, 720.0]).with_min_inner_size([760.0, 420.0]).with_title("Melodix (Rust)");
     if let Some(icon) = app_icon(settings::Settings::load(&cdp::home().join("rust-settings.json")).icon) { viewport = viewport.with_icon(icon); }
-    // Only the place (it picks the screen): a size restored first, then maximised, made the window jump.
+    // Only the place (it picks the screen): maximised once running, behind the veil (see `unveil`).
     if let Some([x, y, ..]) = settings::Settings::load(&cdp::home().join("rust-settings.json")).window {
         viewport = viewport.with_position([x, y]);
     }
@@ -533,9 +551,12 @@ fn main() -> eframe::Result {
         let first = [Page::Home, Page::Library, Page::Search][settings.start_page.min(2)];
         let mut app = App {
             state, commands, worker: Some(worker), covers: covers::Covers::new(cc.egui_ctx.clone()), settings, settings_file,
-            page: first, term: String::new(), focus_search: false, library_asked: None, browse_asked: None, creating: false, filter: "", list: None, asked_more: None, lyrics_line: None, new_playlist: String::new(), deleting: None, stats: None, stats_days: 30, local: Default::default(), stations: Default::default(), station_words: String::new(), playing_item: None, ended: 0, was_paused: true, mini: false, full: false, facet: "", sleep: None, back: Page::Home, song: String::new(), checked: Default::default(), volume: 0.5, seeking: None, autostart: false, restored: false, history: Vec::new(), shown: first, find: String::new(), order: 0, library_az: false, library_find: String::new(), renaming: None, skipped: 0, stop_after: false, muted: None, folder_name: String::new(), library_paged: 0, search_kind: "", quiet_since: None, quitting: false, sub: None, query: String::new(), folder_input: String::new(), storage: None, confirm: false, profile_asked: false, cover_accent: None, fonts: None, icon_shown: usize::MAX, theme_file: String::new(), titled: String::new(), raised_window: false, fading: false, faded: None, section: None, scroll: None, picks: None, backup: String::new(),
+            page: first, term: String::new(), focus_search: false, library_asked: None, browse_asked: None, creating: false, filter: "", list: None, asked_more: None, lyrics_line: None, new_playlist: String::new(), deleting: None, stats: None, stats_days: 30, local: Default::default(), stations: Default::default(), station_words: String::new(), playing_item: None, ended: 0, was_paused: true, mini: false, full: false, facet: "", sleep: None, back: Page::Home, song: String::new(), checked: Default::default(), volume: 0.5, seeking: None, autostart: false, restored: false, history: Vec::new(), shown: first, find: String::new(), order: 0, library_az: false, library_find: String::new(), renaming: None, skipped: 0, stop_after: false, muted: None, folder_name: String::new(), library_paged: 0, search_kind: "", quiet_since: None, quitting: false, sub: None, query: String::new(), folder_input: String::new(), storage: None, confirm: false, profile_asked: false, cover_accent: None, fonts: None, icon_shown: usize::MAX, theme_file: String::new(), titled: String::new(), raised_window: false, fading: false, faded: None, section: None, scroll: None, veil: Some((std::time::Instant::now(), 0)), picks: None, backup: String::new(),
         };
         app.apply_look(&cc.egui_ctx);
+        cdp::cloak(true);
+        // Whatever happens, never a window that stays unseen.
+        std::thread::spawn(|| { std::thread::sleep(Duration::from_secs(3)); cdp::cloak(false); });
         Ok(Box::new(app))
     }))
 }
