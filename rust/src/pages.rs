@@ -609,7 +609,13 @@ impl App {
         });
         ui.add_space(8.0);
         let mut row = egui::ScrollArea::horizontal().id_salt(("shelf", n)).scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden);
-        if let Some(x) = wanted { row = row.horizontal_scroll_offset(x); }
+        let glide_id = id.with("glide");
+        if let Some(to) = wanted { ui.data_mut(|d| d.insert_temp(glide_id, (at, to, ui.input(|i| i.time)))); }
+        if let Some((from, to, since)) = ui.data(|d| d.get_temp::<(f32, f32, f64)>(glide_id)) {
+            let done = ((ui.input(|i| i.time) - since) / 0.28).clamp(0.0, 1.0) as f32;
+            row = row.horizontal_scroll_offset(from + (to - from) * (1.0 - (1.0 - done).powi(3)));
+            if done < 1.0 { ui.ctx().request_repaint(); } else { ui.data_mut(|d| d.remove::<(f32, f32, f64)>(glide_id)); }
+        }
         let shown = row.show(ui, |ui| {
             ui.horizontal_top(|ui| {
                 ui.spacing_mut().item_spacing.x = gap;

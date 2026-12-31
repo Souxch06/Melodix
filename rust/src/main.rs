@@ -435,6 +435,8 @@ fn main() -> eframe::Result {
     };
     eframe::run_native("Melodix (Rust)", options, Box::new(move |cc| {
         let (shared, ctx) = (state.clone(), cc.egui_ctx.clone());
+        // A notch of the wheel goes further than egui's 40 points; egui smooths the way there.
+        cc.egui_ctx.options_mut(|o| o.line_scroll_speed = 100.0);
         let worker = std::thread::spawn(move || {
             for _ in 0..200 {
                 if usage::FRAMES.load(std::sync::atomic::Ordering::Relaxed) > 0 { break; }

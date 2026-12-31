@@ -21,7 +21,13 @@ const KEPT: usize = 200;
 
 type Done = Arc<Mutex<Vec<(String, egui::ColorImage)>>>;
 
-pub struct Covers { ask: Sender<String>, done: Done, textures: HashMap<String, Option<egui::TextureHandle>>, tints: HashMap<String, egui::Color32> }
+pub struct Covers { ask: Sender<String>, done: Done, textures: HashMap<String, (u64, Option<egui::TextureHandle>)>, tints: HashMap<String, egui::Color32>, uploaded: (u64, u8) }
+
+/** The frame up to which pictures are let go: the older half, never what was drawn in this frame or the last. */
+fn stale(mut used: Vec<u64>, now: u64) -> u64 {
+    used.sort_unstable();
+    used.get(used.len() / 2).copied().unwrap_or(0).min(now.saturating_sub(2))
+}
 
 /** A picture's colour: the mean of its pixels. */
 fn mean(picture: &egui::ColorImage) -> egui::Color32 {
@@ -89,7 +95,7 @@ impl Covers {
                 }
             });
         }
-        Covers { ask, done, textures: HashMap::new(), tints: HashMap::new() }
+        Covers { ask, done, textures: HashMap::new(), tints: HashMap::new(), uploaded: (0, 0) }
     }
 
     /** Gives the pictures' memory back; they are fetched again when drawn. */
@@ -99,17 +105,29 @@ impl Covers {
 
     /** The cover at [url] if it is here; asked for otherwise. */
     pub fn get(&mut self, ctx: &egui::Context, url: &str) -> Option<&egui::TextureHandle> {
-        for (url, picture) in self.done.lock().unwrap().drain(..) {
+        let now = ctx.cumulative_pass_nr();
+        // A few a frame: sending a whole row to the graphics card at once makes the scrolling hitch.
+        if self.uploaded.0 != now { self.uploaded = (now, 0); }
+        while self.uploaded.1 < 3 {
+            let Some((url, picture)) = self.done.lock().unwrap().pop() else { break };
+            self.uploaded.1 += 1;
             self.tints.insert(url.clone(), mean(&picture));
             let texture = ctx.load_texture(&url, picture, egui::TextureOptions::LINEAR);
-            self.textures.insert(url, Some(texture));
+            self.textures.insert(url, (now, Some(texture)));
         }
+        if !self.done.lock().unwrap().is_empty() { ctx.request_repaint(); }
         if !url.is_empty() && !self.textures.contains_key(url) {
-            if self.textures.len() >= KEPT { self.textures.clear(); }
-            self.textures.insert(url.to_string(), None);
+            // Full: the pictures not drawn for the longest go, those on screen stay.
+            if self.textures.len() >= KEPT {
+                let cut = stale(self.textures.values().map(|t| t.0).collect(), now);
+                self.textures.retain(|_, t| t.0 > cut);
+            }
+            self.textures.insert(url.to_string(), (now, None));
             let _ = self.ask.send(url.to_string());
         }
-        self.textures.get(url)?.as_ref()
+        let kept = self.textures.get_mut(url)?;
+        kept.0 = now;
+        kept.1.as_ref()
     }
 }
 
@@ -120,6 +138,12 @@ mod tests {
         assert_eq!(super::large("https://i.scdn.co/image/ab67616d00001e02abc"), "https://i.scdn.co/image/ab67616d0000b273abc");
         assert_eq!(super::big(""), "");
         assert!(super::big("https://x").starts_with("big:"));
+    }
+
+    #[test]
+    fn pictures_on_screen_are_never_let_go() {
+        assert_eq!(super::stale(vec![1, 2, 3, 4], 100), 3);
+        assert_eq!(super::stale(vec![9, 10, 10, 10], 10), 8);
     }
 
     #[test]
