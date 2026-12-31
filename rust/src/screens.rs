@@ -12,6 +12,35 @@ use std::time::{Duration, Instant};
 
 fn title(ui: &mut Ui, text: &str, size: f32) { ui.label(RichText::new(text).font(bold(size)).color(ink())); }
 fn note(ui: &mut Ui, text: &str) { ui.label(RichText::new(text).color(faded())); }
+
+/** Nothing to show, said in the middle of the page. */
+pub fn empty(ui: &mut Ui, icon: Icon, words: &str) {
+    ui.add_space(48.0);
+    ui.vertical_centered(|ui| {
+        let (space, _) = ui.allocate_exact_size(vec2(96.0, 96.0), Sense::hover());
+        ui.painter().circle_filled(space.center(), 48.0, raised());
+        look::draw(ui, icon, space.center(), 40.0, faded());
+        ui.add_space(12.0);
+        ui.label(RichText::new(words).font(plain(15.0)).color(faded()));
+    });
+}
+
+/** A card holding an icon, a name, a word about it and, at the right, what a click does. */
+fn tile(ui: &mut Ui, icon: Icon, name: &str, detail: &str, end: Icon, on: Option<Color32>) -> bool {
+    let (space, response) = ui.allocate_exact_size(vec2(ui.available_width(), 72.0), Sense::click());
+    let fill = if response.hovered() { raised().gamma_multiply(1.5) } else { raised() };
+    ui.painter().rect_filled(space, look::corner(20.0), fill);
+    if let Some(accent) = on { ui.painter().rect_stroke(space, look::corner(20.0), egui::Stroke::new(1.5_f32, accent), egui::StrokeKind::Inside); }
+    let colour = on.unwrap_or(ink());
+    let disc = pos2(space.left() + 40.0, space.center().y);
+    ui.painter().circle_filled(disc, 24.0, colour.gamma_multiply(0.14));
+    look::draw(ui, icon, disc, 22.0, colour);
+    line(ui, pos2(space.left() + 78.0, space.top() + 16.0), space.width() - 140.0, name, bold(16.0), colour);
+    line(ui, pos2(space.left() + 78.0, space.top() + 41.0), space.width() - 140.0, detail, plain(13.0), faded());
+    look::draw(ui, end, pos2(space.right() - 30.0, space.center().y), 18.0, faded());
+    ui.add_space(4.0);
+    response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
+}
 fn now_ms() -> u64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64) }
 
 impl App {
@@ -27,26 +56,41 @@ impl App {
 
     pub fn artist_page(&mut self, ui: &mut Ui, s: &State) {
         let accent = self.accent();
-        let Some(artist) = &s.artist else { note(ui, "Chargement…"); return };
-        ui.add_space(8.0);
-        ui.horizontal(|ui| {
-            let (space, _) = ui.allocate_exact_size(vec2(170.0, 170.0), Sense::hover());
-            self.picture(ui, space, &artist.image, 85.0);
+        let Some(artist) = &s.artist else { empty(ui, Icon::Person, "Chargement…"); return };
+        if let Some(tint) = self.covers.tint(&artist.image) {
+            let clip = ui.clip_rect();
+            let foot = ui.min_rect().top() + 400.0;
+            let mut wash = egui::Mesh::default();
+            for (x, y, color) in [(clip.left(), clip.top(), tint.gamma_multiply(0.7)), (clip.right(), clip.top(), tint.gamma_multiply(0.7)), (clip.right(), foot, Color32::TRANSPARENT), (clip.left(), foot, Color32::TRANSPARENT)] {
+                wash.colored_vertex(pos2(x, y), color);
+            }
+            wash.add_triangle(0, 1, 2);
+            wash.add_triangle(0, 2, 3);
+            ui.painter().add(wash);
+        }
+        ui.vertical_centered(|ui| {
+            let (space, _) = ui.allocate_exact_size(vec2(240.0, 240.0), Sense::hover());
+            ui.painter().circle_filled(space.center() + vec2(0.0, 10.0), 124.0, Color32::from_black_alpha(80));
+            self.picture(ui, space, &artist.image, 120.0);
+            ui.add_space(16.0);
+            title(ui, &artist.name, 40.0);
+            if artist.listeners > 0 { ui.label(RichText::new(format!("{} auditeurs par mois", thousands(artist.listeners))).color(faded())); }
+            ui.add_space(14.0);
+            let (row, _) = ui.allocate_exact_size(vec2(392.0, 46.0), Sense::hover());
+            for (i, (icon, label, shuffle)) in [(Icon::Play, "Lire", false), (Icon::Shuffle, "Aléatoire", true)].into_iter().enumerate() {
+                let spot = Rect::from_min_size(row.min + vec2(i as f32 * 202.0, 0.0), vec2(190.0, 46.0));
+                if look::wide_button(ui, spot, icon, label, accent) {
+                    self.call("player.setShuffle", json!({ "on": shuffle }));
+                    self.call("player.play", json!({ "contextUri": s.artist_of }));
+                }
+            }
             ui.add_space(12.0);
-            ui.vertical(|ui| {
-                ui.add_space(48.0);
-                title(ui, &artist.name, 28.0);
-                if artist.listeners > 0 { note(ui, &format!("{} auditeurs par mois", artist.listeners)); }
-                ui.horizontal(|ui| {
-                    if chip(ui, "Lire", true, accent) { self.call("player.play", json!({ "contextUri": s.artist_of })); }
-                    self.save_chip(ui, s, &s.artist_of, "Suivre", "Suivi");
-                });
-            });
+            self.save_chip(ui, s, &s.artist_of, "Suivre", "Suivi");
         });
-        ui.add_space(12.0);
+        ui.add_space(20.0);
         if !artist.top.is_empty() { title(ui, "Populaires", 22.0); }
-        for t in artist.top.iter().take(5) {
-            if self.song_row(ui, t, None, s.liked.contains(&t.uri), t.uri == s.uri) { self.call("player.play", json!({ "contextUri": s.artist_of, "trackUri": t.uri })); }
+        for (i, t) in artist.top.iter().take(5).enumerate() {
+            if self.song_row(ui, t, Some(i + 1), s.liked.contains(&t.uri), t.uri == s.uri) { self.call("player.play", json!({ "contextUri": s.artist_of, "trackUri": t.uri })); }
         }
         ui.add_space(8.0);
         if chip(ui, "Toute la discographie", false, accent) {
@@ -85,15 +129,23 @@ impl App {
 
     pub fn devices_page(&mut self, ui: &mut Ui, s: &State) {
         let accent = self.accent();
-        title(ui, "Appareils", 32.0);
+        ui.horizontal(|ui| {
+            title(ui, "Appareils", 32.0);
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| { if chip(ui, "Actualiser", false, accent) { self.open_devices(); } });
+        });
         note(ui, "Où Spotify joue. Choisir un appareil y envoie la musique.");
-        if chip(ui, "Actualiser", false, accent) { self.open_devices(); }
-        ui.add_space(8.0);
-        let Some(devices) = &s.devices else { note(ui, "Recherche…"); return };
-        if devices.is_empty() { note(ui, "Aucun appareil trouvé."); }
+        ui.add_space(14.0);
+        let Some(devices) = &s.devices else { empty(ui, Icon::Devices, "Recherche des appareils…"); return };
+        if devices.is_empty() { empty(ui, Icon::Devices, "Aucun appareil trouvé."); }
         for d in devices.iter() {
-            let label = format!("{}  ·  {}{}", d.name, d.kind, if d.active { "  ·  en lecture" } else { "" });
-            if chip(ui, &label, d.active, accent) {
+            let (icon, kind) = match d.kind.to_lowercase().as_str() {
+                "computer" => (Icon::Keyboard, "Ordinateur"),
+                "smartphone" => (Icon::Shrink, "Téléphone"),
+                "speaker" => (Icon::Volume, "Enceinte"),
+                _ => (Icon::Devices, "Appareil"),
+            };
+            let detail = if d.active { format!("{kind} · en lecture") } else { kind.to_string() };
+            if tile(ui, icon, &d.name, &detail, if d.active { Icon::Volume } else { Icon::Chevron }, d.active.then_some(accent)) && !d.active {
                 let args = extra::service("ConnectTransferAPI", "transferPlayback", json!([d.id, { "playOnTransfer": true }]));
                 let _ = self.commands.send(Command::Change(args, "service.call", "Lecture transférée"));
             }
@@ -264,25 +316,23 @@ impl App {
         if self.playing_item.take().is_some() { let _ = self.commands.send(Command::Audio(None)); }
     }
 
-    fn item_list(&mut self, ui: &mut Ui, list: &std::sync::Arc<Vec<Item>>) {
+    fn item_list(&mut self, ui: &mut Ui, list: &std::sync::Arc<Vec<Item>>, icon: Icon) {
         let accent = self.accent();
-        let now = self.playing_item.as_ref().and_then(|(l, i)| l.get(*i)).map(|i| i.url.clone());
+        let playing = self.playing_item.as_ref().and_then(|(l, i)| l.get(*i)).map(|i| i.url.clone());
+        // Five hundred at most: a huge folder would slow every image.
         for (i, item) in list.iter().enumerate().take(500) {
-            let (space, response) = ui.allocate_exact_size(vec2(ui.available_width(), 48.0), Sense::click());
-            if !ui.is_rect_visible(space) { continue; }
-            let playing = now.as_ref() == Some(&item.url);
-            if playing { ui.painter().rect_filled(space, 10.0, accent.gamma_multiply(0.15)); }
-            else if response.hovered() { ui.painter().rect_filled(space, 10.0, Color32::from_white_alpha(14)); }
-            line(ui, space.min + vec2(12.0, 6.0), space.width() - 24.0, &item.title, bold(14.0), if playing { accent } else { ink() });
-            line(ui, space.min + vec2(12.0, 27.0), space.width() - 24.0, &item.detail, plain(12.0), faded());
-            if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() { self.play_item(list.clone(), i); }
+            let on = playing.as_deref() == Some(item.url.as_str()) && !item.url.is_empty();
+            if tile(ui, icon, &item.title, &item.detail, if on { Icon::Pause } else { Icon::Play }, on.then_some(accent)) {
+                if on { self.stop_item(); } else { self.play_item(list.clone(), i); }
+            }
         }
     }
 
     pub fn local_page(&mut self, ui: &mut Ui) {
-        title(ui, "Fichiers locaux", 32.0);
-        note(ui, "La musique de ton dossier Musique. Glisse un dossier sur la fenêtre pour en ajouter un.");
         let accent = self.accent();
+        title(ui, "Fichiers locaux", 32.0);
+        note(ui, "La musique de ce PC. Glissez un dossier sur la fenêtre pour en ajouter un.");
+        ui.add_space(8.0);
         ui.horizontal(|ui| {
             if chip(ui, "Relire les dossiers", false, accent) { self.open_local(); }
             if !self.settings.folders.is_empty() && chip(ui, "Revenir au dossier Musique", false, accent) {
@@ -292,24 +342,35 @@ impl App {
             }
         });
         for folder in self.folders() { note(ui, &folder.display().to_string()); }
+        ui.add_space(10.0);
         let songs = self.local.lock().unwrap().clone();
         match songs {
-            None => note(ui, "Lecture des dossiers…"),
-            Some(songs) if songs.is_empty() => note(ui, "Aucune musique trouvée."),
-            Some(songs) => self.item_list(ui, &songs),
+            None => empty(ui, Icon::Disk, "Lecture des dossiers…"),
+            Some(songs) if songs.is_empty() => empty(ui, Icon::Note, "Aucune musique trouvée."),
+            Some(songs) => self.item_list(ui, &songs, Icon::Note),
         }
     }
 
     pub fn radio_page(&mut self, ui: &mut Ui) {
+        let accent = self.accent();
         title(ui, "Radio en direct", 32.0);
-        let field = ui.add(egui::TextEdit::singleline(&mut self.station_words).hint_text("Nom d’une station, puis Entrée").desired_width(360.0));
+        ui.add_space(6.0);
+        let field = ui.scope(|ui| {
+            ui.visuals_mut().extreme_bg_color = raised();
+            ui.add(egui::TextEdit::singleline(&mut self.station_words).hint_text("Nom d’une station, puis Entrée").margin(vec2(16.0, 12.0)).desired_width(f32::INFINITY))
+        }).inner;
         if field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) { self.search_stations(); }
+        ui.add_space(6.0);
+        ui.horizontal_wrapped(|ui| for genre in ["Jazz", "Rap", "Rock", "Electro", "Classique", "Info"] {
+            if chip(ui, genre, self.station_words == genre, accent) { self.station_words = genre.to_string(); self.search_stations(); }
+        });
         note(ui, "Annuaire : radio-browser.info");
+        ui.add_space(8.0);
         let found = self.stations.lock().unwrap().clone();
         match found {
-            None => note(ui, "Recherche…"),
-            Some(list) if list.is_empty() => note(ui, "Aucune station trouvée."),
-            Some(list) => self.item_list(ui, &list),
+            None => empty(ui, Icon::Volume, "Recherche…"),
+            Some(list) if list.is_empty() => empty(ui, Icon::Volume, "Aucune station trouvée."),
+            Some(list) => self.item_list(ui, &list, Icon::Volume),
         }
     }
 
@@ -330,22 +391,27 @@ impl App {
     }
 
     pub fn mini_page(&mut self, ctx: &egui::Context, s: &State) {
-        egui::CentralPanel::default().show(ctx, |ui| {
-            ui.horizontal(|ui| {
-                let (space, _) = ui.allocate_exact_size(vec2(56.0, 56.0), Sense::hover());
-                self.picture(ui, space, &s.image, 8.0);
-                ui.vertical(|ui| {
-                    ui.add(egui::Label::new(RichText::new(if s.title.is_empty() { "Rien en lecture" } else { &s.title }).font(bold(15.0)).color(ink())).truncate());
-                    ui.add(egui::Label::new(RichText::new(&s.artists).color(faded())).truncate());
-                });
-            });
-            ui.horizontal(|ui| {
-                if look::button(ui, Icon::Previous, 20.0, ink()) { self.skip(false); }
-                if look::button(ui, if s.paused { Icon::Play } else { Icon::Pause }, 24.0, ink()) { self.play_or_stop(s); }
-                if look::button(ui, Icon::Next, 20.0, ink()) { self.skip(true); }
-                let accent = self.accent();
-                if chip(ui, "Agrandir", false, accent) { self.set_mini(ui.ctx(), false); }
-            });
+        egui::CentralPanel::default().frame(egui::Frame::new().fill(self.page_fill())).show(ctx, |ui| {
+            let screen = ui.max_rect();
+            if let Some(tint) = self.covers.tint(&s.image) { ui.painter().rect_filled(screen, 0.0, tint.gamma_multiply(0.4)); }
+            let side = screen.height() - 24.0;
+            let cover = Rect::from_min_size(screen.min + vec2(12.0, 12.0), vec2(side, side));
+            self.picture(ui, cover, &s.image, look::corner(10.0));
+            let (name, below, paused) = self.now(s);
+            let left = cover.right() + 14.0;
+            line(ui, pos2(left, screen.top() + 16.0), screen.right() - left - 46.0, &name, bold(16.0), ink());
+            line(ui, pos2(left, screen.top() + 40.0), screen.right() - left - 16.0, &below, plain(13.0), faded());
+            let spot = |x: f32, size: f32| Rect::from_center_size(pos2(x, screen.bottom() - 34.0), vec2(size, size));
+            let centre = (left + screen.right()) / 2.0;
+            if look::button_at(ui, spot(centre - 58.0, 40.0), Icon::Previous, 20.0, ink()) { self.skip(false); }
+            ui.painter().circle_filled(spot(centre, 44.0).center(), 21.0, ink());
+            if look::button_at(ui, spot(centre, 44.0), if paused { Icon::Play } else { Icon::Pause }, 20.0, Color32::BLACK) { self.play_or_stop(s); }
+            if look::button_at(ui, spot(centre + 58.0, 40.0), Icon::Next, 20.0, ink()) { self.skip(true); }
+            let grow = Rect::from_center_size(pos2(screen.right() - 24.0, screen.top() + 24.0), vec2(34.0, 34.0));
+            if look::button_at(ui, grow, Icon::Shrink, 18.0, faded()) { self.set_mini(ui.ctx(), false); }
+            let done = (s.position_now() / s.duration.max(1.0)) as f32;
+            let bar = Rect::from_min_size(pos2(screen.left(), screen.bottom() - 3.0), vec2(screen.width() * done.clamp(0.0, 1.0), 3.0));
+            ui.painter().rect_filled(bar, 0.0, self.accent());
         });
     }
 
@@ -381,5 +447,24 @@ impl App {
             self.settings.save(&self.settings_file);
             self.open_local();
         }
+    }
+}
+
+/** 31204553 as "31 204 553". */
+fn thousands(n: u64) -> String {
+    let digits = n.to_string();
+    let mut out = String::new();
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i) % 3 == 0 { out.push(' '); }
+        out.push(c);
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn large_figures_are_spaced() {
+        assert_eq!((super::thousands(5).as_str(), super::thousands(31_204_553).as_str()), ("5", "31 204 553"));
     }
 }

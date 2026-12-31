@@ -156,28 +156,33 @@ impl App {
         if self.playing_item.is_some() { self.stop_item(); } else { self.toggle_play(s); }
     }
 
-    /** The mini player and the tab bar, docked under the page: side by side on a wide window. */
+    /** The mini player and the tab bar. Immersive: bubbles floating over the page, nothing painted around them;
+        side by side on a wide window. Classic: its flat bars docked under the page. */
     pub fn bars(&mut self, ctx: &egui::Context, s: &State) {
-        let classic = self.settings.classic;
         let screen = ctx.screen_rect().width();
-        let margin = if classic { egui::Margin::ZERO } else { egui::Margin::symmetric(12, 8) };
-        let frame = egui::Frame::new().fill(self.page_fill()).inner_margin(margin);
-        egui::TopBottomPanel::bottom("bars").frame(frame).show_separator_line(false).show(ctx, |ui| {
-            ui.spacing_mut().item_spacing.y = 0.0;
-            if classic {
+        if self.settings.classic {
+            let frame = egui::Frame::new().fill(self.page_fill());
+            egui::TopBottomPanel::bottom("bars").frame(frame).show_separator_line(false).show(ctx, |ui| {
+                ui.spacing_mut().item_spacing.y = 0.0;
                 self.mini_player(ui, s, screen);
                 self.tab_bar(ui, screen);
-            } else if screen >= 900.0 {
-                let total = (screen - 24.0).min(COLUMN);
+            });
+            return;
+        }
+        let wide = screen >= 900.0;
+        let width = if wide { (screen - 32.0).min(COLUMN) } else { screen - 24.0 };
+        egui::Area::new("bars".into()).anchor(Align2::CENTER_BOTTOM, vec2(0.0, -14.0)).show(ctx, |ui| {
+            ui.set_width(width);
+            ui.spacing_mut().item_spacing.y = 0.0;
+            if wide {
                 ui.horizontal(|ui| {
-                    ui.add_space((screen - 24.0 - total) / 2.0);
                     self.tab_bar(ui, 360.0);
-                    self.mini_player(ui, s, total - 370.0);
+                    self.mini_player(ui, s, width - 370.0);
                 });
             } else {
-                self.mini_player(ui, s, screen - 24.0);
+                self.mini_player(ui, s, width);
                 ui.add_space(8.0);
-                self.tab_bar(ui, screen - 24.0);
+                self.tab_bar(ui, width);
             }
         });
     }
@@ -190,6 +195,7 @@ impl App {
             2 => (Color32::TRANSPARENT, self.accent()),
             _ => (Color32::from_rgba_unmultiplied(base.r().max(30), base.g().max(30), base.b().max(36), 225), Color32::from_white_alpha(30)),
         };
+        if self.settings.bars != 2 { ui.painter().rect_filled(rect.translate(vec2(0.0, 6.0)).expand(2.0), radius, Color32::from_black_alpha(70)); }
         ui.painter().rect(rect, radius, fill, Stroke::new(1.0_f32, edge), StrokeKind::Inside);
     }
 
@@ -304,7 +310,7 @@ impl App {
                     Page::News => self.news_page(ui, s),
                     Page::Discography => self.discography_page(ui, s),
                 }
-                ui.add_space(ROOM);
+                ui.add_space(if self.settings.classic { ROOM } else if ctx.screen_rect().width() >= 900.0 { ROOM + 80.0 } else { ROOM + 140.0 });
                 });
                 });
             });
@@ -946,11 +952,20 @@ impl App {
     fn lyrics_page(&mut self, ui: &mut Ui, s: &State) {
         if let Some(tint) = self.covers.tint(&s.image).filter(|_| self.settings.lyrics_tint) {
             let clip = ui.clip_rect();
-            ui.painter().rect_filled(clip, 0.0, tint.gamma_multiply(0.35));
+            let mut wash = egui::Mesh::default();
+            for (p, color) in [(clip.left_top(), tint.gamma_multiply(0.6)), (clip.right_top(), tint.gamma_multiply(0.6)), (clip.right_bottom(), tint.gamma_multiply(0.15)), (clip.left_bottom(), tint.gamma_multiply(0.15))] {
+                wash.colored_vertex(p, color);
+            }
+            wash.add_triangle(0, 1, 2);
+            wash.add_triangle(0, 2, 3);
+            ui.painter().add(wash);
         }
-        title(ui, if s.title.is_empty() { "Paroles" } else { &s.title }, 22.0);
-        ui.label(RichText::new(&s.artists).color(faded()));
-        ui.add_space(16.0);
+        let (head, _) = ui.allocate_exact_size(vec2(ui.available_width(), 72.0), Sense::hover());
+        let cover = Rect::from_min_size(head.min, vec2(72.0, 72.0));
+        self.picture(ui, cover, &s.image, look::corner(10.0));
+        line(ui, cover.right_top() + vec2(14.0, 12.0), head.width() - 90.0, if s.title.is_empty() { "Paroles" } else { &s.title }, bold(22.0), ink());
+        line(ui, cover.right_top() + vec2(14.0, 44.0), head.width() - 90.0, &s.artists, plain(14.0), faded());
+        ui.add_space(20.0);
         let Some((uri, words)) = s.lyrics.as_ref().filter(|(uri, _)| *uri == s.uri) else {
             ui.label(RichText::new(if s.uri.is_empty() { "Rien en lecture" } else { "Recherche des paroles…" }).color(faded()));
             return;
