@@ -51,7 +51,7 @@ fn tile(ui: &mut Ui, icon: Icon, name: &str, detail: &str, end: Icon, on: Option
     ui.add_space(4.0);
     response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
-fn now_ms() -> u64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64) }
+pub fn now_ms() -> u64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64) }
 
 impl App {
     pub fn open_artist(&mut self, uri: &str) {

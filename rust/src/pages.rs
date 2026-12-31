@@ -875,16 +875,119 @@ impl App {
         if !image.is_empty() {
             if let Some(picture) = self.covers.get(ui.ctx(), &image) { egui::Image::new(picture).corner_radius(17.0).paint_at(ui, space); }
         }
-        let menu = egui::Id::new("profile-menu");
-        if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() { ui.memory_mut(|m| m.toggle_popup(menu)); }
-        let anchor = ui.interact(space, menu.with("anchor"), Sense::hover());
-        egui::popup_below_widget(ui, menu, &anchor, egui::PopupCloseBehavior::CloseOnClick, |ui| {
-            ui.set_min_width(220.0);
-            if !name.is_empty() { title(ui, &name, 16.0); ui.separator(); }
-            if ui.button("Statistiques d’écoute").clicked() { self.page = Page::Stats; self.stats = None; }
-            if ui.button("Nouveautés").clicked() { self.open_news(); }
-            if ui.button("Paramètres").clicked() { self.open(Page::Settings); }
+        if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+            self.profile_panel = match self.profile_panel {
+                Some(_) => None,
+                None => Some(crate::history::stats(&crate::history::read(&crate::cdp::home().join("listens.jsonl")), 30, crate::screens::now_ms())),
+            };
+        }
+    }
+
+    /** The panel under the account's picture: who, how much was heard, and the ways to everything. */
+    pub fn profile_sheet(&mut self, ctx: &egui::Context, s: &State) {
+        let Some(stats) = self.profile_panel.clone() else { return };
+        let accent = self.accent();
+        let screen = ctx.screen_rect();
+        let (name, image) = s.profile.clone().unwrap_or_default();
+        let width = 380.0_f32.min(screen.width() - 24.0);
+        let mut go = None::<usize>;
+        let shown = egui::Area::new("profile-panel".into()).anchor(Align2::RIGHT_TOP, vec2(-16.0, 62.0)).order(egui::Order::Foreground).show(ctx, |ui| {
+            egui::Frame::new().fill(Color32::from_rgb(24, 24, 27)).corner_radius(22.0).inner_margin(16.0)
+                .stroke(Stroke::new(1.0_f32, Color32::from_white_alpha(28)))
+                .shadow(egui::Shadow { offset: [0, 10], blur: 36, spread: 0, color: Color32::from_black_alpha(170) })
+                .show(ui, |ui| {
+                    ui.set_width(width - 32.0);
+                    let tall = screen.height() - 130.0;
+                    // Without a least height the panel would keep the one it first had, and hide its foot.
+                    egui::ScrollArea::vertical().max_height(tall).min_scrolled_height(tall).show(ui, |ui| {
+                        ui.set_width(width - 40.0);
+                        ui.horizontal(|ui| {
+                            let (face, _) = ui.allocate_exact_size(vec2(64.0, 64.0), Sense::hover());
+                            ui.painter().circle_filled(face.center(), 32.0, accent);
+                            let initial = name.chars().next().map_or("M".to_string(), |c| c.to_uppercase().to_string());
+                            ui.painter().text(face.center(), Align2::CENTER_CENTER, initial, bold(26.0), Color32::BLACK);
+                            if !image.is_empty() {
+                                if let Some(picture) = self.covers.get(ui.ctx(), &image) { egui::Image::new(picture).corner_radius(32.0).paint_at(ui, face); }
+                            }
+                            ui.add_space(8.0);
+                            ui.vertical(|ui| {
+                                ui.add_space(8.0);
+                                title(ui, if name.is_empty() { "Mon compte" } else { &name }, 22.0);
+                                if ui.add(egui::Button::new(RichText::new("Gérer le compte").font(bold(13.0)).color(accent)).frame(false)).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() { go = Some(0); }
+                            });
+                        });
+                        ui.add_space(12.0);
+                        // The last thirty days, in three figures.
+                        let (row, figures) = ui.allocate_exact_size(vec2(ui.available_width(), 72.0), Sense::click());
+                        let each = (row.width() - 16.0) / 3.0;
+                        for (i, (value, label)) in [(stats.minutes.to_string(), "minutes"), (stats.count.to_string(), "écoutes"), (stats.streak.to_string(), "jours de suite")].into_iter().enumerate() {
+                            let tile = Rect::from_min_size(row.min + vec2(i as f32 * (each + 8.0), 0.0), vec2(each, 72.0));
+                            ui.painter().rect_filled(tile, 14.0, accent.gamma_multiply(if figures.hovered() { 0.28 } else { 0.18 }));
+                            ui.painter().text(tile.center() - vec2(0.0, 9.0), Align2::CENTER_CENTER, value, bold(22.0), ink());
+                            ui.painter().text(tile.center() + vec2(0.0, 18.0), Align2::CENTER_CENTER, label, plain(11.0), faded());
+                        }
+                        if figures.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text("Ces 30 derniers jours").clicked() { go = Some(1); }
+                        ui.add_space(10.0);
+                        let rows = [
+                            (1, Icon::Stats, "Ton récap", "Artistes, titres et minutes"),
+                            (2, Icon::Note, "Écoutés récemment", "Tes derniers titres"),
+                            (3, Icon::HeartFull, "Titres likés", "Ta collection"),
+                            (4, Icon::Bell, "Nouveautés", "Les sorties de tes artistes"),
+                            (5, Icon::Disk, "Fichiers locaux", "La musique de ce PC"),
+                            (6, Icon::Volume, "Radio en direct", "Les stations du monde"),
+                            (7, Icon::Devices, "Appareils", "Choisir où jouer"),
+                            (8, Icon::Settings, "Paramètres", "Apparence, lecture, mémoire"),
+                            (9, Icon::Keyboard, "Raccourcis clavier", "Commander au clavier"),
+                        ];
+                        for (n, icon, label, about) in rows {
+                            if n == 5 || n == 8 { ui.separator(); }
+                            let (space, response) = ui.allocate_exact_size(vec2(ui.available_width(), 46.0), Sense::click());
+                            if response.hovered() { ui.painter().rect_filled(space, 12.0, Color32::from_white_alpha(16)); }
+                            let disc = pos2(space.left() + 24.0, space.center().y);
+                            ui.painter().circle_filled(disc, 17.0, accent.gamma_multiply(0.18));
+                            look::draw(ui, icon, disc, 18.0, accent);
+                            line(ui, pos2(space.left() + 52.0, space.top() + 6.0), space.width() - 70.0, label, bold(14.0), ink());
+                            line(ui, pos2(space.left() + 52.0, space.top() + 26.0), space.width() - 70.0, about, plain(12.0), faded());
+                            look::draw(ui, Icon::Chevron, pos2(space.right() - 12.0, space.center().y), 14.0, faded());
+                            if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() { go = Some(n); }
+                        }
+                        ui.separator();
+                        ui.label(RichText::new("Minuterie de sommeil").font(bold(13.0)).color(faded()));
+                        ui.horizontal_wrapped(|ui| {
+                            for (minutes, label) in [(0, "Non"), (15, "15 min"), (30, "30 min"), (60, "1 h")] {
+                                let on = minutes == 0 && self.sleep.is_none() && !self.stop_after;
+                                if chip(ui, label, on, accent) { self.sleep_in(minutes); }
+                            }
+                            if chip(ui, "Fin du titre", self.stop_after, accent) { (self.sleep, self.stop_after) = (None, true); }
+                        });
+                    });
+                });
         });
+        // A click elsewhere closes it; the picture that opened it does so itself.
+        let elsewhere = ctx.input(|i| i.pointer.any_pressed() && i.pointer.interact_pos().is_some_and(|p| !shown.response.rect.contains(p) && p.y > 60.0));
+        if elsewhere { self.profile_panel = None; }
+        let Some(go) = go else { return };
+        self.profile_panel = None;
+        self.full = false;
+        match go {
+            0 => { self.open(Page::Settings); self.sub = Some(crate::options::Sub::Account); }
+            1 => { self.page = Page::Stats; self.stats = None; }
+            2 => {
+                let (recent, _) = heard(&crate::history::read(&crate::cdp::home().join("listens.jsonl")));
+                self.section = Some(("Écoutés récemment".into(), recent));
+                self.page = Page::Section;
+            }
+            3 => {
+                let liked = library_fixed(true, "", false).remove(0);
+                self.choose(&liked);
+            }
+            4 => self.open_news(),
+            5 => self.open_local(),
+            6 => { self.page = Page::Radio; self.search_stations(); }
+            7 => self.open_devices(),
+            8 => self.open(Page::Settings),
+            _ => { self.open(Page::Settings); self.sub = Some(crate::options::Sub::Shortcuts); }
+        }
     }
 
     fn open_news(&mut self) {

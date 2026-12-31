@@ -153,6 +153,8 @@ pub struct App {
     pub order: usize,
     pub library_az: bool,
     pub library_find: String,
+    /** The panel under the account's picture, open, with the figures it shows. */
+    profile_panel: Option<history::Stats>,
     /** The last songs and most heard artists, read from the history until a song changes. */
     pub heard: Option<(Vec<home::Card>, Vec<home::Card>)>,
     news_asked: bool,
@@ -264,7 +266,8 @@ impl App {
             i.pointer.button_pressed(egui::PointerButton::Extra1) || (i.modifiers.alt && i.key_pressed(egui::Key::ArrowLeft)),
             i.key_pressed(egui::Key::Escape),
         ));
-        if (back || escape) && self.full { self.full = false; }
+        if escape && self.profile_panel.is_some() { self.profile_panel = None; }
+        else if (back || escape) && self.full { self.full = false; }
         else if (back || escape) && self.page == Page::Settings && self.sub.is_some() { self.sub = None; }
         else if back || (escape && !ctx.wants_keyboard_input()) {
             if let Some(page) = self.history.pop() { (self.page, self.shown) = (page, page); }
@@ -396,6 +399,7 @@ impl eframe::App for App {
             self.bars(ctx, &s);
             self.central(ctx, &s);
         }
+        self.profile_sheet(ctx, &s);
         self.toast(ctx, &s);
         if let Some(scroll) = &mut self.scroll {
             // Only the frames that follow each other: the page at rest is not drawn.
@@ -571,7 +575,7 @@ fn main() -> eframe::Result {
         let first = [Page::Home, Page::Library, Page::Search][settings.start_page.min(2)];
         let mut app = App {
             state, commands, worker: Some(worker), covers: covers::Covers::new(cc.egui_ctx.clone()), settings, settings_file,
-            page: first, term: String::new(), focus_search: false, library_asked: None, browse_asked: None, creating: false, filter: "", list: None, asked_more: None, lyrics_line: None, new_playlist: String::new(), deleting: None, stats: None, stats_days: 30, local: Default::default(), stations: Default::default(), station_words: String::new(), playing_item: None, ended: 0, was_paused: true, mini: false, full: false, facet: "", sleep: None, back: Page::Home, song: String::new(), checked: Default::default(), volume: 0.5, seeking: None, autostart: false, restored: false, history: Vec::new(), shown: first, find: String::new(), order: 0, library_az: false, library_find: String::new(), library_searching: false, typed_at: None, heard: None, news_asked: false, renaming: None, skipped: 0, stop_after: false, muted: None, folder_name: String::new(), library_paged: 0, search_kind: "", quiet_since: None, quitting: false, sub: None, query: String::new(), folder_input: String::new(), storage: None, confirm: false, profile_asked: false, cover_accent: None, fonts: None, icon_shown: usize::MAX, theme_file: String::new(), titled: String::new(), raised_window: false, fading: false, faded: None, section: None, playing: String::new(), suggested: String::new(), scroll: None, veil: Some((std::time::Instant::now(), 0)), picks: None, backup: String::new(),
+            page: first, term: String::new(), focus_search: false, library_asked: None, browse_asked: None, creating: false, filter: "", list: None, asked_more: None, lyrics_line: None, new_playlist: String::new(), deleting: None, stats: None, stats_days: 30, local: Default::default(), stations: Default::default(), station_words: String::new(), playing_item: None, ended: 0, was_paused: true, mini: false, full: false, facet: "", sleep: None, back: Page::Home, song: String::new(), checked: Default::default(), volume: 0.5, seeking: None, autostart: false, restored: false, history: Vec::new(), shown: first, find: String::new(), order: 0, library_az: false, library_find: String::new(), library_searching: false, typed_at: None, profile_panel: None, heard: None, news_asked: false, renaming: None, skipped: 0, stop_after: false, muted: None, folder_name: String::new(), library_paged: 0, search_kind: "", quiet_since: None, quitting: false, sub: None, query: String::new(), folder_input: String::new(), storage: None, confirm: false, profile_asked: false, cover_accent: None, fonts: None, icon_shown: usize::MAX, theme_file: String::new(), titled: String::new(), raised_window: false, fading: false, faded: None, section: None, playing: String::new(), suggested: String::new(), scroll: None, veil: Some((std::time::Instant::now(), 0)), picks: None, backup: String::new(),
         };
         app.apply_look(&cc.egui_ctx);
         cdp::cloak(true);
