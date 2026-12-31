@@ -189,6 +189,8 @@ pub struct App {
     pub fading: bool,
     /** The level last sent for the fade between songs; none while it is the plain one. */
     pub faded: Option<f32>,
+    /** What is left to scroll of the wheel's notches, and when the last one came. */
+    wheel: (egui::Vec2, f64),
     /** The home's "Sélection rapide", read from the history once. */
     pub picks: Option<Vec<home::Card>>,
     /** The section shown whole. */
@@ -210,6 +212,29 @@ impl App {
             self.faded = Some(level);
             self.call("volume.set", serde_json::json!({ "level": level }));
         }
+    }
+
+    /** The mouse wheel's notches spread over a fifth of a second, as a browser does: egui's own smoothing is
+        over in a few frames and reads as jumps. A touchpad's points are left as they come. */
+    fn glide(&mut self, ctx: &egui::Context) {
+        let speed = ctx.options(|o| o.line_scroll_speed);
+        let (notches, now, dt) = ctx.input(|i| {
+            let mut sum = egui::Vec2::ZERO;
+            for event in &i.raw.events {
+                if let egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Line, delta, modifiers } = event {
+                    if modifiers.ctrl || modifiers.command { continue; }
+                    sum += if modifiers.shift { egui::vec2(delta.x + delta.y, 0.0) } else { *delta };
+                }
+            }
+            (sum, i.time, i.stable_dt.min(1.0 / 30.0))
+        });
+        if notches != egui::Vec2::ZERO { (self.wheel.0, self.wheel.1) = (self.wheel.0 + notches * speed, now); }
+        // Also while egui still hands out its own share of the last notch.
+        if self.wheel.0 == egui::Vec2::ZERO && now - self.wheel.1 > 0.5 { return; }
+        let step = egui::vec2(glide_step(self.wheel.0.x, dt), glide_step(self.wheel.0.y, dt));
+        self.wheel.0 -= step;
+        ctx.input_mut(|i| i.smooth_scroll_delta = step);
+        if self.wheel.0 != egui::Vec2::ZERO { ctx.request_repaint(); }
     }
 
     /** A window out of sight keeps no pictures; a player nobody listens to for ten minutes is closed, if asked for. */
@@ -323,6 +348,7 @@ impl eframe::App for App {
         if usage::FRAMES.load(std::sync::atomic::Ordering::Relaxed) == 1 && std::env::args().any(|a| a == "--reduit") {
             ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
         }
+        self.glide(ctx);
         self.housekeeping(ctx, &s);
         self.fade_songs(ctx, &s);
         let wanted = if self.settings.title_song && !s.title.is_empty() { format!("{} — {} · Melodix", s.title, s.artists) } else { "Melodix (Rust)".to_string() };
@@ -369,12 +395,23 @@ impl eframe::App for App {
     }
 
     fn on_exit(&mut self, _: Option<&eframe::glow::Context>) {
+        LEAVING.store(true, std::sync::atomic::Ordering::Relaxed);
+        cdp::hide_windows(std::process::id());
         self.settings.save(&self.settings_file);
         // Chrome goes with Melodix: left open it would keep playing with no window to stop it.
         let _ = self.commands.send(Command::Quit);
         if let Some(w) = self.worker.take() { let _ = w.join(); }
     }
 }
+
+/** How much of [left] to scroll in a frame lasting [dt] seconds. */
+fn glide_step(left: f32, dt: f32) -> f32 {
+    let part = left * (1.0 - (-dt / 0.09).exp());
+    if (left - part).abs() < 0.5 { left } else { part }
+}
+
+/** The program is on its way out, its window already gone. */
+static LEAVING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /** Another version of the program has asked this one to leave. */
 static REPLACED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -401,13 +438,13 @@ fn take_place() -> Option<std::net::TcpListener> {
 }
 
 /** True: it is this same program calling, to be brought forward. False: told that this one leaves. */
-fn answer_caller(mut caller: std::net::TcpStream) -> bool {
+fn answer_caller(mut caller: std::net::TcpStream, leaving: bool) -> bool {
     use std::io::{BufRead, Write};
     let _ = caller.set_read_timeout(Some(Duration::from_secs(2)));
     let mut path = String::new();
     let _ = std::io::BufReader::new(&mut caller).read_line(&mut path);
     // A caller saying nothing is an older version: it only wants the window.
-    let same = path.trim().is_empty() || path.trim() == own_path();
+    let same = !leaving && (path.trim().is_empty() || path.trim() == own_path());
     let _ = caller.write_all(if same { b"yes" } else { b"bye" });
     same
 }
@@ -435,8 +472,8 @@ fn main() -> eframe::Result {
     };
     eframe::run_native("Melodix (Rust)", options, Box::new(move |cc| {
         let (shared, ctx) = (state.clone(), cc.egui_ctx.clone());
-        // A notch of the wheel goes further than egui's 40 points; egui smooths the way there.
-        cc.egui_ctx.options_mut(|o| o.line_scroll_speed = 100.0);
+        // A notch of the wheel goes further than egui's 40 points (see `glide` for the way there).
+        cc.egui_ctx.options_mut(|o| o.line_scroll_speed = 90.0);
         let worker = std::thread::spawn(move || {
             for _ in 0..200 {
                 if usage::FRAMES.load(std::sync::atomic::Ordering::Relaxed) > 0 { break; }
@@ -477,11 +514,12 @@ fn main() -> eframe::Result {
         });
         let window = cc.egui_ctx.clone();
         std::thread::spawn(move || for caller in alone.incoming().flatten() {
-            if answer_caller(caller) {
+            let leaving = LEAVING.load(std::sync::atomic::Ordering::Relaxed);
+            if answer_caller(caller, leaving) {
                 window.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
                 window.send_viewport_cmd(egui::ViewportCommand::Focus);
                 window.request_repaint();
-            } else {
+            } else if !leaving {
                 REPLACED.store(true, std::sync::atomic::Ordering::Relaxed);
                 window.send_viewport_cmd(egui::ViewportCommand::Close);
                 window.request_repaint();
@@ -495,7 +533,7 @@ fn main() -> eframe::Result {
         let first = [Page::Home, Page::Library, Page::Search][settings.start_page.min(2)];
         let mut app = App {
             state, commands, worker: Some(worker), covers: covers::Covers::new(cc.egui_ctx.clone()), settings, settings_file,
-            page: first, term: String::new(), focus_search: false, library_asked: None, browse_asked: None, creating: false, filter: "", list: None, asked_more: None, lyrics_line: None, new_playlist: String::new(), deleting: None, stats: None, stats_days: 30, local: Default::default(), stations: Default::default(), station_words: String::new(), playing_item: None, ended: 0, was_paused: true, mini: false, full: false, facet: "", sleep: None, back: Page::Home, song: String::new(), checked: Default::default(), volume: 0.5, seeking: None, autostart: false, restored: false, history: Vec::new(), shown: first, find: String::new(), order: 0, library_az: false, library_find: String::new(), renaming: None, skipped: 0, stop_after: false, muted: None, folder_name: String::new(), library_paged: 0, search_kind: "", quiet_since: None, quitting: false, sub: None, query: String::new(), folder_input: String::new(), storage: None, confirm: false, profile_asked: false, cover_accent: None, fonts: None, icon_shown: usize::MAX, theme_file: String::new(), titled: String::new(), raised_window: false, fading: false, faded: None, section: None, picks: None, backup: String::new(),
+            page: first, term: String::new(), focus_search: false, library_asked: None, browse_asked: None, creating: false, filter: "", list: None, asked_more: None, lyrics_line: None, new_playlist: String::new(), deleting: None, stats: None, stats_days: 30, local: Default::default(), stations: Default::default(), station_words: String::new(), playing_item: None, ended: 0, was_paused: true, mini: false, full: false, facet: "", sleep: None, back: Page::Home, song: String::new(), checked: Default::default(), volume: 0.5, seeking: None, autostart: false, restored: false, history: Vec::new(), shown: first, find: String::new(), order: 0, library_az: false, library_find: String::new(), renaming: None, skipped: 0, stop_after: false, muted: None, folder_name: String::new(), library_paged: 0, search_kind: "", quiet_since: None, quitting: false, sub: None, query: String::new(), folder_input: String::new(), storage: None, confirm: false, profile_asked: false, cover_accent: None, fonts: None, icon_shown: usize::MAX, theme_file: String::new(), titled: String::new(), raised_window: false, fading: false, faded: None, section: None, wheel: (egui::Vec2::ZERO, -1.0), picks: None, backup: String::new(),
         };
         app.apply_look(&cc.egui_ctx);
         Ok(Box::new(app))
@@ -505,6 +543,13 @@ fn main() -> eframe::Result {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn a_notch_glides_to_its_end() {
+        let (mut left, mut frames) = (90.0_f32, 0);
+        while left != 0.0 { left -= super::glide_step(left, 1.0 / 60.0); frames += 1; }
+        assert!((12..40).contains(&frames), "{frames}");
+    }
+
+    #[test]
     fn only_another_program_takes_the_place() {
         use std::io::{Read, Write};
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -512,7 +557,7 @@ mod tests {
         for (said, same) in [(super::own_path(), true), ("C:/other/Melodix.exe".to_string(), false)] {
             let mut caller = std::net::TcpStream::connect(at).unwrap();
             writeln!(caller, "{said}").unwrap();
-            assert_eq!(super::answer_caller(listener.accept().unwrap().0), same);
+            assert_eq!(super::answer_caller(listener.accept().unwrap().0, false), same);
             let mut reply = [0u8; 3];
             caller.read_exact(&mut reply).unwrap();
             assert_eq!(&reply, if same { b"yes" } else { b"bye" });

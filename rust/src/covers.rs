@@ -21,7 +21,7 @@ const KEPT: usize = 200;
 
 type Done = Arc<Mutex<Vec<(String, egui::ColorImage)>>>;
 
-pub struct Covers { ask: Sender<String>, done: Done, textures: HashMap<String, (u64, Option<egui::TextureHandle>)>, tints: HashMap<String, egui::Color32>, uploaded: (u64, u8) }
+pub struct Covers { ask: Sender<String>, done: Done, textures: HashMap<String, (u64, Option<egui::TextureHandle>)>, tints: HashMap<String, egui::Color32>, uploaded: (u64, usize) }
 
 /** The frame up to which pictures are let go: the older half, never what was drawn in this frame or the last. */
 fn stale(mut used: Vec<u64>, now: u64) -> u64 {
@@ -106,11 +106,13 @@ impl Covers {
     /** The cover at [url] if it is here; asked for otherwise. */
     pub fn get(&mut self, ctx: &egui::Context, url: &str) -> Option<&egui::TextureHandle> {
         let now = ctx.cumulative_pass_nr();
-        // A few a frame: sending a whole row to the graphics card at once makes the scrolling hitch.
+        // Not at launch: pictures arriving in waves there look like flickering. Later, only so many pixels a
+        // frame: a whole row of large ones sent to the graphics card at once makes the scrolling hitch.
+        let settled = ctx.input(|i| i.time) > 4.0;
         if self.uploaded.0 != now { self.uploaded = (now, 0); }
-        while self.uploaded.1 < 3 {
+        while !settled || self.uploaded.1 < 900_000 {
             let Some((url, picture)) = self.done.lock().unwrap().pop() else { break };
-            self.uploaded.1 += 1;
+            self.uploaded.1 += picture.pixels.len();
             self.tints.insert(url.clone(), mean(&picture));
             let texture = ctx.load_texture(&url, picture, egui::TextureOptions::LINEAR);
             self.textures.insert(url, (now, Some(texture)));

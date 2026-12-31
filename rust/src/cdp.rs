@@ -347,7 +347,7 @@ fn trim_memory(_: u32) -> (u64, u64, u64) { (0, 0, 0) }
 fn active_port(file: &str) -> Option<u16> { file.lines().next()?.trim().parse().ok() }
 
 #[cfg(windows)]
-fn hide_windows(pid: u32) -> bool {
+pub fn hide_windows(pid: u32) -> bool {
     use windows_sys::Win32::Foundation::{BOOL, HWND, LPARAM};
     use windows_sys::Win32::UI::WindowsAndMessaging::{EnumWindows, GetClassNameW, GetWindowLongPtrW, GetWindowThreadProcessId, IsWindowVisible, SetWindowLongPtrW, ShowWindow, GWL_EXSTYLE, SW_HIDE, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW};
     // The browser asked about, and whether a window of its was in sight.
@@ -374,7 +374,7 @@ fn hide_windows(pid: u32) -> bool {
     asked.1
 }
 #[cfg(not(windows))]
-fn hide_windows(_: u32) -> bool { false }
+pub fn hide_windows(_: u32) -> bool { false }
 
 fn browser_pid(address: &str) -> Option<u32> {
     let version = get(&format!("{address}/json/version")).ok()?;
