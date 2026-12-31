@@ -43,6 +43,19 @@ fn shown_at_home(c: &Card, no_podcasts: bool, no_audiobooks: bool, no_dj: bool) 
     !(no_podcasts && is_podcast(&c.uri) && !audiobook) && !(no_audiobooks && audiobook) && !(no_dj && c.uri == home::DJ)
 }
 
+/** Whether [context], what plays now, is the thing at [uri]; the liked songs have two spellings. */
+pub fn plays(context: &str, uri: &str) -> bool {
+    !context.is_empty() && (context == uri || (context.ends_with(":collection") && uri.contains(":collection")))
+}
+
+/** [text] on two lines at most, centred on [at]'s height. */
+fn wrapped(ui: &Ui, at: egui::Pos2, width: f32, text: &str, font: egui::FontId, color: Color32) {
+    let mut job = egui::text::LayoutJob::simple(text.into(), font, color, width);
+    job.wrap.max_rows = 2;
+    let galley = ui.fonts(|f| f.layout_job(job));
+    ui.painter().galley(pos2(at.x, at.y - galley.size().y / 2.0), galley, color);
+}
+
 /** The id of the "Sélection rapide" row among the sections. */
 const PICKS: usize = usize::MAX;
 
@@ -348,7 +361,23 @@ impl App {
                     egui::Image::new(picture).tint(Color32::from_gray([150, 90, 45][self.settings.dim.min(2)])).paint_at(ui, at);
                 }
             }
-            egui::ScrollArea::vertical().id_salt(self.page as u8).auto_shrink(false).show(ui, |ui| {
+            self.playing = if s.paused { String::new() } else { s.context.clone() };
+            let fixed = self.page == Page::Home && !self.settings.classic && s.home.is_some();
+            let scrolled_id = egui::Id::new("home-scrolled");
+            if fixed {
+                let room = ui.available_width() - 12.0;
+                let width = room.min(COLUMN);
+                let scrolled: f32 = ui.data(|d| d.get_temp(scrolled_id)).unwrap_or(0.0);
+                ui.horizontal(|ui| {
+                    ui.add_space((room - width) / 2.0);
+                    ui.vertical(|ui| {
+                        ui.set_width(width);
+                        self.home_header(ui, s, (scrolled / 48.0).clamp(0.0, 1.0));
+                    });
+                });
+                ui.add_space(6.0);
+            }
+            let shown = egui::ScrollArea::vertical().id_salt(self.page as u8).auto_shrink(false).show(ui, |ui| {
                 let room = ui.available_width() - 12.0;
                 // Settings are read, not browsed: a narrower column.
                 let width = room.min(match self.page {
@@ -387,6 +416,22 @@ impl App {
                 });
                 });
             });
+            if fixed {
+                let before: f32 = ui.data(|d| d.get_temp(scrolled_id)).unwrap_or(0.0);
+                if before != shown.state.offset.y {
+                    ui.data_mut(|d| d.insert_temp(scrolled_id, shown.state.offset.y));
+                    if before < 48.0 || shown.state.offset.y < 48.0 { ui.ctx().request_repaint(); }
+                }
+            }
+        });
+    }
+
+    /** The greeting, the bell and the profile; [collapsed] from 0 (at the top) to 1. */
+    fn home_header(&mut self, ui: &mut Ui, s: &State, collapsed: f32) {
+        let greeting = s.home.as_ref().map(|h| h.greeting.clone()).unwrap_or_default();
+        ui.horizontal(|ui| {
+            title(ui, if greeting.is_empty() { "Accueil" } else { &greeting }, 32.0 - 10.0 * collapsed);
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| { ui.add_space(8.0); self.avatar(ui, s); self.bell(ui); });
         });
     }
 
@@ -507,12 +552,18 @@ impl App {
     fn card(&mut self, ui: &mut Ui, card: &Card, side: f32) {
         let classic = self.settings.classic;
         let artist = card.uri.contains(":artist:");
-        let (space, response) = ui.allocate_exact_size(vec2(side, side + 64.0), Sense::click());
+        let (space, response) = ui.allocate_exact_size(vec2(side, side + 52.0), Sense::click());
         if ui.is_rect_visible(space) {
             let cover = Rect::from_min_size(space.min, vec2(side, side));
             self.picture(ui, cover, &card.image, if artist { side / 2.0 } else { look::corner(if classic { 4.0 } else { 10.0 }) });
-            line(ui, cover.left_bottom() + vec2(0.0, 10.0), side, &card.title, bold(if classic { 14.0 } else { 15.0 }), ink());
-            lines(ui, cover.left_bottom() + vec2(0.0, 31.0), side, &card.subtitle, plain(if classic { 12.0 } else { 13.0 }), faded());
+            let playing = plays(&self.playing, &card.uri);
+            let shift = |ui: &Ui, text: &str, font: egui::FontId| if artist { ((side - ui.fonts(|f| f.layout_no_wrap(text.into(), font, ink()).size().x)) / 2.0).max(0.0) } else { 0.0 };
+            let (big, small) = (bold(if classic { 14.0 } else { 15.0 }), plain(if classic { 12.0 } else { 13.0 }));
+            let x = shift(ui, &card.title, big.clone());
+            line(ui, cover.left_bottom() + vec2(x, 10.0), side - x, &card.title, big, if playing { self.accent() } else { ink() });
+            let x = shift(ui, &card.subtitle, small.clone());
+            line(ui, cover.left_bottom() + vec2(x, 31.0), side - x, &card.subtitle, small, faded());
+            if playing { self.playing_bars(ui, cover.center()); }
             if response.hovered() {
                 let c = cover.right_bottom() - vec2(26.0, 26.0);
                 ui.painter().circle_filled(c, 19.0, self.accent());
@@ -572,7 +623,9 @@ impl App {
                     let (space, response) = ui.allocate_exact_size(vec2(width, 56.0), Sense::click());
                     ui.painter().rect_filled(space, round, if response.hovered() { Color32::from_rgb(48, 48, 52) } else { raised() });
                     self.picture(ui, Rect::from_min_size(space.min, vec2(56.0, 56.0)), &card.image, round);
-                    line(ui, space.min + vec2(66.0, 19.0), width - 74.0, &card.title, bold(13.5), ink());
+                    let playing = plays(&self.playing, &card.uri);
+                    wrapped(ui, pos2(space.left() + 66.0, space.center().y), width - 74.0, &card.title, bold(13.5), if playing { self.accent() } else { ink() });
+                    if playing { self.playing_bars(ui, space.min + vec2(28.0, 28.0)); }
                     self.card_menu(&response, card);
                     if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() { self.choose(card); }
                 }
@@ -639,7 +692,9 @@ impl App {
             let round = 18.0;
             self.cover_fill(ui, space, &card.image, round);
             shade(ui, space, space.height() * 0.45, round);
-            line(ui, pos2(space.left() + 16.0, space.bottom() - 68.0), width - 32.0, &card.title, bold(19.0), Color32::WHITE);
+            let playing = plays(&self.playing, &card.uri);
+            line(ui, pos2(space.left() + 16.0, space.bottom() - 68.0), width - 32.0, &card.title, bold(19.0), if playing { self.accent() } else { Color32::WHITE });
+            if playing { self.playing_bars(ui, space.center()); }
             lines(ui, pos2(space.left() + 16.0, space.bottom() - 41.0), width - 32.0, &card.subtitle, plain(13.0), Color32::from_white_alpha(185));
             ui.painter().rect_stroke(space, round, Stroke::new(1.0_f32, Color32::from_white_alpha(if response.hovered() { 90 } else { 28 })), StrokeKind::Inside);
             if response.hovered() {
@@ -697,18 +752,51 @@ impl App {
     }
 
     /** The round that opens the settings, where the phone shows the account. */
-    fn avatar(&mut self, ui: &mut Ui) {
+    fn avatar(&mut self, ui: &mut Ui, s: &State) {
+        if s.ready && !self.profile_asked {
+            self.profile_asked = true;
+            let _ = self.commands.send(Command::Fetch(Fetch::Profile, home::query("profileAttributes", serde_json::json!({}))));
+        }
+        let (name, image) = s.profile.clone().unwrap_or_default();
         let (space, response) = ui.allocate_exact_size(vec2(34.0, 34.0), Sense::click());
         ui.painter().circle_filled(space.center(), 17.0, self.accent());
-        ui.painter().text(space.center(), Align2::CENTER_CENTER, "M", bold(14.0), Color32::BLACK);
-        if response.on_hover_text("Paramètres").on_hover_cursor(egui::CursorIcon::PointingHand).clicked() { self.open(Page::Settings); }
+        let initial = name.chars().next().map_or("M".to_string(), |c| c.to_uppercase().to_string());
+        ui.painter().text(space.center(), Align2::CENTER_CENTER, initial, bold(14.0), Color32::BLACK);
+        if !image.is_empty() {
+            if let Some(picture) = self.covers.get(ui.ctx(), &image) { egui::Image::new(picture).corner_radius(17.0).paint_at(ui, space); }
+        }
+        let menu = egui::Id::new("profile-menu");
+        if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() { ui.memory_mut(|m| m.toggle_popup(menu)); }
+        let anchor = ui.interact(space, menu.with("anchor"), Sense::hover());
+        egui::popup_below_widget(ui, menu, &anchor, egui::PopupCloseBehavior::CloseOnClick, |ui| {
+            ui.set_min_width(220.0);
+            if !name.is_empty() { title(ui, &name, 16.0); ui.separator(); }
+            if ui.button("Statistiques d’écoute").clicked() { self.page = Page::Stats; self.stats = None; }
+            if ui.button("Nouveautés").clicked() { self.open_news(); }
+            if ui.button("Paramètres").clicked() { self.open(Page::Settings); }
+        });
+    }
+
+    fn open_news(&mut self) {
+        self.page = Page::News;
+        let _ = self.commands.send(Command::Fetch(Fetch::News, home::news_request()));
+    }
+
+    /** The bars dancing over the cover of what plays, as on the phone; still behind a game. */
+    fn playing_bars(&self, ui: &Ui, center: egui::Pos2) {
+        let moving = ui.input(|i| i.viewport().focused != Some(false));
+        let time = if moving { ui.input(|i| i.time) as f32 } else { 0.0 };
+        ui.painter().rect_filled(Rect::from_center_size(center, vec2(26.0, 26.0)), 6.0, Color32::from_black_alpha(150));
+        for n in 0..3 {
+            let tall = 4.0 + 10.0 * (0.5 + 0.5 * (time * (7.0 + 2.0 * n as f32) + 2.0 * n as f32).sin());
+            let left = center.x - 7.0 + 5.0 * n as f32;
+            ui.painter().rect_filled(Rect::from_min_max(pos2(left, center.y + 7.0 - tall), pos2(left + 3.0, center.y + 7.0)), 1.0, self.accent());
+        }
+        if moving { ui.ctx().request_repaint_after(std::time::Duration::from_millis(120)); }
     }
 
     fn bell(&mut self, ui: &mut Ui) {
-        if look::button(ui, Icon::Bell, 20.0, ink()) {
-            self.page = Page::News;
-            let _ = self.commands.send(Command::Fetch(Fetch::News, home::news_request()));
-        }
+        if look::button(ui, Icon::Bell, 20.0, ink()) { self.open_news(); }
     }
 
     fn news_page(&mut self, ui: &mut Ui, s: &State) {
@@ -741,13 +829,8 @@ impl App {
     fn home(&mut self, ui: &mut Ui, s: &State) {
         let Some(home) = &s.home else { ui.add_space(40.0); ui.label(RichText::new(&s.status).color(faded())); return };
         if self.settings.classic {
-            ui.horizontal(|ui| { self.avatar(ui); ui.add_space(6.0); self.filters(ui); self.bell(ui); });
+            ui.horizontal(|ui| { self.avatar(ui, s); ui.add_space(6.0); self.filters(ui); self.bell(ui); });
         } else {
-            ui.horizontal(|ui| {
-                title(ui, if home.greeting.is_empty() { "Accueil" } else { &home.greeting }, 32.0);
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| { ui.add_space(8.0); self.avatar(ui); self.bell(ui); });
-            });
-            ui.add_space(4.0);
             ui.horizontal(|ui| self.filters(ui));
         }
         ui.add_space(12.0);
@@ -883,7 +966,7 @@ impl App {
 
     fn library(&mut self, ui: &mut Ui, s: &State) {
         ui.horizontal(|ui| {
-            self.avatar(ui);
+            self.avatar(ui, s);
             title(ui, if self.settings.classic { "Bibliothèque" } else { "Votre bibliothèque" }, if self.settings.classic { 24.0 } else { 30.0 });
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if look::round(ui, if self.creating { Icon::Close } else { Icon::Plus }, "Nouvelle playlist", ink()) { self.creating = !self.creating; }
@@ -1248,6 +1331,8 @@ mod tests {
         assert_eq!((first.len(), first[0].uri.as_str()), (3, "spotify:collection:tracks"));
         assert_eq!(super::liked_first(first).len(), 3);
         assert_eq!((super::fitted(1360.0, 440.0, 10.0), super::fitted(300.0, 440.0, 10.0)), ((1360.0 - 20.0) / 3.0, 300.0));
+        assert!(super::plays("spotify:album:a", "spotify:album:a") && super::plays("spotify:user:u:collection", "spotify:collection:tracks"));
+        assert!(!super::plays("", "") && !super::plays("spotify:album:a", "spotify:album:b"));
         let cut = super::crop(eframe::egui::vec2(100.0, 100.0), eframe::egui::vec2(200.0, 100.0));
         assert_eq!((cut.width(), cut.height()), (1.0, 0.5));
     }
