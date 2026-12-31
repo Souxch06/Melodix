@@ -609,7 +609,6 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
             }
             Ok(Command::Fetch(what, args)) => {
                 calls += 1;
-                if what == Fetch::Search { state.lock().unwrap().found = None; }
                 let method = match what { Fetch::Liked(_) => "library.contains", Fetch::Queue => "player.queue", Fetch::Devices => "service.call", Fetch::Recommended(_) => "playlist.recommend", _ => "gql.query" };
                 asked.insert(calls, what);
                 page.send("Runtime.evaluate", json!({ "expression": script(calls, method, &args) }))?;

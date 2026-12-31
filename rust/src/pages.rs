@@ -681,7 +681,7 @@ impl App {
         }
         self.card_menu(&response, card);
         let mut on_dots = false;
-        if self.page == Page::Library && !card.uri.starts_with("melodix:") && ui.is_rect_visible(space) {
+        if matches!(self.page, Page::Library | Page::Search) && !card.uri.starts_with("melodix:") && ui.is_rect_visible(space) {
             let dots = Rect::from_center_size(space.right_center() - vec2(22.0, 0.0), vec2(34.0, 34.0));
             let mut child = ui.new_child(egui::UiBuilder::new().max_rect(dots).id_salt(("card-dots", &card.uri)).layout(egui::Layout::centered_and_justified(egui::Direction::LeftToRight)));
             child.visuals_mut().widgets.inactive.weak_bg_fill = Color32::TRANSPARENT;
@@ -937,25 +937,41 @@ impl App {
         ui.add_space(8.0);
         // Classic's field is white, Immersive's a raised grey.
         let classic = self.settings.classic;
-        let field = ui.scope(|ui| {
-            let visuals = ui.visuals_mut();
-            visuals.extreme_bg_color = if classic { ink() } else { raised() };
-            if classic { visuals.override_text_color = Some(Color32::BLACK); }
-            ui.add(egui::TextEdit::singleline(&mut self.term).hint_text("Que souhaitez-vous écouter ?")
-                .font(plain(16.0)).margin(vec2(14.0, 11.0)).desired_width(ui.available_width() - 28.0))
-        }).inner;
+        // The field as the phone's: a glass in it, and a cross once something is typed.
+        let (frame, _) = ui.allocate_exact_size(vec2(ui.available_width(), 48.0), Sense::hover());
+        ui.painter().rect_filled(frame, look::corner(12.0), if classic { ink() } else { raised() });
+        let text = if classic { Color32::BLACK } else { ink() };
+        look::draw(ui, Icon::Search, pos2(frame.left() + 22.0, frame.center().y), 20.0, if classic { Color32::BLACK } else { faded() });
+        let inner = Rect::from_min_max(pos2(frame.left() + 44.0, frame.top() + 2.0), pos2(frame.right() - 46.0, frame.bottom() - 2.0));
+        let field = ui.put(inner, egui::TextEdit::singleline(&mut self.term).hint_text("Que souhaitez-vous écouter ?")
+            .font(plain(16.0)).text_color(text).frame(false).vertical_align(egui::Align::Center));
+        if !self.term.is_empty() {
+            let cross = Rect::from_center_size(pos2(frame.right() - 24.0, frame.center().y), vec2(32.0, 32.0));
+            if look::button_at(ui, cross, Icon::Close, 18.0, text) { self.term.clear(); self.focus_search = true; }
+        }
         if self.focus_search { field.request_focus(); self.focus_search = false; }
+        if field.changed() { self.typed_at = Some(std::time::Instant::now()); }
         if field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) && !self.term.trim().is_empty() {
+            self.typed_at = None;
             self.run_search();
+        }
+        // Searched while typing, once the hand pauses; only Enter keeps the words.
+        if let Some(at) = self.typed_at {
+            let wait = std::time::Duration::from_millis(500);
+            if at.elapsed() < wait { ui.ctx().request_repaint_after(wait - at.elapsed()); } else {
+                self.typed_at = None;
+                let words = self.term.trim();
+                if words.len() > 1 { let _ = self.commands.send(Command::Fetch(Fetch::Search, home::search_request(words))); }
+            }
         }
         if self.term.trim().is_empty() {
             self.recent_searches(ui);
             return self.browse(ui, s);
         }
         let Some(found) = &s.found else { return };
-        if found.is_empty() { ui.label("Aucun résultat."); }
+        if found.is_empty() { return crate::screens::empty(ui, Icon::Search, "Aucun résultat."); }
         let accent = self.accent();
-        ui.add_space(8.0);
+        ui.add_space(10.0);
         ui.horizontal_wrapped(|ui| for (kind, label) in [("", "Tout"), ("Titres", "Titres"), ("Artistes", "Artistes"), ("Albums", "Albums"), ("Playlists", "Playlists")] {
             if chip(ui, label, self.search_kind == kind, accent) { self.search_kind = kind; }
         });
@@ -964,11 +980,51 @@ impl App {
             self.rows(ui, &found.iter().filter(|f| f.title == only).flat_map(|f| &f.cards).collect::<Vec<_>>());
             return;
         }
+        let songs = found.iter().find(|f| f.title == "Titres").map(|f| f.cards.as_slice()).unwrap_or_default();
+        if let Some(best) = songs.first().or_else(|| found.first().and_then(|f| f.cards.first())) {
+            // The best answer large, the other songs beside it when the window is wide.
+            let others = songs.get(1..).unwrap_or_default();
+            let others = &others[..others.len().min(5)];
+            ui.add_space(12.0);
+            if ui.available_width() >= 900.0 {
+                ui.horizontal_top(|ui| {
+                    ui.vertical(|ui| { ui.set_width(420.0); self.best_result(ui, best); });
+                    ui.add_space(24.0);
+                    ui.vertical(|ui| {
+                        if !others.is_empty() { title(ui, "Titres", 22.0); ui.add_space(8.0); }
+                        for card in others { self.row(ui, card); }
+                    });
+                });
+            } else {
+                self.best_result(ui, best);
+                if !others.is_empty() { ui.add_space(14.0); title(ui, "Titres", 22.0); }
+                for card in others { self.row(ui, card); }
+            }
+        }
         for (n, shelf) in found.iter().enumerate() {
-            if shelf.title != "Titres" { self.shelf(ui, 100 + n, shelf); continue; }
-            ui.add_space(16.0);
-            title(ui, &shelf.title, 22.0);
-            self.rows(ui, &shelf.cards.iter().take(6).collect::<Vec<_>>());
+            if shelf.title != "Titres" { self.shelf(ui, 100 + n, shelf); }
+        }
+    }
+
+    /** "Meilleur résultat", as on the phone: the cover, the names and a button to play it. */
+    fn best_result(&mut self, ui: &mut Ui, card: &Card) {
+        title(ui, "Meilleur résultat", 22.0);
+        ui.add_space(8.0);
+        let accent = self.accent();
+        let (space, response) = ui.allocate_exact_size(vec2(ui.available_width(), 196.0), Sense::click());
+        ui.painter().rect_filled(space, look::corner(18.0), if response.hovered() { raised().gamma_multiply(1.4) } else { raised() });
+        let cover = Rect::from_min_size(space.min + vec2(18.0, 18.0), vec2(96.0, 96.0));
+        self.picture(ui, cover, &card.image, if card.uri.contains(":artist:") { 48.0 } else { 10.0 });
+        let room = space.width() - 36.0;
+        line(ui, pos2(space.left() + 18.0, cover.bottom() + 12.0), room, &card.title, bold(24.0), ink());
+        line(ui, pos2(space.left() + 18.0, cover.bottom() + 46.0), room - 60.0, &card.subtitle, plain(14.0), faded());
+        let play = space.right_bottom() - vec2(38.0, 38.0);
+        ui.painter().circle_filled(play, 26.0, accent);
+        look::draw(ui, Icon::Play, play, 24.0, Color32::BLACK);
+        self.card_menu(&response, card);
+        let on_play = response.interact_pointer_pos().is_some_and(|p| p.distance(play) <= 28.0);
+        if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+            if on_play { self.play(card); } else { self.choose(card); }
         }
     }
 
@@ -983,16 +1039,27 @@ impl App {
         if self.settings.searches.is_empty() { return; }
         let accent = self.accent();
         ui.add_space(16.0);
-        title(ui, "Recherches récentes", 20.0);
-        ui.horizontal_wrapped(|ui| {
-            for words in self.settings.searches.clone() {
-                if chip(ui, &words, false, accent) { self.term = words; self.run_search(); }
-            }
-            if ui.add(egui::Button::new(RichText::new("Effacer").color(faded())).frame(false)).clicked() {
-                self.settings.searches.clear();
-                self.settings.save(&self.settings_file);
-            }
+        ui.horizontal(|ui| {
+            title(ui, "Recherches récentes", 20.0);
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui.add(egui::Button::new(RichText::new("Effacer").font(bold(13.0)).color(accent)).frame(false)).clicked() {
+                    self.settings.searches.clear();
+                    self.settings.save(&self.settings_file);
+                }
+            });
         });
+        ui.add_space(4.0);
+        for words in self.settings.searches.clone().into_iter().take(5) {
+            let (space, response) = ui.allocate_exact_size(vec2(ui.available_width(), 40.0), Sense::click());
+            if response.hovered() { ui.painter().rect_filled(space, 10.0, Color32::from_white_alpha(14)); }
+            look::draw(ui, Icon::Search, pos2(space.left() + 20.0, space.center().y), 18.0, faded());
+            line(ui, pos2(space.left() + 44.0, space.center().y - 10.0), space.width() - 90.0, &words, plain(16.0), ink());
+            let cross = Rect::from_center_size(pos2(space.right() - 22.0, space.center().y), vec2(30.0, 30.0));
+            if look::button_at(ui, cross, Icon::Close, 16.0, faded()) {
+                self.settings.searches.retain(|w| *w != words);
+                self.settings.save(&self.settings_file);
+            } else if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() { self.term = words; self.run_search(); }
+        }
     }
 
     fn browse(&mut self, ui: &mut Ui, s: &State) {
@@ -1006,17 +1073,26 @@ impl App {
         ui.add_space(16.0);
         title(ui, "Parcourir tout", 20.0);
         ui.add_space(8.0);
-        let across = ((ui.available_width() / 260.0) as usize).clamp(2, 7);
+        let across = ((ui.available_width() / 250.0) as usize).clamp(2, 7);
         let width = (ui.available_width() - 10.0 * (across - 1) as f32) / across as f32;
         for chunk in all.chunks(across) {
             ui.horizontal(|ui| {
                 for card in chunk {
-                    let (space, response) = ui.allocate_exact_size(vec2(width, 100.0), Sense::click());
+                    let (space, response) = ui.allocate_exact_size(vec2(width, width / 1.72), Sense::click());
                     if ui.is_rect_visible(space) {
                         let colour = Color32::from_hex(&card.subtitle).unwrap_or(raised());
-                        ui.painter().rect_filled(space, 8.0, colour);
-                        self.picture(ui, Rect::from_min_size(space.right_bottom() - vec2(78.0, 78.0), vec2(72.0, 72.0)), &card.image, 4.0);
-                        lines(ui, space.min + vec2(12.0, 12.0), width - 96.0, &card.title, bold(17.0), ink());
+                        let round = look::corner(14.0);
+                        ui.painter().rect_filled(space, round, colour);
+                        let art = Rect::from_min_max(pos2(space.left() + space.width() * 0.3, space.top()), space.max);
+                        if let Some(picture) = self.covers.get(ui.ctx(), &card.image).map(|p| (p.id(), p.size_vec2())) {
+                            // Multiplied by a light shade of the colour: every card reads as one tinted sleeve.
+                            let light = Color32::from_rgb(colour.r() / 2 + 127, colour.g() / 2 + 127, colour.b() / 2 + 127);
+                            let right = egui::CornerRadius { nw: 0, sw: 0, ne: round as u8, se: round as u8 };
+                            egui::Image::new(picture).uv(crop(picture.1, art.size())).tint(light).corner_radius(right).paint_at(ui, art);
+                        }
+                        shade(ui, space, space.height() * 0.7, round);
+                        lines(ui, pos2(space.left() + 14.0, space.bottom() - 52.0), width - 28.0, &card.title, bold(18.0), Color32::WHITE);
+                        if response.hovered() { ui.painter().rect_stroke(space, round, Stroke::new(1.5_f32, Color32::from_white_alpha(120)), StrokeKind::Inside); }
                     }
                     if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                         self.state.lock().unwrap().category = None;
