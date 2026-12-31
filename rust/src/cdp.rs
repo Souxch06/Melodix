@@ -523,6 +523,10 @@ fn answer(state: &mut State, what: Fetch, ok: bool, value: &Value) {
 pub fn apply(state: &mut State, message: &Value) {
     // A page just loaded has no song yet: the last one stays on screen.
     if message["type"] != "state" || message["state"]["track"].is_null() { return; }
+    // Spotify represents an audio advertisement as a queue item with kind="ad".
+    // Keep the last real song in Melodix's UI instead of replacing its artwork/title
+    // with the advertiser's card while the ad is being handled by the player.
+    if message["state"]["track"]["kind"] == "ad" { return; }
     let s = &message["state"];
     state.uri = s["track"]["uri"].as_str().unwrap_or_default().to_string();
     state.context = s["contextUri"].as_str().unwrap_or_default().to_string();
@@ -597,6 +601,11 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
     let mut response_bodies = std::collections::HashMap::<u64, (String, u64, Vec<Value>)>::new();
     // Spotify exposes the plan in appServerConfig. Unknown plans fail open; Premium is never filtered.
     let (mut premium_probe, mut premium, mut premium_checked) = (0u64, None::<bool>, Instant::now() - Duration::from_secs(30));
+    let mut premium_logged = None::<bool>;
+    // Local Web Player ads cannot be skipped (Spotify rejects player.next during an ad).
+    // Mute the HTML media element for the ad's duration and restore the user's own level afterwards.
+    let mut ad_muted = false;
+    let mut last_ad_log = Instant::now() - Duration::from_secs(30);
     let mut eased = true;
     loop {
         let next = match held.pop_front() {
@@ -724,7 +733,7 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
             }
             // Answered below, among the other messages: waiting for it here lost the page's "ready".
             if !signed { cookie_id = page.send("Network.getCookies", json!({ "urls": [PLAYER] }))?; }
-            if signed && ready && premium_checked.elapsed() > Duration::from_secs(15) {
+            if signed && ready && premium_checked.elapsed() > Duration::from_secs(60) {
                 premium_checked = Instant::now();
                 premium_probe = page.send("Runtime.evaluate", json!({
                     "expression": "(() => { try { const s = document.querySelector('#appServerConfig')?.textContent?.trim(); return s ? JSON.parse(atob(s)).isPremium === true : null; } catch (_) { return null; } })()",
@@ -757,7 +766,10 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
             if premium_probe != 0 && m["id"] == premium_probe {
                 premium = m["result"]["result"]["value"].as_bool();
                 if let Some(is_premium) = premium {
-                    log(if is_premium { "bloqueur publicitaire désactivé : compte Premium" } else { "bloqueur publicitaire prêt : compte sans Premium" });
+                    if premium_logged != Some(is_premium) {
+                        log(if is_premium { "bloqueur publicitaire désactivé : compte Premium" } else { "bloqueur publicitaire prêt : compte sans Premium" });
+                        premium_logged = Some(is_premium);
+                    }
                 }
                 premium_probe = 0;
             }
@@ -858,6 +870,22 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
                         answer(&mut state.lock().unwrap(), what, message["ok"] == true, &message["value"]);
                     }
                 }
+                // The Web Player reports ad queue items explicitly (track.kind="ad").
+                // Skipping them through player.next is rejected by Spotify; mute the local
+                // media element instead, then restore Spotify's current user volume on exit.
+                if message["type"] == "state" {
+                    let is_ad = message["state"]["track"]["kind"] == "ad" && premium == Some(false);
+                    if is_ad != ad_muted {
+                        calls += 1;
+                        let args = if is_ad { json!({ "level": 0.0001 }) } else { json!({ "restore": true }) };
+                        page.send("Runtime.evaluate", json!({ "expression": script(calls, "media.volume", &args) }))?;
+                        ad_muted = is_ad;
+                        if last_ad_log.elapsed() > Duration::from_secs(10) {
+                            log(if is_ad { "publicité audio détectée : volume local coupé" } else { "publicité terminée : volume utilisateur restauré" });
+                            last_ad_log = Instant::now();
+                        }
+                    }
+                }
                 let changed = {
                     let mut s = state.lock().unwrap();
                     let before = s.uri.clone();
@@ -873,6 +901,8 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
             } else if m["method"] == "Page.frameStartedLoading" && m["params"]["frameId"] == main_frame.as_str() {
                 ready = false;
                 premium = None;
+                premium_logged = None;
+                ad_muted = false;
                 premium_probe = 0;
             }
         }
@@ -890,6 +920,19 @@ mod tests {
         apply(&mut s, &json!({ "type": "state", "state": { "isPaused": true, "track": null } }));
         assert_eq!(s.title, "Titre");
         assert!(transient("Error: No such device.") && !transient("403 Forbidden"));
+    }
+
+    #[test]
+    fn an_ad_state_does_not_replace_the_last_real_song() {
+        let mut s = State::default();
+        apply(&mut s, &json!({ "type": "state", "state": { "track": {
+            "kind": "track", "uri": "spotify:track:1", "name": "Song", "artists": [{"name":"Artist"}]
+        }, "isPaused": false } }));
+        apply(&mut s, &json!({ "type": "state", "state": { "track": {
+            "kind": "ad", "uri": "spotify:ad:1", "name": "Advertisement", "image": "https://example.com/ad.jpg"
+        }, "isPaused": false } }));
+        assert_eq!(s.uri, "spotify:track:1");
+        assert_eq!(s.title, "Song");
     }
 
     #[test]
