@@ -61,7 +61,7 @@ pub fn without_ads(body: &str, active: bool) -> String {
     let Some(machine) = root.get_mut("state_machine").and_then(Value::as_object_mut) else { return body.to_owned() };
     let Some(tracks) = machine.get("tracks").and_then(Value::as_array).cloned() else { return body.to_owned() };
     let Some(states) = machine.get_mut("states").and_then(Value::as_array_mut) else { return body.to_owned() };
-    let is_ad = |index: usize| -> bool {
+    let ad_states: Vec<bool> = (0..states.len()).map(|index| {
         let Some(track_index) = states.get(index).and_then(|s| s.get("track")).and_then(Value::as_u64) else { return false };
         let Some(track) = tracks.get(track_index as usize) else { return false };
         if track.get("content_type").and_then(Value::as_str) == Some("AD") { return true; }
@@ -69,16 +69,16 @@ pub fn without_ads(body: &str, active: bool) -> String {
         meta.get("is_advertisement").and_then(Value::as_bool) == Some(true)
             || meta.get("uri").and_then(Value::as_str).is_some_and(|u| u.starts_with("spotify:ad:"))
             || meta.get("ad_id").is_some_and(|v| !v.is_null() && !v.as_str().unwrap_or("").is_empty())
-    };
+    }).collect();
     let mut changed = false;
     for index in 0..states.len() {
-        if is_ad(index) { continue; }
+        if ad_states[index] { continue; }
         let Some(transitions) = states[index].get("transitions").and_then(Value::as_object).cloned() else { continue };
         let Some(advance) = transitions.get("advance").and_then(|v| v.get("state_index")).and_then(Value::as_u64) else { continue };
-        if !is_ad(advance as usize) { continue; }
+        if !ad_states.get(advance as usize).copied().unwrap_or(false) { continue; }
         let Some(skip) = transitions.get("skip_next").cloned() else { continue };
         let Some(skip_index) = skip.get("state_index").and_then(Value::as_u64) else { continue };
-        if is_ad(skip_index as usize) { continue; }
+        if ad_states.get(skip_index as usize).copied().unwrap_or(false) { continue; }
         if let Some(map) = states[index].get_mut("transitions").and_then(Value::as_object_mut) {
             map.insert("advance".to_owned(), skip);
             changed = true;
