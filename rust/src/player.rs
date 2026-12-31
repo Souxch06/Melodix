@@ -37,8 +37,16 @@ impl App {
         let classic = self.settings.classic;
         egui::CentralPanel::default().frame(egui::Frame::new().fill(self.page_fill())).show(ctx, |ui| {
             let screen = ui.max_rect();
-            // The cover's own colour washes down the page.
-            if let Some(tint) = self.covers.tint(&s.image) {
+            // Immersive: the cover, blurred, is the page. Else its own colour washes down it.
+            let blur = (!classic).then(|| self.covers.get(ui.ctx(), &crate::covers::blurred(&s.image)).map(|p| (p.id(), p.size_vec2()))).flatten();
+            if let Some(picture) = blur {
+                egui::Image::new(picture).uv(Rect::from_min_max(pos2(0.12, 0.12), pos2(0.88, 0.88))).tint(Color32::from_gray(150)).paint_at(ui, screen);
+                let mut shade = egui::Mesh::default();
+                for (p, alpha) in [(screen.left_top(), 150), (screen.right_top(), 150), (screen.right_bottom(), 60), (screen.left_bottom(), 60)] { shade.colored_vertex(p, Color32::from_black_alpha(alpha)); }
+                shade.add_triangle(0, 1, 2);
+                shade.add_triangle(0, 2, 3);
+                ui.painter().add(shade);
+            } else if let Some(tint) = self.covers.tint(&s.image) {
                 let base = self.page_fill();
                 let (top, low) = if classic { (mix(base, tint, 0.55), base) } else { (mix(Color32::from_gray(30), tint, 0.3), mix(base, tint, 0.55)) };
                 let mut wash = egui::Mesh::default();
@@ -101,8 +109,14 @@ impl App {
         let heart = Rect::from_center_size(pos2(left + width - 20.0, y + 28.0), vec2(40.0, 40.0));
         let more = Rect::from_center_size(pos2(left + width - 68.0, y + 28.0), vec2(40.0, 40.0));
         if !s.uri.is_empty() {
-            ui.painter().circle_filled(heart.center(), 20.0, Color32::from_white_alpha(32));
-            if look::button_at(ui, heart, if liked { Icon::HeartFull } else { Icon::Heart }, 20.0, if liked { accent } else { ink() }) { self.like(&s.uri); }
+            ui.painter().circle_filled(heart.center(), 20.0, if liked && !classic { ink() } else { Color32::from_white_alpha(32) });
+            let (icon, color) = match (classic, liked) {
+                (true, true) => (Icon::HeartFull, accent),
+                (true, false) => (Icon::Heart, ink()),
+                (false, true) => (Icon::StarFull, Color32::BLACK),
+                (false, false) => (Icon::Star, ink()),
+            };
+            if look::button_at(ui, heart, icon, 20.0, color) { self.like(&s.uri); }
             if self.playing_item.is_none() { self.more_menu(ui, more, s); }
         }
         y += 82.0;
@@ -128,11 +142,12 @@ impl App {
         for (x, on) in [(left + 20.0, s.shuffle), (left + width - 20.0, s.repeat > 0)] { if on { ui.painter().circle_filled(pos2(x, y + 20.0), 2.5, accent); } }
         if s.repeat == 2 { ui.painter().text(pos2(left + width - 20.0, y), Align2::CENTER_CENTER, "1", bold(9.0), accent); }
         let (back, forward) = if classic { (Icon::Previous, Icon::Next) } else { (Icon::Rewind, Icon::Forward) };
-        if look::button_at(ui, place(centre - width * 0.22, y, 60.0), back, 34.0, ink()) { self.skip(false); }
-        if look::button_at(ui, place(centre + width * 0.22, y, 60.0), forward, 34.0, ink()) { self.skip(true); }
+        let skip = if classic { 34.0 } else { 40.0 };
+        if look::button_at(ui, place(centre - width * 0.22, y, 60.0), back, skip, ink()) { self.skip(false); }
+        if look::button_at(ui, place(centre + width * 0.22, y, 60.0), forward, skip, ink()) { self.skip(true); }
         let play = place(centre, y, 72.0);
-        ui.painter().circle_filled(play.center(), 34.0, ink());
-        if look::button_at(ui, play, if paused { Icon::Play } else { Icon::Pause }, 30.0, Color32::BLACK) { self.play_or_stop(s); }
+        if classic { ui.painter().circle_filled(play.center(), 34.0, ink()); }
+        if look::button_at(ui, play, if paused { Icon::Play } else { Icon::Pause }, if classic { 30.0 } else { 56.0 }, if classic { Color32::BLACK } else { ink() }) { self.play_or_stop(s); }
         y += 66.0;
 
         if self.settings.volume_bar {

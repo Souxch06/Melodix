@@ -50,7 +50,7 @@ pub fn corner(full: f32) -> f32 {
 }
 
 #[derive(Clone, Copy, PartialEq)]
-pub enum Icon { Home, Library, Search, Settings, Play, Pause, Previous, Next, Shuffle, Repeat, Heart, HeartFull, Queue, Lyrics, Note, Down, Rewind, Forward, Volume, VolumeLow, Devices, Shrink, Bell, Palette, Person, Disk, Gauge, Sliders, Backup, Keyboard, Info, Stats, Chevron, Left, Close, Link, Edit, Plus, Grid, Back }
+pub enum Icon { Home, Library, Search, Settings, Play, Pause, Previous, Next, Shuffle, Repeat, Heart, HeartFull, Queue, Lyrics, Note, Down, Rewind, Forward, Volume, VolumeLow, Devices, Shrink, Bell, Palette, Person, Disk, Gauge, Sliders, Backup, Keyboard, Info, Stats, Chevron, Left, Close, Link, Edit, Plus, Grid, Back, Star, StarFull }
 
 /** Drawn in a square of side [s] centred on [c]. */
 pub fn draw(ui: &Ui, icon: Icon, c: Pos2, s: f32, color: Color32) {
@@ -102,6 +102,24 @@ pub fn draw(ui: &Ui, icon: Icon, c: Pos2, s: f32, color: Color32) {
                 p.add(Shape::closed_line(shape.iter().map(|&(x, y)| at(x, y)).collect(), Stroke::new(1.0_f32, color)));
             } else {
                 p.add(Shape::closed_line(shape.iter().map(|&(x, y)| at(x, y)).collect(), Stroke::new(s / 12.0, color)));
+            }
+        }
+        Icon::Star | Icon::StarFull => {
+            let points: Vec<egui::Pos2> = (0..10).map(|i| {
+                let a = i as f32 * std::f32::consts::PI / 5.0;
+                let r = if i % 2 == 0 { 10.0 } else { 4.4 };
+                at(12.0 + r * a.sin(), 12.5 - r * a.cos())
+            }).collect();
+            if icon == Icon::StarFull {
+                // Fanned from the middle, which sees every point.
+                let mut mesh = egui::Mesh::default();
+                mesh.colored_vertex(at(12.0, 12.5), color);
+                for &point in &points { mesh.colored_vertex(point, color); }
+                for i in 0..10u32 { mesh.add_triangle(0, 1 + i, 1 + (i + 1) % 10); }
+                p.add(mesh);
+                p.add(Shape::closed_line(points, Stroke::new(1.0_f32, color)));
+            } else {
+                p.add(Shape::closed_line(points, Stroke::new(s / 14.0, color)));
             }
         }
         Icon::Queue => { block(3.0, 5.0, 18.0, 2.0); block(3.0, 11.0, 11.0, 2.0); block(3.0, 17.0, 11.0, 2.0); poly(&[(16.0, 12.0), (22.0, 16.0), (16.0, 20.0)]); }

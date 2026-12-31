@@ -10,6 +10,10 @@ const SIDE: u32 = 220;
 pub const SMALL: f32 = 240.0;
 const BIG_SIDE: u32 = 640;
 const BIG: &str = "big:";
+const BLUR: &str = "blur:";
+
+/** Under which name the blurred version of [url] is asked for. */
+pub fn blurred(url: &str) -> String { if url.is_empty() { String::new() } else { format!("{BLUR}{url}") } }
 
 /** Spotify's own address of the 640 px picture, from that of a smaller one. */
 pub fn large(url: &str) -> String { url.replace("ab67616d00001e02", "ab67616d0000b273").replace("ab67616d00004851", "ab67616d0000b273") }
@@ -65,7 +69,10 @@ fn agent() -> &'static ureq::Agent {
 fn load(asked: &str) -> Option<egui::ColorImage> {
     // A picture of the computer's, for behind the pages.
     if let Some(path) = asked.strip_prefix("wall:") { return std::fs::read(path).ok().and_then(|b| shrink(&b, 1920)); }
-    let (url, side) = asked.strip_prefix(BIG).map_or((asked, SIDE), |u| (u, BIG_SIDE));
+    let (url, side) = match asked.strip_prefix(BLUR) {
+        Some(u) => (u, 6),
+        None => asked.strip_prefix(BIG).map_or((asked, SIDE), |u| (u, BIG_SIDE)),
+    };
     let kept = folder().join(name(url));
     if let Some(picture) = std::fs::read(&kept).ok().and_then(|b| shrink(&b, side)) { return Some(picture); }
     let mut bytes = Vec::new();
