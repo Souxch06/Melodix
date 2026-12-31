@@ -58,6 +58,8 @@ class DesktopSession(
     }
 
     fun start() {
+        AdBlock.setActive(false)
+        AccountPlan.set(null)
         scope.launch {
             try {
                 _stage.value = SessionStage.STARTING_CHROME
