@@ -295,7 +295,7 @@ impl App {
                 let room = ui.available_width() - 12.0;
                 // Settings are read, not browsed: a narrower column.
                 let width = room.min(match self.page {
-                    Page::Home | Page::Search => COLUMN,
+                    Page::Home | Page::Search | Page::Section => COLUMN,
                     Page::Settings => 840.0,
                     _ => NARROW,
                 });
@@ -323,6 +323,7 @@ impl App {
                     Page::Devices => self.devices_page(ui, s),
                     Page::Category => self.category_page(ui, s),
                     Page::News => self.news_page(ui, s),
+                    Page::Section => self.section_page(ui),
                     Page::Discography => self.discography_page(ui, s),
                 }
                 ui.add_space(if self.settings.classic { ROOM } else if ctx.screen_rect().width() >= 900.0 { ROOM + 80.0 } else { ROOM + 140.0 });
@@ -524,16 +525,79 @@ impl App {
         }
     }
 
-    pub fn shelf(&mut self, ui: &mut Ui, n: usize, shelf: &home::Shelf) {
-        ui.add_space(16.0);
-        title(ui, &shelf.title, if self.settings.classic { 20.0 } else { 22.0 });
-        ui.add_space(8.0);
-        egui::ScrollArea::horizontal().id_salt(("shelf", n)).scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded).show(ui, |ui| {
-            ui.horizontal_top(|ui| {
-                ui.spacing_mut().item_spacing.x = 14.0;
-                for card in &shelf.cards { self.card(ui, card); }
+    pub fn shelf(&mut self, ui: &mut Ui, n: usize, shelf: &home::Shelf) { self.section_row(ui, n, shelf, false); }
+
+    /** A section as the phone's: its title, "Tout afficher", and its cards in one row moved by the arrows
+        (or dragged). [lead]: the first one, in large cards. */
+    fn section_row(&mut self, ui: &mut Ui, n: usize, shelf: &home::Shelf, lead: bool) {
+        let accent = self.accent();
+        let id = egui::Id::new(("shelf-place", n, &shelf.title));
+        let (mut at, most): (f32, f32) = ui.data(|d| d.get_temp(id)).unwrap_or((0.0, f32::MAX));
+        let step = (ui.available_width() * 0.8).max(200.0);
+        let mut wanted = None;
+        ui.add_space(20.0);
+        ui.horizontal(|ui| {
+            title(ui, &shelf.title, if self.settings.classic { 20.0 } else { 22.0 });
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = 6.0;
+                if most > 1.0 {
+                    if look::button(ui, Icon::Chevron, 18.0, if at < most - 1.0 { ink() } else { faded() }) { wanted = Some((at + step).min(most)); }
+                    if look::button(ui, Icon::Back, 18.0, if at > 1.0 { ink() } else { faded() }) { wanted = Some((at - step).max(0.0)); }
+                }
+                if shelf.cards.len() > 4 && ui.add(egui::Button::new(RichText::new("Tout afficher").font(bold(13.0)).color(accent)).frame(false)).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                    self.section = Some((shelf.title.clone(), shelf.cards.clone()));
+                    self.page = Page::Section;
+                }
             });
         });
+        ui.add_space(8.0);
+        let hero = lead && !self.settings.classic && !shelf.cards.iter().any(|c| c.uri.contains(":artist:"));
+        let mut row = egui::ScrollArea::horizontal().id_salt(("shelf", n)).scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden);
+        if let Some(x) = wanted { row = row.horizontal_scroll_offset(x); }
+        let shown = row.show(ui, |ui| {
+            ui.horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing.x = 14.0;
+                for card in &shelf.cards { if hero { self.hero(ui, card) } else { self.card(ui, card) } }
+            });
+        });
+        at = shown.state.offset.x;
+        ui.data_mut(|d| d.insert_temp(id, (at, (shown.content_size.x - shown.inner_rect.width()).max(0.0))));
+    }
+
+    /** The phone's large card: the cover whole, its words under it on the cover's own colour (never over it:
+        many covers carry words of their own). */
+    fn hero(&mut self, ui: &mut Ui, card: &Card) {
+        let side = [240.0, 290.0, 340.0][self.settings.card_size.min(2)];
+        let (space, response) = ui.allocate_exact_size(vec2(side, side + 78.0), Sense::click());
+        if ui.is_rect_visible(space) {
+            let round = look::corner(16.0);
+            let under = self.covers.tint(&card.image).map_or(raised(), |t| Color32::from_rgb((t.r() as f32 * 0.45) as u8, (t.g() as f32 * 0.45) as u8, (t.b() as f32 * 0.45) as u8));
+            ui.painter().rect_filled(space, round, under);
+            let cover = Rect::from_min_size(space.min, vec2(side, side));
+            self.picture(ui, cover, &card.image, round);
+            line(ui, pos2(space.left() + 16.0, cover.bottom() + 14.0), side - 32.0, &card.title, bold(19.0), ink());
+            line(ui, pos2(space.left() + 16.0, cover.bottom() + 45.0), side - 32.0, &card.subtitle, plain(13.0), Color32::from_white_alpha(185));
+            ui.painter().rect_stroke(space, round, Stroke::new(1.0_f32, Color32::from_white_alpha(if response.hovered() { 90 } else { 28 })), StrokeKind::Inside);
+            if response.hovered() {
+                let c = cover.right_bottom() - vec2(34.0, 34.0);
+                ui.painter().circle_filled(c, 24.0, self.accent());
+                look::draw(ui, Icon::Play, c, 22.0, Color32::BLACK);
+            }
+        }
+        self.card_menu(&response, card);
+        let disc = Rect::from_center_size(space.min + vec2(side - 34.0, side - 34.0), vec2(48.0, 48.0));
+        let on_disc = response.interact_pointer_pos().is_some_and(|p| disc.contains(p));
+        if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+            if on_disc { self.play(card); } else { self.choose(card); }
+        }
+    }
+
+    /** "Tout afficher": every card of a section, side by side. */
+    fn section_page(&mut self, ui: &mut Ui) {
+        let Some((name, cards)) = self.section.clone() else { return };
+        title(ui, &name, 30.0);
+        ui.add_space(12.0);
+        self.grid(ui, &cards.iter().collect::<Vec<_>>());
     }
 
     /** The round that opens the settings, where the phone shows the account. */
@@ -600,9 +664,10 @@ impl App {
         }
         for (n, shelf) in home.shelves.iter().enumerate().skip(grid as usize) {
             let st = &self.settings;
-            if !(st.hide_podcasts || st.hide_audiobooks || st.hide_dj) { self.shelf(ui, n, shelf); continue; }
+            let lead = n == grid as usize;
+            if !(st.hide_podcasts || st.hide_audiobooks || st.hide_dj) { self.section_row(ui, n, shelf, lead); continue; }
             let cards: Vec<Card> = shelf.cards.iter().filter(|c| shown_at_home(c, st.hide_podcasts, st.hide_audiobooks, st.hide_dj)).cloned().collect();
-            if !cards.is_empty() { self.shelf(ui, n, &home::Shelf { title: shelf.title.clone(), cards }); }
+            if !cards.is_empty() { self.section_row(ui, n, &home::Shelf { title: shelf.title.clone(), cards }, lead); }
         }
     }
 
