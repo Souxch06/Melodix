@@ -73,7 +73,7 @@ impl App {
                 self.controls(ui, s, left + room + 64.0, column, middle - tall / 2.0);
             } else {
                 let width = (screen.width() - 48.0).min(440.0);
-                let room = (screen.bottom() - top - tall - 50.0).clamp(140.0, width);
+                let room = (screen.bottom() - top - tall - 50.0).max(140.0).min(width);
                 let side = room * scale * resting;
                 let cover = Rect::from_center_size(pos2(screen.center().x, top + room / 2.0), vec2(side, side));
                 self.cover_art(ui, cover, &s.image);

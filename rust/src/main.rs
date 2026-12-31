@@ -337,6 +337,12 @@ impl eframe::App for App {
         self.shortcuts(ctx, &s);
         self.navigate(ctx);
         self.keep_window(ctx);
+        // A minimised window has next to no size: nothing to draw there, and nothing to lay out in it.
+        let screen = ctx.screen_rect();
+        if ctx.input(|i| i.viewport().minimized == Some(true)) || screen.width() < 200.0 || screen.height() < 100.0 {
+            if !s.paused { ctx.request_repaint_after(Duration::from_millis(2000)); }
+            return;
+        }
         if self.mini { self.mini_page(ctx, &s); } else if self.full { self.full_player(ctx, &s); } else {
             // The bars first: the page takes what they leave.
             self.bars(ctx, &s);
@@ -402,6 +408,8 @@ fn answer_caller(mut caller: std::net::TcpStream) -> bool {
 
 fn main() -> eframe::Result {
     usage::start();
+    // A crash says where it happened in the report: the program has no console to say it in.
+    std::panic::set_hook(Box::new(|info| cdp::log(&format!("plantage : {info}"))));
     // One Melodix at a time: two would fight over the same browser profile. The port is held until the program ends.
     // Already open: the same program is asked to come forward, another version to make way.
     let Some(alone) = take_place() else { return Ok(()) };
