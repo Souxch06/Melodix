@@ -59,13 +59,19 @@ pub fn crop(size: egui::Vec2, shape: egui::Vec2) -> Rect {
     Rect::from_center_size(pos2(0.5, 0.5), kept)
 }
 
-/** A shade growing towards the foot of a card, following its round corners. */
+/** A shade growing towards the foot of a card, following its round corners: one picture of a gradient,
+    painted once (48 layers laid over each other cost the graphics card dearly while scrolling). */
 fn shade(ui: &Ui, card: Rect, height: f32, radius: f32) {
+    let id = egui::Id::new("shade");
+    let gradient: egui::TextureHandle = ui.data(|d| d.get_temp(id)).unwrap_or_else(|| {
+        let pixels = (0..64u32).map(|y| Color32::from_black_alpha((y * 195 / 63) as u8)).collect();
+        let gradient = ui.ctx().load_texture("shade", egui::ColorImage { size: [1, 64], pixels }, egui::TextureOptions::LINEAR);
+        ui.data_mut(|d| d.insert_temp(id, gradient.clone()));
+        gradient
+    });
     let bottom = egui::CornerRadius { nw: 0, ne: 0, sw: radius as u8, se: radius as u8 };
-    for step in 1..=48 {
-        let top = card.bottom() - height * step as f32 / 48.0;
-        ui.painter().rect_filled(Rect::from_min_max(pos2(card.left(), top), card.max), bottom, Color32::from_black_alpha(7));
-    }
+    let at = Rect::from_min_max(pos2(card.left(), card.bottom() - height), card.max);
+    egui::Image::new((gradient.id(), vec2(1.0, 64.0))).corner_radius(bottom).paint_at(ui, at);
 }
 
 /** Spotify's own grid does not always carry the liked songs: put first when missing, eight tiles kept. */

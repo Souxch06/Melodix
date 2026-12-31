@@ -286,7 +286,7 @@ impl eframe::App for App {
         let began = std::time::Instant::now();
         let turned = ctx.input(|i| i.raw.events.iter().any(|e| matches!(e, egui::Event::MouseWheel { .. })));
         if turned {
-            let scroll = self.scroll.get_or_insert(Scroll { wheel: began, last: began, frames: 0, total: 0.0, worst: 0.0, ui: 0.0 });
+            let scroll = self.scroll.get_or_insert(Scroll { wheel: began, last: began, moving: false, frames: 0, total: 0.0, worst: 0.0, ui: 0.0 });
             scroll.wheel = began;
         }
         { let mut shared = self.state.lock().unwrap(); (shared.trim, shared.trim_playing) = (self.settings.trim, self.settings.trim_playing);
@@ -367,8 +367,10 @@ impl eframe::App for App {
             // Only the frames that follow each other: the page at rest is not drawn.
             if began.duration_since(scroll.wheel) < Duration::from_millis(150) {
                 let gap = began.duration_since(scroll.last).as_secs_f32() * 1000.0;
-                if gap > 0.0 && gap < 1000.0 { scroll.frames += 1; scroll.total += gap; scroll.worst = scroll.worst.max(gap); scroll.ui += began.elapsed().as_secs_f32() * 1000.0; }
+                // After a frame that did not move, nothing called for this one: a pause of the hand, not a slow frame.
+                if scroll.moving && gap > 0.0 && gap < 2000.0 { scroll.frames += 1; scroll.total += gap; scroll.worst = scroll.worst.max(gap); scroll.ui += began.elapsed().as_secs_f32() * 1000.0; }
                 scroll.last = began;
+                scroll.moving = ctx.input(|i| i.smooth_scroll_delta != egui::Vec2::ZERO);
                 ctx.request_repaint_after(Duration::from_millis(700));
             } else if scroll.wheel.elapsed() > Duration::from_millis(600) {
                 if scroll.frames >= 10 { cdp::log(&scroll.line(self.covers.count())); }
@@ -399,7 +401,7 @@ impl eframe::App for App {
 }
 
 /** How one stretch of scrolling went: frames while the wheel turns, the slowest, and the share spent building the page. */
-struct Scroll { wheel: std::time::Instant, last: std::time::Instant, frames: u32, total: f32, worst: f32, ui: f32 }
+struct Scroll { wheel: std::time::Instant, last: std::time::Instant, moving: bool, frames: u32, total: f32, worst: f32, ui: f32 }
 
 impl Scroll {
     fn line(&self, textures: usize) -> String {
@@ -543,7 +545,7 @@ mod tests {
     #[test]
     fn a_stretch_of_scrolling_is_summed_up() {
         let now = std::time::Instant::now();
-        let line = super::Scroll { wheel: now, last: now, frames: 20, total: 400.0, worst: 90.0, ui: 100.0 }.line(42);
+        let line = super::Scroll { wheel: now, last: now, moving: false, frames: 20, total: 400.0, worst: 90.0, ui: 100.0 }.line(42);
         assert_eq!(line, "défilement : 20 images, 20 ms en moyenne (interface 5 ms), la plus lente 90 ms, 42 pochettes en mémoire");
     }
 
