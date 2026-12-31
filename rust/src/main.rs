@@ -183,6 +183,10 @@ pub struct App {
     pub icon_shown: usize,
     /** A theme file being pasted. */
     pub theme_file: String,
+    /** The window's title and level as last sent, and whether the sleep timer is lowering the sound. */
+    pub titled: String,
+    pub raised_window: bool,
+    pub fading: bool,
     /** What is asked once the player is there: the kept volume, the song left on, the quality. */
     restored: bool,
 }
@@ -267,6 +271,7 @@ impl eframe::App for App {
             self.restored = true;
             if self.settings.keep_volume && self.settings.volume >= 0.0 { self.set_volume(self.settings.volume); }
             if self.settings.quality != 0 { self.call("player.setAudioQuality", serde_json::json!({ "level": settings::QUALITIES[self.settings.quality].1 })); }
+            if self.settings.speed != 1 { self.call("player.setSpeed", serde_json::json!({ "speed": settings::SPEEDS[self.settings.speed] })); }
             if self.settings.resume && s.paused { self.call("player.resume", serde_json::json!({})); }
         } else if let Some(level) = s.volume {
             // Never before the kept volume is back: the page's own would overwrite it.
@@ -291,6 +296,12 @@ impl eframe::App for App {
             }
         }
         self.housekeeping(ctx, &s);
+        let wanted = if self.settings.title_song && !s.title.is_empty() { format!("{} — {} · Melodix", s.title, s.artists) } else { "Melodix (Rust)".to_string() };
+        if wanted != self.titled { self.titled = wanted.clone(); ctx.send_viewport_cmd(egui::ViewportCommand::Title(wanted)); }
+        if !self.mini && self.raised_window != self.settings.on_top {
+            self.raised_window = self.settings.on_top;
+            ctx.send_viewport_cmd(egui::ViewportCommand::WindowLevel(if self.raised_window { egui::WindowLevel::AlwaysOnTop } else { egui::WindowLevel::Normal }));
+        }
         if self.icon_shown != self.settings.icon {
             self.icon_shown = self.settings.icon;
             ctx.send_viewport_cmd(egui::ViewportCommand::Icon(app_icon(self.settings.icon).map(Arc::new)));
@@ -399,9 +410,10 @@ fn main() -> eframe::Result {
         });
         let settings_file = cdp::home().join("rust-settings.json");
         let settings = settings::Settings::load(&settings_file);
+        let first = [Page::Home, Page::Library, Page::Search][settings.start_page.min(2)];
         let mut app = App {
             state, commands, worker: Some(worker), covers: covers::Covers::new(cc.egui_ctx.clone()), settings, settings_file,
-            page: Page::Home, term: String::new(), focus_search: false, library_asked: None, browse_asked: None, creating: false, filter: "", list: None, asked_more: None, lyrics_line: None, new_playlist: String::new(), deleting: None, stats: None, stats_days: 30, local: Default::default(), stations: Default::default(), station_words: String::new(), playing_item: None, ended: 0, was_paused: true, mini: false, full: false, facet: "", sleep: None, back: Page::Home, song: String::new(), checked: Default::default(), volume: 0.5, seeking: None, autostart: false, restored: false, history: Vec::new(), shown: Page::Home, find: String::new(), order: 0, library_az: false, library_find: String::new(), renaming: None, skipped: 0, stop_after: false, muted: None, folder_name: String::new(), library_paged: 0, search_kind: "", quiet_since: None, quitting: false, sub: None, query: String::new(), folder_input: String::new(), storage: None, confirm: false, profile_asked: false, cover_accent: None, fonts: None, icon_shown: usize::MAX, theme_file: String::new(), backup: String::new(),
+            page: first, term: String::new(), focus_search: false, library_asked: None, browse_asked: None, creating: false, filter: "", list: None, asked_more: None, lyrics_line: None, new_playlist: String::new(), deleting: None, stats: None, stats_days: 30, local: Default::default(), stations: Default::default(), station_words: String::new(), playing_item: None, ended: 0, was_paused: true, mini: false, full: false, facet: "", sleep: None, back: Page::Home, song: String::new(), checked: Default::default(), volume: 0.5, seeking: None, autostart: false, restored: false, history: Vec::new(), shown: first, find: String::new(), order: 0, library_az: false, library_find: String::new(), renaming: None, skipped: 0, stop_after: false, muted: None, folder_name: String::new(), library_paged: 0, search_kind: "", quiet_since: None, quitting: false, sub: None, query: String::new(), folder_input: String::new(), storage: None, confirm: false, profile_asked: false, cover_accent: None, fonts: None, icon_shown: usize::MAX, theme_file: String::new(), titled: String::new(), raised_window: false, fading: false, backup: String::new(),
         };
         app.apply_look(&cc.egui_ctx);
         Ok(Box::new(app))

@@ -933,6 +933,10 @@ impl App {
     }
 
     fn lyrics_page(&mut self, ui: &mut Ui, s: &State) {
+        if let Some(tint) = self.covers.tint(&s.image).filter(|_| self.settings.lyrics_tint) {
+            let clip = ui.clip_rect();
+            ui.painter().rect_filled(clip, 0.0, tint.gamma_multiply(0.35));
+        }
         title(ui, if s.title.is_empty() { "Paroles" } else { &s.title }, 22.0);
         ui.label(RichText::new(&s.artists).color(faded()));
         ui.add_space(16.0);
@@ -947,7 +951,7 @@ impl App {
         if chip(ui, "Copier les paroles", false, accent) { ui.ctx().copy_text(words.lines.iter().map(|(_, l)| l.as_str()).collect::<Vec<_>>().join("\n")); }
         ui.spacing_mut().item_spacing.y = 14.0;
         for (i, (at, text)) in words.lines.iter().enumerate() {
-            let color = if !words.synced || current == Some(i) { ink() } else { Color32::from_white_alpha(90) };
+            let color = if words.synced && current == Some(i) && self.settings.lyrics_accent { accent } else if !words.synced || current == Some(i) { ink() } else { Color32::from_white_alpha(90) };
             let shown = ui.add(egui::Label::new(RichText::new(if text.is_empty() { "♪" } else { text }).font(bold([20.0, 26.0, 32.0][self.settings.lyrics_size.min(2)])).color(color)).sense(Sense::click()).wrap().halign(if self.settings.lyrics_center { egui::Align::Center } else { egui::Align::LEFT }));
             if words.synced && shown.clicked() { self.call("player.seek", json!({ "positionMs": at })); }
             // Followed as the song goes: the line being sung is brought to the middle once.
@@ -967,8 +971,9 @@ impl App {
         if pressed(egui::Key::ArrowRight) { self.skip(true); }
         if pressed(egui::Key::ArrowLeft) { self.skip(false); }
         // Alt+Left goes back a page: see navigate().
-        if pressed(egui::Key::ArrowUp) { self.set_volume(self.volume + 0.05); }
-        if pressed(egui::Key::ArrowDown) { self.set_volume(self.volume - 0.05); }
+        let step = settings::STEPS[self.settings.step] as f32 / 100.0;
+        if pressed(egui::Key::ArrowUp) { self.set_volume(self.volume + step); }
+        if pressed(egui::Key::ArrowDown) { self.set_volume(self.volume - step); }
         if pressed(egui::Key::S) { self.call("player.setShuffle", json!({ "on": !s.shuffle })); }
         if pressed(egui::Key::R) { self.call("player.setRepeat", json!({ "mode": (s.repeat + 1) % 3 })); }
         if pressed(egui::Key::F) { self.open(Page::Search); }

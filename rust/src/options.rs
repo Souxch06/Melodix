@@ -5,16 +5,17 @@ use crate::cdp::{Command, Fetch};
 use crate::look::{self, bold, line, lines, plain, Icon, faded, ink};
 use crate::pages::title;
 use crate::look::raised;
-use crate::settings::{self, ACCENTS, CAPS, ICONS, PRESETS, QUALITIES, THEMES};
+use crate::settings::{self, ACCENTS, CAPS, ICONS, PRESETS, QUALITIES, SPEEDS, STEPS, THEMES};
 use crate::{App, Page, State};
 use eframe::egui::{self, pos2, vec2, Align2, Color32, Rect, RichText, Sense, Ui};
 use serde_json::json;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Sub { Themes, Appearance, Playback, Lyrics, Account, Library, Storage, Memory, Behaviour, Backup, Shortcuts, About }
+pub enum Sub { Window, Themes, Appearance, Playback, Lyrics, Account, Library, Storage, Memory, Behaviour, Backup, Shortcuts, About }
 
 /** The pages: its group on the hub ("" for the tiles), icon, name and what it holds. */
-const PAGES: [(Sub, &str, Icon, &str, &str); 12] = [
+const PAGES: [(Sub, &str, Icon, &str, &str); 13] = [
+    (Sub::Window, "Personnalisation", Icon::Shrink, "Fenêtre et démarrage", "Page d’ouverture, barre des tâches et clavier"),
     (Sub::Themes, "Personnalisation", Icon::Palette, "Thèmes", "Couleurs, boutons, barres, police et fond d’écran"),
     (Sub::Appearance, "", Icon::Palette, "Apparence", "Affichage, fond, couleur et taille"),
     (Sub::Playback, "", Icon::Note, "Lecture", "Qualité, volume, démarrage et minuterie"),
@@ -30,7 +31,9 @@ const PAGES: [(Sub, &str, Icon, &str, &str); 12] = [
 ];
 
 /** What the search finds: a setting's words and the page that holds it. */
-const INDEX: [(&str, Sub); 43] = [
+const INDEX: [(&str, Sub); 49] = [
+    ("Page ouverte au lancement", Sub::Window), ("Titre dans la barre des tâches", Sub::Window), ("Toujours au premier plan", Sub::Window),
+    ("Pas du volume au clavier", Sub::Window), ("Vitesse des podcasts", Sub::Playback), ("Couleur des paroles", Sub::Lyrics),
     ("Mon thème et couleurs", Sub::Themes), ("Importer un thème", Sub::Themes), ("Taille des pochettes d’accueil", Sub::Themes),
     ("Listes compactes et onglets", Sub::Themes), ("Icône de l’application", Sub::Themes), ("Réinitialiser l’apparence", Sub::Appearance),
     ("Thèmes Catppuccin, Dracula, Nord", Sub::Themes), ("Forme des boutons", Sub::Themes), ("Style des barres", Sub::Themes),
@@ -212,12 +215,28 @@ impl App {
         match sub {
             Sub::Appearance => self.appearance(ui, accent),
             Sub::Themes => self.themes(ui, accent),
+            Sub::Window => {
+                group(ui, "Page ouverte au lancement", "", |ui| for (i, name) in ["Accueil", "Bibliothèque", "Recherche"].into_iter().enumerate() {
+                    if row(ui, i == 0, None, name, "", End::Radio(self.settings.start_page == i), accent) { self.settings.start_page = i; }
+                });
+                group(ui, "Fenêtre", "", |ui| {
+                    switch(ui, true, &mut self.settings.title_song, "Titre dans la barre des tâches", "La fenêtre porte le nom du titre en cours", accent);
+                    switch(ui, false, &mut self.settings.on_top, "Toujours au premier plan", "Melodix reste au-dessus des autres fenêtres", accent);
+                });
+                group(ui, "Pas du volume au clavier", "Avec Ctrl + Haut ou Bas.", |ui| for (i, step) in STEPS.iter().enumerate() {
+                    if row(ui, i == 0, None, &format!("{step} %"), "", End::Radio(self.settings.step == i), accent) { self.settings.step = i; }
+                });
+            }
             Sub::Playback => self.playback(ui, accent),
             Sub::Lyrics => {
                 group(ui, "Taille du texte", "", |ui| for (i, label) in ["Petite", "Moyenne", "Grande"].iter().enumerate() {
                     if row(ui, i == 0, None, label, "", End::Radio(self.settings.lyrics_size == i), accent) { self.settings.lyrics_size = i; }
                 });
-                group(ui, "Affichage", "", |ui| { switch(ui, true, &mut self.settings.lyrics_center, "Paroles centrées", "Au milieu de la page plutôt qu’à gauche", accent); });
+                group(ui, "Affichage", "", |ui| {
+                    switch(ui, true, &mut self.settings.lyrics_center, "Paroles centrées", "Au milieu de la page plutôt qu’à gauche", accent);
+                    switch(ui, false, &mut self.settings.lyrics_tint, "Fond à la couleur de la pochette", "Derrière les paroles", accent);
+                    switch(ui, false, &mut self.settings.lyrics_accent, "Ligne chantée en couleur", "Avec la couleur d’accentuation", accent);
+                });
                 group(ui, "Synchronisation", "Si les paroles sont en avance, choisissez une valeur négative ; en retard, positive. Source : LRCLIB.", |ui| {
                     for (i, ms) in [-1000, -500, -250, 0, 250, 500, 1000].into_iter().enumerate() {
                         let label = if ms == 0 { "Aucun décalage".to_string() } else { format!("{ms:+} ms") };
@@ -461,6 +480,14 @@ impl App {
                 self.autostart = settings::starts_with_windows();
             }
         });
+        group(ui, "Vitesse des podcasts", "La musique reste à sa vitesse normale.", |ui| for (i, speed) in SPEEDS.iter().enumerate() {
+            let name = if *speed == 1.0 { "Normale".to_string() } else { format!("{speed} ×") };
+            if row(ui, i == 0, None, &name, "", End::Radio(self.settings.speed == i), accent) {
+                self.settings.speed = i;
+                self.call("player.setSpeed", json!({ "speed": speed }));
+            }
+        });
+        group(ui, "Fin de la minuterie", "", |ui| { switch(ui, true, &mut self.settings.fade_sleep, "Baisser le son en douceur", "Pendant les 20 dernières secondes", accent); });
         let left = self.sleep.map(|at| at.saturating_duration_since(std::time::Instant::now()).as_secs());
         let footer = left.map(|s| format!("La musique s’arrêtera dans {} min {:02} s.", s / 60, s % 60)).unwrap_or_default();
         group(ui, "Minuterie de sommeil", &footer, |ui| {

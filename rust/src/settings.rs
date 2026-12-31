@@ -24,6 +24,8 @@ pub const PRESETS: [(&str, [u32; 5]); 17] = [
 ];
 /** The window's icon: its name, and the colour of its waves (0: as drawn). */
 pub const ICONS: [(&str, u32); 6] = [("Melodix", 0), ("Rose", 0xFF4F7B), ("Bleu", 0x509BF5), ("Violet", 0xAF7AF6), ("Orange", 0xFF9E3D), ("Blanc", 0xF0F0F0)];
+pub const SPEEDS: [f32; 6] = [0.8, 1.0, 1.2, 1.5, 1.75, 2.0];
+pub const STEPS: [u32; 3] = [2, 5, 10];
 pub const CAPS: [u32; 5] = [0, 300, 200, 150, 100];
 pub const QUALITIES: [(&str, &str); 3] = [("Automatique", "AUTO"), ("Normale", "HIGH"), ("Très haute", "VERY_HIGH")];
 
@@ -86,6 +88,18 @@ pub struct Settings {
     pub tiles: bool,
     pub dim: usize,
     pub icon: usize,
+    /** Episodes' speed (an index of [SPEEDS]), the sound lowered before the sleep timer stops it, the page opened
+        at start, the keyboard's volume step (index of [STEPS]). */
+    pub speed: usize,
+    pub fade_sleep: bool,
+    pub start_page: usize,
+    pub step: usize,
+    /** The words over the cover's colour, the line sung in the accent. */
+    pub lyrics_tint: bool,
+    pub lyrics_accent: bool,
+    /** The song's name in the window's title, and the window kept above the others. */
+    pub title_song: bool,
+    pub on_top: bool,
     /** No listen is written down. */
     pub pause_history: bool,
     /** Playlists and albums kept at the top of the library. */
@@ -97,7 +111,7 @@ pub struct Settings {
 }
 
 impl Default for Settings {
-    fn default() -> Self { Settings { folders: Vec::new(), classic: false, accent: 0, theme: 0, zoom: 1.0, keep_volume: true, volume: -1.0, resume: false, free_memory: false, keep_ready: false, trim: true, trim_playing: false, cap: 150, quality: 0, window: None, hidden: Vec::new(), searches: Vec::new(), pinned: Vec::new(), hidden_names: Vec::new(), lyrics_size: 1, lyrics_center: false, lyrics_offset: 0, pause_history: false, slider: 0, cover_scale: 100, handle: true, volume_bar: true, player_actions: true, dynamic_accent: false, hide_podcasts: false, preset: 0, shape: 0, bars: 0, font: 0, custom: String::new(), wallpaper: String::new(), mine: [0xFF4F7B, 0x101014, 0x1C1C1E, 0xFFFFFF, 0xAAAAAA], card_size: 1, compact: false, tab_labels: true, tiles: true, dim: 1, icon: 0 } }
+    fn default() -> Self { Settings { folders: Vec::new(), classic: false, accent: 0, theme: 0, zoom: 1.0, keep_volume: true, volume: -1.0, resume: false, free_memory: false, keep_ready: false, trim: true, trim_playing: false, cap: 150, quality: 0, window: None, hidden: Vec::new(), searches: Vec::new(), pinned: Vec::new(), hidden_names: Vec::new(), lyrics_size: 1, lyrics_center: false, lyrics_offset: 0, pause_history: false, slider: 0, cover_scale: 100, handle: true, volume_bar: true, player_actions: true, dynamic_accent: false, hide_podcasts: false, preset: 0, shape: 0, bars: 0, font: 0, custom: String::new(), wallpaper: String::new(), mine: [0xFF4F7B, 0x101014, 0x1C1C1E, 0xFFFFFF, 0xAAAAAA], card_size: 1, compact: false, tab_labels: true, tiles: true, dim: 1, icon: 0, speed: 1, fade_sleep: true, start_page: 0, step: 1, lyrics_tint: true, lyrics_accent: false, title_song: true, on_top: false } }
 }
 
 impl Settings {
@@ -144,6 +158,14 @@ impl Settings {
             tiles: v["tiles"].as_bool().unwrap_or(true),
             dim: v["dim"].as_u64().map_or(1, |i| (i as usize).min(2)),
             icon: index("icon", ICONS.len()),
+            speed: v["speed"].as_u64().map_or(1, |i| (i as usize).min(SPEEDS.len() - 1)),
+            fade_sleep: v["fadeSleep"].as_bool().unwrap_or(true),
+            start_page: index("startPage", 3),
+            step: v["volumeStep"].as_u64().map_or(1, |i| (i as usize).min(STEPS.len() - 1)),
+            lyrics_tint: v["lyricsTint"].as_bool().unwrap_or(true),
+            lyrics_accent: v["lyricsAccent"].as_bool().unwrap_or(false),
+            title_song: v["titleSong"].as_bool().unwrap_or(true),
+            on_top: v["onTop"].as_bool().unwrap_or(false),
             classic: v["classic"].as_bool().unwrap_or(false),
             accent: index("accent", ACCENTS.len()),
             theme: index("theme", THEMES.len()),
@@ -197,7 +219,9 @@ impl Settings {
             "slider": self.slider, "coverScale": self.cover_scale, "handle": self.handle, "volumeBar": self.volume_bar, "playerActions": self.player_actions,
             "dynamicAccent": self.dynamic_accent, "hidePodcasts": self.hide_podcasts,
             "preset": self.preset, "shape": self.shape, "bars": self.bars, "font": self.font, "custom": self.custom, "wallpaper": self.wallpaper,
-            "mine": self.mine, "cardSize": self.card_size, "compact": self.compact, "tabLabels": self.tab_labels, "tiles": self.tiles, "dim": self.dim, "icon": self.icon });
+            "mine": self.mine, "cardSize": self.card_size, "compact": self.compact, "tabLabels": self.tab_labels, "tiles": self.tiles, "dim": self.dim, "icon": self.icon,
+            "speed": self.speed, "fadeSleep": self.fade_sleep, "startPage": self.start_page, "volumeStep": self.step, "lyricsTint": self.lyrics_tint,
+            "lyricsAccent": self.lyrics_accent, "titleSong": self.title_song, "onTop": self.on_top });
         v.to_string()
     }
 
@@ -292,7 +316,7 @@ mod tests {
     #[test]
     fn settings_come_back_and_bad_values_are_left_out() {
         let file = std::env::temp_dir().join(format!("melodix-settings-{}.json", std::process::id()));
-        let s = Settings { folders: vec!["C:/x".into()], classic: true, accent: 2, theme: 1, zoom: 1.2, keep_volume: false, volume: 0.5, resume: true, free_memory: true, keep_ready: true, trim: false, trim_playing: true, cap: 100, quality: 2, window: Some([20.0, 30.0, 900.0, 600.0]), hidden: vec!["spotify:track:1".into()], searches: vec!["a".into()], pinned: vec!["spotify:album:1".into()], hidden_names: vec!["spotify:track:1\tT".into()], lyrics_size: 2, lyrics_center: true, lyrics_offset: -250, pause_history: true, slider: 2, cover_scale: 70, handle: false, volume_bar: false, player_actions: false, dynamic_accent: true, hide_podcasts: true, preset: 3, shape: 2, bars: 1, font: 3, custom: "#ff8800".into(), wallpaper: "C:/x.png".into(), mine: [1, 2, 3, 4, 5], card_size: 2, compact: true, tab_labels: false, tiles: false, dim: 2, icon: 3 };
+        let s = Settings { folders: vec!["C:/x".into()], classic: true, accent: 2, theme: 1, zoom: 1.2, keep_volume: false, volume: 0.5, resume: true, free_memory: true, keep_ready: true, trim: false, trim_playing: true, cap: 100, quality: 2, window: Some([20.0, 30.0, 900.0, 600.0]), hidden: vec!["spotify:track:1".into()], searches: vec!["a".into()], pinned: vec!["spotify:album:1".into()], hidden_names: vec!["spotify:track:1\tT".into()], lyrics_size: 2, lyrics_center: true, lyrics_offset: -250, pause_history: true, slider: 2, cover_scale: 70, handle: false, volume_bar: false, player_actions: false, dynamic_accent: true, hide_podcasts: true, preset: 3, shape: 2, bars: 1, font: 3, custom: "#ff8800".into(), wallpaper: "C:/x.png".into(), mine: [1, 2, 3, 4, 5], card_size: 2, compact: true, tab_labels: false, tiles: false, dim: 2, icon: 3, speed: 4, fade_sleep: false, start_page: 2, step: 2, lyrics_tint: false, lyrics_accent: true, title_song: false, on_top: true };
         s.save(&file);
         assert_eq!(Settings::load(&file), s);
         assert_eq!(Settings::restore(&s.text()), Some(s.clone()));

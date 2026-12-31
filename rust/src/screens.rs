@@ -325,6 +325,8 @@ impl App {
         ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(size));
         if !on { ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(true)); }
         ctx.send_viewport_cmd(egui::ViewportCommand::WindowLevel(if on { egui::WindowLevel::AlwaysOnTop } else { egui::WindowLevel::Normal }));
+        // Out of the mini player, the level is put back as the settings say.
+        self.raised_window = false;
     }
 
     pub fn mini_page(&mut self, ctx: &egui::Context, s: &State) {
@@ -347,7 +349,7 @@ impl App {
         });
     }
 
-    pub fn sleep_in(&mut self, minutes: u64) { self.stop_after = false; self.sleep = (minutes > 0).then(|| Instant::now() + Duration::from_secs(minutes * 60)); }
+    pub fn sleep_in(&mut self, minutes: u64) { self.stop_after = false; if std::mem::take(&mut self.fading) { self.call("volume.set", json!({ "level": self.volume })); } self.sleep = (minutes > 0).then(|| Instant::now() + Duration::from_secs(minutes * 60)); }
 
     /** The sleep timer, the end of a local song, and folders dropped on the window. */
     pub fn housekeeping(&mut self, ctx: &egui::Context, s: &State) {
@@ -355,8 +357,15 @@ impl App {
             self.sleep = None;
             self.call("player.pause", json!({}));
             self.stop_item();
-        } else if self.sleep.is_some() {
+            // The level comes back once the music is stopped.
+            if std::mem::take(&mut self.fading) { self.call("volume.set", json!({ "level": self.volume })); }
+        } else if let Some(at) = self.sleep {
             ctx.request_repaint_after(Duration::from_secs(1));
+            let left = at.saturating_duration_since(Instant::now()).as_secs_f32();
+            if self.settings.fade_sleep && left < 20.0 {
+                self.fading = true;
+                self.call("volume.set", json!({ "level": self.volume * left / 20.0 }));
+            }
         }
         if let Some((list, index)) = self.playing_item.clone() {
             ctx.request_repaint_after(Duration::from_secs(1));
