@@ -4,7 +4,7 @@ use crate::audio::{self, Item};
 use crate::cdp::{Command, Fetch};
 use crate::extra;
 use crate::history;
-use crate::look::{raised, self, bold, chip, line, plain, Icon, faded, ink};
+use crate::look::{raised, self, bold, chip, line, plain, Icon, faded, ink, lines};
 use crate::{App, Page, State};
 use eframe::egui::{self, pos2, vec2, Align2, Color32, Rect, RichText, Sense, Ui};
 use serde_json::json;
@@ -22,6 +22,16 @@ pub fn empty(ui: &mut Ui, icon: Icon, words: &str) {
         look::draw(ui, icon, space.center(), 40.0, faded());
         ui.add_space(12.0);
         ui.label(RichText::new(words).font(plain(15.0)).color(faded()));
+    });
+}
+
+/** "Artiste vérifié", with its tick in a disc of the accent. */
+fn verified(ui: &mut Ui, accent: Color32) {
+    ui.horizontal(|ui| {
+        let (mark, _) = ui.allocate_exact_size(vec2(18.0, 18.0), Sense::hover());
+        ui.painter().circle_filled(mark.center(), 9.0, accent);
+        ui.painter().line(vec![mark.center() + vec2(-4.0, 0.0), mark.center() + vec2(-1.0, 3.0), mark.center() + vec2(4.5, -3.0)], egui::Stroke::new(2.0_f32, Color32::BLACK));
+        ui.label(RichText::new("Artiste vérifié").font(bold(13.0)).color(ink()));
     });
 }
 
@@ -57,48 +67,96 @@ impl App {
     pub fn artist_page(&mut self, ui: &mut Ui, s: &State) {
         let accent = self.accent();
         let Some(artist) = &s.artist else { empty(ui, Icon::Person, "Chargement…"); return };
-        if let Some(tint) = self.covers.tint(&artist.image) {
-            crate::pages::wash(ui, tint.gamma_multiply(0.7), Some(ui.min_rect().top() + 400.0), Color32::TRANSPARENT);
-        }
         let wide = ui.available_width() >= 900.0;
-        let side = crate::pages::header_art(ui.ctx().screen_rect().height(), 240.0);
-        let art = |app: &mut Self, ui: &mut Ui| {
-            let (space, _) = ui.allocate_exact_size(vec2(side, side), Sense::hover());
-            ui.painter().circle_filled(space.center() + vec2(0.0, 10.0), side / 2.0 + 4.0, Color32::from_black_alpha(80));
-            app.picture(ui, space, &artist.image, side / 2.0);
-        };
-        let words = |app: &mut Self, ui: &mut Ui| {
-            title(ui, &artist.name, if wide { 56.0 } else { 40.0 });
-            if artist.listeners > 0 { ui.label(RichText::new(format!("{} auditeurs par mois", thousands(artist.listeners))).color(faded())); }
-            ui.add_space(14.0);
-            let (row, _) = ui.allocate_exact_size(vec2(392.0, 46.0), Sense::hover());
+        // The artist's own wide picture behind the name, fading into the page; else their portrait beside it.
+        let banner = (!artist.banner.is_empty()).then(|| self.covers.get(ui.ctx(), &crate::covers::banner(&artist.banner)).map(|p| (p.id(), p.size_vec2()))).flatten();
+        let listeners = if artist.listeners > 0 { format!("{} auditeurs par mois", thousands(artist.listeners)) } else { String::new() };
+        if let Some((id, size)) = banner {
+            let screen = ui.ctx().screen_rect();
+            let tall = (screen.height() * 0.45).clamp(260.0, 440.0);
+            let foot = ui.min_rect().top() + tall - 50.0;
+            let at = Rect::from_min_max(pos2(screen.left(), foot - tall), pos2(screen.right(), foot));
+            let mut painter = ui.painter().clone();
+            painter.set_clip_rect(screen);
+            let mut full = ui.new_child(egui::UiBuilder::new().max_rect(at));
+            full.set_clip_rect(screen);
+            egui::Image::new((id, size)).uv(crate::pages::crop(size, at.size())).paint_at(&full, at);
+            let page = self.page_fill();
+            let mut fade = egui::Mesh::default();
+            for (p, color) in [(pos2(at.left(), at.center().y - 40.0), Color32::TRANSPARENT), (pos2(at.right(), at.center().y - 40.0), Color32::TRANSPARENT), (at.right_bottom(), page), (at.left_bottom(), page)] { fade.colored_vertex(p, color); }
+            fade.add_triangle(0, 1, 2);
+            fade.add_triangle(0, 2, 3);
+            painter.add(fade);
+            ui.add_space((foot - ui.cursor().top() - 120.0).max(0.0));
+            if artist.verified { verified(ui, accent); }
+            title(ui, &artist.name, if wide { 64.0 } else { 40.0 });
+            if !listeners.is_empty() { ui.label(RichText::new(&listeners).color(ink())); }
+        } else {
+            if let Some(tint) = self.covers.tint(&artist.image) {
+                crate::pages::wash(ui, tint.gamma_multiply(0.7), Some(ui.min_rect().top() + 400.0), Color32::TRANSPARENT);
+            }
+            let side = crate::pages::header_art(ui.ctx().screen_rect().height(), 240.0);
+            let art = |app: &mut Self, ui: &mut Ui| {
+                let (space, _) = ui.allocate_exact_size(vec2(side, side), Sense::hover());
+                ui.painter().circle_filled(space.center() + vec2(0.0, 10.0), side / 2.0 + 4.0, Color32::from_black_alpha(80));
+                app.picture(ui, space, &artist.image, side / 2.0);
+            };
+            let words = |ui: &mut Ui| {
+                if artist.verified { verified(ui, accent); }
+                title(ui, &artist.name, if wide { 56.0 } else { 40.0 });
+                if !listeners.is_empty() { ui.label(RichText::new(&listeners).color(faded())); }
+            };
+            if wide {
+                ui.horizontal_top(|ui| {
+                    art(self, ui);
+                    ui.add_space(28.0);
+                    ui.vertical(|ui| { ui.add_space((side - 130.0).max(0.0) / 2.0); words(ui); });
+                });
+            } else {
+                ui.vertical_centered(|ui| {
+                    art(self, ui);
+                    ui.add_space(16.0);
+                    words(ui);
+                });
+            }
+        }
+        ui.add_space(14.0);
+        ui.horizontal(|ui| {
+            if !wide { ui.add_space(((ui.available_width() - 480.0) / 2.0).max(0.0)); }
+            let (row, _) = ui.allocate_exact_size(vec2(332.0, 46.0), Sense::hover());
             for (i, (icon, label, shuffle)) in [(Icon::Play, "Lire", false), (Icon::Shuffle, "Aléatoire", true)].into_iter().enumerate() {
-                let spot = Rect::from_min_size(row.min + vec2(i as f32 * 202.0, 0.0), vec2(190.0, 46.0));
+                let spot = Rect::from_min_size(row.min + vec2(i as f32 * 170.0, 0.0), vec2(160.0, 46.0));
                 if look::wide_button(ui, spot, icon, label, accent, false) {
-                    app.call("player.setShuffle", json!({ "on": shuffle }));
-                    app.call("player.play", json!({ "contextUri": s.artist_of }));
+                    self.call("player.setShuffle", json!({ "on": shuffle }));
+                    self.call("player.play", json!({ "contextUri": s.artist_of }));
                 }
             }
             ui.add_space(12.0);
-            app.save_chip(ui, s, &s.artist_of, "Suivre", "Suivi");
-        };
-        if wide {
-            ui.horizontal_top(|ui| {
-                art(self, ui);
-                ui.add_space(28.0);
-                ui.vertical(|ui| { ui.add_space((side - 190.0).max(0.0) / 2.0); words(self, ui); });
-            });
-        } else {
-            ui.vertical_centered(|ui| {
-                art(self, ui);
-                ui.add_space(16.0);
-                words(self, ui);
-            });
-        }
+            self.save_chip(ui, s, &s.artist_of, "Suivre", "Suivi");
+        });
         ui.add_space(20.0);
-        if !artist.top.is_empty() { title(ui, "Populaires", 22.0); }
-        for (i, t) in artist.top.iter().take(5).enumerate() {
-            if self.song_row(ui, t, Some(i + 1), s.liked.contains(&t.uri), t.uri == s.uri) { self.call("player.play", json!({ "contextUri": s.artist_of, "trackUri": t.uri })); }
+        let songs = |app: &mut Self, ui: &mut Ui| {
+            if !artist.top.is_empty() { title(ui, "Populaires", 22.0); }
+            let id = egui::Id::new(("all-popular", &s.artist_of));
+            let all = ui.data(|d| d.get_temp::<bool>(id)).unwrap_or(false);
+            for (i, t) in artist.top.iter().take(if all { 10 } else { 5 }).enumerate() {
+                if app.song_row(ui, t, Some(i + 1), s.liked.contains(&t.uri), t.uri == s.uri) { app.call("player.play", json!({ "contextUri": s.artist_of, "trackUri": t.uri })); }
+            }
+            if artist.top.len() > 5 && chip(ui, if all { "Voir moins" } else { "Voir plus" }, false, accent) { ui.data_mut(|d| d.insert_temp(id, !all)); }
+        };
+        match &artist.latest {
+            Some(latest) if ui.available_width() >= 1100.0 => {
+                ui.horizontal_top(|ui| {
+                    let left = ui.available_width() - 384.0;
+                    ui.vertical(|ui| { ui.set_width(left); songs(self, ui); });
+                    ui.add_space(24.0);
+                    ui.vertical(|ui| { ui.set_width(360.0); self.latest_release(ui, latest); });
+                });
+            }
+            latest => {
+                if let Some(latest) = latest { self.latest_release(ui, latest); ui.add_space(14.0); }
+                songs(self, ui);
+            }
         }
         ui.add_space(8.0);
         if chip(ui, "Toute la discographie", false, accent) {
@@ -107,6 +165,33 @@ impl App {
             self.page = Page::Discography;
         }
         for (n, shelf) in artist.shelves.iter().enumerate() { self.shelf(ui, 200 + n, shelf); }
+        if !artist.biography.is_empty() {
+            ui.add_space(20.0);
+            title(ui, "À propos", 22.0);
+            ui.add_space(8.0);
+            let id = egui::Id::new(("about", &s.artist_of));
+            let open = ui.data(|d| d.get_temp::<bool>(id)).unwrap_or(false);
+            let long = artist.biography.chars().count() > 420;
+            let shown: String = if open || !long { artist.biography.clone() } else { artist.biography.chars().take(420).chain("…".chars()).collect() };
+            egui::Frame::new().fill(raised()).corner_radius(18.0).inner_margin(18.0).show(ui, |ui| {
+                ui.set_width(ui.available_width().min(900.0));
+                ui.add(egui::Label::new(RichText::new(shown).font(plain(15.0)).color(ink())).wrap());
+                if long && chip(ui, if open { "Moins" } else { "Plus" }, false, accent) { ui.data_mut(|d| d.insert_temp(id, !open)); }
+            });
+        }
+    }
+
+    /** "Dernière sortie": the newest release on its own card, as on the phone. */
+    fn latest_release(&mut self, ui: &mut Ui, card: &crate::home::Card) {
+        title(ui, "Dernière sortie", 22.0);
+        ui.add_space(8.0);
+        let (space, response) = ui.allocate_exact_size(vec2(ui.available_width().min(520.0), 128.0), Sense::click());
+        ui.painter().rect_filled(space, look::corner(18.0), if response.hovered() { raised().gamma_multiply(1.4) } else { raised() });
+        self.picture(ui, Rect::from_min_size(space.min + vec2(14.0, 14.0), vec2(100.0, 100.0)), &card.image, 10.0);
+        let left = space.left() + 128.0;
+        lines(ui, pos2(left, space.top() + 28.0), space.right() - left - 14.0, &card.title, bold(18.0), ink());
+        line(ui, pos2(left, space.bottom() - 40.0), space.right() - left - 14.0, &card.subtitle, plain(13.0), faded());
+        if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() { self.choose(card); }
     }
 
     /** The name of a new playlist, asked under the library's "+". */

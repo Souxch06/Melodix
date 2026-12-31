@@ -11,6 +11,10 @@ pub const SMALL: f32 = 240.0;
 const BIG_SIDE: u32 = 640;
 const BIG: &str = "big:";
 const BACK: &str = "back:";
+const WIDE: &str = "wide:";
+
+/** Under which name [url] is asked for to fill the window's width. */
+pub fn banner(url: &str) -> String { if url.is_empty() { String::new() } else { format!("{WIDE}{url}") } }
 
 /** Under which name the player's page for [url] is asked for (see backdrop.rs). */
 pub fn backdrop(url: &str) -> String { if url.is_empty() { String::new() } else { format!("{BACK}{url}") } }
@@ -69,6 +73,15 @@ fn agent() -> &'static ureq::Agent {
 fn load(asked: &str) -> Option<egui::ColorImage> {
     // A picture of the computer's, for behind the pages.
     if let Some(path) = asked.strip_prefix("wall:") { return std::fs::read(path).ok().and_then(|b| shrink(&b, 1920)); }
+    if let Some(url) = asked.strip_prefix(WIDE) {
+        let mut bytes = Vec::new();
+        let kept = folder().join(name(url));
+        if let Some(picture) = std::fs::read(&kept).ok().and_then(|b| shrink(&b, 1600)) { return Some(picture); }
+        std::io::Read::read_to_end(&mut std::io::Read::take(agent().get(url).timeout(std::time::Duration::from_secs(10)).call().ok()?.into_reader(), 4 << 20), &mut bytes).ok()?;
+        let picture = shrink(&bytes, 1600)?;
+        let _ = std::fs::create_dir_all(folder()).and_then(|_| std::fs::write(kept, &bytes));
+        return Some(picture);
+    }
     let back = asked.strip_prefix(BACK);
     let (url, side) = back.map_or_else(|| asked.strip_prefix(BIG).map_or((asked, SIDE), |u| (u, BIG_SIDE)), |u| (u, SIDE));
     let made = |bytes: &[u8]| if back.is_some() { page(bytes) } else { shrink(bytes, side) };

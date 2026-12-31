@@ -18,15 +18,19 @@ pub struct About { pub owner: String, pub image: String, pub description: String
 
 pub fn about(answer: &Value) -> About {
     let p = &answer["data"]["playlistV2"];
-    // A description may carry links and escaped marks: only its words are shown.
+    let words = text_only(p["description"].as_str().unwrap_or_default());
+    let owner = &p["ownerV2"]["data"];
+    About { owner: owner["name"].as_str().unwrap_or_default().to_string(), image: picture(&owner["avatar"]["sources"]), description: words }
+}
+
+/** [html] without its links and escaped marks: only its words are shown. */
+pub fn text_only(html: &str) -> String {
     let mut words = String::new();
     let mut tag = false;
-    for c in p["description"].as_str().unwrap_or_default().chars() {
+    for c in html.chars() {
         match c { '<' => tag = true, '>' => tag = false, c if !tag => words.push(c), _ => {} }
     }
-    let words = words.replace("&#x27;", "'").replace("&#39;", "'").replace("&quot;", "\"").replace("&#x2F;", "/").replace("&amp;", "&");
-    let owner = &p["ownerV2"]["data"];
-    About { owner: owner["name"].as_str().unwrap_or_default().to_string(), image: picture(&owner["avatar"]["sources"]), description: words.trim().to_string() }
+    words.replace("&#x27;", "'").replace("&#39;", "'").replace("&quot;", "\"").replace("&#x2F;", "/").replace("&amp;", "&").trim().to_string()
 }
 
 /** The songs Spotify suggests under a playlist, as its own page answers them. */
