@@ -112,6 +112,22 @@ pub fn library_fixed(shown: bool, kind: &str, liked_listed: bool) -> Vec<Card> {
     fixed
 }
 
+/** From the listens: the last songs heard (each once, the latest first) and the artists heard the most. */
+pub fn heard(listens: &[crate::history::Listen]) -> (Vec<Card>, Vec<Card>) {
+    let card = |uri: &str, title: &str, subtitle: String, image: &str| Card { play: serde_json::json!({ "contextUri": uri }), uri: uri.into(), title: title.into(), subtitle, image: image.into() };
+    let mut latest: Vec<_> = listens.iter().collect();
+    latest.sort_by_key(|l| std::cmp::Reverse(l.at));
+    let mut seen = std::collections::HashSet::new();
+    let recent = latest.iter().filter(|l| seen.insert(l.uri.as_str())).take(12).map(|l| card(&l.uri, &l.title, l.artists.join(", "), &l.cover)).collect();
+    // shortcut: the cover of their latest song stands for an artist: the history holds no portrait.
+    let mut count = std::collections::HashMap::<&str, (usize, &crate::history::Listen)>::new();
+    for l in latest.iter().filter(|l| !l.artist_uri.is_empty()) { count.entry(&l.artist_uri).or_insert((0, l)).0 += 1; }
+    let mut top: Vec<_> = count.into_iter().collect();
+    top.sort_by(|a, b| (b.1.0, b.1.1.at).cmp(&(a.1.0, a.1.1.at)));
+    let artists = top.into_iter().take(12).map(|(uri, (_, l))| card(uri, l.artists.first().map_or("", |a| a), "Artiste".into(), &l.cover)).collect();
+    (recent, artists)
+}
+
 /** The id of the "Sélection rapide" row among the sections. */
 const PICKS: usize = usize::MAX;
 
@@ -571,6 +587,7 @@ impl App {
 
     /** What follows the song: its heart, and whichever of the queue and the words is on screen. */
     pub fn song_changed(&mut self, s: &State) {
+        self.heard = None;
         if !s.uri.is_empty() { self.ask_liked(vec![s.uri.clone()]); }
         if self.page == Page::Queue { let _ = self.commands.send(Command::Fetch(Fetch::Queue, json!({}))); }
         if self.page == Page::Lyrics { self.ask_lyrics(s); }
@@ -966,7 +983,7 @@ impl App {
         }
         if self.term.trim().is_empty() {
             self.recent_searches(ui);
-            return self.browse(ui, s);
+            return self.idle_search(ui, s);
         }
         let Some(found) = &s.found else { return };
         if found.is_empty() { return crate::screens::empty(ui, Icon::Search, "Aucun résultat."); }
@@ -1059,6 +1076,23 @@ impl App {
                 self.settings.searches.retain(|w| *w != words);
                 self.settings.save(&self.settings_file);
             } else if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() { self.term = words; self.run_search(); }
+        }
+    }
+
+    /** What the search page shows before anything is typed: what was last and most heard here, the
+        categories, and what the followed artists just put out. */
+    fn idle_search(&mut self, ui: &mut Ui, s: &State) {
+        if self.heard.is_none() { self.heard = Some(heard(&crate::history::read(&crate::cdp::home().join("listens.jsonl")))); }
+        let (recent, artists) = self.heard.clone().unwrap_or_default();
+        if !recent.is_empty() { self.section_row(ui, 400, &home::Shelf { title: "Écoutés récemment".into(), cards: recent }, false); }
+        if !artists.is_empty() { self.section_row(ui, 401, &home::Shelf { title: "Tes artistes".into(), cards: artists }, false); }
+        self.browse(ui, s);
+        if s.ready && s.news.is_none() && !self.news_asked {
+            self.news_asked = true;
+            let _ = self.commands.send(Command::Fetch(Fetch::News, home::news_request()));
+        }
+        if let Some(news) = s.news.as_ref().filter(|n| !n.is_empty()) {
+            self.section_row(ui, 402, &home::Shelf { title: "Nouveautés de tes artistes".into(), cards: news.to_vec() }, false);
         }
     }
 
@@ -1639,6 +1673,10 @@ mod tests {
         let mine = crate::home::Card { uri: "spotify:playlist:1".into(), title: "t".into(), subtitle: "Playlist · Lucas".into(), image: String::new(), play: serde_json::json!({}) };
         assert!(super::of_kind(&mine, "me", "Lucas") && !super::of_kind(&mine, "me", "Ana") && !super::of_kind(&mine, "me", "") && super::of_kind(&mine, "", ""));
         assert_eq!((super::library_fixed(true, "", false).len(), super::library_fixed(true, ":playlist:", false).len(), super::library_fixed(false, "", true).len()), (3, 0, 0));
+        let h = |at, uri: &str, artist: &str| crate::history::Listen { at, uri: uri.into(), title: uri.into(), artists: vec![artist.into()], artist_uri: format!("spotify:artist:{artist}"), ..Default::default() };
+        let (recent, artists) = super::heard(&[h(1, "a", "X"), h(3, "b", "Y"), h(2, "a", "X")]);
+        assert_eq!(recent.iter().map(|c| c.uri.as_str()).collect::<Vec<_>>(), ["b", "a"]);
+        assert_eq!(artists.iter().map(|c| c.title.as_str()).collect::<Vec<_>>(), ["X", "Y"]);
         let cut = super::crop(eframe::egui::vec2(100.0, 100.0), eframe::egui::vec2(200.0, 100.0));
         assert_eq!((cut.width(), cut.height()), (1.0, 0.5));
     }
