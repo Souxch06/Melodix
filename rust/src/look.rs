@@ -79,8 +79,18 @@ pub fn draw(ui: &Ui, icon: Icon, c: Pos2, s: f32, color: Color32) {
             line(&[(18.0, 3.5), (21.0, 6.0), (18.0, 8.5)]); line(&[(18.0, 15.5), (21.0, 18.0), (18.0, 20.5)]);
         }
         Icon::Heart | Icon::HeartFull => {
-            // Two bumps and a point, traced once: filled or outlined.
-            let shape: [(f32, f32); 12] = [(12.0, 20.0), (4.5, 13.0), (3.0, 9.5), (4.0, 6.0), (7.5, 4.5), (10.5, 5.5), (12.0, 8.0), (13.5, 5.5), (16.5, 4.5), (20.0, 6.0), (21.0, 9.5), (19.5, 13.0)];
+            // Two bumps and a point. Large and filled, the heart curve; small, a dozen points: the curve's
+            // sharp dip leaves a spur on a thin outline.
+            let shape: Vec<(f32, f32)> = if icon == Icon::HeartFull && s > 40.0 {
+                (0..48).map(|i| {
+                    let a = i as f32 * std::f32::consts::TAU / 48.0;
+                    let x = 16.0 * a.sin().powi(3);
+                    let y = 13.0 * a.cos() - 5.0 * (2.0 * a).cos() - 2.0 * (3.0 * a).cos() - (4.0 * a).cos();
+                    (12.0 + 0.56 * x, 11.0 - 0.56 * y)
+                }).collect()
+            } else {
+                vec![(12.0, 20.0), (4.5, 13.0), (3.0, 9.5), (4.0, 6.0), (7.5, 4.5), (10.5, 5.5), (12.0, 8.0), (13.5, 5.5), (16.5, 4.5), (20.0, 6.0), (21.0, 9.5), (19.5, 13.0)]
+            };
             if icon == Icon::HeartFull {
                 // One mesh from the middle: separate triangles showed their seams.
                 let mut mesh = egui::Mesh::default();

@@ -79,6 +79,20 @@ pub const TWO_PANES: f32 = 1100.0;
 /** How many columns of rows or cards fit in [width]. */
 pub fn columns_of(width: f32) -> usize { ((width / 540.0) as usize).clamp(1, 3) }
 
+/** The liked songs' cover: a slanting gradient under a white heart. */
+fn liked_sleeve(ui: &Ui, at: Rect) {
+    let id = egui::Id::new("liked-sleeve");
+    let gradient: egui::TextureHandle = ui.data(|d| d.get_temp(id)).unwrap_or_else(|| {
+        let pixels = [0x450AF5u32, 0x7A63EA, 0x7A63EA, 0xC4EFD9].map(|c| Color32::from_rgb((c >> 16) as u8, (c >> 8) as u8, c as u8)).to_vec();
+        let gradient = ui.ctx().load_texture("liked", egui::ColorImage { size: [2, 2], pixels }, egui::TextureOptions::LINEAR);
+        ui.data_mut(|d| d.insert_temp(id, gradient.clone()));
+        gradient
+    });
+    let within = Rect::from_min_max(pos2(0.25, 0.25), pos2(0.75, 0.75));
+    egui::Image::new((gradient.id(), vec2(2.0, 2.0))).uv(within).corner_radius(12.0).paint_at(ui, at);
+    look::draw(ui, Icon::HeartFull, at.center(), at.width() * 0.42, Color32::WHITE);
+}
+
 /** The id of the "Sélection rapide" row among the sections. */
 const PICKS: usize = usize::MAX;
 
@@ -1055,13 +1069,23 @@ impl App {
         let (space, response) = ui.allocate_exact_size(vec2(ui.available_width(), 60.0), Sense::click());
         if !ui.is_rect_visible(space) { return false; }
         if response.hovered() { ui.painter().rect_filled(space, 10.0, Color32::from_white_alpha(14)); }
+        let sounding = playing && !self.playing.is_empty();
         let left = match number {
             Some(n) => {
-                ui.painter().text(pos2(space.left() + 12.0, space.center().y), Align2::CENTER_CENTER, n.to_string(), plain(16.0), if playing { self.accent() } else { faded() });
+                let at = pos2(space.left() + 14.0, space.center().y);
+                if sounding { self.playing_bars(ui, at); }
+                else if response.hovered() { look::draw(ui, Icon::Play, at, 16.0, ink()); }
+                else { ui.painter().text(at, Align2::CENTER_CENTER, n.to_string(), plain(16.0), if playing { self.accent() } else { faded() }); }
                 space.left() + 36.0
             }
             None if self.settings.row_cover => {
-                self.picture(ui, Rect::from_min_size(space.min + vec2(0.0, 4.0), vec2(52.0, 52.0)), &t.image, 6.0);
+                let cover = Rect::from_min_size(space.min + vec2(0.0, 4.0), vec2(52.0, 52.0));
+                self.picture(ui, cover, &t.image, 6.0);
+                if sounding { self.playing_bars(ui, cover.center()); }
+                else if response.hovered() {
+                    ui.painter().rect_filled(cover, 6.0, Color32::from_black_alpha(120));
+                    look::draw(ui, Icon::Play, cover.center(), 20.0, Color32::WHITE);
+                }
                 space.left() + 64.0
             }
             None => space.left() + 8.0,
@@ -1070,7 +1094,15 @@ impl App {
         if let Some(at) = album_at { line(ui, pos2(at, space.center().y - 9.0), space.right() - at - 180.0, &t.album, plain(14.0), faded()); }
         let room = album_at.map_or(space.right() - 170.0, |at| at - 24.0) - left;
         line(ui, pos2(left, space.top() + 11.0), room, &t.title, plain(16.0), if playing { self.accent() } else { ink() });
-        line(ui, pos2(left, space.top() + 33.0), room, &t.artists, plain(14.0), faded());
+        let mut under = left;
+        if t.explicit {
+            let badge = Rect::from_min_size(pos2(left, space.top() + 34.0), vec2(15.0, 15.0));
+            ui.painter().rect_filled(badge, 3.0, faded());
+            ui.painter().text(badge.center(), Align2::CENTER_CENTER, "E", bold(10.0), Color32::BLACK);
+            under += 21.0;
+        }
+        line(ui, pos2(under, space.top() + 33.0), room - (under - left), &t.artists, plain(14.0), faded());
+        ui.painter().hline(left..=space.right() - 8.0, space.bottom() + 1.0, Stroke::new(1.0_f32, Color32::from_white_alpha(10)));
         if self.settings.row_length { ui.painter().text(space.right_center() - vec2(8.0, 0.0), Align2::RIGHT_CENTER, clock(t.ms as f64), plain(12.0), faded()); }
         let heart = Rect::from_center_size(space.right_center() - vec2(112.0, 0.0), vec2(34.0, 34.0));
         let touch = ui.interact(heart, ui.id().with(("heart", &t.uri, &t.uid)), if self.settings.row_heart { Sense::click() } else { Sense::hover() }).on_hover_cursor(egui::CursorIcon::PointingHand);
@@ -1135,8 +1167,9 @@ impl App {
         let Some(card) = self.list.clone() else { return };
         let album = card.uri.contains(":album:");
         let playlist = card.uri.contains(":playlist:");
-        if let Some(tint) = self.covers.tint(&card.image) {
-            wash(ui, tint.gamma_multiply(0.75), Some(ui.min_rect().top() + 420.0), Color32::TRANSPARENT);
+        let liked_songs = card.uri.contains(":collection");
+        if let Some(tint) = if liked_songs { Some(Color32::from_rgb(92, 72, 214)) } else { self.covers.tint(&card.image) } {
+            wash(ui, tint.gamma_multiply(0.8), Some(ui.min_rect().top() + 460.0), Color32::TRANSPARENT);
         }
         let about = s.about.as_ref().filter(|a| a.0 == card.uri).map(|a| a.1.clone()).unwrap_or_default();
         // One's own playlist can be renamed and deleted, another's kept; unknown names count as one's own.
@@ -1148,7 +1181,7 @@ impl App {
         let art = |app: &mut Self, ui: &mut Ui| {
             let (space, _) = ui.allocate_exact_size(vec2(side, side), Sense::hover());
             ui.painter().rect_filled(space.translate(vec2(0.0, 10.0)).expand(4.0), 16.0, Color32::from_black_alpha(80));
-            app.picture(ui, space, &card.image, 12.0);
+            if liked_songs { liked_sleeve(ui, space); } else { app.picture(ui, space, &card.image, 12.0); }
         };
         if wide {
             ui.horizontal_top(|ui| {
@@ -1183,6 +1216,16 @@ impl App {
             });
         });
         ui.add_space(8.0);
+        if ui.available_width() >= 1100.0 {
+            let (head, _) = ui.allocate_exact_size(vec2(ui.available_width(), 26.0), Sense::hover());
+            let small = |ui: &Ui, at: egui::Pos2, align, words: &str| { ui.painter().text(at, align, words, bold(12.0), faded()); };
+            if album { small(ui, pos2(head.left() + 14.0, head.center().y), Align2::CENTER_CENTER, "#"); }
+            small(ui, pos2(head.left() + if album { 36.0 } else { 64.0 }, head.center().y), Align2::LEFT_CENTER, "Titre");
+            small(ui, pos2(head.left() + head.width() * 0.5, head.center().y), Align2::LEFT_CENTER, "Album");
+            if self.settings.row_length { small(ui, head.right_center() - vec2(8.0, 0.0), Align2::RIGHT_CENTER, "Durée"); }
+            ui.painter().hline(head.x_range(), head.bottom(), Stroke::new(1.0_f32, Color32::from_white_alpha(28)));
+            ui.add_space(6.0);
+        }
         let words = self.find.trim().to_lowercase();
         // shortcut: the order is the screen's only; Spotify still goes on in the list's own order.
         for i in ordered(tracks, self.order) {
@@ -1227,7 +1270,10 @@ impl App {
             };
             ui.label(RichText::new(about).font(plain(13.0)).color(faded()));
             ui.add_space(16.0);
-            let (row, _) = ui.allocate_exact_size(vec2(392.0, 46.0), Sense::hover());
+            let save = album || card.uri.contains(":show:") || (playlist && !mine);
+            let link = link(&card.uri);
+            let circles = (1 + save as usize + link.is_some() as usize + if mine { 2 } else { 0 }) as f32 * 58.0 - 14.0;
+            let (row, _) = ui.allocate_exact_size(vec2(if wide { 416.0 + circles } else { 392.0 }, 46.0), Sense::hover());
             for (i, (icon, label, shuffle)) in [(Icon::Play, "Lire", false), (Icon::Shuffle, "Aléatoire", true)].into_iter().enumerate() {
                 let spot = Rect::from_min_size(row.min + vec2(i as f32 * 202.0, 0.0), vec2(190.0, 46.0));
                 let pausing = !shuffle && this && !s.paused;
@@ -1241,11 +1287,10 @@ impl App {
                     }
                 }
             }
-            ui.add_space(14.0);
-            let save = album || card.uri.contains(":show:") || (playlist && !mine);
-            let link = link(&card.uri);
-            let buttons = 1 + save as usize + link.is_some() as usize + if mine { 2 } else { 0 };
-            let (row, _) = ui.allocate_exact_size(vec2(buttons as f32 * 58.0 - 14.0, 44.0), Sense::hover());
+            let row = if wide { Rect::from_min_size(row.min + vec2(416.0, 1.0), vec2(circles, 44.0)) } else {
+                ui.add_space(14.0);
+                ui.allocate_exact_size(vec2(circles, 44.0), Sense::hover()).0
+            };
             let mut line_of = ui.new_child(egui::UiBuilder::new().max_rect(row).layout(egui::Layout::left_to_right(egui::Align::Center)));
             line_of.spacing_mut().item_spacing.x = 14.0;
             let ui_row = &mut line_of;

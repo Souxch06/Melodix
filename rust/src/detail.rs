@@ -4,7 +4,7 @@ use crate::home::{cover_url, query};
 use serde_json::{json, Value};
 
 #[derive(Clone, Default, PartialEq, Debug)]
-pub struct Track { pub uri: String, pub uid: String, pub title: String, pub artists: String, pub album: String, pub image: String, pub ms: u64, pub album_uri: String, pub artist_uri: String }
+pub struct Track { pub uri: String, pub uid: String, pub title: String, pub artists: String, pub album: String, pub image: String, pub ms: u64, pub album_uri: String, pub artist_uri: String, pub explicit: bool }
 
 /** One page of a list: its songs, and where the next starts if there is more. */
 #[derive(Default)]
@@ -41,6 +41,7 @@ pub fn parse_recommended(answer: &Value) -> Vec<Track> {
             album: text(&t["album"]["name"]),
             image: crate::home::cover_url(t["album"]["imageUrl"].as_str().or(t["album"]["largeImageUrl"].as_str()).unwrap_or_default()),
             ms: t["duration"].as_u64().unwrap_or(0),
+            explicit: t["explicit"] == true,
             ..Default::default()
         })
     }).collect()
@@ -80,6 +81,7 @@ pub fn track(d: &Value, uri: Option<&str>, uid: &str) -> Option<Track> {
         ms: d["duration"]["totalMilliseconds"].as_u64().or(d["trackDuration"]["totalMilliseconds"].as_u64()).unwrap_or(0),
         album_uri: d["albumOfTrack"]["uri"].as_str().unwrap_or_default().to_string(),
         artist_uri: d["artists"]["items"][0]["uri"].as_str().unwrap_or_default().to_string(),
+        explicit: d["contentRating"]["label"] == "EXPLICIT",
     })
 }
 
@@ -135,6 +137,7 @@ pub struct Queue { pub current: Option<Track>, pub next: Vec<Track> }
 fn played(v: &Value) -> Option<Track> {
     if v["kind"] == "ad" { return None; }
     Some(Track {
+        explicit: v["explicit"] == true,
         uri: v["uri"].as_str()?.to_string(),
         uid: v["uid"].as_str().unwrap_or_default().to_string(),
         title: v["name"].as_str().unwrap_or_default().to_string(),
