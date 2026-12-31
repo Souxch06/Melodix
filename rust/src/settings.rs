@@ -8,6 +8,20 @@ pub const ACCENTS: [(&str, Option<[u8; 3]>); 6] = [("Automatique", None), ("Vert
     ("Violet", Some([175, 122, 246])), ("Rose", Some([255, 79, 123])), ("Orange", Some([255, 158, 61]))];
 /** Name and page grey; none: black in Immersive, the dark grey in Classic. */
 pub const THEMES: [(&str, Option<u8>); 3] = [("Automatique", None), ("Noir", Some(0)), ("Gris foncé", Some(18))];
+/** The phone's built-in themes (BuiltInThemes.kt): name, then accent, background, cards, text, faded text. */
+pub const PRESETS: [(&str, [u32; 5]); 17] = [
+    ("Melodix", [0, 0, 0x1C1C1E, 0xFFFFFF, 0xAAAAAA]),
+    ("Catppuccin Mocha", [0xCBA6F7, 0x1E1E2E, 0x313244, 0xCDD6F4, 0xA6ADC8]), ("Catppuccin Macchiato", [0xC6A0F6, 0x24273A, 0x363A4F, 0xCAD3F5, 0xA5ADCB]),
+    ("Catppuccin Frappé", [0xCA9EE6, 0x303446, 0x414559, 0xC6D0F5, 0xA5ADCE]),
+    ("Rosé Pine", [0xEBBCBA, 0x191724, 0x1F1D2E, 0xE0DEF4, 0x908CAA]), ("Rosé Pine Moon", [0xEA9A97, 0x232136, 0x2A273F, 0xE0DEF4, 0x908CAA]),
+    ("Dracula Violet", [0xBD93F9, 0x282A36, 0x343746, 0xF8F8F2, 0x8B9AC8]), ("Dracula Rose", [0xFF79C6, 0x282A36, 0x343746, 0xF8F8F2, 0x8B9AC8]),
+    ("Dracula Vert", [0x50FA7B, 0x282A36, 0x343746, 0xF8F8F2, 0x8B9AC8]),
+    ("Nord Givre", [0x88C0D0, 0x2E3440, 0x3B4252, 0xECEFF4, 0xA3ADBF]), ("Nord Aurore verte", [0xA3BE8C, 0x2E3440, 0x3B4252, 0xECEFF4, 0xA3ADBF]),
+    ("Nord Aurore violette", [0xB48EAD, 0x2E3440, 0x3B4252, 0xECEFF4, 0xA3ADBF]),
+    ("Gruvbox Jaune", [0xFABD2F, 0x282828, 0x3C3836, 0xEBDBB2, 0xA89984]), ("Gruvbox Eau", [0x8EC07C, 0x282828, 0x3C3836, 0xEBDBB2, 0xA89984]),
+    ("Gruvbox Orange", [0xFE8019, 0x282828, 0x3C3836, 0xEBDBB2, 0xA89984]),
+    ("Tokyo Night", [0x7AA2F7, 0x1A1B26, 0x24283B, 0xC0CAF5, 0x9AA5CE]), ("Tokyo Night Storm", [0x7AA2F7, 0x24283B, 0x2F334D, 0xC0CAF5, 0x9AA5CE]),
+];
 pub const CAPS: [u32; 5] = [0, 300, 200, 150, 100];
 pub const QUALITIES: [(&str, &str); 3] = [("Automatique", "AUTO"), ("Normale", "HIGH"), ("Très haute", "VERY_HIGH")];
 
@@ -52,6 +66,14 @@ pub struct Settings {
     /** The accent follows the cover playing. */
     pub dynamic_accent: bool,
     pub hide_podcasts: bool,
+    /** A theme of [PRESETS]; the button shape (0 round, 1 rounded, 2 square); the bars (0 glass, 1 solid, 2 outline);
+        the font (0 the look's own, 1 Inter, 2 Manrope, 3 Windows'); an accent typed by hand; a picture behind the pages. */
+    pub preset: usize,
+    pub shape: usize,
+    pub bars: usize,
+    pub font: usize,
+    pub custom: String,
+    pub wallpaper: String,
     /** No listen is written down. */
     pub pause_history: bool,
     /** Playlists and albums kept at the top of the library. */
@@ -63,7 +85,7 @@ pub struct Settings {
 }
 
 impl Default for Settings {
-    fn default() -> Self { Settings { folders: Vec::new(), classic: false, accent: 0, theme: 0, zoom: 1.0, keep_volume: true, volume: -1.0, resume: false, free_memory: false, keep_ready: false, trim: true, trim_playing: false, cap: 150, quality: 0, window: None, hidden: Vec::new(), searches: Vec::new(), pinned: Vec::new(), hidden_names: Vec::new(), lyrics_size: 1, lyrics_center: false, lyrics_offset: 0, pause_history: false, slider: 0, cover_scale: 100, handle: true, volume_bar: true, player_actions: true, dynamic_accent: false, hide_podcasts: false } }
+    fn default() -> Self { Settings { folders: Vec::new(), classic: false, accent: 0, theme: 0, zoom: 1.0, keep_volume: true, volume: -1.0, resume: false, free_memory: false, keep_ready: false, trim: true, trim_playing: false, cap: 150, quality: 0, window: None, hidden: Vec::new(), searches: Vec::new(), pinned: Vec::new(), hidden_names: Vec::new(), lyrics_size: 1, lyrics_center: false, lyrics_offset: 0, pause_history: false, slider: 0, cover_scale: 100, handle: true, volume_bar: true, player_actions: true, dynamic_accent: false, hide_podcasts: false, preset: 0, shape: 0, bars: 0, font: 0, custom: String::new(), wallpaper: String::new() } }
 }
 
 impl Settings {
@@ -97,6 +119,12 @@ impl Settings {
             player_actions: v["playerActions"].as_bool().unwrap_or(true),
             dynamic_accent: v["dynamicAccent"].as_bool().unwrap_or(false),
             hide_podcasts: v["hidePodcasts"].as_bool().unwrap_or(false),
+            preset: index("preset", PRESETS.len()),
+            shape: index("shape", 3),
+            bars: index("bars", 3),
+            font: index("font", 4),
+            custom: v["custom"].as_str().unwrap_or_default().to_string(),
+            wallpaper: v["wallpaper"].as_str().unwrap_or_default().to_string(),
             classic: v["classic"].as_bool().unwrap_or(false),
             accent: index("accent", ACCENTS.len()),
             theme: index("theme", THEMES.len()),
@@ -132,7 +160,8 @@ impl Settings {
             "volume": self.volume, "resume": self.resume, "freeMemory": self.free_memory, "keepReady": self.keep_ready, "trim": self.trim, "trimPlaying": self.trim_playing, "limit": self.cap, "quality": self.quality, "window": self.window, "hidden": self.hidden, "searches": self.searches, "pinned": self.pinned, "hiddenNames": self.hidden_names, "lyricsSize": self.lyrics_size, "lyricsCenter": self.lyrics_center,
             "lyricsOffset": self.lyrics_offset, "pauseHistory": self.pause_history,
             "slider": self.slider, "coverScale": self.cover_scale, "handle": self.handle, "volumeBar": self.volume_bar, "playerActions": self.player_actions,
-            "dynamicAccent": self.dynamic_accent, "hidePodcasts": self.hide_podcasts });
+            "dynamicAccent": self.dynamic_accent, "hidePodcasts": self.hide_podcasts,
+            "preset": self.preset, "shape": self.shape, "bars": self.bars, "font": self.font, "custom": self.custom, "wallpaper": self.wallpaper });
         v.to_string()
     }
 
@@ -142,6 +171,12 @@ impl Settings {
 }
 
 fn texts(v: &Value) -> Vec<String> { v.as_array().into_iter().flatten().filter_map(|t| t.as_str().map(str::to_string)).collect() }
+
+/** "#rrggbb" (the # optional) as a number. */
+pub fn hex(text: &str) -> Option<u32> {
+    let t = text.trim().trim_start_matches('#');
+    (t.len() == 6).then(|| u32::from_str_radix(t, 16).ok()).flatten()
+}
 
 /** [words] put first among the recent searches, eight at most. */
 pub fn remember(searches: &mut Vec<String>, words: &str) {
@@ -180,6 +215,11 @@ pub fn set_start_with_windows(on: bool) -> bool {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn a_typed_colour_is_read() {
+        assert_eq!((super::hex("#ff8800"), super::hex("00FF00"), super::hex("vert"), super::hex("#fff")), (Some(0xff8800), Some(0x00ff00), None, None));
+    }
+
+    #[test]
     fn a_hidden_song_goes_and_comes_back() {
         let mut s = super::Settings::default();
         s.hide("spotify:track:1", Some("A"));
@@ -208,7 +248,7 @@ mod tests {
     #[test]
     fn settings_come_back_and_bad_values_are_left_out() {
         let file = std::env::temp_dir().join(format!("melodix-settings-{}.json", std::process::id()));
-        let s = Settings { folders: vec!["C:/x".into()], classic: true, accent: 2, theme: 1, zoom: 1.2, keep_volume: false, volume: 0.5, resume: true, free_memory: true, keep_ready: true, trim: false, trim_playing: true, cap: 100, quality: 2, window: Some([20.0, 30.0, 900.0, 600.0]), hidden: vec!["spotify:track:1".into()], searches: vec!["a".into()], pinned: vec!["spotify:album:1".into()], hidden_names: vec!["spotify:track:1\tT".into()], lyrics_size: 2, lyrics_center: true, lyrics_offset: -250, pause_history: true, slider: 2, cover_scale: 70, handle: false, volume_bar: false, player_actions: false, dynamic_accent: true, hide_podcasts: true };
+        let s = Settings { folders: vec!["C:/x".into()], classic: true, accent: 2, theme: 1, zoom: 1.2, keep_volume: false, volume: 0.5, resume: true, free_memory: true, keep_ready: true, trim: false, trim_playing: true, cap: 100, quality: 2, window: Some([20.0, 30.0, 900.0, 600.0]), hidden: vec!["spotify:track:1".into()], searches: vec!["a".into()], pinned: vec!["spotify:album:1".into()], hidden_names: vec!["spotify:track:1\tT".into()], lyrics_size: 2, lyrics_center: true, lyrics_offset: -250, pause_history: true, slider: 2, cover_scale: 70, handle: false, volume_bar: false, player_actions: false, dynamic_accent: true, hide_podcasts: true, preset: 3, shape: 2, bars: 1, font: 3, custom: "#ff8800".into(), wallpaper: "C:/x.png".into() };
         s.save(&file);
         assert_eq!(Settings::load(&file), s);
         assert_eq!(Settings::restore(&s.text()), Some(s.clone()));

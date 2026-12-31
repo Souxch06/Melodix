@@ -2,18 +2,20 @@
 //! open their own page, and a search over all of them. Only what has an effect on a computer is here.
 
 use crate::cdp::{Command, Fetch};
-use crate::look::{self, bold, line, lines, plain, Icon, MUTED, TEXT};
-use crate::pages::{title, RAISED};
-use crate::settings::{self, ACCENTS, CAPS, QUALITIES, THEMES};
+use crate::look::{self, bold, line, lines, plain, Icon, faded, ink};
+use crate::pages::title;
+use crate::look::raised;
+use crate::settings::{self, ACCENTS, CAPS, PRESETS, QUALITIES, THEMES};
 use crate::{App, Page, State};
 use eframe::egui::{self, pos2, vec2, Align2, Color32, Rect, RichText, Sense, Ui};
 use serde_json::json;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Sub { Appearance, Playback, Lyrics, Account, Library, Storage, Memory, Behaviour, Backup, Shortcuts, About }
+pub enum Sub { Themes, Appearance, Playback, Lyrics, Account, Library, Storage, Memory, Behaviour, Backup, Shortcuts, About }
 
 /** The pages: its group on the hub ("" for the tiles), icon, name and what it holds. */
-const PAGES: [(Sub, &str, Icon, &str, &str); 11] = [
+const PAGES: [(Sub, &str, Icon, &str, &str); 12] = [
+    (Sub::Themes, "Personnalisation", Icon::Palette, "Thèmes", "Couleurs, boutons, barres, police et fond d’écran"),
     (Sub::Appearance, "", Icon::Palette, "Apparence", "Affichage, fond, couleur et taille"),
     (Sub::Playback, "", Icon::Note, "Lecture", "Qualité, volume, démarrage et minuterie"),
     (Sub::Lyrics, "", Icon::Lyrics, "Paroles", "Taille, alignement et synchronisation"),
@@ -28,7 +30,9 @@ const PAGES: [(Sub, &str, Icon, &str, &str); 11] = [
 ];
 
 /** What the search finds: a setting's words and the page that holds it. */
-const INDEX: [(&str, Sub); 31] = [
+const INDEX: [(&str, Sub); 37] = [
+    ("Thèmes Catppuccin, Dracula, Nord", Sub::Themes), ("Forme des boutons", Sub::Themes), ("Style des barres", Sub::Themes),
+    ("Police d’écriture", Sub::Themes), ("Couleur personnalisée", Sub::Themes), ("Fond d’écran", Sub::Themes),
     ("Couleurs dynamiques", Sub::Appearance), ("Style de la barre de lecture", Sub::Appearance), ("Taille de la pochette", Sub::Appearance),
     ("Barre de volume et boutons du lecteur", Sub::Appearance), ("Masquer les podcasts", Sub::Appearance),
     ("Affichage Immersif ou Classique", Sub::Appearance), ("Fond noir ou gris", Sub::Appearance), ("Couleur d’accentuation", Sub::Appearance),
@@ -64,24 +68,24 @@ fn row(ui: &mut Ui, first: bool, icon: Option<Icon>, name: &str, detail: &str, e
     }
     let tail = match &end { End::Value(v) => 40.0 + v.chars().count() as f32 * 8.0, _ => 72.0 };
     let room = space.right() - left - tail;
-    if detail.is_empty() { line(ui, pos2(left, space.center().y - 11.0), room, name, plain(16.0), TEXT); }
+    if detail.is_empty() { line(ui, pos2(left, space.center().y - 11.0), room, name, plain(16.0), ink()); }
     else {
-        line(ui, pos2(left, space.top() + 14.0), room, name, plain(16.0), TEXT);
-        line(ui, pos2(left, space.top() + 38.0), room, detail, plain(13.0), MUTED);
+        line(ui, pos2(left, space.top() + 14.0), room, name, plain(16.0), ink());
+        line(ui, pos2(left, space.top() + 38.0), room, detail, plain(13.0), faded());
     }
     let at = pos2(space.right() - 30.0, space.center().y);
     match end {
-        End::Open => look::draw(ui, Icon::Chevron, at, 18.0, MUTED),
+        End::Open => look::draw(ui, Icon::Chevron, at, 18.0, faded()),
         End::Switch(on) => {
             let pill = Rect::from_center_size(pos2(space.right() - 38.0, at.y), vec2(44.0, 26.0));
             ui.painter().rect_filled(pill, 13.0, if on { accent } else { Color32::from_rgb(68, 68, 72) });
-            ui.painter().circle_filled(pos2(if on { pill.right() - 13.0 } else { pill.left() + 13.0 }, at.y), 10.0, TEXT);
+            ui.painter().circle_filled(pos2(if on { pill.right() - 13.0 } else { pill.left() + 13.0 }, at.y), 10.0, ink());
         }
         End::Radio(on) => {
-            ui.painter().circle_stroke(at, 10.0, egui::Stroke::new(2.0_f32, if on { accent } else { MUTED }));
+            ui.painter().circle_stroke(at, 10.0, egui::Stroke::new(2.0_f32, if on { accent } else { faded() }));
             if on { ui.painter().circle_filled(at, 5.0, accent); }
         }
-        End::Value(value) => { ui.painter().text(pos2(space.right() - 16.0, at.y), Align2::RIGHT_CENTER, value, plain(14.0), MUTED); }
+        End::Value(value) => { ui.painter().text(pos2(space.right() - 16.0, at.y), Align2::RIGHT_CENTER, value, plain(14.0), faded()); }
         End::Nothing => {}
     }
     response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
@@ -96,13 +100,13 @@ fn switch(ui: &mut Ui, first: bool, on: &mut bool, name: &str, detail: &str, acc
 /** A titled, rounded card of rows, as the phone groups them. */
 fn group(ui: &mut Ui, header: &str, footer: &str, inside: impl FnOnce(&mut Ui)) {
     ui.add_space(18.0);
-    if !header.is_empty() { ui.label(RichText::new(header).font(bold(14.0)).color(MUTED)); ui.add_space(4.0); }
-    egui::Frame::new().fill(RAISED).corner_radius(20.0).show(ui, |ui| {
+    if !header.is_empty() { ui.label(RichText::new(header).font(bold(14.0)).color(faded())); ui.add_space(4.0); }
+    egui::Frame::new().fill(raised()).corner_radius(20.0).show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.spacing_mut().item_spacing.y = 0.0;
         inside(ui);
     });
-    if !footer.is_empty() { ui.add_space(4.0); ui.label(RichText::new(footer).font(plain(12.0)).color(MUTED)); }
+    if !footer.is_empty() { ui.add_space(4.0); ui.label(RichText::new(footer).font(plain(12.0)).color(faded())); }
 }
 
 fn megabytes(bytes: u64) -> String { format!("{:.1} Mo", bytes as f64 / 1_048_576.0) }
@@ -130,13 +134,13 @@ impl App {
         title(ui, "Paramètres", 32.0);
         ui.add_space(8.0);
         ui.scope(|ui| {
-            ui.visuals_mut().extreme_bg_color = RAISED;
+            ui.visuals_mut().extreme_bg_color = raised();
             ui.add(egui::TextEdit::singleline(&mut self.query).hint_text("Rechercher un paramètre").margin(vec2(16.0, 12.0)).desired_width(f32::INFINITY));
         });
         let words = self.query.trim().to_lowercase();
         if !words.is_empty() {
             let found: Vec<(&str, Sub)> = INDEX.iter().filter(|(name, _)| name.to_lowercase().contains(&words)).copied().collect();
-            if found.is_empty() { ui.add_space(12.0); ui.label(RichText::new("Aucun paramètre trouvé.").color(MUTED)); return; }
+            if found.is_empty() { ui.add_space(12.0); ui.label(RichText::new("Aucun paramètre trouvé.").color(faded())); return; }
             group(ui, "", "", |ui| for (i, (name, sub)) in found.iter().enumerate() {
                 let page = PAGES.iter().find(|p| p.0 == *sub).map_or("", |p| p.3);
                 if row(ui, i == 0, None, name, page, End::Open, accent) { self.open_sub(*sub); }
@@ -145,7 +149,7 @@ impl App {
         }
         self.profile_card(ui, s);
         ui.add_space(18.0);
-        ui.label(RichText::new("Essentiel").font(bold(14.0)).color(MUTED));
+        ui.label(RichText::new("Essentiel").font(bold(14.0)).color(faded()));
         ui.add_space(4.0);
         // The three first pages and the listening figures, as large tiles.
         let across = if ui.available_width() > 600.0 { 4 } else { 2 };
@@ -156,12 +160,12 @@ impl App {
             ui.horizontal(|ui| {
                 for &(icon, name, detail, sub) in chunk {
                     let (space, response) = ui.allocate_exact_size(vec2(width, 148.0), Sense::click());
-                    ui.painter().rect_filled(space, 20.0, if response.hovered() { Color32::from_rgb(44, 44, 48) } else { RAISED });
+                    ui.painter().rect_filled(space, 20.0, if response.hovered() { Color32::from_rgb(44, 44, 48) } else { raised() });
                     let glyph = space.min + vec2(40.0, 42.0);
                     ui.painter().circle_filled(glyph, 26.0, accent.gamma_multiply(0.18));
                     look::draw(ui, icon, glyph, 26.0, accent);
-                    line(ui, space.min + vec2(14.0, 88.0), width - 28.0, name, bold(16.0), TEXT);
-                    lines(ui, space.min + vec2(14.0, 112.0), width - 28.0, detail, plain(12.0), MUTED);
+                    line(ui, space.min + vec2(14.0, 88.0), width - 28.0, name, bold(16.0), ink());
+                    lines(ui, space.min + vec2(14.0, 112.0), width - 28.0, detail, plain(12.0), faded());
                     if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                         match sub { Some(sub) => self.open_sub(sub), None => { self.page = Page::Stats; self.stats = None; } }
                     }
@@ -194,8 +198,8 @@ impl App {
         ui.painter().circle_filled(face.center(), 48.0, accent);
         if image.is_empty() { look::draw(ui, Icon::Person, face.center(), 40.0, Color32::BLACK); }
         else { self.picture(ui, face, &image, 44.0); }
-        line(ui, pos2(face.right() + 18.0, space.top() + 36.0), space.width() - 150.0, if name.is_empty() { "Compte Spotify" } else { &name }, bold(22.0), TEXT);
-        line(ui, pos2(face.right() + 18.0, space.top() + 68.0), space.width() - 150.0, "Gérer le compte", plain(13.0), MUTED);
+        line(ui, pos2(face.right() + 18.0, space.top() + 36.0), space.width() - 150.0, if name.is_empty() { "Compte Spotify" } else { &name }, bold(22.0), ink());
+        line(ui, pos2(face.right() + 18.0, space.top() + 68.0), space.width() - 150.0, "Gérer le compte", plain(13.0), faded());
         if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() { self.open_sub(Sub::Account); }
     }
 
@@ -205,6 +209,7 @@ impl App {
         title(ui, name, 28.0);
         match sub {
             Sub::Appearance => self.appearance(ui, accent),
+            Sub::Themes => self.themes(ui, accent),
             Sub::Playback => self.playback(ui, accent),
             Sub::Lyrics => {
                 group(ui, "Taille du texte", "", |ui| for (i, label) in ["Petite", "Moyenne", "Grande"].iter().enumerate() {
@@ -285,6 +290,60 @@ impl App {
     /** A word said under the song for a few seconds. */
     pub fn say(&self, words: &str) { self.state.lock().unwrap().notice = Some((words.to_string(), std::time::Instant::now())); }
 
+    fn themes(&mut self, ui: &mut Ui, accent: Color32) {
+        group(ui, "Thème", "Les thèmes du téléphone. La couleur d’accentuation « A » suit celle du thème.", |ui| {
+            for (i, (name, [a, background, cards, ..])) in PRESETS.iter().enumerate() {
+                if row(ui, i == 0, None, name, "", End::Radio(self.settings.preset == i), accent) {
+                    self.settings.preset = i;
+                    (self.settings.accent, self.settings.theme, self.settings.dynamic_accent) = (0, 0, false);
+                    self.settings.custom.clear();
+                }
+                // Three dots that show it.
+                if i > 0 {
+                    let at = pos2(ui.min_rect().right() - 76.0, ui.min_rect().bottom() - 26.0);
+                    for (k, colour) in [*background, *cards, *a].into_iter().enumerate() {
+                        ui.painter().circle(at - vec2(22.0 * (2 - k) as f32, 0.0), 9.0, look::rgb(colour), egui::Stroke::new(1.0_f32, Color32::from_white_alpha(60)));
+                    }
+                }
+            }
+        });
+        group(ui, "Forme des boutons et des cartes", "", |ui| for (i, name) in ["Rondes", "Arrondies", "Carrées"].into_iter().enumerate() {
+            if row(ui, i == 0, None, name, "", End::Radio(self.settings.shape == i), accent) { self.settings.shape = i; }
+        });
+        group(ui, "Style des barres", "", |ui| for (i, name) in ["Verre", "Pleines", "Contour"].into_iter().enumerate() {
+            if row(ui, i == 0, None, name, "", End::Radio(self.settings.bars == i), accent) { self.settings.bars = i; }
+        });
+        group(ui, "Police d’écriture", "", |ui| for (i, name) in ["Celle de l’affichage", "Inter", "Manrope", "Police de Windows"].into_iter().enumerate() {
+            if row(ui, i == 0, None, name, "", End::Radio(self.settings.font == i), accent) { self.settings.font = i; }
+        });
+        group(ui, "Couleur personnalisée", "Un code comme #ff8800. Vide : la couleur du thème.", |ui| {
+            ui.add_space(12.0);
+            ui.horizontal(|ui| {
+                ui.add_space(14.0);
+                ui.add(egui::TextEdit::singleline(&mut self.settings.custom).hint_text("#rrggbb").margin(vec2(12.0, 9.0)).desired_width(200.0));
+                if let Some(colour) = settings::hex(&self.settings.custom) {
+                    let (space, _) = ui.allocate_exact_size(vec2(34.0, 34.0), Sense::hover());
+                    ui.painter().circle_filled(space.center(), 14.0, look::rgb(colour));
+                }
+            });
+            ui.add_space(12.0);
+        });
+        group(ui, "Fond d’écran", "Une image de votre PC derrière les pages, assombrie pour que le texte reste lisible.", |ui| {
+            ui.add_space(12.0);
+            ui.horizontal(|ui| {
+                ui.add_space(14.0);
+                let field = ui.add(egui::TextEdit::singleline(&mut self.folder_input).hint_text("Chemin d’une image (JPG, PNG), puis Entrée").margin(vec2(12.0, 9.0)).desired_width(ui.available_width() - 28.0));
+                if field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                    let path = self.folder_input.trim().trim_matches('"').to_string();
+                    if std::path::Path::new(&path).is_file() { self.settings.wallpaper = path; self.folder_input.clear(); self.say("Fond d’écran choisi"); }
+                    else { self.say("Cette image n’existe pas"); }
+                }
+            });
+            ui.add_space(12.0);
+            if !self.settings.wallpaper.is_empty() && row(ui, false, None, "Retirer le fond d’écran", &self.settings.wallpaper.clone(), End::Nothing, accent) { self.settings.wallpaper.clear(); }
+        });
+    }
+
     fn appearance(&mut self, ui: &mut Ui, accent: Color32) {
         group(ui, "Affichage", "", |ui| for (i, (classic, name, detail)) in [(false, "Immersif", "Barres flottantes, noir profond"), (true, "Classique", "Barres fixes, gris et vert")].into_iter().enumerate() {
             if row(ui, i == 0, None, name, detail, End::Radio(self.settings.classic == classic), accent) { self.settings.classic = classic; }
@@ -301,7 +360,7 @@ impl App {
                     let (space, response) = ui.allocate_exact_size(vec2(44.0, 44.0), Sense::click());
                     ui.painter().circle_filled(space.center(), 17.0, shown);
                     if i == 0 { ui.painter().text(space.center(), Align2::CENTER_CENTER, "A", bold(14.0), Color32::BLACK); }
-                    if self.settings.accent == i { ui.painter().circle_stroke(space.center(), 21.0, egui::Stroke::new(2.0_f32, TEXT)); }
+                    if self.settings.accent == i { ui.painter().circle_stroke(space.center(), 21.0, egui::Stroke::new(2.0_f32, ink())); }
                     if response.on_hover_text(*name).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() { self.settings.accent = i; }
                 }
             });

@@ -4,7 +4,7 @@
 use crate::cdp::{Command, Fetch};
 use crate::detail::{self, Track};
 use crate::home::{self, Card};
-use crate::look::{self, bold, chip, line, lines, plain, Icon, MUTED, TEXT};
+use crate::look::{self, raised, bold, chip, line, lines, plain, Icon, faded, ink};
 use crate::settings::{self, ACCENTS, THEMES};
 use crate::{App, Page, State};
 use eframe::egui::{self, pos2, vec2, Align2, Color32, Rect, RichText, Sense, Stroke, StrokeKind, Ui};
@@ -14,7 +14,6 @@ pub const GUTTER: f32 = 20.0;
 /** The widths of the pages: the shelves' and the lists'. */
 const COLUMN: f32 = 1360.0;
 const NARROW: f32 = 960.0;
-pub const RAISED: Color32 = Color32::from_rgb(28, 28, 30);
 /** What a page leaves free at its end, under the bars. */
 const ROOM: f32 = 20.0;
 /** A shelf's cover. */
@@ -23,7 +22,7 @@ const FILTERS: [(&str, &str); 4] = [("", "Tout"), ("music-chip", "Musique"), ("p
 
 pub fn clock(ms: f64) -> String { let s = (ms / 1000.0).max(0.0) as u64; format!("{}:{:02}", s / 60, s % 60) }
 
-pub fn title(ui: &mut Ui, text: &str, size: f32) { ui.label(RichText::new(text).font(bold(size)).color(TEXT)); }
+pub fn title(ui: &mut Ui, text: &str, size: f32) { ui.label(RichText::new(text).font(bold(size)).color(ink())); }
 
 /** The address a track, playlist, album or artist has on the web; none for local files and the liked songs. */
 fn link(uri: &str) -> Option<String> {
@@ -62,6 +61,8 @@ fn ordered(tracks: &[Track], order: usize) -> Vec<usize> {
 impl App {
     pub fn accent(&self) -> Color32 {
         if let Some(colour) = self.cover_accent.filter(|_| self.settings.dynamic_accent) { return colour; }
+        if let Some(typed) = settings::hex(&self.settings.custom) { return look::rgb(typed); }
+        if self.settings.preset != 0 && self.settings.accent == 0 { return look::rgb(settings::PRESETS[self.settings.preset].1[0]); }
         match ACCENTS[self.settings.accent].1 {
             Some([r, g, b]) => Color32::from_rgb(r, g, b),
             // The phone's own: green in Classic, pink in Immersive.
@@ -73,11 +74,12 @@ impl App {
     pub fn page_fill(&self) -> Color32 {
         match THEMES[self.settings.theme].1 {
             Some(grey) => Color32::from_gray(grey),
+            None if self.settings.preset != 0 => look::rgb(settings::PRESETS[self.settings.preset].1[1]),
             None => Color32::from_gray(if self.settings.classic { 18 } else { 0 }),
         }
     }
 
-    pub fn apply_look(&self, ctx: &egui::Context) {
+    pub fn apply_look(&mut self, ctx: &egui::Context) {
         let mut look = egui::Visuals::dark();
         look.panel_fill = self.page_fill();
         look.selection.bg_fill = self.accent().gamma_multiply(0.6);
@@ -91,7 +93,11 @@ impl App {
             s.text_styles.insert(egui::TextStyle::Button, plain(14.0));
             s.text_styles.insert(egui::TextStyle::Small, plain(12.0));
         });
-        look::fonts(ctx, self.settings.classic);
+        let [_, _, cards, text, faded] = settings::PRESETS[self.settings.preset].1;
+        look::set_style(text, faded, cards, self.settings.shape);
+        // The fonts are only set again when they change: reading them is slow.
+        let wanted = (self.settings.classic, self.settings.font);
+        if self.fonts != Some(wanted) { self.fonts = Some(wanted); look::fonts(ctx, wanted.0, wanted.1); }
     }
 
     pub fn call(&self, method: &'static str, args: serde_json::Value) { let _ = self.commands.send(Command::Call(method, args)); }
@@ -172,8 +178,14 @@ impl App {
     }
 
     fn capsule(&self, ui: &Ui, rect: Rect) {
-        if self.settings.classic { ui.painter().rect_filled(rect, 8.0, Color32::from_rgb(38, 38, 40)); return; }
-        ui.painter().rect(rect, rect.height() / 2.0, Color32::from_rgba_unmultiplied(44, 44, 52, 232), Stroke::new(1.0_f32, Color32::from_white_alpha(30)), StrokeKind::Inside);
+        let radius = if self.settings.classic { look::corner(8.0) } else { look::corner(rect.height() / 2.0) };
+        let base = raised().gamma_multiply(1.25);
+        let (fill, edge) = match self.settings.bars {
+            1 => (raised(), Color32::TRANSPARENT),
+            2 => (Color32::TRANSPARENT, self.accent()),
+            _ => (Color32::from_rgba_unmultiplied(base.r().max(30), base.g().max(30), base.b().max(36), 225), Color32::from_white_alpha(30)),
+        };
+        ui.painter().rect(rect, radius, fill, Stroke::new(1.0_f32, edge), StrokeKind::Inside);
     }
 
     fn mini_player(&mut self, ui: &mut Ui, s: &State, width: f32) {
@@ -186,25 +198,25 @@ impl App {
         self.picture(ui, cover, &s.image, round);
         let (name, below, paused) = self.now(s);
         let room = rect.width() - 200.0;
-        line(ui, cover.right_top() + vec2(10.0, 3.0), room, &name, bold(14.0), TEXT);
-        line(ui, cover.right_top() + vec2(10.0, 21.0), room, &below, plain(13.0), if classic { MUTED } else { self.accent() });
+        line(ui, cover.right_top() + vec2(10.0, 3.0), room, &name, bold(14.0), ink());
+        line(ui, cover.right_top() + vec2(10.0, 21.0), room, &below, plain(13.0), if classic { faded() } else { self.accent() });
         let mut at = rect.right() - 30.0;
         let mut spot = || {
             let spot = Rect::from_center_size(pos2(at, rect.center().y), vec2(36.0, 36.0));
             at -= 42.0;
             spot
         };
-        if look::button_at(ui, spot(), Icon::Next, 20.0, TEXT) { self.skip(true); }
-        if look::button_at(ui, spot(), if paused { Icon::Play } else { Icon::Pause }, 22.0, TEXT) { self.play_or_stop(s); }
+        if look::button_at(ui, spot(), Icon::Next, 20.0, ink()) { self.skip(true); }
+        if look::button_at(ui, spot(), if paused { Icon::Play } else { Icon::Pause }, 22.0, ink()) { self.play_or_stop(s); }
         if !s.uri.is_empty() && self.playing_item.is_none() {
             let liked = s.liked.contains(&s.uri);
-            if look::button_at(ui, spot(), if liked { Icon::HeartFull } else { Icon::Heart }, 19.0, if liked { self.accent() } else { MUTED }) { self.like(&s.uri); }
+            if look::button_at(ui, spot(), if liked { Icon::HeartFull } else { Icon::Heart }, 19.0, if liked { self.accent() } else { faded() }) { self.like(&s.uri); }
         }
         // The thin progress line along the foot.
         let bar = Rect::from_min_max(pos2(rect.left() + 24.0, rect.bottom() - 2.5), pos2(rect.right() - 24.0, rect.bottom() - 0.5));
         let done = (s.position_now() / s.duration.max(1.0)) as f32;
         ui.painter().rect_filled(bar, 1.0, Color32::from_white_alpha(36));
-        ui.painter().rect_filled(Rect::from_min_size(bar.min, vec2(bar.width() * done.clamp(0.0, 1.0), bar.height())), 1.0, TEXT);
+        ui.painter().rect_filled(Rect::from_min_size(bar.min, vec2(bar.width() * done.clamp(0.0, 1.0), bar.height())), 1.0, ink());
         // The rest of the capsule opens the full player.
         if whole.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() { self.full = true; }
     }
@@ -221,7 +233,7 @@ impl App {
             self.capsule(ui, pill);
             let circle = Rect::from_min_size(pos2(rect.right() - 56.0, rect.top()), vec2(56.0, 56.0));
             self.capsule(ui, circle);
-            if look::button_at(ui, circle, Icon::Search, 22.0, if self.page == Page::Search { self.accent() } else { MUTED }) { self.open(Page::Search); }
+            if look::button_at(ui, circle, Icon::Search, 22.0, if self.page == Page::Search { self.accent() } else { faded() }) { self.open(Page::Search); }
             (pill.shrink(4.0), &[(Page::Home, Icon::Home, "Accueil"), (Page::Library, Icon::Library, "Bibliothèque"), (Page::Settings, Icon::Settings, "Paramètres")])
         };
         let each: f32 = pill.width() / tabs.len() as f32;
@@ -230,7 +242,7 @@ impl App {
             let touch = ui.interact(cell, ui.id().with(label), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
             let chosen = self.page == page;
             if chosen && !classic { ui.painter().rect_filled(cell.shrink2(vec2(2.0, 0.0)), cell.height() / 2.0, Color32::from_white_alpha(14)); }
-            let color = if !chosen { MUTED } else if classic { TEXT } else { self.accent() };
+            let color = if !chosen { faded() } else if classic { ink() } else { self.accent() };
             look::draw(ui, icon, cell.center() - vec2(0.0, 7.0), 21.0, color);
             ui.painter().text(cell.center() + vec2(0.0, 13.0), Align2::CENTER_CENTER, label, plain(10.5), color);
             if touch.clicked() { self.open(page); }
@@ -240,6 +252,17 @@ impl App {
     pub fn central(&mut self, ctx: &egui::Context, s: &State) {
         let frame = egui::Frame::new().fill(self.page_fill()).inner_margin(egui::Margin { left: GUTTER as i8, right: 8, top: 12, bottom: 0 });
         egui::CentralPanel::default().frame(frame).show(ctx, |ui| {
+            if !self.settings.wallpaper.is_empty() {
+                let key = format!("wall:{}", self.settings.wallpaper);
+                if let Some(picture) = self.covers.get(ui.ctx(), &key) {
+                    let screen = ui.ctx().screen_rect();
+                    let size = picture.size_vec2();
+                    // Filling the window, the overflow cut off.
+                    let scale = (screen.width() / size.x).max(screen.height() / size.y);
+                    let at = Rect::from_center_size(screen.center(), size * scale);
+                    egui::Image::new(picture).tint(Color32::from_gray(90)).paint_at(ui, at);
+                }
+            }
             egui::ScrollArea::vertical().id_salt(self.page as u8).auto_shrink(false).show(ui, |ui| {
                 let room = ui.available_width() - 12.0;
                 // Settings are read, not browsed: a narrower column.
@@ -254,7 +277,7 @@ impl App {
                 ui.set_width(width);
                 let root = matches!(self.page, Page::Home | Page::Library | Page::Search) || (self.page == Page::Settings && self.sub.is_none());
                 if !root {
-                    if look::round(ui, Icon::Left, "Retour (Échap)", TEXT) { self.go_back(); }
+                    if look::round(ui, Icon::Left, "Retour (Échap)", ink()) { self.go_back(); }
                     ui.add_space(6.0);
                 }
                 match self.page {
@@ -401,9 +424,9 @@ impl App {
         let (space, response) = ui.allocate_exact_size(vec2(COVER, COVER + 64.0), Sense::click());
         if ui.is_rect_visible(space) {
             let cover = Rect::from_min_size(space.min, vec2(COVER, COVER));
-            self.picture(ui, cover, &card.image, if artist { COVER / 2.0 } else if classic { 4.0 } else { 10.0 });
-            line(ui, cover.left_bottom() + vec2(0.0, 10.0), COVER, &card.title, bold(if classic { 14.0 } else { 15.0 }), TEXT);
-            lines(ui, cover.left_bottom() + vec2(0.0, 31.0), COVER, &card.subtitle, plain(if classic { 12.0 } else { 13.0 }), MUTED);
+            self.picture(ui, cover, &card.image, if artist { COVER / 2.0 } else { look::corner(if classic { 4.0 } else { 10.0 }) });
+            line(ui, cover.left_bottom() + vec2(0.0, 10.0), COVER, &card.title, bold(if classic { 14.0 } else { 15.0 }), ink());
+            lines(ui, cover.left_bottom() + vec2(0.0, 31.0), COVER, &card.subtitle, plain(if classic { 12.0 } else { 13.0 }), faded());
             if response.hovered() {
                 let c = cover.right_bottom() - vec2(26.0, 26.0);
                 ui.painter().circle_filled(c, 19.0, self.accent());
@@ -426,9 +449,9 @@ impl App {
             let cover = Rect::from_min_size(space.min + vec2(0.0, 4.0), vec2(52.0, 52.0));
             self.picture(ui, cover, &card.image, if card.uri.contains(":artist:") { 26.0 } else { 6.0 });
             let room = space.width() - 70.0;
-            line(ui, cover.right_top() + vec2(12.0, 7.0), room, &card.title, plain(16.0), TEXT);
+            line(ui, cover.right_top() + vec2(12.0, 7.0), room, &card.title, plain(16.0), ink());
             let below = if self.settings.pinned.contains(&card.uri) { format!("Épinglé · {}", card.subtitle) } else { card.subtitle.clone() };
-            line(ui, cover.right_top() + vec2(12.0, 29.0), room, &below, plain(14.0), MUTED);
+            line(ui, cover.right_top() + vec2(12.0, 29.0), room, &below, plain(14.0), faded());
         }
         self.card_menu(&response, card);
         if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() { self.choose(card); }
@@ -438,15 +461,15 @@ impl App {
     fn tiles(&mut self, ui: &mut Ui, cards: &[Card]) {
         let across = ((ui.available_width() / 280.0) as usize).clamp(2, 4);
         let width = (ui.available_width() - 8.0 * (across - 1) as f32) / across as f32;
-        let round = if self.settings.classic { 4.0 } else { 10.0 };
+        let round = look::corner(if self.settings.classic { 4.0 } else { 10.0 });
         for chunk in cards.chunks(across).take(8 / across) {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
                 for card in chunk {
                     let (space, response) = ui.allocate_exact_size(vec2(width, 56.0), Sense::click());
-                    ui.painter().rect_filled(space, round, if response.hovered() { Color32::from_rgb(48, 48, 52) } else { RAISED });
+                    ui.painter().rect_filled(space, round, if response.hovered() { Color32::from_rgb(48, 48, 52) } else { raised() });
                     self.picture(ui, Rect::from_min_size(space.min, vec2(56.0, 56.0)), &card.image, round);
-                    line(ui, space.min + vec2(66.0, 19.0), width - 74.0, &card.title, bold(13.5), TEXT);
+                    line(ui, space.min + vec2(66.0, 19.0), width - 74.0, &card.title, bold(13.5), ink());
                     self.card_menu(&response, card);
                     if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() { self.choose(card); }
                 }
@@ -476,7 +499,7 @@ impl App {
     }
 
     fn bell(&mut self, ui: &mut Ui) {
-        if look::button(ui, Icon::Bell, 20.0, TEXT) {
+        if look::button(ui, Icon::Bell, 20.0, ink()) {
             self.page = Page::News;
             let _ = self.commands.send(Command::Fetch(Fetch::News, home::news_request()));
         }
@@ -484,15 +507,15 @@ impl App {
 
     fn news_page(&mut self, ui: &mut Ui, s: &State) {
         title(ui, "Nouveautés", 32.0);
-        let Some(news) = &s.news else { ui.label(RichText::new("Chargement…").color(MUTED)); return };
-        if news.is_empty() { ui.label(RichText::new("Rien de neuf chez les artistes suivis.").color(MUTED)); }
+        let Some(news) = &s.news else { ui.label(RichText::new("Chargement…").color(faded())); return };
+        if news.is_empty() { ui.label(RichText::new("Rien de neuf chez les artistes suivis.").color(faded())); }
         for card in news.iter() { self.row(ui, card); }
     }
 
     fn discography_page(&mut self, ui: &mut Ui, s: &State) {
         title(ui, "Discographie", 32.0);
-        let Some(all) = &s.discography else { ui.label(RichText::new("Chargement…").color(MUTED)); return };
-        if all.is_empty() { ui.label(RichText::new("Rien à afficher ici.").color(MUTED)); }
+        let Some(all) = &s.discography else { ui.label(RichText::new("Chargement…").color(faded())); return };
+        if all.is_empty() { ui.label(RichText::new("Rien à afficher ici.").color(faded())); }
         for card in all.iter() { self.row(ui, card); }
     }
 
@@ -501,7 +524,7 @@ impl App {
             if self.settings.hide_podcasts && facet == "podcasts-chip" { continue; }
             let on = self.facet == facet;
             // Immersive picks in white, Classic in its accent.
-            let fill = if self.settings.classic { self.accent() } else { TEXT };
+            let fill = if self.settings.classic { self.accent() } else { ink() };
             if chip(ui, label, on, fill) && !on {
                 self.facet = facet;
                 let _ = self.commands.send(Command::Fetch(Fetch::Home, home::home_request(facet)));
@@ -510,7 +533,7 @@ impl App {
     }
 
     fn home(&mut self, ui: &mut Ui, s: &State) {
-        let Some(home) = &s.home else { ui.add_space(40.0); ui.label(RichText::new(&s.status).color(MUTED)); return };
+        let Some(home) = &s.home else { ui.add_space(40.0); ui.label(RichText::new(&s.status).color(faded())); return };
         if self.settings.classic {
             ui.horizontal(|ui| { self.avatar(ui); ui.add_space(6.0); self.filters(ui); self.bell(ui); });
         } else {
@@ -539,7 +562,7 @@ impl App {
         let classic = self.settings.classic;
         let field = ui.scope(|ui| {
             let visuals = ui.visuals_mut();
-            visuals.extreme_bg_color = if classic { TEXT } else { RAISED };
+            visuals.extreme_bg_color = if classic { ink() } else { raised() };
             if classic { visuals.override_text_color = Some(Color32::BLACK); }
             ui.add(egui::TextEdit::singleline(&mut self.term).hint_text("Que souhaitez-vous écouter ?")
                 .font(plain(16.0)).margin(vec2(14.0, 11.0)).desired_width(ui.available_width().min(560.0)))
@@ -588,7 +611,7 @@ impl App {
             for words in self.settings.searches.clone() {
                 if chip(ui, &words, false, accent) { self.term = words; self.run_search(); }
             }
-            if ui.add(egui::Button::new(RichText::new("Effacer").color(MUTED)).frame(false)).clicked() {
+            if ui.add(egui::Button::new(RichText::new("Effacer").color(faded())).frame(false)).clicked() {
                 self.settings.searches.clear();
                 self.settings.save(&self.settings_file);
             }
@@ -613,10 +636,10 @@ impl App {
                 for card in chunk {
                     let (space, response) = ui.allocate_exact_size(vec2(width, 100.0), Sense::click());
                     if ui.is_rect_visible(space) {
-                        let colour = Color32::from_hex(&card.subtitle).unwrap_or(RAISED);
+                        let colour = Color32::from_hex(&card.subtitle).unwrap_or(raised());
                         ui.painter().rect_filled(space, 8.0, colour);
                         self.picture(ui, Rect::from_min_size(space.right_bottom() - vec2(78.0, 78.0), vec2(72.0, 72.0)), &card.image, 4.0);
-                        lines(ui, space.min + vec2(12.0, 12.0), width - 96.0, &card.title, bold(17.0), TEXT);
+                        lines(ui, space.min + vec2(12.0, 12.0), width - 96.0, &card.title, bold(17.0), ink());
                     }
                     if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                         self.state.lock().unwrap().category = None;
@@ -630,9 +653,9 @@ impl App {
     }
 
     fn category_page(&mut self, ui: &mut Ui, s: &State) {
-        let Some(page) = &s.category else { ui.label(RichText::new("Chargement…").color(MUTED)); return };
+        let Some(page) = &s.category else { ui.label(RichText::new("Chargement…").color(faded())); return };
         title(ui, &page.greeting, 32.0);
-        if page.shelves.is_empty() { ui.label(RichText::new("Rien à afficher ici.").color(MUTED)); }
+        if page.shelves.is_empty() { ui.label(RichText::new("Rien à afficher ici.").color(faded())); }
         for (n, shelf) in page.shelves.iter().enumerate() { self.shelf(ui, 300 + n, shelf); }
     }
 
@@ -700,7 +723,7 @@ impl App {
         if response.hovered() { ui.painter().rect_filled(space, 10.0, Color32::from_white_alpha(14)); }
         let left = match number {
             Some(n) => {
-                ui.painter().text(pos2(space.left() + 12.0, space.center().y), Align2::CENTER_CENTER, n.to_string(), plain(16.0), if playing { self.accent() } else { MUTED });
+                ui.painter().text(pos2(space.left() + 12.0, space.center().y), Align2::CENTER_CENTER, n.to_string(), plain(16.0), if playing { self.accent() } else { faded() });
                 space.left() + 36.0
             }
             None => {
@@ -709,12 +732,12 @@ impl App {
             }
         };
         let room = space.right() - left - 170.0;
-        line(ui, pos2(left, space.top() + 11.0), room, &t.title, plain(16.0), if playing { self.accent() } else { TEXT });
-        line(ui, pos2(left, space.top() + 33.0), room, &t.artists, plain(14.0), MUTED);
-        ui.painter().text(space.right_center() - vec2(8.0, 0.0), Align2::RIGHT_CENTER, clock(t.ms as f64), plain(12.0), MUTED);
+        line(ui, pos2(left, space.top() + 11.0), room, &t.title, plain(16.0), if playing { self.accent() } else { ink() });
+        line(ui, pos2(left, space.top() + 33.0), room, &t.artists, plain(14.0), faded());
+        ui.painter().text(space.right_center() - vec2(8.0, 0.0), Align2::RIGHT_CENTER, clock(t.ms as f64), plain(12.0), faded());
         let heart = Rect::from_center_size(space.right_center() - vec2(112.0, 0.0), vec2(34.0, 34.0));
         let touch = ui.interact(heart, ui.id().with(("heart", &t.uri, &t.uid)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
-        look::draw(ui, if liked { Icon::HeartFull } else { Icon::Heart }, heart.center(), 18.0, if liked { self.accent() } else { MUTED });
+        look::draw(ui, if liked { Icon::HeartFull } else { Icon::Heart }, heart.center(), 18.0, if liked { self.accent() } else { faded() });
         if touch.clicked() { self.like(&t.uri); }
         if self.settings.hidden.contains(&t.uri) { ui.painter().rect_filled(space, 10.0, self.page_fill().gamma_multiply(0.65)); }
         let mut go = None;
@@ -723,7 +746,7 @@ impl App {
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(dots).id_salt((&t.uri, &t.uid, space.top() as i32)).layout(egui::Layout::centered_and_justified(egui::Direction::LeftToRight)));
         child.visuals_mut().widgets.inactive.weak_bg_fill = Color32::TRANSPARENT;
         let menu = child.menu_button("       ", |ui| self.song_menu(ui, t, &mut go));
-        for x in [-6.0, 0.0, 6.0] { ui.painter().circle_filled(dots.center() + vec2(x, 0.0), 2.0, MUTED); }
+        for x in [-6.0, 0.0, 6.0] { ui.painter().circle_filled(dots.center() + vec2(x, 0.0), 2.0, faded()); }
         let clicked = response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() && !touch.clicked() && !menu.response.clicked();
         if let Some((uri, name)) = go {
             self.choose(&Card { play: json!({ "contextUri": uri }), uri, title: name, subtitle: t.artists.clone(), image: t.image.clone() });
@@ -802,7 +825,7 @@ impl App {
                 }
                 _ => kind.to_string(),
             };
-            ui.label(RichText::new(about).font(plain(13.0)).color(MUTED));
+            ui.label(RichText::new(about).font(plain(13.0)).color(faded()));
             ui.add_space(16.0);
             let (row, _) = ui.allocate_exact_size(vec2(392.0, 46.0), Sense::hover());
             for (i, (icon, label, shuffle)) in [(Icon::Play, "Lire", false), (Icon::Shuffle, "Aléatoire", true)].into_iter().enumerate() {
@@ -823,26 +846,26 @@ impl App {
             if save {
                 if !self.checked.contains(&card.uri) { self.ask_liked(vec![card.uri.clone()]); }
                 let on = s.liked.contains(&card.uri);
-                if look::round(ui_row, if on { Icon::HeartFull } else { Icon::Heart }, if on { "Retirer de la bibliothèque" } else { "Ajouter à la bibliothèque" }, if on { accent } else { TEXT }) { self.like(&card.uri); }
+                if look::round(ui_row, if on { Icon::HeartFull } else { Icon::Heart }, if on { "Retirer de la bibliothèque" } else { "Ajouter à la bibliothèque" }, if on { accent } else { ink() }) { self.like(&card.uri); }
             }
-            if look::round(ui_row, Icon::Queue, "Ajouter à la file d’attente", TEXT) {
+            if look::round(ui_row, Icon::Queue, "Ajouter à la file d’attente", ink()) {
                 // shortcut: the first hundred only, what one request takes.
                 let uris: Vec<&str> = s.tracks.iter().flat_map(|t| t.iter()).take(100).map(|t| t.uri.as_str()).collect();
                 if !uris.is_empty() { self.call("queue.add", json!({ "uris": uris })); self.say("Ajouté à la file d’attente"); }
             }
-            if let Some(link) = link { if look::round(ui_row, Icon::Link, "Copier le lien", TEXT) { ui_row.ctx().copy_text(link); self.say("Lien copié"); } }
+            if let Some(link) = link { if look::round(ui_row, Icon::Link, "Copier le lien", ink()) { ui_row.ctx().copy_text(link); self.say("Lien copié"); } }
             if playlist {
-                if look::round(ui_row, Icon::Edit, "Renommer", TEXT) { self.renaming = if self.renaming.is_some() { None } else { Some(card.title.clone()) }; }
+                if look::round(ui_row, Icon::Edit, "Renommer", ink()) { self.renaming = if self.renaming.is_some() { None } else { Some(card.title.clone()) }; }
                 // Asked twice: there is no way back from here.
                 let sure = self.deleting.as_deref() == Some(card.uri.as_str());
-                if look::round(ui_row, Icon::Close, if sure { "Cliquer encore pour supprimer" } else { "Supprimer de la bibliothèque" }, if sure { Color32::from_rgb(255, 69, 58) } else { TEXT }) {
+                if look::round(ui_row, Icon::Close, if sure { "Cliquer encore pour supprimer" } else { "Supprimer de la bibliothèque" }, if sure { Color32::from_rgb(255, 69, 58) } else { ink() }) {
                     if sure {
                         let _ = self.commands.send(Command::Change(crate::extra::leave_playlist(&card.uri), "service.call", "Playlist retirée de la bibliothèque"));
                         (self.deleting, self.library_asked, self.page) = (None, None, Page::Library);
                     } else { self.deleting = Some(card.uri.clone()); }
                 }
             }
-            if self.deleting.as_deref() == Some(card.uri.as_str()) { ui.label(RichText::new("Cliquez encore sur la croix pour supprimer la playlist.").color(MUTED)); }
+            if self.deleting.as_deref() == Some(card.uri.as_str()) { ui.label(RichText::new("Cliquez encore sur la croix pour supprimer la playlist.").color(faded())); }
             if let Some(mut name) = self.renaming.take() {
                 ui.add_space(8.0);
                 let field = ui.add(egui::TextEdit::singleline(&mut name).margin(vec2(14.0, 9.0)).desired_width(320.0));
@@ -856,8 +879,8 @@ impl App {
             }
         });
         ui.add_space(18.0);
-        let Some(tracks) = &s.tracks else { ui.label(RichText::new("Chargement…").color(MUTED)); return };
-        if tracks.is_empty() { ui.label(RichText::new("Rien à afficher ici.").color(MUTED)); return; }
+        let Some(tracks) = &s.tracks else { ui.label(RichText::new("Chargement…").color(faded())); return };
+        if tracks.is_empty() { ui.label(RichText::new("Rien à afficher ici.").color(faded())); return; }
         let new: Vec<String> = tracks.iter().filter(|t| !self.checked.contains(&t.uri)).take(50).map(|t| t.uri.clone()).collect();
         self.ask_liked(new);
         ui.horizontal(|ui| {
@@ -886,7 +909,7 @@ impl App {
 
     fn queue_page(&mut self, ui: &mut Ui, s: &State) {
         title(ui, "File d’attente", 32.0);
-        let Some(queue) = &s.queue else { ui.label(RichText::new("Chargement…").color(MUTED)); return };
+        let Some(queue) = &s.queue else { ui.label(RichText::new("Chargement…").color(faded())); return };
         if let Some(now) = &queue.current {
             ui.add_space(10.0);
             title(ui, "En cours", 20.0);
@@ -906,20 +929,20 @@ impl App {
 
     fn lyrics_page(&mut self, ui: &mut Ui, s: &State) {
         title(ui, if s.title.is_empty() { "Paroles" } else { &s.title }, 22.0);
-        ui.label(RichText::new(&s.artists).color(MUTED));
+        ui.label(RichText::new(&s.artists).color(faded()));
         ui.add_space(16.0);
         let Some((uri, words)) = s.lyrics.as_ref().filter(|(uri, _)| *uri == s.uri) else {
-            ui.label(RichText::new(if s.uri.is_empty() { "Rien en lecture" } else { "Recherche des paroles…" }).color(MUTED));
+            ui.label(RichText::new(if s.uri.is_empty() { "Rien en lecture" } else { "Recherche des paroles…" }).color(faded()));
             return;
         };
-        if words.lines.is_empty() { ui.label(RichText::new("Pas de paroles pour ce titre.").color(MUTED)); return; }
+        if words.lines.is_empty() { ui.label(RichText::new("Pas de paroles pour ce titre.").color(faded())); return; }
         let now = (s.position_now() + self.settings.lyrics_offset as f64).max(0.0) as u64;
         let current = if words.synced { words.lines.iter().rposition(|(at, _)| *at <= now) } else { None };
         let accent = self.accent();
         if chip(ui, "Copier les paroles", false, accent) { ui.ctx().copy_text(words.lines.iter().map(|(_, l)| l.as_str()).collect::<Vec<_>>().join("\n")); }
         ui.spacing_mut().item_spacing.y = 14.0;
         for (i, (at, text)) in words.lines.iter().enumerate() {
-            let color = if !words.synced || current == Some(i) { TEXT } else { Color32::from_white_alpha(90) };
+            let color = if !words.synced || current == Some(i) { ink() } else { Color32::from_white_alpha(90) };
             let shown = ui.add(egui::Label::new(RichText::new(if text.is_empty() { "♪" } else { text }).font(bold([20.0, 26.0, 32.0][self.settings.lyrics_size.min(2)])).color(color)).sense(Sense::click()).wrap().halign(if self.settings.lyrics_center { egui::Align::Center } else { egui::Align::LEFT }));
             if words.synced && shown.clicked() { self.call("player.seek", json!({ "positionMs": at })); }
             // Followed as the song goes: the line being sung is brought to the middle once.
@@ -928,7 +951,7 @@ impl App {
                 shown.scroll_to_me(Some(egui::Align::Center));
             }
         }
-        ui.label(RichText::new("Paroles : LRCLIB").size(11.0).color(MUTED));
+        ui.label(RichText::new("Paroles : LRCLIB").size(11.0).color(faded()));
     }
 
     pub fn shortcuts(&mut self, ctx: &egui::Context, s: &State) {

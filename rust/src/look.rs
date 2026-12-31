@@ -1,24 +1,26 @@
 //! What the phone's two looks are made of: fonts, colours, icons and the pieces the screens share.
+use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 
 use eframe::egui::{self, Align2, pos2, vec2, Color32, FontData, FontFamily, FontId, Pos2, Rect, Sense, Shape, Stroke, Ui};
 use std::sync::Arc;
 
-pub const TEXT: Color32 = Color32::WHITE;
-pub const MUTED: Color32 = Color32::from_rgb(179, 179, 179);
 
 pub fn bold(size: f32) -> FontId { FontId::new(size, FontFamily::Name("bold".into())) }
 pub fn plain(size: f32) -> FontId { FontId::new(size, FontFamily::Proportional) }
 
 /** The phone's typefaces in their two weights (Inter for Immersive, Manrope for Classic), Windows' own for missing signs. */
-pub fn fonts(ctx: &egui::Context, classic: bool) {
+pub fn fonts(ctx: &egui::Context, classic: bool, choice: usize) {
+    let classic = match choice { 1 => false, 2 => true, _ => classic };
     let mut fonts = egui::FontDefinitions::default();
     let (body, heavy): (&'static [u8], &'static [u8]) = if classic {
         (include_bytes!("../assets/Manrope-Regular.ttf"), include_bytes!("../assets/Manrope-Bold.ttf"))
     } else {
         (include_bytes!("../assets/Inter-Regular.ttf"), include_bytes!("../assets/Inter-Bold.ttf"))
     };
-    fonts.font_data.insert("body".into(), Arc::new(FontData::from_static(body)));
-    fonts.font_data.insert("heavy".into(), Arc::new(FontData::from_static(heavy)));
+    // "System": Segoe UI, when Windows has it.
+    let system = |name: &str| (choice == 3).then(|| std::fs::read(format!("C:/Windows/Fonts/{name}")).ok()).flatten().map(FontData::from_owned);
+    fonts.font_data.insert("body".into(), Arc::new(system("segoeui.ttf").unwrap_or_else(|| FontData::from_static(body))));
+    fonts.font_data.insert("heavy".into(), Arc::new(system("segoeuib.ttf").unwrap_or_else(|| FontData::from_static(heavy))));
     for family in fonts.families.values_mut() { family.insert(0, "body".into()); }
     let mut titles = fonts.families[&FontFamily::Proportional].clone();
     titles.insert(0, "heavy".into());
@@ -29,6 +31,22 @@ pub fn fonts(ctx: &egui::Context, classic: bool) {
     }
     fonts.families.insert(FontFamily::Name("bold".into()), titles);
     ctx.set_fonts(fonts);
+}
+
+/** The look chosen in the settings, read wherever something is drawn: text, faded text, cards, button shape. */
+static STYLE: [AtomicU32; 4] = [AtomicU32::new(0xFFFFFF), AtomicU32::new(0xAAAAAA), AtomicU32::new(0x1C1C1E), AtomicU32::new(0)];
+
+pub fn rgb(v: u32) -> Color32 { Color32::from_rgb((v >> 16) as u8, (v >> 8) as u8, v as u8) }
+pub fn ink() -> Color32 { rgb(STYLE[0].load(Relaxed)) }
+pub fn faded() -> Color32 { rgb(STYLE[1].load(Relaxed)) }
+pub fn raised() -> Color32 { rgb(STYLE[2].load(Relaxed)) }
+pub fn set_style(ink: u32, faded: u32, raised: u32, shape: usize) {
+    for (slot, v) in STYLE.iter().zip([ink, faded, raised, shape as u32]) { slot.store(v, Relaxed); }
+}
+
+/** A corner of [full] (the round shape), cut down by the rounded and square shapes. */
+pub fn corner(full: f32) -> f32 {
+    match STYLE[3].load(Relaxed) { 1 => full.min(10.0), 2 => full.min(3.0), _ => full }
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -131,7 +149,7 @@ pub fn button(ui: &mut Ui, icon: Icon, size: f32, color: Color32) -> bool {
 /** The wide "Play" and "Shuffle" of a playlist: a raised rectangle, its icon and word in the accent. */
 pub fn wide_button(ui: &mut Ui, spot: Rect, icon: Icon, label: &str, accent: Color32) -> bool {
     let response = ui.interact(spot, ui.id().with(label), Sense::click());
-    ui.painter().rect_filled(spot, 12.0, if response.hovered() { Color32::from_rgb(48, 48, 52) } else { Color32::from_rgb(28, 28, 30) });
+    ui.painter().rect_filled(spot, corner(23.0), if response.hovered() { Color32::from_rgb(48, 48, 52) } else { raised() });
     let words = ui.painter().layout_no_wrap(label.to_string(), bold(15.0), accent);
     let left = spot.center().x - (words.size().x + 24.0) / 2.0;
     draw(ui, icon, pos2(left + 8.0, spot.center().y), 16.0, accent);
@@ -157,11 +175,11 @@ pub fn lines(ui: &Ui, at: Pos2, width: f32, text: &str, font: FontId, color: Col
 
 /** A rounded choice, filled with [accent] when chosen. */
 pub fn chip(ui: &mut Ui, label: &str, on: bool, accent: Color32) -> bool {
-    let words = ui.painter().layout_no_wrap(label.to_string(), plain(14.0), if on { Color32::BLACK } else { TEXT });
+    let words = ui.painter().layout_no_wrap(label.to_string(), plain(14.0), if on { Color32::BLACK } else { ink() });
     let (space, response) = ui.allocate_exact_size(vec2(words.size().x + 34.0, 36.0), Sense::click());
     let fill = if on { accent } else if response.hovered() { Color32::from_rgb(56, 56, 62) } else { Color32::from_rgb(36, 36, 40) };
-    ui.painter().rect_filled(space, 18.0, fill);
-    ui.painter().galley(space.center() - words.size() / 2.0, words, TEXT);
+    ui.painter().rect_filled(space, corner(18.0), fill);
+    ui.painter().galley(space.center() - words.size() / 2.0, words, ink());
     response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
@@ -169,13 +187,13 @@ pub fn chip(ui: &mut Ui, label: &str, on: bool, accent: Color32) -> bool {
 pub fn segmented(ui: &mut Ui, labels: &[&str], on: usize, accent: Color32) -> Option<usize> {
     let each = (ui.available_width() / labels.len() as f32).min(170.0);
     let (space, _) = ui.allocate_exact_size(vec2(each * labels.len() as f32, 42.0), Sense::hover());
-    ui.painter().rect_filled(space, 21.0, Color32::from_rgb(28, 28, 30));
+    ui.painter().rect_filled(space, corner(21.0), raised());
     let mut chosen = None;
     for (i, label) in labels.iter().enumerate() {
         let cell = Rect::from_min_size(pos2(space.left() + each * i as f32, space.top()), vec2(each, 42.0));
         let response = ui.interact(cell, ui.id().with(("segment", *label)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
-        if i == on { ui.painter().rect_filled(cell.shrink(4.0), 17.0, accent); }
-        ui.painter().text(cell.center(), Align2::CENTER_CENTER, *label, plain(14.0), if i == on { Color32::BLACK } else { TEXT });
+        if i == on { ui.painter().rect_filled(cell.shrink(4.0), corner(17.0), accent); }
+        ui.painter().text(cell.center(), Align2::CENTER_CENTER, *label, plain(14.0), if i == on { Color32::BLACK } else { ink() });
         if response.clicked() { chosen = Some(i); }
     }
     chosen
@@ -184,7 +202,7 @@ pub fn segmented(ui: &mut Ui, labels: &[&str], on: usize, accent: Color32) -> Op
 /** A round button holding an icon, with its name on hover. */
 pub fn round(ui: &mut Ui, icon: Icon, name: &str, color: Color32) -> bool {
     let (space, response) = ui.allocate_exact_size(vec2(44.0, 44.0), Sense::click());
-    ui.painter().circle_filled(space.center(), 22.0, if response.hovered() { Color32::from_rgb(58, 58, 64) } else { Color32::from_rgba_unmultiplied(40, 40, 46, 220) });
+    ui.painter().rect_filled(space, corner(22.0), if response.hovered() { Color32::from_rgb(58, 58, 64) } else { Color32::from_rgba_unmultiplied(40, 40, 46, 220) });
     draw(ui, icon, space.center(), 20.0, color);
     response.on_hover_text(name).on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }

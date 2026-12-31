@@ -1,6 +1,6 @@
 //! The full-screen player, one per look, as assets/screenshots/modes-lecteur.png shows them.
 
-use crate::look::{self, bold, line, plain, Icon, MUTED, TEXT};
+use crate::look::{self, bold, line, plain, Icon, faded, ink};
 use crate::pages::clock;
 use crate::{App, State};
 use eframe::egui::{self, pos2, vec2, Align2, Color32, Rect, Sense, Ui};
@@ -23,12 +23,12 @@ impl App {
         if wavy {
             ui.painter().rect_filled(Rect::from_min_max(pos2(bar.left() + done, bar.center().y - 2.0), pos2(bar.right(), bar.center().y + 2.0)), 2.0, Color32::from_white_alpha(50));
             let points: Vec<_> = (0..=(done / 3.0) as usize).map(|i| { let x = i as f32 * 3.0; pos2(bar.left() + x, bar.center().y + (x / 7.0).sin() * 4.0) }).collect();
-            ui.painter().add(egui::Shape::line(points, egui::Stroke::new(3.0_f32, TEXT)));
+            ui.painter().add(egui::Shape::line(points, egui::Stroke::new(3.0_f32, ink())));
         } else {
             ui.painter().rect_filled(bar, thick / 2.0, Color32::from_white_alpha(50));
-            ui.painter().rect_filled(Rect::from_min_size(bar.min, vec2(done, thick)), thick / 2.0, TEXT);
+            ui.painter().rect_filled(Rect::from_min_size(bar.min, vec2(done, thick)), thick / 2.0, ink());
         }
-        if knob || wavy { ui.painter().circle_filled(pos2(bar.left() + done, bar.center().y), 7.0, TEXT); }
+        if knob || wavy { ui.painter().circle_filled(pos2(bar.left() + done, bar.center().y), 7.0, ink()); }
         let set = (touch.drag_stopped() || touch.clicked()).then_some(shown);
         (pointed, set)
     }
@@ -47,9 +47,9 @@ impl App {
                 wash.add_triangle(0, 2, 3);
                 ui.painter().add(wash);
             }
-            if look::button_at(ui, Rect::from_min_size(screen.min + vec2(20.0, 16.0), vec2(44.0, 44.0)), Icon::Down, 26.0, TEXT) { self.full = false; }
+            if look::button_at(ui, Rect::from_min_size(screen.min + vec2(20.0, 16.0), vec2(44.0, 44.0)), Icon::Down, 26.0, ink()) { self.full = false; }
             ui.painter().text(pos2(screen.center().x, screen.top() + 30.0), Align2::CENTER_CENTER, "Lecture en cours", plain(12.0), Color32::from_white_alpha(170));
-            ui.painter().text(pos2(screen.center().x, screen.top() + 48.0), Align2::CENTER_CENTER, s.album.chars().take(60).collect::<String>(), bold(14.0), TEXT);
+            ui.painter().text(pos2(screen.center().x, screen.top() + 48.0), Align2::CENTER_CENTER, s.album.chars().take(60).collect::<String>(), bold(14.0), ink());
             if !classic && self.settings.handle {
                 let grip = Rect::from_center_size(pos2(screen.center().x, screen.top() + 12.0), vec2(36.0, 5.0));
                 ui.painter().rect_filled(grip, 3.0, Color32::from_white_alpha(70));
@@ -93,7 +93,7 @@ impl App {
         let classic = self.settings.classic;
         let accent = self.accent();
         let (name, below, paused) = self.now(s);
-        line(ui, pos2(left, y), width - 100.0, &name, bold(24.0), TEXT);
+        line(ui, pos2(left, y), width - 100.0, &name, bold(24.0), ink());
         let artist = ui.interact(Rect::from_min_size(pos2(left, y + 32.0), vec2(width - 100.0, 24.0)), ui.id().with("artist"), Sense::click());
         if artist.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() && !s.artist_uri.is_empty() { self.full = false; self.open_artist(&s.artist_uri.clone()); }
         line(ui, pos2(left, y + 34.0), width - 100.0, &below, plain(17.0), Color32::from_white_alpha(175));
@@ -102,7 +102,7 @@ impl App {
         let more = Rect::from_center_size(pos2(left + width - 68.0, y + 28.0), vec2(40.0, 40.0));
         if !s.uri.is_empty() {
             ui.painter().circle_filled(heart.center(), 20.0, Color32::from_white_alpha(32));
-            if look::button_at(ui, heart, if liked { Icon::HeartFull } else { Icon::Heart }, 20.0, if liked { accent } else { TEXT }) { self.like(&s.uri); }
+            if look::button_at(ui, heart, if liked { Icon::HeartFull } else { Icon::Heart }, 20.0, if liked { accent } else { ink() }) { self.like(&s.uri); }
             if self.playing_item.is_none() { self.more_menu(ui, more, s); }
         }
         y += 82.0;
@@ -115,30 +115,30 @@ impl App {
         self.seeking = held.map(|v| v as f64 * length);
         if let Some(v) = set { self.seeking = None; self.call("player.seek", json!({ "positionMs": (v as f64 * length) as u64 })); }
         let at = self.seeking.unwrap_or_else(|| s.position_now());
-        ui.painter().text(pos2(left, y + 20.0), Align2::LEFT_TOP, clock(at), plain(12.0), MUTED);
+        ui.painter().text(pos2(left, y + 20.0), Align2::LEFT_TOP, clock(at), plain(12.0), faded());
         let end = if classic { clock(s.duration) } else { format!("-{}", clock((s.duration - at).max(0.0))) };
-        ui.painter().text(pos2(left + width, y + 20.0), Align2::RIGHT_TOP, end, plain(12.0), MUTED);
+        ui.painter().text(pos2(left + width, y + 20.0), Align2::RIGHT_TOP, end, plain(12.0), faded());
         y += 72.0;
 
         let centre = left + width / 2.0;
         let place = |x: f32, y: f32, size: f32| Rect::from_center_size(pos2(x, y), vec2(size, size));
-        let shade = |on: bool| if on { accent } else { TEXT };
+        let shade = |on: bool| if on { accent } else { ink() };
         if look::button_at(ui, place(left + 20.0, y, 44.0), Icon::Shuffle, 22.0, shade(s.shuffle)) { self.call("player.setShuffle", json!({ "on": !s.shuffle })); }
         if look::button_at(ui, place(left + width - 20.0, y, 44.0), Icon::Repeat, 22.0, shade(s.repeat > 0)) { self.call("player.setRepeat", json!({ "mode": (s.repeat + 1) % 3 })); }
         for (x, on) in [(left + 20.0, s.shuffle), (left + width - 20.0, s.repeat > 0)] { if on { ui.painter().circle_filled(pos2(x, y + 20.0), 2.5, accent); } }
         if s.repeat == 2 { ui.painter().text(pos2(left + width - 20.0, y), Align2::CENTER_CENTER, "1", bold(9.0), accent); }
         let (back, forward) = if classic { (Icon::Previous, Icon::Next) } else { (Icon::Rewind, Icon::Forward) };
-        if look::button_at(ui, place(centre - width * 0.22, y, 60.0), back, 34.0, TEXT) { self.skip(false); }
-        if look::button_at(ui, place(centre + width * 0.22, y, 60.0), forward, 34.0, TEXT) { self.skip(true); }
+        if look::button_at(ui, place(centre - width * 0.22, y, 60.0), back, 34.0, ink()) { self.skip(false); }
+        if look::button_at(ui, place(centre + width * 0.22, y, 60.0), forward, 34.0, ink()) { self.skip(true); }
         let play = place(centre, y, 72.0);
-        ui.painter().circle_filled(play.center(), 34.0, TEXT);
+        ui.painter().circle_filled(play.center(), 34.0, ink());
         if look::button_at(ui, play, if paused { Icon::Play } else { Icon::Pause }, 30.0, Color32::BLACK) { self.play_or_stop(s); }
         y += 66.0;
 
         if self.settings.volume_bar {
             let volume = Rect::from_min_size(pos2(left + 36.0, y), vec2(width - 72.0, 10.0));
-            if look::button_at(ui, place(left + 12.0, y + 5.0, 28.0), Icon::VolumeLow, 17.0, MUTED) { self.mute(); }
-            look::draw(ui, Icon::Volume, pos2(left + width - 12.0, y + 5.0), 17.0, MUTED);
+            if look::button_at(ui, place(left + 12.0, y + 5.0, 28.0), Icon::VolumeLow, 17.0, faded()) { self.mute(); }
+            look::draw(ui, Icon::Volume, pos2(left + width - 12.0, y + 5.0), 17.0, faded());
             let (held, set) = self.slider(ui, volume, self.volume, 5.0, classic, "volume", false);
             if let Some(v) = set.or(held) { if (v - self.volume).abs() > 0.01 { self.set_volume(v); } }
             y += 56.0;
@@ -160,7 +160,7 @@ impl App {
         ui.painter().circle_filled(at.center(), 16.0, Color32::from_white_alpha(40));
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(at).layout(egui::Layout::centered_and_justified(egui::Direction::LeftToRight)));
         child.visuals_mut().widgets.inactive.weak_bg_fill = Color32::TRANSPARENT;
-        let menu = child.menu_button("       ", |ui| {
+        child.menu_button("       ", |ui| {
             if ui.button("Aller à l’artiste").clicked() { self.full = false; self.open_artist(&s.artist_uri.clone()); ui.close_menu(); }
             if !s.album_uri.is_empty() && ui.button("Aller à l’album").clicked() {
                 self.full = false;
@@ -193,6 +193,6 @@ impl App {
                 if ui.button("À la fin du titre").clicked() { (self.sleep, self.stop_after) = (None, true); ui.close_menu(); }
             });
         });
-        for x in [-6.0, 0.0, 6.0] { ui.painter().circle_filled(at.center() + vec2(x, 0.0), 2.2, TEXT); }
+        for x in [-6.0, 0.0, 6.0] { ui.painter().circle_filled(at.center() + vec2(x, 0.0), 2.2, ink()); }
     }
 }

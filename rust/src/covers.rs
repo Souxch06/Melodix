@@ -57,6 +57,8 @@ fn agent() -> &'static ureq::Agent {
 }
 
 fn load(asked: &str) -> Option<egui::ColorImage> {
+    // A picture of the computer's, for behind the pages.
+    if let Some(path) = asked.strip_prefix("wall:") { return std::fs::read(path).ok().and_then(|b| shrink(&b, 1920)); }
     let (url, side) = asked.strip_prefix(BIG).map_or((asked, SIDE), |u| (u, BIG_SIDE));
     let kept = folder().join(name(url));
     if let Some(picture) = std::fs::read(&kept).ok().and_then(|b| shrink(&b, side)) { return Some(picture); }
