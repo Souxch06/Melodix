@@ -558,6 +558,8 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
     let mut page = Cdp::open(&socket)?;
     page.send("Runtime.enable", json!({}))?;
     page.send("Page.enable", json!({}))?;
+    // Intercept only the explicit ad/tracker hosts from the Android filter list.
+    page.send("Fetch.enable", json!({ "patterns": crate::adblock::patterns() }))?;
     // Chrome loads no sound in a page nobody sees: the page is told it is in front.
     page.send("Emulation.setFocusEmulationEnabled", json!({ "enabled": true }))?;
     page.send("Runtime.addBinding", json!({ "name": "__mspHostPost" }))?;
@@ -591,6 +593,8 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
     let (mut reported, mut before) = (Instant::now(), crate::usage::now());
     // The question "is the page script still there?" being answered.
     let mut probe = 0u64;
+    // Spotify exposes the plan in appServerConfig. Unknown plans fail open; Premium is never filtered.
+    let (mut premium_probe, mut premium, mut premium_checked) = (0u64, None::<bool>, Instant::now() - Duration::from_secs(30));
     let mut eased = true;
     loop {
         let next = match held.pop_front() {
@@ -718,6 +722,13 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
             }
             // Answered below, among the other messages: waiting for it here lost the page's "ready".
             if !signed { cookie_id = page.send("Network.getCookies", json!({ "urls": [PLAYER] }))?; }
+            if signed && ready && premium_checked.elapsed() > Duration::from_secs(15) {
+                premium_checked = Instant::now();
+                premium_probe = page.send("Runtime.evaluate", json!({
+                    "expression": "(() => { try { const s = document.querySelector('#appServerConfig')?.textContent?.trim(); return s ? JSON.parse(atob(s)).isPremium === true : null; } catch (_) { return null; } })()",
+                    "returnByValue": true
+                }))?;
+            }
             if signed && ready {
                 let _ = std::fs::write(&marker, "");
                 pid.into_iter().for_each(|p| { hide_windows(p); });
@@ -741,6 +752,28 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
             page.send("Runtime.evaluate", json!({ "expression": script(calls, "volume.get", &json!({})) }))?;
         }
         if let Some(m) = page.next()? {
+            if premium_probe != 0 && m["id"] == premium_probe {
+                premium = m["result"]["result"]["value"].as_bool();
+                if let Some(is_premium) = premium {
+                    log(if is_premium { "bloqueur publicitaire désactivé : compte Premium" } else { "bloqueur publicitaire prêt : compte sans Premium" });
+                }
+                premium_probe = 0;
+            }
+            // Fetch pauses only URLs listed in page-filter.txt. If the plan is unknown or Premium,
+            // let the request through; otherwise refuse only the matching ad/tracker request.
+            if m["method"] == "Fetch.requestPaused" {
+                let request_id = m["params"]["requestId"].as_str().unwrap_or_default();
+                let url = m["params"]["request"]["url"].as_str().unwrap_or_default();
+                if !request_id.is_empty() {
+                    if premium == Some(false) && crate::adblock::is_blocked(url) {
+                        page.send("Fetch.failRequest", json!({ "requestId": request_id, "errorReason": "BlockedByClient" }))?;
+                        log(&format!("publicité/traceur bloqué : {}", url.split('?').next().unwrap_or(url).chars().take(110).collect::<String>()));
+                    } else {
+                        page.send("Fetch.continueRequest", json!({ "requestId": request_id }))?;
+                    }
+                }
+                continue;
+            }
             if cookie_id != 0 && m["id"] == cookie_id {
                 signed = m["result"]["cookies"].as_array().is_some_and(|c| c.iter().any(|c| c["name"] == "sp_dc"));
                 if !signed {
