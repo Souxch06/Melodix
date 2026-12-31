@@ -1,7 +1,7 @@
 name: rust
 on:
   push:
-    branches: [windows, fix/windows-rust-adblock]
+    branches: [windows, fix/windows-rust-adblock, perf/windows-rust-startup]
     paths: ['rust/**', '.github/workflows/rust.yml']
 jobs:
   build:
