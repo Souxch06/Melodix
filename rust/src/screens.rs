@@ -60,26 +60,41 @@ impl App {
         if let Some(tint) = self.covers.tint(&artist.image) {
             crate::pages::wash(ui, tint.gamma_multiply(0.7), Some(ui.min_rect().top() + 400.0), Color32::TRANSPARENT);
         }
-        ui.vertical_centered(|ui| {
-            let side = crate::pages::header_art(ui.ctx().screen_rect().height(), 240.0);
+        let wide = ui.available_width() >= 900.0;
+        let side = crate::pages::header_art(ui.ctx().screen_rect().height(), 240.0);
+        let art = |app: &mut Self, ui: &mut Ui| {
             let (space, _) = ui.allocate_exact_size(vec2(side, side), Sense::hover());
             ui.painter().circle_filled(space.center() + vec2(0.0, 10.0), side / 2.0 + 4.0, Color32::from_black_alpha(80));
-            self.picture(ui, space, &artist.image, side / 2.0);
-            ui.add_space(16.0);
-            title(ui, &artist.name, 40.0);
+            app.picture(ui, space, &artist.image, side / 2.0);
+        };
+        let words = |app: &mut Self, ui: &mut Ui| {
+            title(ui, &artist.name, if wide { 56.0 } else { 40.0 });
             if artist.listeners > 0 { ui.label(RichText::new(format!("{} auditeurs par mois", thousands(artist.listeners))).color(faded())); }
             ui.add_space(14.0);
             let (row, _) = ui.allocate_exact_size(vec2(392.0, 46.0), Sense::hover());
             for (i, (icon, label, shuffle)) in [(Icon::Play, "Lire", false), (Icon::Shuffle, "Aléatoire", true)].into_iter().enumerate() {
                 let spot = Rect::from_min_size(row.min + vec2(i as f32 * 202.0, 0.0), vec2(190.0, 46.0));
                 if look::wide_button(ui, spot, icon, label, accent, false) {
-                    self.call("player.setShuffle", json!({ "on": shuffle }));
-                    self.call("player.play", json!({ "contextUri": s.artist_of }));
+                    app.call("player.setShuffle", json!({ "on": shuffle }));
+                    app.call("player.play", json!({ "contextUri": s.artist_of }));
                 }
             }
             ui.add_space(12.0);
-            self.save_chip(ui, s, &s.artist_of, "Suivre", "Suivi");
-        });
+            app.save_chip(ui, s, &s.artist_of, "Suivre", "Suivi");
+        };
+        if wide {
+            ui.horizontal_top(|ui| {
+                art(self, ui);
+                ui.add_space(28.0);
+                ui.vertical(|ui| { ui.add_space((side - 190.0).max(0.0) / 2.0); words(self, ui); });
+            });
+        } else {
+            ui.vertical_centered(|ui| {
+                art(self, ui);
+                ui.add_space(16.0);
+                words(self, ui);
+            });
+        }
         ui.add_space(20.0);
         if !artist.top.is_empty() { title(ui, "Populaires", 22.0); }
         for (i, t) in artist.top.iter().take(5).enumerate() {
@@ -146,7 +161,9 @@ impl App {
         ui.add_space(14.0);
         let Some(devices) = &s.devices else { empty(ui, Icon::Devices, "Recherche des appareils…"); return };
         if devices.is_empty() { empty(ui, Icon::Devices, "Aucun appareil trouvé."); }
-        for d in devices.iter() {
+        let n = crate::pages::columns_of(ui.available_width());
+        let width = (ui.available_width() - 12.0 * (n - 1) as f32) / n as f32;
+        for chunk in devices.chunks(n) { ui.horizontal(|ui| { ui.spacing_mut().item_spacing.x = 12.0; for d in chunk { ui.vertical(|ui| { ui.set_width(width);
             let (icon, kind) = match d.kind.to_lowercase().as_str() {
                 "computer" => (Icon::Keyboard, "Ordinateur"),
                 "smartphone" => (Icon::Shrink, "Téléphone"),
@@ -158,7 +175,7 @@ impl App {
                 let args = extra::service("ConnectTransferAPI", "transferPlayback", json!([d.id, { "playOnTransfer": true }]));
                 let _ = self.commands.send(Command::Change(args, "service.call", "Lecture transférée"));
             }
-        }
+        }); } }); }
     }
 
     pub fn stats_page(&mut self, ui: &mut Ui) {
@@ -167,7 +184,8 @@ impl App {
         ui.add_space(10.0);
         let periods = [(7, "7 jours"), (30, "30 jours"), (0, "Depuis le début")];
         let on = periods.iter().position(|p| p.0 == self.stats_days).unwrap_or(1);
-        let width = ui.available_width().min(720.0);
+        let two = ui.available_width() >= crate::pages::TWO_PANES;
+        let width = if two { ui.available_width() } else { ui.available_width().min(720.0) };
         let side = (ui.available_width() - width) / 2.0;
         ui.horizontal(|ui| {
             ui.add_space(side.max(0.0) + (width - 510.0).max(0.0) / 2.0);
@@ -179,7 +197,14 @@ impl App {
         if stats.count == 0 { ui.add_space(20.0); ui.vertical_centered(|ui| note(ui, "Écoute un peu : tes titres et artistes préférés apparaîtront ici.")); return; }
         ui.horizontal_top(|ui| {
             ui.add_space(side.max(0.0));
-            ui.vertical(|ui| { ui.set_width(width); self.recap(ui, &stats, accent); });
+            if two {
+                let half = (width - 24.0) / 2.0;
+                ui.vertical(|ui| { ui.set_width(half); self.recap(ui, &stats, accent); });
+                ui.add_space(16.0);
+                ui.vertical(|ui| { ui.set_width(half); self.rankings(ui, &stats, accent); });
+            } else {
+                ui.vertical(|ui| { ui.set_width(width); self.recap(ui, &stats, accent); self.rankings(ui, &stats, accent); });
+            }
         });
     }
 
@@ -215,6 +240,10 @@ impl App {
                 if *minutes > 0 { ui.painter().text(pos2(centre, bar.top() - 4.0), Align2::CENTER_BOTTOM, minutes.to_string(), plain(11.0), faded()); }
             }
         });
+    }
+
+    fn rankings(&mut self, ui: &mut Ui, stats: &history::Stats, accent: Color32) {
+        let card = raised();
         if !self.settings.classic { self.podium(ui, &stats.artists); }
         else if let Some(first) = stats.artists.first() {
             ui.add_space(16.0);
@@ -329,11 +358,22 @@ impl App {
         let accent = self.accent();
         let playing = self.playing_item.as_ref().and_then(|(l, i)| l.get(*i)).map(|i| i.url.clone());
         // Five hundred at most: a huge folder would slow every image.
-        for (i, item) in list.iter().enumerate().take(500) {
-            let on = playing.as_deref() == Some(item.url.as_str()) && !item.url.is_empty();
-            if tile(ui, icon, &item.title, &item.detail, if on { Icon::Pause } else { Icon::Play }, on.then_some(accent)) {
-                if on { self.stop_item(); } else { self.play_item(list.clone(), i); }
-            }
+        let n = crate::pages::columns_of(ui.available_width());
+        let width = (ui.available_width() - 12.0 * (n - 1) as f32) / n as f32;
+        let shown: Vec<(usize, &Item)> = list.iter().enumerate().take(500).collect();
+        for chunk in shown.chunks(n) {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 12.0;
+                for &(i, item) in chunk {
+                    ui.vertical(|ui| {
+                        ui.set_width(width);
+                        let on = playing.as_deref() == Some(item.url.as_str()) && !item.url.is_empty();
+                        if tile(ui, icon, &item.title, &item.detail, if on { Icon::Pause } else { Icon::Play }, on.then_some(accent)) {
+                            if on { self.stop_item(); } else { self.play_item(list.clone(), i); }
+                        }
+                    });
+                }
+            });
         }
     }
 

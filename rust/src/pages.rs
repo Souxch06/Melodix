@@ -12,8 +12,7 @@ use serde_json::json;
 
 pub const GUTTER: f32 = 20.0;
 /** The widths of the pages: the shelves' and the lists'. */
-const COLUMN: f32 = 1360.0;
-const NARROW: f32 = 960.0;
+const COLUMN: f32 = 2200.0;
 /** What a page leaves free at its end, under the bars. */
 const ROOM: f32 = 20.0;
 /** A shelf's cover. */
@@ -70,6 +69,15 @@ pub fn wash(ui: &Ui, top: Color32, foot: Option<f32>, low: Color32) {
     mesh.add_triangle(0, 2, 3);
     painter.add(mesh);
 }
+
+/** How wide a page is in [room]: all of it but a margin. */
+pub fn page_width(room: f32) -> f32 { (room - 32.0).min(COLUMN).max(room.min(320.0)) }
+
+/** From this width, the settings show their list and the open page side by side. */
+pub const TWO_PANES: f32 = 1100.0;
+
+/** How many columns of rows or cards fit in [width]. */
+pub fn columns_of(width: f32) -> usize { ((width / 540.0) as usize).clamp(1, 3) }
 
 /** The id of the "Sélection rapide" row among the sections. */
 const PICKS: usize = usize::MAX;
@@ -257,7 +265,7 @@ impl App {
             return;
         }
         let wide = screen >= 900.0;
-        let width = if wide { (screen - 32.0).min(COLUMN) } else { screen - 24.0 };
+        let width = if wide { page_width(screen - 40.0) } else { screen - 24.0 };
         egui::Area::new("bars".into()).anchor(Align2::CENTER_BOTTOM, vec2(0.0, -14.0)).show(ctx, |ui| {
             ui.set_width(width);
             ui.spacing_mut().item_spacing.y = 0.0;
@@ -381,7 +389,7 @@ impl App {
             let scrolled_id = egui::Id::new("home-scrolled");
             if fixed {
                 let room = ui.available_width() - 12.0;
-                let width = room.min(COLUMN);
+                let width = page_width(room);
                 let scrolled: f32 = ui.data(|d| d.get_temp(scrolled_id)).unwrap_or(0.0);
                 ui.horizontal(|ui| {
                     ui.add_space((room - width) / 2.0);
@@ -394,17 +402,12 @@ impl App {
             }
             let shown = egui::ScrollArea::vertical().id_salt(self.page as u8).auto_shrink(false).show(ui, |ui| {
                 let room = ui.available_width() - 12.0;
-                // Settings are read, not browsed: a narrower column.
-                let width = room.min(match self.page {
-                    Page::Home | Page::Search | Page::Section => COLUMN,
-                    Page::Settings => 840.0,
-                    _ => NARROW,
-                });
+                let width = page_width(room);
                 ui.horizontal_top(|ui| {
                 ui.add_space((room - width) / 2.0);
                 ui.vertical(|ui| {
                 ui.set_width(width);
-                let root = matches!(self.page, Page::Home | Page::Library | Page::Search) || (self.page == Page::Settings && self.sub.is_none());
+                let root = matches!(self.page, Page::Home | Page::Library | Page::Search) || (self.page == Page::Settings && (self.sub.is_none() || width >= TWO_PANES));
                 if !root {
                     if look::round(ui, Icon::Left, "Retour (Échap)", ink()) { self.go_back(); }
                     ui.add_space(6.0);
@@ -427,7 +430,8 @@ impl App {
                     Page::Section => self.section_page(ui),
                     Page::Discography => self.discography_page(ui, s),
                 }
-                ui.add_space(if self.settings.classic { ROOM } else if ctx.screen_rect().width() >= 900.0 { ROOM + 80.0 } else { ROOM + 140.0 });
+                // Two-pane settings scroll on their own and already stop above the bars.
+                if !(self.page == Page::Settings && width >= TWO_PANES) { ui.add_space(if self.settings.classic { ROOM } else if ctx.screen_rect().width() >= 900.0 { ROOM + 80.0 } else { ROOM + 140.0 }); }
                 });
                 });
             });
@@ -603,6 +607,17 @@ impl App {
                 for card in chunk { self.card(ui, card, side); }
             });
             ui.add_space(8.0);
+        }
+    }
+
+    fn rows(&mut self, ui: &mut Ui, cards: &[&Card]) {
+        let n = columns_of(ui.available_width());
+        let width = (ui.available_width() - 12.0 * (n - 1) as f32) / n as f32;
+        for chunk in cards.chunks(n) {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 12.0;
+                for card in chunk { ui.vertical(|ui| { ui.set_width(width); self.row(ui, card); }); }
+            });
         }
     }
 
@@ -894,14 +909,14 @@ impl App {
         });
         let only = self.search_kind;
         if !only.is_empty() {
-            for card in found.iter().filter(|f| f.title == only).flat_map(|f| &f.cards) { self.row(ui, card); }
+            self.rows(ui, &found.iter().filter(|f| f.title == only).flat_map(|f| &f.cards).collect::<Vec<_>>());
             return;
         }
         for (n, shelf) in found.iter().enumerate() {
             if shelf.title != "Titres" { self.shelf(ui, 100 + n, shelf); continue; }
             ui.add_space(16.0);
             title(ui, &shelf.title, 22.0);
-            for card in shelf.cards.iter().take(6) { self.row(ui, card); }
+            self.rows(ui, &shelf.cards.iter().take(6).collect::<Vec<_>>());
         }
     }
 
@@ -939,7 +954,7 @@ impl App {
         ui.add_space(16.0);
         title(ui, "Parcourir tout", 20.0);
         ui.add_space(8.0);
-        let across = ((ui.available_width() / 230.0) as usize).clamp(2, 4);
+        let across = ((ui.available_width() / 260.0) as usize).clamp(2, 7);
         let width = (ui.available_width() - 10.0 * (across - 1) as f32) / across as f32;
         for chunk in all.chunks(across) {
             ui.horizontal(|ui| {
@@ -1024,7 +1039,7 @@ impl App {
         // A stable sort: the pinned come first, each group keeping its order.
         shown.sort_by_key(|c| !self.settings.pinned.contains(&c.uri));
         if shown.is_empty() { crate::screens::empty(ui, Icon::Library, "Rien à afficher ici."); }
-        if self.settings.library_grid { self.grid(ui, &shown); } else { for card in shown { self.row(ui, card); } }
+        if self.settings.library_grid { self.grid(ui, &shown); } else { self.rows(ui, &shown); }
         // The next page, once the last one is in.
         if let Some(next) = s.library_more {
             if self.library_paged != next {
@@ -1051,7 +1066,9 @@ impl App {
             }
             None => space.left() + 8.0,
         };
-        let room = space.right() - left - 170.0;
+        let album_at = (space.width() >= 1100.0).then(|| space.left() + space.width() * 0.5);
+        if let Some(at) = album_at { line(ui, pos2(at, space.center().y - 9.0), space.right() - at - 180.0, &t.album, plain(14.0), faded()); }
+        let room = album_at.map_or(space.right() - 170.0, |at| at - 24.0) - left;
         line(ui, pos2(left, space.top() + 11.0), room, &t.title, plain(16.0), if playing { self.accent() } else { ink() });
         line(ui, pos2(left, space.top() + 33.0), room, &t.artists, plain(14.0), faded());
         if self.settings.row_length { ui.painter().text(space.right_center() - vec2(8.0, 0.0), Align2::RIGHT_CENTER, clock(t.ms as f64), plain(12.0), faded()); }
@@ -1116,7 +1133,6 @@ impl App {
         buttons, a row of round ones, then the songs. */
     fn list_page(&mut self, ui: &mut Ui, s: &State) {
         let Some(card) = self.list.clone() else { return };
-        let accent = self.accent();
         let album = card.uri.contains(":album:");
         let playlist = card.uri.contains(":playlist:");
         if let Some(tint) = self.covers.tint(&card.image) {
@@ -1127,13 +1143,70 @@ impl App {
         let mine = playlist && (about.owner.is_empty() || s.profile.as_ref().is_none_or(|p| p.0 == about.owner));
         let this = plays(&s.context, &card.uri);
         let mut actions_foot = f32::MAX;
-        ui.vertical_centered(|ui| {
-            let side = header_art(ui.ctx().screen_rect().height(), 260.0);
+        let wide = ui.available_width() >= 900.0;
+        let side = header_art(ui.ctx().screen_rect().height(), 260.0);
+        let art = |app: &mut Self, ui: &mut Ui| {
             let (space, _) = ui.allocate_exact_size(vec2(side, side), Sense::hover());
             ui.painter().rect_filled(space.translate(vec2(0.0, 10.0)).expand(4.0), 16.0, Color32::from_black_alpha(80));
-            self.picture(ui, space, &card.image, 12.0);
-            ui.add_space(18.0);
-            title(ui, &card.title, if side < 200.0 { 24.0 } else { 30.0 });
+            app.picture(ui, space, &card.image, 12.0);
+        };
+        if wide {
+            ui.horizontal_top(|ui| {
+                art(self, ui);
+                ui.add_space(24.0);
+                ui.vertical(|ui| actions_foot = self.list_info(ui, s, &card, &about, mine, this, wide));
+            });
+        } else {
+            ui.vertical_centered(|ui| {
+                art(self, ui);
+                ui.add_space(18.0);
+                actions_foot = self.list_info(ui, s, &card, &about, mine, this, wide);
+            });
+        }
+        ui.add_space(18.0);
+        let Some(tracks) = &s.tracks else { ui.label(RichText::new("Chargement…").color(faded())); return };
+        if tracks.is_empty() { ui.label(RichText::new("Rien à afficher ici.").color(faded())); return; }
+        let new: Vec<String> = tracks.iter().filter(|t| !self.checked.contains(&t.uri)).take(50).map(|t| t.uri.clone()).collect();
+        self.ask_liked(new);
+        ui.horizontal(|ui| {
+            if tracks.len() > 8 {
+                ui.add(egui::TextEdit::singleline(&mut self.find).hint_text("Rechercher dans la liste").margin(vec2(14.0, 9.0)).desired_width((ui.available_width() - 190.0).max(160.0)));
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let button = ui.add(egui::Button::new(RichText::new(format!("Trier : {}", ORDERS[self.order.min(ORDERS.len() - 1)])).font(plain(13.0)).color(ink())).fill(raised()).corner_radius(18.0).min_size(vec2(0.0, 36.0)));
+                let menu = egui::Id::new("sort-menu");
+                if button.clicked() { ui.memory_mut(|m| m.toggle_popup(menu)); }
+                egui::popup_below_widget(ui, menu, &button, egui::PopupCloseBehavior::CloseOnClick, |ui| {
+                    ui.set_min_width(180.0);
+                    for (i, name) in ORDERS.iter().enumerate() { if ui.button(*name).clicked() { self.order = i; } }
+                });
+            });
+        });
+        ui.add_space(8.0);
+        let words = self.find.trim().to_lowercase();
+        // shortcut: the order is the screen's only; Spotify still goes on in the list's own order.
+        for i in ordered(tracks, self.order) {
+            let t = &tracks[i];
+            if !matches(t, &words) { continue; }
+            if self.song_row(ui, t, album.then_some(i + 1), s.liked.contains(&t.uri), t.uri == s.uri) {
+                self.call("player.play", json!({ "contextUri": card.uri, "trackUri": t.uri }));
+            }
+        }
+        // The next page, once the last one is in.
+        if let Some(next) = s.more { if self.asked_more != Some(next) { self.ask_tracks(next); } }
+        if mine && s.more.is_none() && words.is_empty() { self.suggestions(ui, s, &card.uri); }
+        if actions_foot < ui.clip_rect().top() { self.list_bar(ui.ctx(), s, &card); }
+    }
+
+    /** A list's name, maker, figures and buttons; returns where the last buttons end. */
+    #[allow(clippy::too_many_arguments)]
+    fn list_info(&mut self, ui: &mut Ui, s: &State, card: &Card, about: &detail::About, mine: bool, this: bool, wide: bool) -> f32 {
+        let accent = self.accent();
+        let album = card.uri.contains(":album:");
+        let playlist = card.uri.contains(":playlist:");
+        let side = header_art(ui.ctx().screen_rect().height(), 260.0);
+        let foot;
+            title(ui, &card.title, if wide { 44.0 } else if side < 200.0 { 24.0 } else { 30.0 });
             if !about.description.is_empty() {
                 ui.add(egui::Label::new(RichText::new(&about.description).font(plain(14.0)).color(faded())).wrap());
             }
@@ -1198,7 +1271,7 @@ impl App {
                     } else { self.deleting = Some(card.uri.clone()); }
                 }
             }
-            actions_foot = row.bottom();
+            foot = row.bottom();
             if self.deleting.as_deref() == Some(card.uri.as_str()) { ui.label(RichText::new("Cliquez encore sur la croix pour supprimer la playlist.").color(faded())); }
             if let Some(mut name) = self.renaming.take() {
                 ui.add_space(8.0);
@@ -1211,40 +1284,7 @@ impl App {
                     self.library_asked = None;
                 } else { self.renaming = Some(name); }
             }
-        });
-        ui.add_space(18.0);
-        let Some(tracks) = &s.tracks else { ui.label(RichText::new("Chargement…").color(faded())); return };
-        if tracks.is_empty() { ui.label(RichText::new("Rien à afficher ici.").color(faded())); return; }
-        let new: Vec<String> = tracks.iter().filter(|t| !self.checked.contains(&t.uri)).take(50).map(|t| t.uri.clone()).collect();
-        self.ask_liked(new);
-        ui.horizontal(|ui| {
-            if tracks.len() > 8 {
-                ui.add(egui::TextEdit::singleline(&mut self.find).hint_text("Rechercher dans la liste").margin(vec2(14.0, 9.0)).desired_width((ui.available_width() - 190.0).max(160.0)));
-            }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let button = ui.add(egui::Button::new(RichText::new(format!("Trier : {}", ORDERS[self.order.min(ORDERS.len() - 1)])).font(plain(13.0)).color(ink())).fill(raised()).corner_radius(18.0).min_size(vec2(0.0, 36.0)));
-                let menu = egui::Id::new("sort-menu");
-                if button.clicked() { ui.memory_mut(|m| m.toggle_popup(menu)); }
-                egui::popup_below_widget(ui, menu, &button, egui::PopupCloseBehavior::CloseOnClick, |ui| {
-                    ui.set_min_width(180.0);
-                    for (i, name) in ORDERS.iter().enumerate() { if ui.button(*name).clicked() { self.order = i; } }
-                });
-            });
-        });
-        ui.add_space(8.0);
-        let words = self.find.trim().to_lowercase();
-        // shortcut: the order is the screen's only; Spotify still goes on in the list's own order.
-        for i in ordered(tracks, self.order) {
-            let t = &tracks[i];
-            if !matches(t, &words) { continue; }
-            if self.song_row(ui, t, album.then_some(i + 1), s.liked.contains(&t.uri), t.uri == s.uri) {
-                self.call("player.play", json!({ "contextUri": card.uri, "trackUri": t.uri }));
-            }
-        }
-        // The next page, once the last one is in.
-        if let Some(next) = s.more { if self.asked_more != Some(next) { self.ask_tracks(next); } }
-        if mine && s.more.is_none() && words.is_empty() { self.suggestions(ui, s, &card.uri); }
-        if actions_foot < ui.clip_rect().top() { self.list_bar(ui.ctx(), s, &card); }
+        foot
     }
 
     /** "Titres recommandés" under one's own playlist, each with its "Ajouter", as on the phone. */
@@ -1292,7 +1332,7 @@ impl App {
         egui::Area::new("list-bar".into()).fixed_pos(screen.left_top()).order(egui::Order::Foreground).show(ctx, |ui| {
             let (bar, _) = ui.allocate_exact_size(vec2(screen.width(), 60.0), Sense::click());
             ui.painter().rect_filled(bar, 0.0, self.page_fill());
-            let width = (screen.width() - 40.0).min(NARROW);
+            let width = page_width(screen.width() - 40.0);
             let left = screen.center().x - width / 2.0;
             let spot = |x: f32| Rect::from_center_size(pos2(x, bar.center().y), vec2(40.0, 40.0));
             if look::button_at(ui, spot(left + 20.0), Icon::Left, 22.0, ink()) { self.go_back(); }
@@ -1332,7 +1372,9 @@ impl App {
         if let Some(tint) = self.covers.tint(&s.image).filter(|_| self.settings.lyrics_tint) {
             wash(ui, tint.gamma_multiply(0.6), None, tint.gamma_multiply(0.15));
         }
-        let (head, _) = ui.allocate_exact_size(vec2(ui.available_width(), 72.0), Sense::hover());
+        let wide = ui.available_width() > 900.0;
+        let (mut head, _) = ui.allocate_exact_size(vec2(ui.available_width(), 72.0), Sense::hover());
+        if wide { head = Rect::from_center_size(head.center(), vec2(520.0, 72.0)); }
         let cover = Rect::from_min_size(head.min, vec2(72.0, 72.0));
         self.picture(ui, cover, &s.image, look::corner(10.0));
         line(ui, cover.right_top() + vec2(14.0, 12.0), head.width() - 90.0, if s.title.is_empty() { "Paroles" } else { &s.title }, bold(22.0), ink());
@@ -1350,7 +1392,7 @@ impl App {
         ui.spacing_mut().item_spacing.y = 14.0;
         for (i, (at, text)) in words.lines.iter().enumerate() {
             let color = if words.synced && current == Some(i) && self.settings.lyrics_accent { accent } else if !words.synced || current == Some(i) { ink() } else { Color32::from_white_alpha(90) };
-            let shown = ui.add(egui::Label::new(RichText::new(if text.is_empty() { "♪" } else { text }).font(bold([20.0, 26.0, 32.0][self.settings.lyrics_size.min(2)])).color(color)).sense(Sense::click()).wrap().halign(if self.settings.lyrics_center { egui::Align::Center } else { egui::Align::LEFT }));
+            let shown = ui.add(egui::Label::new(RichText::new(if text.is_empty() { "♪" } else { text }).font(bold([20.0, 26.0, 32.0][self.settings.lyrics_size.min(2)])).color(color)).sense(Sense::click()).wrap().halign(if self.settings.lyrics_center || wide { egui::Align::Center } else { egui::Align::LEFT }));
             if words.synced && shown.clicked() { self.call("player.seek", json!({ "positionMs": at })); }
             // Followed as the song goes: the line being sung is brought to the middle once.
             if current == Some(i) && self.lyrics_line != Some((uri.clone(), i)) {

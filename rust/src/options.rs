@@ -123,7 +123,25 @@ fn megabytes(bytes: u64) -> String { format!("{:.1} Mo", bytes as f64 / 1_048_57
 impl App {
     pub fn settings_page(&mut self, ui: &mut Ui, s: &State) {
         let before = self.settings.clone();
-        match self.sub { None => self.hub(ui, s), Some(sub) => self.sub_page(ui, s, sub) }
+        if ui.available_width() >= crate::pages::TWO_PANES {
+            let tall = (ui.clip_rect().height() - if self.settings.classic { 16.0 } else { 100.0 }).max(200.0);
+            ui.horizontal_top(|ui| {
+                ui.vertical(|ui| {
+                    ui.set_width(440.0);
+                    egui::ScrollArea::vertical().id_salt("settings-list").max_height(tall).auto_shrink(false).show(ui, |ui| { ui.set_width(428.0); self.hub(ui, s); });
+                });
+                ui.add_space(20.0);
+                ui.vertical(|ui| {
+                    let sub = self.sub.unwrap_or(Sub::Appearance);
+                    egui::ScrollArea::vertical().id_salt(("settings-page", sub as u8)).max_height(tall).auto_shrink(false).show(ui, |ui| {
+                        ui.set_width(ui.available_width() - 12.0);
+                        self.sub_page(ui, s, sub);
+                    });
+                });
+            });
+        } else {
+            match self.sub { None => self.hub(ui, s), Some(sub) => self.sub_page(ui, s, sub) }
+        }
         if self.settings != before {
             self.apply_look(ui.ctx());
             self.settings.save(&self.settings_file);
