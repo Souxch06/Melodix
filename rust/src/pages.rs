@@ -457,6 +457,14 @@ impl App {
                 ui.vertical(|ui| {
                 ui.set_width(width);
                 let root = matches!(self.page, Page::Home | Page::Library | Page::Search) || (self.page == Page::Settings && (self.sub.is_none() || width >= TWO_PANES));
+                if self.page == Page::Lyrics && self.settings.lyrics_tint {
+                    if let Some((id, size)) = self.covers.get(ui.ctx(), &crate::covers::backdrop(&s.image)).map(|p| (p.id(), p.size_vec2())) {
+                        let screen = ui.ctx().screen_rect();
+                        let mut full = ui.new_child(egui::UiBuilder::new().max_rect(screen));
+                        full.set_clip_rect(screen);
+                        egui::Image::new((id, size)).uv(crop(size, screen.size())).tint(Color32::from_gray(170)).paint_at(&full, screen);
+                    }
+                }
                 if !root {
                     if look::round(ui, Icon::Left, "Retour (Échap)", ink()) { self.go_back(); }
                     ui.add_space(6.0);
@@ -480,7 +488,7 @@ impl App {
                     Page::Discography => self.discography_page(ui, s),
                 }
                 // Two-pane settings scroll on their own and already stop above the bars.
-                if !(self.page == Page::Settings && width >= TWO_PANES) { ui.add_space(if self.settings.classic { ROOM } else if ctx.screen_rect().width() >= 900.0 { ROOM + 80.0 } else { ROOM + 140.0 }); }
+                if !(matches!(self.page, Page::Settings | Page::Queue | Page::Lyrics) && width >= TWO_PANES) { ui.add_space(if self.settings.classic { ROOM } else if ctx.screen_rect().width() >= 900.0 { ROOM + 80.0 } else { ROOM + 140.0 }); }
                 });
                 });
             });
@@ -1557,59 +1565,125 @@ impl App {
         });
     }
 
+    /** The song playing, large, with what drives it: the left side of the lyrics and of the queue. */
+    fn now_panel(&mut self, ui: &mut Ui, s: &State, side: f32) {
+        let (space, _) = ui.allocate_exact_size(vec2(side, side), Sense::hover());
+        ui.painter().rect_filled(space.translate(vec2(0.0, 10.0)).expand(4.0), 20.0, Color32::from_black_alpha(80));
+        self.picture(ui, space, &s.image, 16.0);
+        ui.add_space(18.0);
+        let (name, below, paused) = self.now(s);
+        let (words, _) = ui.allocate_exact_size(vec2(side, 58.0), Sense::hover());
+        line(ui, words.left_top(), side, &name, bold(24.0), ink());
+        line(ui, words.left_top() + vec2(0.0, 34.0), side, &below, plain(16.0), Color32::from_white_alpha(180));
+        ui.add_space(8.0);
+        let (row, _) = ui.allocate_exact_size(vec2(side, 56.0), Sense::hover());
+        let at = |x: f32, size: f32| Rect::from_center_size(pos2(row.left() + side * x, row.center().y), vec2(size, size));
+        if look::button_at(ui, at(0.08, 40.0), Icon::Shuffle, 20.0, if s.shuffle { self.accent() } else { ink() }) { self.call("player.setShuffle", json!({ "on": !s.shuffle })); }
+        if look::button_at(ui, at(0.3, 50.0), Icon::Rewind, 30.0, ink()) { self.skip(false); }
+        if look::button_at(ui, at(0.5, 56.0), if paused { Icon::Play } else { Icon::Pause }, 40.0, ink()) { self.play_or_stop(s); }
+        if look::button_at(ui, at(0.7, 50.0), Icon::Forward, 30.0, ink()) { self.skip(true); }
+        if look::button_at(ui, at(0.92, 40.0), Icon::Repeat, 20.0, if s.repeat > 0 { self.accent() } else { ink() }) { self.call("player.setRepeat", json!({ "mode": (s.repeat + 1) % 3 })); }
+    }
+
+    /** On a wide window the song stands still at the left while [right] scrolls beside it; above it otherwise. */
+    fn beside_the_song(&mut self, ui: &mut Ui, s: &State, id: &str, right: impl FnOnce(&mut Self, &mut Ui)) {
+        if ui.available_width() < TWO_PANES { return right(self, ui); }
+        let tall = (ui.clip_rect().bottom() - ui.cursor().top() - if self.settings.classic { 16.0 } else { 100.0 }).max(240.0);
+        ui.horizontal_top(|ui| {
+            let side = (tall - 150.0).clamp(160.0, 420.0);
+            ui.vertical(|ui| { ui.set_width(side); ui.add_space(((tall - side - 140.0) / 2.0).max(0.0)); self.now_panel(ui, s, side); });
+            ui.add_space(56.0);
+            ui.vertical(|ui| {
+                egui::ScrollArea::vertical().id_salt(id).max_height(tall).auto_shrink(false).show(ui, |ui| {
+                    ui.set_width(ui.available_width() - 12.0);
+                    right(self, ui);
+                });
+            });
+        });
+    }
+
     fn queue_page(&mut self, ui: &mut Ui, s: &State) {
         title(ui, "File d’attente", 32.0);
-        let Some(queue) = &s.queue else { ui.label(RichText::new("Chargement…").color(faded())); return };
-        if let Some(now) = &queue.current {
-            ui.add_space(10.0);
-            title(ui, "En cours", 20.0);
-            self.song_row(ui, now, None, s.liked.contains(&now.uri), true);
-        }
-        ui.add_space(10.0);
-        title(ui, "À suivre", 20.0);
-        let accent = self.accent();
-        if !queue.next.is_empty() && chip(ui, "Vider la file", false, accent) {
-            self.call("queue.clear", json!({}));
-            let _ = self.commands.send(Command::Fetch(Fetch::Queue, json!({})));
-        }
-        for t in &queue.next {
-            if self.song_row(ui, t, None, s.liked.contains(&t.uri), false) { self.call("queue.skipTo", json!({ "uri": t.uri, "uid": t.uid })); }
-        }
+        ui.add_space(8.0);
+        let Some(queue) = &s.queue else { return crate::screens::empty(ui, Icon::Queue, "Chargement…") };
+        self.beside_the_song(ui, s, "queue", |app, ui| {
+            if let Some(now) = &queue.current {
+                title(ui, "En cours", 20.0);
+                app.song_row(ui, now, None, s.liked.contains(&now.uri), true);
+                ui.add_space(14.0);
+            }
+            let accent = app.accent();
+            ui.horizontal(|ui| {
+                title(ui, "À suivre", 20.0);
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if !queue.next.is_empty() && chip(ui, "Vider la file", false, accent) {
+                        app.call("queue.clear", json!({}));
+                        let _ = app.commands.send(Command::Fetch(Fetch::Queue, json!({})));
+                    }
+                });
+            });
+            ui.add_space(6.0);
+            if queue.next.is_empty() { crate::screens::empty(ui, Icon::Queue, "Rien à la suite."); }
+            for t in &queue.next {
+                ui.horizontal(|ui| {
+                    let width = ui.available_width() - 44.0;
+                    ui.vertical(|ui| {
+                        ui.set_width(width);
+                        if app.song_row(ui, t, None, s.liked.contains(&t.uri), false) { app.call("queue.skipTo", json!({ "uri": t.uri, "uid": t.uid })); }
+                    });
+                    let (cross, _) = ui.allocate_exact_size(vec2(34.0, 60.0), Sense::hover());
+                    if look::button_at(ui, Rect::from_center_size(cross.center(), vec2(32.0, 32.0)), Icon::Close, 16.0, faded()) {
+                        app.call("queue.remove", json!({ "items": [{ "uri": t.uri, "uid": t.uid }] }));
+                        let _ = app.commands.send(Command::Fetch(Fetch::Queue, json!({})));
+                        app.say("Retiré de la file");
+                    }
+                });
+            }
+        });
     }
 
     fn lyrics_page(&mut self, ui: &mut Ui, s: &State) {
-        if let Some(tint) = self.covers.tint(&s.image).filter(|_| self.settings.lyrics_tint) {
-            wash(ui, tint.gamma_multiply(0.6), None, tint.gamma_multiply(0.15));
+        if ui.available_width() < TWO_PANES {
+            let (head, _) = ui.allocate_exact_size(vec2(ui.available_width(), 72.0), Sense::hover());
+            let cover = Rect::from_min_size(head.min, vec2(72.0, 72.0));
+            self.picture(ui, cover, &s.image, look::corner(10.0));
+            line(ui, cover.right_top() + vec2(14.0, 12.0), head.width() - 90.0, if s.title.is_empty() { "Paroles" } else { &s.title }, bold(22.0), ink());
+            line(ui, cover.right_top() + vec2(14.0, 44.0), head.width() - 90.0, &s.artists, plain(14.0), Color32::from_white_alpha(180));
+            ui.add_space(20.0);
         }
-        let wide = ui.available_width() > 900.0;
-        let (mut head, _) = ui.allocate_exact_size(vec2(ui.available_width(), 72.0), Sense::hover());
-        if wide { head = Rect::from_center_size(head.center(), vec2(520.0, 72.0)); }
-        let cover = Rect::from_min_size(head.min, vec2(72.0, 72.0));
-        self.picture(ui, cover, &s.image, look::corner(10.0));
-        line(ui, cover.right_top() + vec2(14.0, 12.0), head.width() - 90.0, if s.title.is_empty() { "Paroles" } else { &s.title }, bold(22.0), ink());
-        line(ui, cover.right_top() + vec2(14.0, 44.0), head.width() - 90.0, &s.artists, plain(14.0), faded());
-        ui.add_space(20.0);
+        self.beside_the_song(ui, s, "lyrics", |app, ui| app.words(ui, s));
+    }
+
+    /** The song's words, large: the line being sung bright and followed, the others dim. */
+    fn words(&mut self, ui: &mut Ui, s: &State) {
         let Some((uri, words)) = s.lyrics.as_ref().filter(|(uri, _)| *uri == s.uri) else {
-            crate::screens::empty(ui, Icon::Note, if s.uri.is_empty() { "Rien en lecture" } else { "Recherche des paroles…" });
-            return;
+            return crate::screens::empty(ui, Icon::Note, if s.uri.is_empty() { "Rien en lecture" } else { "Recherche des paroles…" });
         };
         if words.lines.is_empty() { return crate::screens::empty(ui, Icon::Note, "Pas de paroles pour ce titre."); }
         let now = (s.position_now() + self.settings.lyrics_offset as f64).max(0.0) as u64;
         let current = if words.synced { words.lines.iter().rposition(|(at, _)| *at <= now) } else { None };
         let accent = self.accent();
-        if chip(ui, "Copier les paroles", false, accent) { ui.ctx().copy_text(words.lines.iter().map(|(_, l)| l.as_str()).collect::<Vec<_>>().join("\n")); }
-        ui.spacing_mut().item_spacing.y = 14.0;
+        let size = [24.0, 32.0, 42.0][self.settings.lyrics_size.min(2)];
+        ui.spacing_mut().item_spacing.y = 18.0;
+        ui.add_space(8.0);
         for (i, (at, text)) in words.lines.iter().enumerate() {
-            let color = if words.synced && current == Some(i) && self.settings.lyrics_accent { accent } else if !words.synced || current == Some(i) { ink() } else { Color32::from_white_alpha(90) };
-            let shown = ui.add(egui::Label::new(RichText::new(if text.is_empty() { "♪" } else { text }).font(bold([20.0, 26.0, 32.0][self.settings.lyrics_size.min(2)])).color(color)).sense(Sense::click()).wrap().halign(if self.settings.lyrics_center || wide { egui::Align::Center } else { egui::Align::LEFT }));
+            let sung = words.synced && current == Some(i);
+            // Faded by the distance to the line being sung.
+            let away = current.map_or(1, |c| c.abs_diff(i));
+            let color = if sung && self.settings.lyrics_accent { accent } else if !words.synced || sung { ink() } else { ink().gamma_multiply(if away == 1 { 0.45 } else { 0.3 }) };
+            let font = bold(if sung || !words.synced { size } else { size * 0.9 });
+            let shown = ui.add(egui::Label::new(RichText::new(if text.is_empty() { "♪" } else { text }).font(font).color(color)).sense(Sense::click()).wrap().halign(if self.settings.lyrics_center { egui::Align::Center } else { egui::Align::LEFT }));
             if words.synced && shown.clicked() { self.call("player.seek", json!({ "positionMs": at })); }
             // Followed as the song goes: the line being sung is brought to the middle once.
-            if current == Some(i) && self.lyrics_line != Some((uri.clone(), i)) {
+            if sung && self.lyrics_line != Some((uri.clone(), i)) {
                 self.lyrics_line = Some((uri.clone(), i));
                 shown.scroll_to_me(Some(egui::Align::Center));
             }
         }
-        ui.label(RichText::new("Paroles : LRCLIB").size(11.0).color(faded()));
+        ui.horizontal(|ui| {
+            if chip(ui, "Copier les paroles", false, accent) { ui.ctx().copy_text(words.lines.iter().map(|(_, l)| l.as_str()).collect::<Vec<_>>().join("\n")); }
+            ui.label(RichText::new("Paroles : LRCLIB").size(11.0).color(Color32::from_white_alpha(150)));
+        });
     }
 
     pub fn shortcuts(&mut self, ctx: &egui::Context, s: &State) {
