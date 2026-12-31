@@ -5,6 +5,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod audio;
+mod backdrop;
 mod cdp;
 mod covers;
 mod detail;

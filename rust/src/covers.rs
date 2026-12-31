@@ -10,10 +10,10 @@ const SIDE: u32 = 220;
 pub const SMALL: f32 = 240.0;
 const BIG_SIDE: u32 = 640;
 const BIG: &str = "big:";
-const BLUR: &str = "blur:";
+const BACK: &str = "back:";
 
-/** Under which name the blurred version of [url] is asked for. */
-pub fn blurred(url: &str) -> String { if url.is_empty() { String::new() } else { format!("{BLUR}{url}") } }
+/** Under which name the player's page for [url] is asked for (see backdrop.rs). */
+pub fn backdrop(url: &str) -> String { if url.is_empty() { String::new() } else { format!("{BACK}{url}") } }
 
 /** Spotify's own address of the 640 px picture, from that of a smaller one. */
 pub fn large(url: &str) -> String { url.replace("ab67616d00001e02", "ab67616d0000b273").replace("ab67616d00004851", "ab67616d0000b273") }
@@ -69,17 +69,21 @@ fn agent() -> &'static ureq::Agent {
 fn load(asked: &str) -> Option<egui::ColorImage> {
     // A picture of the computer's, for behind the pages.
     if let Some(path) = asked.strip_prefix("wall:") { return std::fs::read(path).ok().and_then(|b| shrink(&b, 1920)); }
-    let (url, side) = match asked.strip_prefix(BLUR) {
-        Some(u) => (u, 6),
-        None => asked.strip_prefix(BIG).map_or((asked, SIDE), |u| (u, BIG_SIDE)),
-    };
+    let back = asked.strip_prefix(BACK);
+    let (url, side) = back.map_or_else(|| asked.strip_prefix(BIG).map_or((asked, SIDE), |u| (u, BIG_SIDE)), |u| (u, SIDE));
+    let made = |bytes: &[u8]| if back.is_some() { page(bytes) } else { shrink(bytes, side) };
     let kept = folder().join(name(url));
-    if let Some(picture) = std::fs::read(&kept).ok().and_then(|b| shrink(&b, side)) { return Some(picture); }
+    if let Some(picture) = std::fs::read(&kept).ok().and_then(|b| made(&b)) { return Some(picture); }
     let mut bytes = Vec::new();
     std::io::Read::read_to_end(&mut std::io::Read::take(agent().get(url).timeout(std::time::Duration::from_secs(10)).call().ok()?.into_reader(), 4 << 20), &mut bytes).ok()?;
-    let picture = shrink(&bytes, side)?;
+    let picture = made(&bytes)?;
     let _ = std::fs::create_dir_all(folder()).and_then(|_| std::fs::write(kept, &bytes));
     Some(picture)
+}
+
+fn page(bytes: &[u8]) -> Option<egui::ColorImage> {
+    let cover = image::load_from_memory(bytes).ok()?.thumbnail(SIDE, SIDE).to_rgba8();
+    Some(egui::ColorImage::from_rgba_unmultiplied([crate::backdrop::WIDE, crate::backdrop::HIGH], &crate::backdrop::paint(&cover)))
 }
 
 fn shrink(bytes: &[u8], side: u32) -> Option<egui::ColorImage> {

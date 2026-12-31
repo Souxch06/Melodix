@@ -37,15 +37,10 @@ impl App {
         let classic = self.settings.classic;
         egui::CentralPanel::default().frame(egui::Frame::new().fill(self.page_fill())).show(ctx, |ui| {
             let screen = ui.max_rect();
-            // Immersive: the cover, blurred, is the page. Else its own colour washes down it.
-            let blur = (!classic).then(|| self.covers.get(ui.ctx(), &crate::covers::blurred(&s.image)).map(|p| (p.id(), p.size_vec2()))).flatten();
-            if let Some(picture) = blur {
-                egui::Image::new(picture).uv(Rect::from_min_max(pos2(0.12, 0.12), pos2(0.88, 0.88))).tint(Color32::from_gray(150)).paint_at(ui, screen);
-                let mut shade = egui::Mesh::default();
-                for (p, alpha) in [(screen.left_top(), 150), (screen.right_top(), 150), (screen.right_bottom(), 60), (screen.left_bottom(), 60)] { shade.colored_vertex(p, Color32::from_black_alpha(alpha)); }
-                shade.add_triangle(0, 1, 2);
-                shade.add_triangle(0, 2, 3);
-                ui.painter().add(shade);
+            // Immersive: the phone's page of lights and blurred cover. Else the cover's colour washes down it.
+            let back = (!classic).then(|| self.covers.get(ui.ctx(), &crate::covers::backdrop(&s.image)).map(|p| (p.id(), p.size_vec2()))).flatten();
+            if let Some((id, size)) = back {
+                egui::Image::new((id, size)).uv(crate::pages::crop(size, screen.size())).paint_at(ui, screen);
             } else if let Some(tint) = self.covers.tint(&s.image) {
                 let base = self.page_fill();
                 let (top, low) = if classic { (mix(base, tint, 0.55), base) } else { (mix(Color32::from_gray(30), tint, 0.3), mix(base, tint, 0.55)) };
@@ -129,9 +124,9 @@ impl App {
         self.seeking = held.map(|v| v as f64 * length);
         if let Some(v) = set { self.seeking = None; self.call("player.seek", json!({ "positionMs": (v as f64 * length) as u64 })); }
         let at = self.seeking.unwrap_or_else(|| s.position_now());
-        ui.painter().text(pos2(left, y + 20.0), Align2::LEFT_TOP, clock(at), plain(12.0), faded());
+        ui.painter().text(pos2(left, y + 20.0), Align2::LEFT_TOP, clock(at), plain(12.0), if classic { faded() } else { Color32::from_white_alpha(180) });
         let end = if classic { clock(s.duration) } else { format!("-{}", clock((s.duration - at).max(0.0))) };
-        ui.painter().text(pos2(left + width, y + 20.0), Align2::RIGHT_TOP, end, plain(12.0), faded());
+        ui.painter().text(pos2(left + width, y + 20.0), Align2::RIGHT_TOP, end, plain(12.0), if classic { faded() } else { Color32::from_white_alpha(180) });
         y += 72.0;
 
         let centre = left + width / 2.0;
