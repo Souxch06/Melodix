@@ -13,14 +13,22 @@ fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
 
 impl App {
     /** A bar that is read and dragged: the value under the pointer in 0..1, and the one it was set to. */
-    fn slider(&mut self, ui: &mut Ui, at: Rect, value: f32, thick: f32, knob: bool, id: &str) -> (Option<f32>, Option<f32>) {
+    #[allow(clippy::too_many_arguments)]
+    fn slider(&mut self, ui: &mut Ui, at: Rect, value: f32, thick: f32, knob: bool, id: &str, wavy: bool) -> (Option<f32>, Option<f32>) {
         let touch = ui.interact(at.expand2(vec2(0.0, 10.0)), ui.id().with(id), Sense::click_and_drag()).on_hover_cursor(egui::CursorIcon::PointingHand);
         let pointed = touch.interact_pointer_pos().map(|p| ((p.x - at.left()) / at.width()).clamp(0.0, 1.0));
         let shown = pointed.unwrap_or(value).clamp(0.0, 1.0);
         let bar = Rect::from_center_size(at.center(), vec2(at.width(), thick));
-        ui.painter().rect_filled(bar, thick / 2.0, Color32::from_white_alpha(50));
-        ui.painter().rect_filled(Rect::from_min_size(bar.min, vec2(bar.width() * shown, thick)), thick / 2.0, TEXT);
-        if knob { ui.painter().circle_filled(pos2(bar.left() + bar.width() * shown, bar.center().y), 6.0, TEXT); }
+        let done = bar.width() * shown;
+        if wavy {
+            ui.painter().rect_filled(Rect::from_min_max(pos2(bar.left() + done, bar.center().y - 2.0), pos2(bar.right(), bar.center().y + 2.0)), 2.0, Color32::from_white_alpha(50));
+            let points: Vec<_> = (0..=(done / 3.0) as usize).map(|i| { let x = i as f32 * 3.0; pos2(bar.left() + x, bar.center().y + (x / 7.0).sin() * 4.0) }).collect();
+            ui.painter().add(egui::Shape::line(points, egui::Stroke::new(3.0_f32, TEXT)));
+        } else {
+            ui.painter().rect_filled(bar, thick / 2.0, Color32::from_white_alpha(50));
+            ui.painter().rect_filled(Rect::from_min_size(bar.min, vec2(done, thick)), thick / 2.0, TEXT);
+        }
+        if knob || wavy { ui.painter().circle_filled(pos2(bar.left() + done, bar.center().y), 7.0, TEXT); }
         let set = (touch.drag_stopped() || touch.clicked()).then_some(shown);
         (pointed, set)
     }
@@ -32,90 +40,117 @@ impl App {
             // The cover's own colour washes down the page.
             if let Some(tint) = self.covers.tint(&s.image) {
                 let base = self.page_fill();
-                let (top, low) = if classic { (mix(base, tint, 0.55), base) } else { (mix(Color32::from_gray(30), tint, 0.25), mix(base, tint, 0.55)) };
+                let (top, low) = if classic { (mix(base, tint, 0.55), base) } else { (mix(Color32::from_gray(30), tint, 0.3), mix(base, tint, 0.55)) };
                 let mut wash = egui::Mesh::default();
                 for (p, color) in [(screen.left_top(), top), (screen.right_top(), top), (screen.right_bottom(), low), (screen.left_bottom(), low)] { wash.colored_vertex(p, color); }
                 wash.add_triangle(0, 1, 2);
                 wash.add_triangle(0, 2, 3);
                 ui.painter().add(wash);
             }
-            let width = (screen.width() - 48.0).min(420.0);
-            let left = screen.center().x - width / 2.0;
-            // What the controls need under the cover; the cover takes what is left.
-            let under = if classic { 250.0 } else { 270.0 };
-            let room = (screen.height() - under - 70.0).clamp(120.0, width);
-            // As on the phone, the cover rests smaller while paused.
-            let side = if s.paused && self.playing_item.is_none() { room * 0.9 } else { room };
-            let mut y = screen.top() + 14.0;
-            if classic {
-                if look::button_at(ui, Rect::from_min_size(pos2(left - 8.0, y - 4.0), vec2(36.0, 36.0)), Icon::Down, 22.0, TEXT) { self.full = false; }
-                ui.painter().text(pos2(screen.center().x, y + 6.0), Align2::CENTER_CENTER, "Lecture en cours", plain(11.0), TEXT);
-                ui.painter().text(pos2(screen.center().x, y + 22.0), Align2::CENTER_CENTER, s.album.chars().take(48).collect::<String>(), bold(13.0), TEXT);
-            } else {
-                let grip = Rect::from_center_size(pos2(screen.center().x, y + 4.0), vec2(36.0, 5.0));
+            if look::button_at(ui, Rect::from_min_size(screen.min + vec2(20.0, 16.0), vec2(44.0, 44.0)), Icon::Down, 26.0, TEXT) { self.full = false; }
+            ui.painter().text(pos2(screen.center().x, screen.top() + 30.0), Align2::CENTER_CENTER, "Lecture en cours", plain(12.0), Color32::from_white_alpha(170));
+            ui.painter().text(pos2(screen.center().x, screen.top() + 48.0), Align2::CENTER_CENTER, s.album.chars().take(60).collect::<String>(), bold(14.0), TEXT);
+            if !classic && self.settings.handle {
+                let grip = Rect::from_center_size(pos2(screen.center().x, screen.top() + 12.0), vec2(36.0, 5.0));
                 ui.painter().rect_filled(grip, 3.0, Color32::from_white_alpha(70));
-                if ui.interact(grip.expand(14.0), ui.id().with("close"), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() { self.full = false; }
+                if ui.interact(grip.expand(12.0), ui.id().with("close"), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() { self.full = false; }
             }
-            y += 42.0;
-            let cover = Rect::from_min_size(pos2(screen.center().x - side / 2.0, y), vec2(side, side));
-            self.picture(ui, cover, &s.image, if classic { 6.0 } else { 12.0 });
-            y = cover.bottom() + 22.0 + (room - side) / 2.0;
-
-            let (name, below, paused) = self.now(s);
-            line(ui, pos2(left, y), width - 90.0, &name, bold(if classic { 21.0 } else { 19.0 }), TEXT);
-            let artist = ui.interact(Rect::from_min_size(pos2(left, y + 25.0), vec2(width - 90.0, 24.0)), ui.id().with("artist"), Sense::click());
-            if artist.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() && !s.artist_uri.is_empty() { self.full = false; self.open_artist(&s.artist_uri.clone()); }
-            line(ui, pos2(left, y + 27.0), width - 90.0, &below, plain(if classic { 15.0 } else { 18.0 }), Color32::from_white_alpha(165));
-            let liked = s.liked.contains(&s.uri);
-            let heart = Rect::from_center_size(pos2(left + width - 16.0, y + 24.0), vec2(34.0, 34.0));
-            if !classic { ui.painter().circle_filled(heart.center(), 16.0, Color32::from_white_alpha(40)); }
-            if !s.uri.is_empty() && look::button_at(ui, heart, if liked { Icon::HeartFull } else { Icon::Heart }, 18.0, if liked { self.accent() } else { TEXT }) { self.like(&s.uri); }
-            let more = Rect::from_center_size(pos2(left + width - 58.0, y + 24.0), vec2(34.0, 34.0));
-            if !s.uri.is_empty() && self.playing_item.is_none() { self.more_menu(ui, more, s); }
-            y += 66.0;
-
-            let length = s.duration.max(1.0);
-            let bar = Rect::from_min_size(pos2(left, y), vec2(width, 8.0));
-            let value = self.seeking.map_or((s.position_now() / length) as f32, |at| (at / length) as f32);
-            let (held, set) = self.slider(ui, bar, value, if classic { 4.0 } else { 7.0 }, classic, "seek");
-            self.seeking = held.map(|v| v as f64 * length);
-            if let Some(v) = set { self.seeking = None; self.call("player.seek", json!({ "positionMs": (v as f64 * length) as u64 })); }
-            let at = self.seeking.unwrap_or_else(|| s.position_now());
-            ui.painter().text(pos2(left, y + 16.0), Align2::LEFT_TOP, clock(at), plain(11.0), MUTED);
-            let end = if classic { clock(s.duration) } else { format!("-{}", clock((s.duration - at).max(0.0))) };
-            ui.painter().text(pos2(left + width, y + 16.0), Align2::RIGHT_TOP, end, plain(11.0), MUTED);
-            y += 58.0;
-
-            let accent = self.accent();
-            let place = |x: f32, y: f32, size: f32| Rect::from_center_size(pos2(x, y), vec2(size, size));
-            let shade = |on: bool| if on && classic { accent } else { TEXT };
-            if look::button_at(ui, place(left + 14.0, y, 40.0), Icon::Shuffle, 22.0, shade(s.shuffle)) { self.call("player.setShuffle", json!({ "on": !s.shuffle })); }
-            if look::button_at(ui, place(left + width - 14.0, y, 40.0), Icon::Repeat, 22.0, shade(s.repeat > 0)) { self.call("player.setRepeat", json!({ "mode": (s.repeat + 1) % 3 })); }
-            for (x, on) in [(left + 14.0, s.shuffle), (left + width - 14.0, s.repeat > 0)] { if on { ui.painter().circle_filled(pos2(x, y + 19.0), 2.0, shade(true)); } }
-            if s.repeat == 2 { ui.painter().text(pos2(left + width - 14.0, y), Align2::CENTER_CENTER, "1", bold(9.0), shade(true)); }
-            let (back, on) = if classic { (Icon::Previous, Icon::Next) } else { (Icon::Rewind, Icon::Forward) };
-            if look::button_at(ui, place(screen.center().x - width * 0.24, y, 56.0), back, 34.0, TEXT) { self.skip(false); }
-            if look::button_at(ui, place(screen.center().x + width * 0.24, y, 56.0), on, 34.0, TEXT) { self.skip(true); }
-            let play = place(screen.center().x, y, 64.0);
-            if classic { ui.painter().circle_filled(play.center(), 32.0, TEXT); }
-            let icon = if paused { Icon::Play } else { Icon::Pause };
-            if look::button_at(ui, play, icon, if classic { 30.0 } else { 40.0 }, if classic { Color32::BLACK } else { TEXT }) { self.play_or_stop(s); }
-            y += 56.0;
-
-            let volume = Rect::from_min_size(pos2(left + 30.0, y), vec2(width - 60.0, 8.0));
-            if look::button_at(ui, Rect::from_center_size(pos2(left + 8.0, y + 4.0), vec2(26.0, 26.0)), Icon::VolumeLow, 16.0, MUTED) { self.mute(); }
-            look::draw(ui, Icon::Volume, pos2(left + width - 8.0, y + 4.0), 16.0, MUTED);
-            let (held, set) = self.slider(ui, volume, self.volume, if classic { 4.0 } else { 6.0 }, classic, "volume");
-            if let Some(v) = set.or(held) { if (v - self.volume).abs() > 0.01 { self.set_volume(v); } }
-            y += 40.0;
-
-            let dim = Color32::from_white_alpha(180);
-            let spot = |x: f32| Rect::from_center_size(pos2(x, y), vec2(40.0, 40.0));
-            if look::button_at(ui, spot(screen.center().x - width * 0.3), Icon::Lyrics, 21.0, dim) { self.show_lyrics(s); }
-            if look::button_at(ui, spot(screen.center().x - width * 0.1), Icon::Devices, 21.0, dim) { self.full = false; self.open_devices(); }
-            if look::button_at(ui, spot(screen.center().x + width * 0.1), Icon::Queue, 21.0, dim) { self.show_queue(); }
-            if look::button_at(ui, spot(screen.center().x + width * 0.3), Icon::Shrink, 21.0, dim) { self.full = false; self.set_mini(ui.ctx(), true); }
+            // As on the phone, the cover rests smaller while paused.
+            let resting = if s.paused && self.playing_item.is_none() { 0.93 } else { 1.0 };
+            let scale = self.settings.cover_scale as f32 / 100.0;
+            // What stands under the title: down to the last row of buttons.
+            let tall = 186.0 + if self.settings.volume_bar { 56.0 } else { 0.0 } + if self.settings.player_actions { 56.0 } else { 0.0 };
+            let top = screen.top() + 72.0;
+            if screen.width() >= 1000.0 {
+                // A wide window: the cover on the left, everything that drives it on the right.
+                let room = (screen.height() - 130.0).min(screen.width() * 0.42).min(560.0).max(200.0);
+                let column = (screen.width() - room - 160.0).min(480.0);
+                let left = screen.center().x - (room + 64.0 + column) / 2.0;
+                let middle = (top + screen.bottom()) / 2.0 - 10.0;
+                let side = room * scale * resting;
+                let cover = Rect::from_center_size(pos2(left + room / 2.0, middle), vec2(side, side));
+                self.cover_art(ui, cover, &s.image);
+                self.controls(ui, s, left + room + 64.0, column, middle - tall / 2.0);
+            } else {
+                let width = (screen.width() - 48.0).min(440.0);
+                let room = (screen.bottom() - top - tall - 50.0).clamp(140.0, width);
+                let side = room * scale * resting;
+                let cover = Rect::from_center_size(pos2(screen.center().x, top + room / 2.0), vec2(side, side));
+                self.cover_art(ui, cover, &s.image);
+                self.controls(ui, s, screen.center().x - width / 2.0, width, top + room + 24.0);
+            }
         });
+    }
+
+    fn cover_art(&mut self, ui: &mut Ui, at: Rect, url: &str) {
+        let radius = if self.settings.classic { 8.0 } else { 16.0 };
+        ui.painter().rect_filled(at.translate(vec2(0.0, 12.0)).expand(4.0), radius + 4.0, Color32::from_black_alpha(70));
+        self.picture(ui, at, url, radius);
+    }
+
+    /** The title, the bar, the transport, the volume and the four doors, in [width] from ([left], [y]). */
+    fn controls(&mut self, ui: &mut Ui, s: &State, left: f32, width: f32, mut y: f32) {
+        let classic = self.settings.classic;
+        let accent = self.accent();
+        let (name, below, paused) = self.now(s);
+        line(ui, pos2(left, y), width - 100.0, &name, bold(24.0), TEXT);
+        let artist = ui.interact(Rect::from_min_size(pos2(left, y + 32.0), vec2(width - 100.0, 24.0)), ui.id().with("artist"), Sense::click());
+        if artist.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() && !s.artist_uri.is_empty() { self.full = false; self.open_artist(&s.artist_uri.clone()); }
+        line(ui, pos2(left, y + 34.0), width - 100.0, &below, plain(17.0), Color32::from_white_alpha(175));
+        let liked = s.liked.contains(&s.uri);
+        let heart = Rect::from_center_size(pos2(left + width - 20.0, y + 28.0), vec2(40.0, 40.0));
+        let more = Rect::from_center_size(pos2(left + width - 68.0, y + 28.0), vec2(40.0, 40.0));
+        if !s.uri.is_empty() {
+            ui.painter().circle_filled(heart.center(), 20.0, Color32::from_white_alpha(32));
+            if look::button_at(ui, heart, if liked { Icon::HeartFull } else { Icon::Heart }, 20.0, if liked { accent } else { TEXT }) { self.like(&s.uri); }
+            if self.playing_item.is_none() { self.more_menu(ui, more, s); }
+        }
+        y += 82.0;
+
+        let length = s.duration.max(1.0);
+        let bar = Rect::from_min_size(pos2(left, y), vec2(width, 10.0));
+        let value = self.seeking.map_or((s.position_now() / length) as f32, |at| (at / length) as f32);
+        let (thick, knob) = match self.settings.slider { 1 => (4.0, true), 3 => (14.0, false), _ => if classic { (4.0, true) } else { (7.0, false) } };
+        let (held, set) = self.slider(ui, bar, value, thick, knob, "seek", self.settings.slider == 2);
+        self.seeking = held.map(|v| v as f64 * length);
+        if let Some(v) = set { self.seeking = None; self.call("player.seek", json!({ "positionMs": (v as f64 * length) as u64 })); }
+        let at = self.seeking.unwrap_or_else(|| s.position_now());
+        ui.painter().text(pos2(left, y + 20.0), Align2::LEFT_TOP, clock(at), plain(12.0), MUTED);
+        let end = if classic { clock(s.duration) } else { format!("-{}", clock((s.duration - at).max(0.0))) };
+        ui.painter().text(pos2(left + width, y + 20.0), Align2::RIGHT_TOP, end, plain(12.0), MUTED);
+        y += 72.0;
+
+        let centre = left + width / 2.0;
+        let place = |x: f32, y: f32, size: f32| Rect::from_center_size(pos2(x, y), vec2(size, size));
+        let shade = |on: bool| if on { accent } else { TEXT };
+        if look::button_at(ui, place(left + 20.0, y, 44.0), Icon::Shuffle, 22.0, shade(s.shuffle)) { self.call("player.setShuffle", json!({ "on": !s.shuffle })); }
+        if look::button_at(ui, place(left + width - 20.0, y, 44.0), Icon::Repeat, 22.0, shade(s.repeat > 0)) { self.call("player.setRepeat", json!({ "mode": (s.repeat + 1) % 3 })); }
+        for (x, on) in [(left + 20.0, s.shuffle), (left + width - 20.0, s.repeat > 0)] { if on { ui.painter().circle_filled(pos2(x, y + 20.0), 2.5, accent); } }
+        if s.repeat == 2 { ui.painter().text(pos2(left + width - 20.0, y), Align2::CENTER_CENTER, "1", bold(9.0), accent); }
+        let (back, forward) = if classic { (Icon::Previous, Icon::Next) } else { (Icon::Rewind, Icon::Forward) };
+        if look::button_at(ui, place(centre - width * 0.22, y, 60.0), back, 34.0, TEXT) { self.skip(false); }
+        if look::button_at(ui, place(centre + width * 0.22, y, 60.0), forward, 34.0, TEXT) { self.skip(true); }
+        let play = place(centre, y, 72.0);
+        ui.painter().circle_filled(play.center(), 34.0, TEXT);
+        if look::button_at(ui, play, if paused { Icon::Play } else { Icon::Pause }, 30.0, Color32::BLACK) { self.play_or_stop(s); }
+        y += 66.0;
+
+        if self.settings.volume_bar {
+            let volume = Rect::from_min_size(pos2(left + 36.0, y), vec2(width - 72.0, 10.0));
+            if look::button_at(ui, place(left + 12.0, y + 5.0, 28.0), Icon::VolumeLow, 17.0, MUTED) { self.mute(); }
+            look::draw(ui, Icon::Volume, pos2(left + width - 12.0, y + 5.0), 17.0, MUTED);
+            let (held, set) = self.slider(ui, volume, self.volume, 5.0, classic, "volume", false);
+            if let Some(v) = set.or(held) { if (v - self.volume).abs() > 0.01 { self.set_volume(v); } }
+            y += 56.0;
+        }
+        if self.settings.player_actions {
+            let dim = Color32::from_white_alpha(190);
+            let spot = |i: f32| place(left + width * (0.125 + 0.25 * i), y, 48.0);
+            if look::button_at(ui, spot(0.0), Icon::Lyrics, 22.0, dim) { self.show_lyrics(s); }
+            if look::button_at(ui, spot(1.0), Icon::Devices, 22.0, dim) { self.full = false; self.open_devices(); }
+            if look::button_at(ui, spot(2.0), Icon::Queue, 22.0, dim) { self.show_queue(); }
+            if look::button_at(ui, spot(3.0), Icon::Shrink, 22.0, dim) { self.full = false; self.set_mini(ui.ctx(), true); }
+        }
     }
 
     /** The phone's "more" of the player. */
@@ -123,7 +158,7 @@ impl App {
         let playlists: Vec<(String, String)> = s.library.as_deref().into_iter().flatten()
             .filter(|c| c.uri.contains(":playlist:")).map(|c| (c.uri.clone(), c.title.clone())).collect();
         ui.painter().circle_filled(at.center(), 16.0, Color32::from_white_alpha(40));
-        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(at));
+        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(at).layout(egui::Layout::centered_and_justified(egui::Direction::LeftToRight)));
         child.visuals_mut().widgets.inactive.weak_bg_fill = Color32::TRANSPARENT;
         let menu = child.menu_button("       ", |ui| {
             if ui.button("Aller à l’artiste").clicked() { self.full = false; self.open_artist(&s.artist_uri.clone()); ui.close_menu(); }
@@ -158,6 +193,6 @@ impl App {
                 if ui.button("À la fin du titre").clicked() { (self.sleep, self.stop_after) = (None, true); ui.close_menu(); }
             });
         });
-        for x in [-6.0, 0.0, 6.0] { ui.painter().circle_filled(menu.response.rect.center() + vec2(x, 0.0), 2.0, TEXT); }
+        for x in [-6.0, 0.0, 6.0] { ui.painter().circle_filled(at.center() + vec2(x, 0.0), 2.2, TEXT); }
     }
 }

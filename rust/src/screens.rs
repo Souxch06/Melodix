@@ -27,7 +27,6 @@ impl App {
 
     pub fn artist_page(&mut self, ui: &mut Ui, s: &State) {
         let accent = self.accent();
-        if chip(ui, "‹ Retour", false, accent) { self.page = self.back; }
         let Some(artist) = &s.artist else { note(ui, "Chargement…"); return };
         ui.add_space(8.0);
         ui.horizontal(|ui| {
@@ -103,65 +102,107 @@ impl App {
 
     pub fn stats_page(&mut self, ui: &mut Ui) {
         let accent = self.accent();
-        title(ui, "Ton récap", 32.0);
-        ui.horizontal(|ui| for (days, label) in [(7, "7 jours"), (30, "30 jours"), (0, "Depuis le début")] {
-            if chip(ui, label, self.stats_days == days, accent) { self.stats_days = days; self.stats = None; }
+        ui.vertical_centered(|ui| title(ui, "Ton récap", 32.0));
+        ui.add_space(10.0);
+        let periods = [(7, "7 jours"), (30, "30 jours"), (0, "Depuis le début")];
+        let on = periods.iter().position(|p| p.0 == self.stats_days).unwrap_or(1);
+        let width = ui.available_width().min(720.0);
+        let side = (ui.available_width() - width) / 2.0;
+        ui.horizontal(|ui| {
+            ui.add_space(side.max(0.0) + (width - 510.0).max(0.0) / 2.0);
+            if let Some(i) = look::segmented(ui, &periods.map(|p| p.1), on, accent) { self.stats_days = periods[i].0; self.stats = None; }
         });
         // Read when the page is opened or the period changes, not at each frame.
         if self.stats.is_none() { self.stats = Some(history::stats(&history::read(&crate::cdp::home().join("listens.jsonl")), self.stats_days, now_ms())); }
         let stats = self.stats.clone().unwrap_or_default();
-        if stats.count == 0 { ui.add_space(12.0); note(ui, "Écoute un peu : tes titres et artistes préférés apparaîtront ici."); return; }
-        ui.add_space(10.0);
-        ui.horizontal(|ui| {
-            ui.label(RichText::new(stats.minutes.to_string()).font(bold(48.0)).color(TEXT));
-            ui.label(RichText::new("minutes").font(bold(16.0)).color(TEXT));
+        if stats.count == 0 { ui.add_space(20.0); ui.vertical_centered(|ui| note(ui, "Écoute un peu : tes titres et artistes préférés apparaîtront ici.")); return; }
+        ui.horizontal_top(|ui| {
+            ui.add_space(side.max(0.0));
+            ui.vertical(|ui| { ui.set_width(width); self.recap(ui, &stats, accent); });
         });
-        note(ui, &format!("{} écoutes · {} jours de suite", stats.count, stats.streak));
-        if let Some(change) = stats.change { ui.label(RichText::new(format!("{change:+} % par rapport à la période précédente")).color(accent)); }
+    }
+
+    fn recap(&mut self, ui: &mut Ui, stats: &history::Stats, accent: Color32) {
+        let card = Color32::from_rgb(28, 28, 30);
         ui.add_space(16.0);
-        title(ui, "Minutes par semaine", 20.0);
-        let (space, _) = ui.allocate_exact_size(vec2(ui.available_width().min(720.0), 110.0), Sense::hover());
-        let most = stats.weeks.iter().copied().max().unwrap_or(1).max(1) as f32;
-        let each = space.width() / 8.0;
-        for (i, minutes) in stats.weeks.iter().enumerate() {
-            let height = (86.0 * *minutes as f32 / most).max(3.0);
-            let left = space.left() + each * i as f32;
-            let bar = Rect::from_min_max(pos2(left + 4.0, space.bottom() - height), pos2(left + each - 4.0, space.bottom()));
-            ui.painter().rect_filled(bar, 5.0, if i == 7 { accent } else { Color32::from_white_alpha(50) });
-            ui.painter().text(pos2(bar.center().x, bar.top() - 2.0), Align2::CENTER_BOTTOM, minutes.to_string(), plain(11.0), MUTED);
+        let (hero, _) = ui.allocate_exact_size(vec2(ui.available_width(), 172.0), Sense::hover());
+        ui.painter().rect_filled(hero, 24.0, accent.gamma_multiply(0.28));
+        ui.painter().text(pos2(hero.center().x, hero.top() + 68.0), Align2::CENTER_CENTER, stats.minutes.to_string(), bold(72.0), TEXT);
+        ui.painter().text(pos2(hero.center().x, hero.top() + 122.0), Align2::CENTER_CENTER, "minutes d’écoute", plain(16.0), TEXT);
+        if let Some(change) = stats.change { ui.painter().text(pos2(hero.center().x, hero.top() + 148.0), Align2::CENTER_CENTER, format!("{change:+} % par rapport à la période précédente"), plain(13.0), accent); }
+        ui.add_space(8.0);
+        let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 84.0), Sense::hover());
+        let each = (row.width() - 10.0) / 2.0;
+        for (i, (value, label)) in [(stats.count, "écoutes"), (stats.streak, "jours de suite")].into_iter().enumerate() {
+            let tile = Rect::from_min_size(row.min + vec2(i as f32 * (each + 10.0), 0.0), vec2(each, 84.0));
+            ui.painter().rect_filled(tile, 20.0, card);
+            ui.painter().text(tile.center() - vec2(0.0, 10.0), Align2::CENTER_CENTER, value.to_string(), bold(28.0), TEXT);
+            ui.painter().text(tile.center() + vec2(0.0, 22.0), Align2::CENTER_CENTER, label, plain(13.0), MUTED);
         }
+        ui.add_space(8.0);
+        egui::Frame::new().fill(card).corner_radius(20.0).inner_margin(16.0).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            title(ui, "Minutes par semaine", 17.0);
+            let (space, _) = ui.allocate_exact_size(vec2(ui.available_width(), 120.0), Sense::hover());
+            let most = stats.weeks.iter().copied().max().unwrap_or(1).max(1) as f32;
+            let each = space.width() / 8.0;
+            for (i, minutes) in stats.weeks.iter().enumerate() {
+                let height = (90.0 * *minutes as f32 / most).max(6.0);
+                let centre = space.left() + each * (i as f32 + 0.5);
+                let bar = Rect::from_min_max(pos2(centre - 14.0, space.bottom() - height), pos2(centre + 14.0, space.bottom()));
+                ui.painter().rect_filled(bar, height.min(14.0) / 2.0, if i == 7 { accent } else { Color32::from_white_alpha(40) });
+                if *minutes > 0 { ui.painter().text(pos2(centre, bar.top() - 4.0), Align2::CENTER_BOTTOM, minutes.to_string(), plain(11.0), MUTED); }
+            }
+        });
         if !self.settings.classic { self.podium(ui, &stats.artists); }
         else if let Some(first) = stats.artists.first() {
             ui.add_space(16.0);
             title(ui, "Ton artiste n°1", 20.0);
-            let (space, response) = ui.allocate_exact_size(vec2(ui.available_width().min(720.0), 130.0), Sense::click());
-            ui.painter().rect_filled(space, 16.0, Color32::from_rgb(32, 32, 36));
-            self.picture(ui, Rect::from_min_size(space.min + vec2(12.0, 12.0), vec2(106.0, 106.0)), &first.image, 12.0);
+            let (space, response) = ui.allocate_exact_size(vec2(ui.available_width(), 130.0), Sense::click());
+            ui.painter().rect_filled(space, 20.0, card);
+            self.picture(ui, Rect::from_min_size(space.min + vec2(12.0, 12.0), vec2(106.0, 106.0)), &first.image, 53.0);
             line(ui, space.min + vec2(136.0, 40.0), space.width() - 150.0, &first.name, bold(28.0), TEXT);
-            line(ui, space.min + vec2(136.0, 78.0), space.width() - 150.0, &format!("{} écoutes · {} % de tes écoutes", first.count, first.count * 100 / stats.count), plain(14.0), MUTED);
+            line(ui, space.min + vec2(136.0, 80.0), space.width() - 150.0, &format!("{} écoutes · {} % de tes écoutes", first.count, first.count * 100 / stats.count), plain(14.0), MUTED);
             if response.clicked() && !first.uri.is_empty() { self.open_artist(&first.uri.clone()); }
+        }
+        if let Some(song) = stats.songs.first() {
+            ui.add_space(16.0);
+            title(ui, "Ton titre n°1", 20.0);
+            let (space, response) = ui.allocate_exact_size(vec2(ui.available_width(), 112.0), Sense::click());
+            ui.painter().rect_filled(space, 20.0, accent.gamma_multiply(0.18));
+            self.picture(ui, Rect::from_min_size(space.min + vec2(12.0, 12.0), vec2(88.0, 88.0)), &song.image, 12.0);
+            line(ui, space.min + vec2(116.0, 26.0), space.width() - 130.0, &song.name, bold(20.0), TEXT);
+            line(ui, space.min + vec2(116.0, 54.0), space.width() - 130.0, &song.detail, plain(14.0), MUTED);
+            line(ui, space.min + vec2(116.0, 78.0), space.width() - 130.0, &format!("{} écoutes", song.count), plain(13.0), accent);
+            if response.clicked() && !song.uri.is_empty() { self.call("player.play", json!({ "contextUri": song.uri })); }
         }
         for (name, list) in [("Artistes", &stats.artists), ("Titres", &stats.songs), ("Albums", &stats.albums)] {
             ui.add_space(16.0);
             title(ui, name, 20.0);
             let most = list.first().map_or(1, |r| r.count).max(1) as f32;
-            for (i, r) in list.iter().enumerate() {
-                let (space, response) = ui.allocate_exact_size(vec2(ui.available_width().min(720.0), 52.0), Sense::click());
-                ui.painter().text(pos2(space.left() + 10.0, space.center().y), Align2::LEFT_CENTER, (i + 1).to_string(), plain(14.0), MUTED);
-                let cover = Rect::from_min_size(space.min + vec2(36.0, 4.0), vec2(44.0, 44.0));
-                self.picture(ui, cover, &r.image, if name == "Artistes" { 22.0 } else { 6.0 });
-                let room = space.width() - 260.0;
-                line(ui, space.min + vec2(92.0, 8.0), room, &r.name, bold(15.0), TEXT);
-                line(ui, space.min + vec2(92.0, 29.0), room, &r.detail, plain(12.0), MUTED);
-                ui.painter().text(pos2(space.right() - 8.0, space.top() + 18.0), Align2::RIGHT_CENTER, format!("{} écoutes · {} min", r.count, r.minutes), plain(12.0), MUTED);
-                let bar = Rect::from_min_size(pos2(space.right() - 150.0, space.top() + 32.0), vec2(142.0, 3.0));
-                ui.painter().rect_filled(bar, 2.0, Color32::from_white_alpha(30));
-                ui.painter().rect_filled(Rect::from_min_size(bar.min, vec2(bar.width() * r.count as f32 / most, 3.0)), 2.0, accent);
-                if response.clicked() {
-                    if name == "Titres" && !r.uri.is_empty() { self.call("player.play", json!({ "contextUri": r.uri })); }
-                    if name == "Artistes" && !r.uri.is_empty() { self.open_artist(&r.uri.clone()); }
+            egui::Frame::new().fill(card).corner_radius(20.0).inner_margin(8.0).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                for (i, r) in list.iter().enumerate() {
+                    let (space, response) = ui.allocate_exact_size(vec2(ui.available_width(), 64.0), Sense::click());
+                    if response.hovered() { ui.painter().rect_filled(space, 14.0, Color32::from_white_alpha(10)); }
+                    ui.painter().text(pos2(space.left() + 18.0, space.center().y), Align2::CENTER_CENTER, (i + 1).to_string(), bold(14.0), if i == 0 { accent } else { MUTED });
+                    let cover = Rect::from_min_size(space.min + vec2(38.0, 8.0), vec2(48.0, 48.0));
+                    self.picture(ui, cover, &r.image, if name == "Artistes" { 24.0 } else { 8.0 });
+                    let left = space.left() + 100.0;
+                    let room = space.right() - left - 130.0;
+                    line(ui, pos2(left, space.top() + 10.0), room, &r.name, bold(15.0), TEXT);
+                    line(ui, pos2(left, space.top() + 30.0), room, &r.detail, plain(12.0), MUTED);
+                    let bar = Rect::from_min_size(pos2(left, space.bottom() - 9.0), vec2(room, 3.0));
+                    ui.painter().rect_filled(bar, 2.0, Color32::from_white_alpha(20));
+                    ui.painter().rect_filled(Rect::from_min_size(bar.min, vec2(room * r.count as f32 / most, 3.0)), 2.0, accent);
+                    ui.painter().text(pos2(space.right() - 10.0, space.center().y - 9.0), Align2::RIGHT_CENTER, format!("{} écoutes", r.count), plain(13.0), TEXT);
+                    ui.painter().text(pos2(space.right() - 10.0, space.center().y + 10.0), Align2::RIGHT_CENTER, format!("{} min", r.minutes), plain(12.0), MUTED);
+                    if response.clicked() && !r.uri.is_empty() {
+                        if name == "Titres" { self.call("player.play", json!({ "contextUri": r.uri })); }
+                        if name == "Artistes" { self.open_artist(&r.uri.clone()); }
+                    }
                 }
-            }
+            });
         }
     }
 
@@ -171,7 +212,9 @@ impl App {
         ui.add_space(16.0);
         title(ui, "Tes artistes", 22.0);
         let width = ui.available_width().min(560.0);
-        let (space, _) = ui.allocate_exact_size(vec2(width, 224.0), Sense::hover());
+        let side = (ui.available_width() - width) / 2.0;
+        let (mut space, _) = ui.allocate_exact_size(vec2(ui.available_width(), 224.0), Sense::hover());
+        space = Rect::from_min_size(space.min + vec2(side.max(0.0), 0.0), vec2(width, 224.0));
         let each = (width - 16.0) / 3.0;
         for (slot, place) in [1usize, 0, 2].into_iter().enumerate() {
             let Some(artist) = artists.get(place) else { continue };

@@ -1,6 +1,6 @@
 //! What the phone's two looks are made of: fonts, colours, icons and the pieces the screens share.
 
-use eframe::egui::{self, pos2, vec2, Color32, FontData, FontFamily, FontId, Pos2, Rect, Sense, Shape, Stroke, Ui};
+use eframe::egui::{self, Align2, pos2, vec2, Color32, FontData, FontFamily, FontId, Pos2, Rect, Sense, Shape, Stroke, Ui};
 use std::sync::Arc;
 
 pub const TEXT: Color32 = Color32::WHITE;
@@ -32,7 +32,7 @@ pub fn fonts(ctx: &egui::Context, classic: bool) {
 }
 
 #[derive(Clone, Copy, PartialEq)]
-pub enum Icon { Home, Library, Search, Settings, Play, Pause, Previous, Next, Shuffle, Repeat, Heart, HeartFull, Queue, Lyrics, Note, Down, Rewind, Forward, Volume, VolumeLow, Devices, Shrink, Bell, Palette, Person, Disk, Gauge, Sliders, Backup, Keyboard, Info, Stats, Chevron, Left }
+pub enum Icon { Home, Library, Search, Settings, Play, Pause, Previous, Next, Shuffle, Repeat, Heart, HeartFull, Queue, Lyrics, Note, Down, Rewind, Forward, Volume, VolumeLow, Devices, Shrink, Bell, Palette, Person, Disk, Gauge, Sliders, Backup, Keyboard, Info, Stats, Chevron, Left, Close, Link, Edit }
 
 /** Drawn in a square of side [s] centred on [c]. */
 pub fn draw(ui: &Ui, icon: Icon, c: Pos2, s: f32, color: Color32) {
@@ -103,6 +103,9 @@ pub fn draw(ui: &Ui, icon: Icon, c: Pos2, s: f32, color: Color32) {
         Icon::Keyboard => { line(&[(3.0, 6.0), (21.0, 6.0), (21.0, 18.0), (3.0, 18.0), (3.0, 6.0)]); for x in [6.0, 10.0, 14.0] { block(x, 9.0, 2.0, 2.0); } block(17.0, 9.0, 1.5, 2.0); line(&[(8.0, 15.0), (16.0, 15.0)]); }
         Icon::Info => { line(&[(12.0, 3.0), (18.0, 5.5), (21.0, 12.0), (18.0, 18.5), (12.0, 21.0), (6.0, 18.5), (3.0, 12.0), (6.0, 5.5), (12.0, 3.0)]); line(&[(12.0, 11.0), (12.0, 16.5)]); block(11.0, 7.0, 2.0, 2.0); }
         Icon::Stats => { block(4.0, 12.0, 4.0, 8.0); block(10.0, 5.0, 4.0, 15.0); block(16.0, 9.0, 4.0, 11.0); }
+        Icon::Close => { line(&[(6.0, 6.0), (18.0, 18.0)]); line(&[(18.0, 6.0), (6.0, 18.0)]); }
+        Icon::Link => { line(&[(10.0, 14.0), (14.0, 10.0)]); line(&[(11.0, 7.0), (15.0, 4.0), (20.0, 9.0), (17.0, 13.0)]); line(&[(13.0, 17.0), (9.0, 20.0), (4.0, 15.0), (7.0, 11.0)]); }
+        Icon::Edit => { line(&[(4.0, 20.0), (5.0, 15.0), (16.0, 4.0), (20.0, 8.0), (9.0, 19.0), (4.0, 20.0)]); line(&[(14.0, 6.0), (18.0, 10.0)]); }
         Icon::Bell => { line(&[(5.0, 17.0), (7.0, 15.0), (7.0, 10.0), (9.0, 6.0), (12.0, 5.0), (15.0, 6.0), (17.0, 10.0), (17.0, 15.0), (19.0, 17.0), (5.0, 17.0)]); line(&[(10.0, 20.0), (14.0, 20.0)]); }
         Icon::Repeat => {
             line(&[(4.0, 12.0), (4.0, 7.0), (19.0, 7.0)]); line(&[(16.0, 3.5), (20.0, 7.0), (16.0, 10.5)]);
@@ -154,7 +157,34 @@ pub fn lines(ui: &Ui, at: Pos2, width: f32, text: &str, font: FontId, color: Col
 
 /** A rounded choice, filled with [accent] when chosen. */
 pub fn chip(ui: &mut Ui, label: &str, on: bool, accent: Color32) -> bool {
-    let (fill, text) = if on { (accent, Color32::BLACK) } else { (Color32::from_rgb(38, 38, 42), TEXT) };
-    ui.add(egui::Button::new(egui::RichText::new(label).font(plain(13.5)).color(text)).fill(fill).corner_radius(16.0).min_size(vec2(0.0, 30.0)))
-        .on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
+    let words = ui.painter().layout_no_wrap(label.to_string(), plain(14.0), if on { Color32::BLACK } else { TEXT });
+    let (space, response) = ui.allocate_exact_size(vec2(words.size().x + 34.0, 36.0), Sense::click());
+    let fill = if on { accent } else if response.hovered() { Color32::from_rgb(56, 56, 62) } else { Color32::from_rgb(36, 36, 40) };
+    ui.painter().rect_filled(space, 18.0, fill);
+    ui.painter().galley(space.center() - words.size() / 2.0, words, TEXT);
+    response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
+}
+
+/** Choices that exclude one another, side by side in one pill. The one clicked, if any. */
+pub fn segmented(ui: &mut Ui, labels: &[&str], on: usize, accent: Color32) -> Option<usize> {
+    let each = (ui.available_width() / labels.len() as f32).min(170.0);
+    let (space, _) = ui.allocate_exact_size(vec2(each * labels.len() as f32, 42.0), Sense::hover());
+    ui.painter().rect_filled(space, 21.0, Color32::from_rgb(28, 28, 30));
+    let mut chosen = None;
+    for (i, label) in labels.iter().enumerate() {
+        let cell = Rect::from_min_size(pos2(space.left() + each * i as f32, space.top()), vec2(each, 42.0));
+        let response = ui.interact(cell, ui.id().with(("segment", *label)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+        if i == on { ui.painter().rect_filled(cell.shrink(4.0), 17.0, accent); }
+        ui.painter().text(cell.center(), Align2::CENTER_CENTER, *label, plain(14.0), if i == on { Color32::BLACK } else { TEXT });
+        if response.clicked() { chosen = Some(i); }
+    }
+    chosen
+}
+
+/** A round button holding an icon, with its name on hover. */
+pub fn round(ui: &mut Ui, icon: Icon, name: &str, color: Color32) -> bool {
+    let (space, response) = ui.allocate_exact_size(vec2(44.0, 44.0), Sense::click());
+    ui.painter().circle_filled(space.center(), 22.0, if response.hovered() { Color32::from_rgb(58, 58, 64) } else { Color32::from_rgba_unmultiplied(40, 40, 46, 220) });
+    draw(ui, icon, space.center(), 20.0, color);
+    response.on_hover_text(name).on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }

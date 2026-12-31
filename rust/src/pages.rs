@@ -11,7 +11,9 @@ use eframe::egui::{self, pos2, vec2, Align2, Color32, Rect, RichText, Sense, Str
 use serde_json::json;
 
 pub const GUTTER: f32 = 20.0;
-const COLUMN: f32 = 2600.0;
+/** The widths of the pages: the shelves' and the lists'. */
+const COLUMN: f32 = 1360.0;
+const NARROW: f32 = 960.0;
 pub const RAISED: Color32 = Color32::from_rgb(28, 28, 30);
 /** What a page leaves free at its end, under the bars. */
 const ROOM: f32 = 20.0;
@@ -35,6 +37,8 @@ fn long(ms: u64) -> String {
     if minutes < 60 { format!("{minutes} min") } else { format!("{} h {:02} min", minutes / 60, minutes % 60) }
 }
 
+fn is_podcast(uri: &str) -> bool { uri.contains(":show:") || uri.contains(":episode:") }
+
 /** The words typed, found in the title, the artists or the album. */
 fn matches(t: &Track, words: &str) -> bool {
     words.is_empty() || [&t.title, &t.artists, &t.album].iter().any(|f| f.to_lowercase().contains(words))
@@ -57,6 +61,7 @@ fn ordered(tracks: &[Track], order: usize) -> Vec<usize> {
 
 impl App {
     pub fn accent(&self) -> Color32 {
+        if let Some(colour) = self.cover_accent.filter(|_| self.settings.dynamic_accent) { return colour; }
         match ACCENTS[self.settings.accent].1 {
             Some([r, g, b]) => Color32::from_rgb(r, g, b),
             // The phone's own: green in Classic, pink in Immersive.
@@ -238,11 +243,20 @@ impl App {
             egui::ScrollArea::vertical().id_salt(self.page as u8).auto_shrink(false).show(ui, |ui| {
                 let room = ui.available_width() - 12.0;
                 // Settings are read, not browsed: a narrower column.
-                let width = room.min(if self.page == Page::Settings { 840.0 } else { COLUMN });
+                let width = room.min(match self.page {
+                    Page::Home | Page::Search => COLUMN,
+                    Page::Settings => 840.0,
+                    _ => NARROW,
+                });
                 ui.horizontal_top(|ui| {
                 ui.add_space((room - width) / 2.0);
                 ui.vertical(|ui| {
                 ui.set_width(width);
+                let root = matches!(self.page, Page::Home | Page::Library | Page::Search) || (self.page == Page::Settings && self.sub.is_none());
+                if !root {
+                    if look::round(ui, Icon::Left, "Retour (Échap)", TEXT) { self.go_back(); }
+                    ui.add_space(6.0);
+                }
                 match self.page {
                     Page::Home => self.home(ui, s),
                     Page::Search => self.search(ui, s),
@@ -265,6 +279,13 @@ impl App {
                 });
             });
         });
+    }
+
+    /** Out of a settings page, else to the page before. */
+    pub fn go_back(&mut self) {
+        if self.page == Page::Settings && self.sub.is_some() { self.sub = None; return; }
+        let page = self.history.pop().unwrap_or(Page::Home);
+        (self.page, self.shown) = (page, page);
     }
 
     fn play(&self, card: &Card) { self.call("player.play", card.play.clone()); }
@@ -350,6 +371,10 @@ impl App {
     pub fn picture(&mut self, ui: &mut Ui, at: Rect, url: &str, radius: f32) {
         if !ui.is_rect_visible(at) { return; }
         ui.painter().rect_filled(at, radius, Color32::from_gray(36));
+        // Drawn large, the sharp picture; the small one stands in while it comes.
+        if at.width() > crate::covers::SMALL {
+            if let Some(picture) = self.covers.get(ui.ctx(), &crate::covers::big(url)) { egui::Image::new(picture).corner_radius(radius).paint_at(ui, at); return; }
+        }
         if let Some(picture) = self.covers.get(ui.ctx(), url) { egui::Image::new(picture).corner_radius(radius).paint_at(ui, at); }
         else { look::draw(ui, Icon::Note, at.center(), (at.width() * 0.36).min(40.0), Color32::from_white_alpha(70)); }
     }
@@ -465,8 +490,6 @@ impl App {
     }
 
     fn discography_page(&mut self, ui: &mut Ui, s: &State) {
-        let accent = self.accent();
-        if chip(ui, "‹ Retour", false, accent) { self.page = Page::Artist; }
         title(ui, "Discographie", 32.0);
         let Some(all) = &s.discography else { ui.label(RichText::new("Chargement…").color(MUTED)); return };
         if all.is_empty() { ui.label(RichText::new("Rien à afficher ici.").color(MUTED)); }
@@ -475,6 +498,7 @@ impl App {
 
     fn filters(&mut self, ui: &mut Ui) {
         for (facet, label) in FILTERS {
+            if self.settings.hide_podcasts && facet == "podcasts-chip" { continue; }
             let on = self.facet == facet;
             // Immersive picks in white, Classic in its accent.
             let fill = if self.settings.classic { self.accent() } else { TEXT };
@@ -501,7 +525,11 @@ impl App {
         // The first shelf, untitled by Spotify, is the grid of shortcuts.
         let grid = home.shelves.first().is_some_and(|f| f.title.is_empty());
         if grid { self.tiles(ui, &home.shelves[0].cards); }
-        for (n, shelf) in home.shelves.iter().enumerate().skip(grid as usize) { self.shelf(ui, n, shelf); }
+        for (n, shelf) in home.shelves.iter().enumerate().skip(grid as usize) {
+            if !self.settings.hide_podcasts { self.shelf(ui, n, shelf); continue; }
+            let cards: Vec<Card> = shelf.cards.iter().filter(|c| !is_podcast(&c.uri)).cloned().collect();
+            if !cards.is_empty() { self.shelf(ui, n, &home::Shelf { title: shelf.title.clone(), cards }); }
+        }
     }
 
     fn search(&mut self, ui: &mut Ui, s: &State) {
@@ -602,8 +630,6 @@ impl App {
     }
 
     fn category_page(&mut self, ui: &mut Ui, s: &State) {
-        let accent = self.accent();
-        if chip(ui, "‹ Retour", false, accent) { self.page = Page::Search; }
         let Some(page) = &s.category else { ui.label(RichText::new("Chargement…").color(MUTED)); return };
         title(ui, &page.greeting, 32.0);
         if page.shelves.is_empty() { ui.label(RichText::new("Rien à afficher ici.").color(MUTED)); }
@@ -682,23 +708,36 @@ impl App {
                 space.left() + 64.0
             }
         };
-        let room = space.right() - left - 120.0;
+        let room = space.right() - left - 170.0;
         line(ui, pos2(left, space.top() + 11.0), room, &t.title, plain(16.0), if playing { self.accent() } else { TEXT });
         line(ui, pos2(left, space.top() + 33.0), room, &t.artists, plain(14.0), MUTED);
         ui.painter().text(space.right_center() - vec2(8.0, 0.0), Align2::RIGHT_CENTER, clock(t.ms as f64), plain(12.0), MUTED);
-        let heart = Rect::from_center_size(space.right_center() - vec2(72.0, 0.0), vec2(34.0, 34.0));
+        let heart = Rect::from_center_size(space.right_center() - vec2(112.0, 0.0), vec2(34.0, 34.0));
         let touch = ui.interact(heart, ui.id().with(("heart", &t.uri, &t.uid)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
         look::draw(ui, if liked { Icon::HeartFull } else { Icon::Heart }, heart.center(), 18.0, if liked { self.accent() } else { MUTED });
         if touch.clicked() { self.like(&t.uri); }
-        let open = self.list.as_ref().map(|c| c.uri.clone()).filter(|u| self.page == Page::List && u.contains(":playlist:") && !t.uid.is_empty());
-        let hidden = self.settings.hidden.contains(&t.uri);
-        if hidden { ui.painter().rect_filled(space, 10.0, self.page_fill().gamma_multiply(0.65)); }
+        if self.settings.hidden.contains(&t.uri) { ui.painter().rect_filled(space, 10.0, self.page_fill().gamma_multiply(0.65)); }
         let mut go = None;
-        response.context_menu(|ui| {
+        response.context_menu(|ui| self.song_menu(ui, t, &mut go));
+        let dots = Rect::from_center_size(space.right_center() - vec2(66.0, 0.0), vec2(34.0, 34.0));
+        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(dots).id_salt((&t.uri, &t.uid, space.top() as i32)).layout(egui::Layout::centered_and_justified(egui::Direction::LeftToRight)));
+        child.visuals_mut().widgets.inactive.weak_bg_fill = Color32::TRANSPARENT;
+        let menu = child.menu_button("       ", |ui| self.song_menu(ui, t, &mut go));
+        for x in [-6.0, 0.0, 6.0] { ui.painter().circle_filled(dots.center() + vec2(x, 0.0), 2.0, MUTED); }
+        let clicked = response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() && !touch.clicked() && !menu.response.clicked();
+        if let Some((uri, name)) = go {
+            self.choose(&Card { play: json!({ "contextUri": uri }), uri, title: name, subtitle: t.artists.clone(), image: t.image.clone() });
+        }
+        clicked
+    }
+
+    fn song_menu(&mut self, ui: &mut Ui, t: &Track, go: &mut Option<(String, String)>) {
+        let hidden = self.settings.hidden.contains(&t.uri);
+        let open = self.list.as_ref().map(|c| c.uri.clone()).filter(|u| self.page == Page::List && u.contains(":playlist:") && !t.uid.is_empty());
             let playlists: Vec<(String, String)> = self.state.lock().unwrap().library.as_deref().into_iter().flatten()
                 .filter(|c| c.uri.contains(":playlist:")).map(|c| (c.uri.clone(), c.title.clone())).collect();
-            if !t.artist_uri.is_empty() && ui.button("Aller à l’artiste").clicked() { go = Some((t.artist_uri.clone(), t.artists.clone())); ui.close_menu(); }
-            if !t.album_uri.is_empty() && ui.button("Aller à l’album").clicked() { go = Some((t.album_uri.clone(), t.album.clone())); ui.close_menu(); }
+            if !t.artist_uri.is_empty() && ui.button("Aller à l’artiste").clicked() { *go = Some((t.artist_uri.clone(), t.artists.clone())); ui.close_menu(); }
+            if !t.album_uri.is_empty() && ui.button("Aller à l’album").clicked() { *go = Some((t.album_uri.clone(), t.album.clone())); ui.close_menu(); }
             if ui.button(if hidden { "Ne plus masquer" } else { "Masquer ce titre" }).clicked() {
                 self.settings.hide(&t.uri, (!hidden).then(|| format!("{} — {}", t.title, t.artists)).as_deref());
                 self.settings.save(&self.settings_file);
@@ -728,97 +767,110 @@ impl App {
                     ui.close_menu();
                 }
             }
-        });
-        let clicked = response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() && !touch.clicked();
-        if let Some((uri, name)) = go {
-            self.choose(&Card { play: json!({ "contextUri": uri }), uri, title: name, subtitle: t.artists.clone(), image: t.image.clone() });
-        }
-        clicked
     }
 
-    /** A playlist or an album: the sleeve and its words centred, the two large buttons, then the songs. */
+    /** A playlist or an album, as on the phone: the cover's colour, the sleeve and its words, the two large
+        buttons, a row of round ones, then the songs. */
     fn list_page(&mut self, ui: &mut Ui, s: &State) {
         let Some(card) = self.list.clone() else { return };
         let accent = self.accent();
-        if chip(ui, "‹ Retour", false, accent) { self.page = self.back; }
         let album = card.uri.contains(":album:");
+        let playlist = card.uri.contains(":playlist:");
+        if let Some(tint) = self.covers.tint(&card.image) {
+            let clip = ui.clip_rect();
+            let (top, foot) = (clip.top(), ui.min_rect().top() + 420.0);
+            let mut wash = egui::Mesh::default();
+            for (x, y, color) in [(clip.left(), top, tint.gamma_multiply(0.75)), (clip.right(), top, tint.gamma_multiply(0.75)), (clip.right(), foot, Color32::TRANSPARENT), (clip.left(), foot, Color32::TRANSPARENT)] {
+                wash.colored_vertex(pos2(x, y), color);
+            }
+            wash.add_triangle(0, 1, 2);
+            wash.add_triangle(0, 2, 3);
+            ui.painter().add(wash);
+        }
         ui.vertical_centered(|ui| {
-            let (space, _) = ui.allocate_exact_size(vec2(230.0, 230.0), Sense::hover());
+            let (space, _) = ui.allocate_exact_size(vec2(260.0, 260.0), Sense::hover());
+            ui.painter().rect_filled(space.translate(vec2(0.0, 10.0)).expand(4.0), 16.0, Color32::from_black_alpha(80));
             self.picture(ui, space, &card.image, 12.0);
+            ui.add_space(18.0);
+            title(ui, &card.title, 30.0);
+            if !card.subtitle.is_empty() { ui.label(RichText::new(&card.subtitle).font(plain(17.0)).color(accent)); }
+            let kind = if album { "Album" } else if card.uri.contains(":show:") { "Podcast" } else { "Playlist" };
+            let about = match &s.tracks {
+                Some(tracks) if !tracks.is_empty() => {
+                    let more = if s.more.is_some() { " et plus" } else { "" };
+                    format!("{kind} · {} titres{more} · {}", tracks.len(), long(tracks.iter().map(|t| t.ms).sum()))
+                }
+                _ => kind.to_string(),
+            };
+            ui.label(RichText::new(about).font(plain(13.0)).color(MUTED));
             ui.add_space(16.0);
-            title(ui, &card.title, 26.0);
-            if !card.subtitle.is_empty() { ui.label(RichText::new(&card.subtitle).font(plain(16.0)).color(accent)); }
-            ui.add_space(14.0);
-            let (row, _) = ui.allocate_exact_size(vec2(374.0, 44.0), Sense::hover());
+            let (row, _) = ui.allocate_exact_size(vec2(392.0, 46.0), Sense::hover());
             for (i, (icon, label, shuffle)) in [(Icon::Play, "Lire", false), (Icon::Shuffle, "Aléatoire", true)].into_iter().enumerate() {
-                let spot = Rect::from_min_size(row.min + vec2(i as f32 * 192.0, 0.0), vec2(182.0, 44.0));
+                let spot = Rect::from_min_size(row.min + vec2(i as f32 * 202.0, 0.0), vec2(190.0, 46.0));
                 if look::wide_button(ui, spot, icon, label, accent) {
                     self.call("player.setShuffle", json!({ "on": shuffle }));
                     self.call("player.play", json!({ "contextUri": card.uri }));
                 }
             }
-            if let Some(tracks) = s.tracks.as_ref().filter(|t| !t.is_empty()) {
-                ui.add_space(8.0);
-                if chip(ui, "Ajouter à la file d’attente", false, accent) {
-                    // shortcut: the first hundred only, what one request takes.
-                    let uris: Vec<&str> = tracks.iter().take(100).map(|t| t.uri.as_str()).collect();
-                    self.call("queue.add", json!({ "uris": uris }));
-                }
+            ui.add_space(14.0);
+            let save = album || card.uri.contains(":show:");
+            let link = link(&card.uri);
+            let buttons = 1 + save as usize + link.is_some() as usize + if playlist { 2 } else { 0 };
+            let (row, _) = ui.allocate_exact_size(vec2(buttons as f32 * 58.0 - 14.0, 44.0), Sense::hover());
+            let mut line_of = ui.new_child(egui::UiBuilder::new().max_rect(row).layout(egui::Layout::left_to_right(egui::Align::Center)));
+            line_of.spacing_mut().item_spacing.x = 14.0;
+            let ui_row = &mut line_of;
+            if save {
+                if !self.checked.contains(&card.uri) { self.ask_liked(vec![card.uri.clone()]); }
+                let on = s.liked.contains(&card.uri);
+                if look::round(ui_row, if on { Icon::HeartFull } else { Icon::Heart }, if on { "Retirer de la bibliothèque" } else { "Ajouter à la bibliothèque" }, if on { accent } else { TEXT }) { self.like(&card.uri); }
             }
-            if album || card.uri.contains(":show:") {
-                ui.add_space(8.0);
-                self.save_chip(ui, s, &card.uri, "Ajouter à la bibliothèque", "Dans la bibliothèque");
+            if look::round(ui_row, Icon::Queue, "Ajouter à la file d’attente", TEXT) {
+                // shortcut: the first hundred only, what one request takes.
+                let uris: Vec<&str> = s.tracks.iter().flat_map(|t| t.iter()).take(100).map(|t| t.uri.as_str()).collect();
+                if !uris.is_empty() { self.call("queue.add", json!({ "uris": uris })); self.say("Ajouté à la file d’attente"); }
             }
-            if card.uri.contains(":playlist:") {
-                ui.add_space(8.0);
-                match self.renaming.take() {
-                    None => if chip(ui, "Renommer", false, accent) { self.renaming = Some(card.title.clone()); },
-                    Some(mut name) => {
-                        let field = ui.add(egui::TextEdit::singleline(&mut name).margin(vec2(12.0, 7.0)).desired_width(280.0));
-                        let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-                        let ok = chip(ui, "Enregistrer le nom", false, accent) || enter;
-                        if ok && !name.trim().is_empty() {
-                            let request = crate::extra::service("PlaylistAPI", "updateDetails", json!([card.uri, { "name": name.trim() }]));
-                            let _ = self.commands.send(Command::Change(request, "service.call", "Playlist renommée"));
-                            if let Some(list) = &mut self.list { list.title = name.trim().to_string(); }
-                            self.library_asked = None;
-                        } else if !chip(ui, "Annuler", false, accent) { self.renaming = Some(name); }
-                    }
-                }
-            }
-            // Asked twice: there is no way back from here.
-            if card.uri.contains(":playlist:") {
-                ui.add_space(8.0);
+            if let Some(link) = link { if look::round(ui_row, Icon::Link, "Copier le lien", TEXT) { ui_row.ctx().copy_text(link); self.say("Lien copié"); } }
+            if playlist {
+                if look::round(ui_row, Icon::Edit, "Renommer", TEXT) { self.renaming = if self.renaming.is_some() { None } else { Some(card.title.clone()) }; }
+                // Asked twice: there is no way back from here.
                 let sure = self.deleting.as_deref() == Some(card.uri.as_str());
-                let label = if sure { "Confirmer la suppression" } else { "Supprimer de la bibliothèque" };
-                if ui.add(egui::Button::new(RichText::new(label).size(12.0).color(MUTED)).frame(false)).clicked() {
+                if look::round(ui_row, Icon::Close, if sure { "Cliquer encore pour supprimer" } else { "Supprimer de la bibliothèque" }, if sure { Color32::from_rgb(255, 69, 58) } else { TEXT }) {
                     if sure {
                         let _ = self.commands.send(Command::Change(crate::extra::leave_playlist(&card.uri), "service.call", "Playlist retirée de la bibliothèque"));
                         (self.deleting, self.library_asked, self.page) = (None, None, Page::Library);
                     } else { self.deleting = Some(card.uri.clone()); }
                 }
             }
+            if self.deleting.as_deref() == Some(card.uri.as_str()) { ui.label(RichText::new("Cliquez encore sur la croix pour supprimer la playlist.").color(MUTED)); }
+            if let Some(mut name) = self.renaming.take() {
+                ui.add_space(8.0);
+                let field = ui.add(egui::TextEdit::singleline(&mut name).margin(vec2(14.0, 9.0)).desired_width(320.0));
+                let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                if (chip(ui, "Enregistrer le nom", true, accent) || enter) && !name.trim().is_empty() {
+                    let request = crate::extra::service("PlaylistAPI", "updateDetails", json!([card.uri, { "name": name.trim() }]));
+                    let _ = self.commands.send(Command::Change(request, "service.call", "Playlist renommée"));
+                    if let Some(list) = &mut self.list { list.title = name.trim().to_string(); }
+                    self.library_asked = None;
+                } else { self.renaming = Some(name); }
+            }
         });
-        ui.add_space(12.0);
+        ui.add_space(18.0);
         let Some(tracks) = &s.tracks else { ui.label(RichText::new("Chargement…").color(MUTED)); return };
-        if tracks.is_empty() { ui.label(RichText::new("Rien à afficher ici.").color(MUTED)); }
+        if tracks.is_empty() { ui.label(RichText::new("Rien à afficher ici.").color(MUTED)); return; }
         let new: Vec<String> = tracks.iter().filter(|t| !self.checked.contains(&t.uri)).take(50).map(|t| t.uri.clone()).collect();
         self.ask_liked(new);
-        if !tracks.is_empty() {
-            let more = if s.more.is_some() { " et plus" } else { "" };
-            ui.label(RichText::new(format!("{} titres{more} · {}", tracks.len(), long(tracks.iter().map(|t| t.ms).sum()))).color(MUTED));
-            ui.add_space(4.0);
-        }
-        if tracks.len() > 8 {
-            ui.add(egui::TextEdit::singleline(&mut self.find).hint_text("Rechercher dans la liste").margin(vec2(12.0, 7.0)).desired_width(280.0));
-            ui.add_space(6.0);
-        }
-        if tracks.len() > 1 {
-            ui.horizontal_wrapped(|ui| for (i, name) in ORDERS.iter().enumerate() {
-                if chip(ui, name, self.order == i, accent) { self.order = i; }
+        ui.horizontal(|ui| {
+            if tracks.len() > 8 {
+                ui.add(egui::TextEdit::singleline(&mut self.find).hint_text("Rechercher dans la liste").margin(vec2(14.0, 9.0)).desired_width((ui.available_width() - 190.0).max(160.0)));
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.menu_button(format!("Trier : {}", ORDERS[self.order.min(ORDERS.len() - 1)]), |ui| {
+                    for (i, name) in ORDERS.iter().enumerate() { if ui.button(*name).clicked() { self.order = i; ui.close_menu(); } }
+                });
             });
-            ui.add_space(6.0);
-        }
+        });
+        ui.add_space(8.0);
         let words = self.find.trim().to_lowercase();
         // shortcut: the order is the screen's only; Spotify still goes on in the list's own order.
         for i in ordered(tracks, self.order) {

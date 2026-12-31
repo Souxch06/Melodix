@@ -28,7 +28,9 @@ const PAGES: [(Sub, &str, Icon, &str, &str); 11] = [
 ];
 
 /** What the search finds: a setting's words and the page that holds it. */
-const INDEX: [(&str, Sub); 26] = [
+const INDEX: [(&str, Sub); 31] = [
+    ("Couleurs dynamiques", Sub::Appearance), ("Style de la barre de lecture", Sub::Appearance), ("Taille de la pochette", Sub::Appearance),
+    ("Barre de volume et boutons du lecteur", Sub::Appearance), ("Masquer les podcasts", Sub::Appearance),
     ("Affichage Immersif ou Classique", Sub::Appearance), ("Fond noir ou gris", Sub::Appearance), ("Couleur d’accentuation", Sub::Appearance),
     ("Taille de l’affichage", Sub::Appearance), ("Qualité du streaming", Sub::Playback), ("Retenir le volume", Sub::Playback),
     ("Reprendre la lecture à l’ouverture", Sub::Playback), ("Lancer au démarrage de Windows", Sub::Playback), ("Minuterie de sommeil", Sub::Playback),
@@ -200,10 +202,7 @@ impl App {
     fn sub_page(&mut self, ui: &mut Ui, s: &State, sub: Sub) {
         let accent = self.accent();
         let name = PAGES.iter().find(|p| p.0 == sub).map_or("", |p| p.3);
-        ui.horizontal(|ui| {
-            if look::button(ui, Icon::Left, 22.0, TEXT) { self.sub = None; }
-            title(ui, name, 28.0);
-        });
+        title(ui, name, 28.0);
         match sub {
             Sub::Appearance => self.appearance(ui, accent),
             Sub::Playback => self.playback(ui, accent),
@@ -308,6 +307,19 @@ impl App {
             });
             ui.add_space(14.0);
         });
+        group(ui, "Couleurs dynamiques", "", |ui| { switch(ui, true, &mut self.settings.dynamic_accent, "Suivre la pochette", "La couleur d’accentuation vient du titre en cours", accent); });
+        group(ui, "Style de la barre de lecture", "", |ui| for (i, name) in ["Melodix", "Standard", "Ondulée", "Épaisse"].into_iter().enumerate() {
+            if row(ui, i == 0, None, name, "", End::Radio(self.settings.slider == i), accent) { self.settings.slider = i; }
+        });
+        group(ui, "Taille de la pochette du lecteur", "", |ui| for (i, (percent, name)) in [(100, "Grande"), (85, "Moyenne"), (70, "Petite")].into_iter().enumerate() {
+            if row(ui, i == 0, None, name, "", End::Radio(self.settings.cover_scale == percent), accent) { self.settings.cover_scale = percent; }
+        });
+        group(ui, "Lecteur", "", |ui| {
+            switch(ui, true, &mut self.settings.handle, "Afficher la poignée", "En haut du lecteur, en affichage Immersif", accent);
+            switch(ui, false, &mut self.settings.volume_bar, "Barre de volume", "Sous les commandes du lecteur", accent);
+            switch(ui, false, &mut self.settings.player_actions, "Boutons du bas", "Paroles, appareils, file d’attente et mini-lecteur", accent);
+        });
+        group(ui, "Accueil", "", |ui| { switch(ui, true, &mut self.settings.hide_podcasts, "Masquer les podcasts", "Retire les émissions et épisodes de l’accueil", accent); });
         group(ui, "Taille de l’affichage", "", |ui| for (i, (zoom, name)) in [(0.8, "Très petite"), (0.9, "Petite"), (1.0, "Normale"), (1.2, "Grande")].into_iter().enumerate() {
             if row(ui, i == 0, None, name, "", End::Radio(self.settings.zoom == zoom), accent) { self.settings.zoom = zoom; }
         });

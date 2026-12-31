@@ -43,6 +43,15 @@ pub struct Settings {
     pub lyrics_size: usize,
     pub lyrics_center: bool,
     pub lyrics_offset: i32,
+    /** The player: the bar's style (0 Melodix, 1 standard, 2 wavy, 3 thick), the cover's size in %, and what it shows. */
+    pub slider: usize,
+    pub cover_scale: u32,
+    pub handle: bool,
+    pub volume_bar: bool,
+    pub player_actions: bool,
+    /** The accent follows the cover playing. */
+    pub dynamic_accent: bool,
+    pub hide_podcasts: bool,
     /** No listen is written down. */
     pub pause_history: bool,
     /** Playlists and albums kept at the top of the library. */
@@ -54,7 +63,7 @@ pub struct Settings {
 }
 
 impl Default for Settings {
-    fn default() -> Self { Settings { folders: Vec::new(), classic: false, accent: 0, theme: 0, zoom: 1.0, keep_volume: true, volume: -1.0, resume: false, free_memory: false, keep_ready: false, trim: true, trim_playing: false, cap: 150, quality: 0, window: None, hidden: Vec::new(), searches: Vec::new(), pinned: Vec::new(), hidden_names: Vec::new(), lyrics_size: 1, lyrics_center: false, lyrics_offset: 0, pause_history: false } }
+    fn default() -> Self { Settings { folders: Vec::new(), classic: false, accent: 0, theme: 0, zoom: 1.0, keep_volume: true, volume: -1.0, resume: false, free_memory: false, keep_ready: false, trim: true, trim_playing: false, cap: 150, quality: 0, window: None, hidden: Vec::new(), searches: Vec::new(), pinned: Vec::new(), hidden_names: Vec::new(), lyrics_size: 1, lyrics_center: false, lyrics_offset: 0, pause_history: false, slider: 0, cover_scale: 100, handle: true, volume_bar: true, player_actions: true, dynamic_accent: false, hide_podcasts: false } }
 }
 
 impl Settings {
@@ -81,6 +90,13 @@ impl Settings {
             lyrics_center: v["lyricsCenter"].as_bool().unwrap_or(false),
             lyrics_offset: v["lyricsOffset"].as_i64().map_or(0, |i| i.clamp(-5000, 5000) as i32),
             pause_history: v["pauseHistory"].as_bool().unwrap_or(false),
+            slider: v["slider"].as_u64().map_or(0, |i| (i as usize).min(3)),
+            cover_scale: v["coverScale"].as_u64().map_or(100, |i| (i as u32).clamp(60, 100)),
+            handle: v["handle"].as_bool().unwrap_or(true),
+            volume_bar: v["volumeBar"].as_bool().unwrap_or(true),
+            player_actions: v["playerActions"].as_bool().unwrap_or(true),
+            dynamic_accent: v["dynamicAccent"].as_bool().unwrap_or(false),
+            hide_podcasts: v["hidePodcasts"].as_bool().unwrap_or(false),
             classic: v["classic"].as_bool().unwrap_or(false),
             accent: index("accent", ACCENTS.len()),
             theme: index("theme", THEMES.len()),
@@ -114,7 +130,9 @@ impl Settings {
     pub fn text(&self) -> String {
         let v = json!({ "folders": self.folders, "classic": self.classic, "accent": self.accent, "theme": self.theme, "zoom": self.zoom, "keepVolume": self.keep_volume,
             "volume": self.volume, "resume": self.resume, "freeMemory": self.free_memory, "keepReady": self.keep_ready, "trim": self.trim, "trimPlaying": self.trim_playing, "limit": self.cap, "quality": self.quality, "window": self.window, "hidden": self.hidden, "searches": self.searches, "pinned": self.pinned, "hiddenNames": self.hidden_names, "lyricsSize": self.lyrics_size, "lyricsCenter": self.lyrics_center,
-            "lyricsOffset": self.lyrics_offset, "pauseHistory": self.pause_history });
+            "lyricsOffset": self.lyrics_offset, "pauseHistory": self.pause_history,
+            "slider": self.slider, "coverScale": self.cover_scale, "handle": self.handle, "volumeBar": self.volume_bar, "playerActions": self.player_actions,
+            "dynamicAccent": self.dynamic_accent, "hidePodcasts": self.hide_podcasts });
         v.to_string()
     }
 
@@ -190,7 +208,7 @@ mod tests {
     #[test]
     fn settings_come_back_and_bad_values_are_left_out() {
         let file = std::env::temp_dir().join(format!("melodix-settings-{}.json", std::process::id()));
-        let s = Settings { folders: vec!["C:/x".into()], classic: true, accent: 2, theme: 1, zoom: 1.2, keep_volume: false, volume: 0.5, resume: true, free_memory: true, keep_ready: true, trim: false, trim_playing: true, cap: 100, quality: 2, window: Some([20.0, 30.0, 900.0, 600.0]), hidden: vec!["spotify:track:1".into()], searches: vec!["a".into()], pinned: vec!["spotify:album:1".into()], hidden_names: vec!["spotify:track:1\tT".into()], lyrics_size: 2, lyrics_center: true, lyrics_offset: -250, pause_history: true };
+        let s = Settings { folders: vec!["C:/x".into()], classic: true, accent: 2, theme: 1, zoom: 1.2, keep_volume: false, volume: 0.5, resume: true, free_memory: true, keep_ready: true, trim: false, trim_playing: true, cap: 100, quality: 2, window: Some([20.0, 30.0, 900.0, 600.0]), hidden: vec!["spotify:track:1".into()], searches: vec!["a".into()], pinned: vec!["spotify:album:1".into()], hidden_names: vec!["spotify:track:1\tT".into()], lyrics_size: 2, lyrics_center: true, lyrics_offset: -250, pause_history: true, slider: 2, cover_scale: 70, handle: false, volume_bar: false, player_actions: false, dynamic_accent: true, hide_podcasts: true };
         s.save(&file);
         assert_eq!(Settings::load(&file), s);
         assert_eq!(Settings::restore(&s.text()), Some(s.clone()));

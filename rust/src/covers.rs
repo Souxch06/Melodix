@@ -5,7 +5,17 @@ use std::collections::HashMap;
 use std::sync::mpsc::{channel, Sender};
 use std::sync::{Arc, Mutex};
 
-const SIDE: u32 = 160;
+const SIDE: u32 = 220;
+/** Drawn larger than this, a cover is fetched and kept at [BIG_SIDE]. */
+pub const SMALL: f32 = 240.0;
+const BIG_SIDE: u32 = 640;
+const BIG: &str = "big:";
+
+/** Spotify's own address of the 640 px picture, from that of a smaller one. */
+pub fn large(url: &str) -> String { url.replace("ab67616d00001e02", "ab67616d0000b273").replace("ab67616d00004851", "ab67616d0000b273") }
+
+/** Under which name the large version of [url] is asked for. */
+pub fn big(url: &str) -> String { if url.is_empty() { String::new() } else { format!("{BIG}{}", large(url)) } }
 /** At 160 px a cover is 100 KB: about 20 MB at most. */
 const KEPT: usize = 200;
 
@@ -46,18 +56,19 @@ fn agent() -> &'static ureq::Agent {
     AGENT.get_or_init(|| ureq::AgentBuilder::new().max_idle_connections_per_host(6).build())
 }
 
-fn load(url: &str) -> Option<egui::ColorImage> {
+fn load(asked: &str) -> Option<egui::ColorImage> {
+    let (url, side) = asked.strip_prefix(BIG).map_or((asked, SIDE), |u| (u, BIG_SIDE));
     let kept = folder().join(name(url));
-    if let Some(picture) = std::fs::read(&kept).ok().and_then(|b| shrink(&b)) { return Some(picture); }
+    if let Some(picture) = std::fs::read(&kept).ok().and_then(|b| shrink(&b, side)) { return Some(picture); }
     let mut bytes = Vec::new();
     std::io::Read::read_to_end(&mut std::io::Read::take(agent().get(url).timeout(std::time::Duration::from_secs(10)).call().ok()?.into_reader(), 4 << 20), &mut bytes).ok()?;
-    let picture = shrink(&bytes)?;
+    let picture = shrink(&bytes, side)?;
     let _ = std::fs::create_dir_all(folder()).and_then(|_| std::fs::write(kept, &bytes));
     Some(picture)
 }
 
-fn shrink(bytes: &[u8]) -> Option<egui::ColorImage> {
-    let small = image::load_from_memory(bytes).ok()?.thumbnail(SIDE, SIDE).to_rgba8();
+fn shrink(bytes: &[u8], side: u32) -> Option<egui::ColorImage> {
+    let small = image::load_from_memory(bytes).ok()?.thumbnail(side, side).to_rgba8();
     Some(egui::ColorImage::from_rgba_unmultiplied([small.width() as usize, small.height() as usize], small.as_raw()))
 }
 
@@ -102,6 +113,13 @@ impl Covers {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_large_cover_is_asked_for_by_its_own_address() {
+        assert_eq!(super::large("https://i.scdn.co/image/ab67616d00001e02abc"), "https://i.scdn.co/image/ab67616d0000b273abc");
+        assert_eq!(super::big(""), "");
+        assert!(super::big("https://x").starts_with("big:"));
+    }
+
     #[test]
     fn a_cover_keeps_its_file_name() {
         assert_eq!(super::name("a"), "af63dc4c8601ec8c");
