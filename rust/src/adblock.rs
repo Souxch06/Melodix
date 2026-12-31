@@ -72,8 +72,9 @@ fn truthy_flag(value: Option<&Value>) -> bool {
 }
 
 fn has_ad_id(value: Option<&Value>) -> bool {
-    value.is_some_and(|v| !v.is_null() && !v.as_str().is_some_and(str::is_empty)
-        && !v.as_u64().is_some_and(|n| n == 0))
+    value.is_some_and(|v| !v.is_null()
+        && (v.is_number() || v.is_boolean()
+            || v.as_str().is_some_and(|s| !s.trim().is_empty())))
 }
 
 /// Mirrors Android AdBlock.withoutAds: redirect advance past an AD state when skip_next
