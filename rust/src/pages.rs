@@ -43,6 +43,15 @@ fn shown_at_home(c: &Card, no_podcasts: bool, no_audiobooks: bool, no_dj: bool) 
     !(no_podcasts && is_podcast(&c.uri) && !audiobook) && !(no_audiobooks && audiobook) && !(no_dj && c.uri == home::DJ)
 }
 
+/** The id of the "Sélection rapide" row among the sections. */
+const PICKS: usize = usize::MAX;
+
+/** The width near [wanted] at which a whole number of cards, [gap] apart, fills [room]. */
+pub fn fitted(room: f32, wanted: f32, gap: f32) -> f32 {
+    let across = ((room + gap) / (wanted + gap)).round().max(1.0);
+    (room - gap * (across - 1.0)) / across
+}
+
 /** The part of a picture of [size] that fills a frame of [shape] without stretching. */
 pub fn crop(size: egui::Vec2, shape: egui::Vec2) -> Rect {
     let (picture, frame) = (size.x / size.y.max(1.0), shape.x / shape.y.max(1.0));
@@ -250,7 +259,7 @@ impl App {
         let (fill, edge) = match self.settings.bars {
             1 => (raised(), Color32::TRANSPARENT),
             2 => (Color32::TRANSPARENT, self.accent()),
-            _ => (Color32::from_rgba_unmultiplied(base.r().max(30), base.g().max(30), base.b().max(36), 225), Color32::from_white_alpha(30)),
+            _ => (Color32::from_rgba_unmultiplied(base.r().max(30), base.g().max(30), base.b().max(36), 250), Color32::from_white_alpha(30)),
         };
         if self.settings.bars != 2 { ui.painter().rect_filled(rect.translate(vec2(0.0, 6.0)).expand(2.0), radius, Color32::from_black_alpha(70)); }
         ui.painter().rect(rect, radius, fill, Stroke::new(1.0_f32, edge), StrokeKind::Inside);
@@ -489,9 +498,8 @@ impl App {
     }
 
     /** A shelf card as the phone draws it: a square cover, its title, two lines below. */
-    fn card(&mut self, ui: &mut Ui, card: &Card) {
+    fn card(&mut self, ui: &mut Ui, card: &Card, side: f32) {
         let classic = self.settings.classic;
-        let side = [138.0, COVER, 212.0][self.settings.card_size.min(2)];
         let artist = card.uri.contains(":artist:");
         let (space, response) = ui.allocate_exact_size(vec2(side, side + 64.0), Sense::click());
         if ui.is_rect_visible(space) {
@@ -522,7 +530,7 @@ impl App {
             ui.horizontal_top(|ui| {
                 ui.add_space(margin);
                 ui.spacing_mut().item_spacing.x = 14.0;
-                for card in chunk { self.card(ui, card); }
+                for card in chunk { self.card(ui, card, side); }
             });
             ui.add_space(8.0);
         }
@@ -575,7 +583,14 @@ impl App {
         let accent = self.accent();
         let id = egui::Id::new(("shelf-place", n, &shelf.title));
         let (mut at, most): (f32, f32) = ui.data(|d| d.get_temp(id)).unwrap_or((0.0, f32::MAX));
-        let step = (ui.available_width() * 0.8).max(200.0);
+        let room = ui.available_width();
+        // A whole number of cards across the row: none is left cut at its edge.
+        let picks = n == PICKS;
+        let hero = !picks && lead && !self.settings.classic && !shelf.cards.iter().any(|c| c.uri.contains(":artist:"));
+        let gap = if picks { 10.0 } else { 14.0 };
+        let size = self.settings.card_size.min(2);
+        let width = fitted(room, if picks { 440.0 } else if hero { [250.0, 310.0, 360.0][size] } else { [138.0, COVER, 212.0][size] }, gap);
+        let step = room + gap;
         let mut wanted = None;
         ui.add_space(20.0);
         ui.horizontal(|ui| {
@@ -586,20 +601,19 @@ impl App {
                     if look::button(ui, Icon::Chevron, 18.0, if at < most - 1.0 { ink() } else { faded() }) { wanted = Some((at + step).min(most)); }
                     if look::button(ui, Icon::Back, 18.0, if at > 1.0 { ink() } else { faded() }) { wanted = Some((at - step).max(0.0)); }
                 }
-                if shelf.cards.len() > 4 && ui.add(egui::Button::new(RichText::new("Tout afficher").font(bold(13.0)).color(accent)).frame(false)).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                if !picks && shelf.cards.len() > 4 && ui.add(egui::Button::new(RichText::new("Tout afficher").font(bold(13.0)).color(accent)).frame(false)).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                     self.section = Some((shelf.title.clone(), shelf.cards.clone()));
                     self.page = Page::Section;
                 }
             });
         });
         ui.add_space(8.0);
-        let hero = lead && !self.settings.classic && !shelf.cards.iter().any(|c| c.uri.contains(":artist:"));
         let mut row = egui::ScrollArea::horizontal().id_salt(("shelf", n)).scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden);
         if let Some(x) = wanted { row = row.horizontal_scroll_offset(x); }
         let shown = row.show(ui, |ui| {
             ui.horizontal_top(|ui| {
-                ui.spacing_mut().item_spacing.x = 14.0;
-                for card in &shelf.cards { if hero { self.hero(ui, card) } else { self.card(ui, card) } }
+                ui.spacing_mut().item_spacing.x = gap;
+                for card in &shelf.cards { if picks { self.pick(ui, card, width) } else if hero { self.hero(ui, card, width) } else { self.card(ui, card, width) } }
             });
         });
         at = shown.state.offset.x;
@@ -607,8 +621,7 @@ impl App {
     }
 
     /** The phone's large card: the cover, and its words over a shade at its foot. */
-    fn hero(&mut self, ui: &mut Ui, card: &Card) {
-        let width = [250.0, 310.0, 360.0][self.settings.card_size.min(2)];
+    fn hero(&mut self, ui: &mut Ui, card: &Card, width: f32) {
         let (space, response) = ui.allocate_exact_size(vec2(width, width / 0.92), Sense::click());
         if ui.is_rect_visible(space) {
             let round = 18.0;
@@ -645,30 +658,22 @@ impl App {
             self.picks = Some(picks(&crate::history::read(&crate::cdp::home().join("listens.jsonl"))));
         }
         let cards = self.picks.clone().unwrap_or_default();
-        if cards.is_empty() { return; }
-        ui.add_space(20.0);
-        title(ui, "Sélection rapide", 22.0);
-        ui.add_space(8.0);
-        egui::ScrollArea::horizontal().id_salt("picks").scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden).show(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 10.0;
-                let width = (ui.ctx().screen_rect().width() - 80.0).clamp(232.0, 440.0);
-                for card in &cards {
-                    let (space, response) = ui.allocate_exact_size(vec2(width, 340.0), Sense::click());
-                    if ui.is_rect_visible(space) {
-                        self.cover_fill(ui, space, &card.image, 28.0);
-                        shade(ui, space, 170.0, 28.0);
-                        line(ui, pos2(space.left() + 20.0, space.bottom() - 76.0), width - 120.0, &card.title, bold(23.0), Color32::WHITE);
-                        line(ui, pos2(space.left() + 20.0, space.bottom() - 44.0), width - 120.0, &card.subtitle, plain(14.5), Color32::from_white_alpha(200));
-                        let c = space.right_bottom() - vec2(48.0, 48.0);
-                        ui.painter().circle_filled(c, if response.hovered() { 34.0 } else { 32.0 }, self.accent());
-                        look::draw(ui, Icon::Play, c, 28.0, Color32::WHITE);
-                    }
-                    self.card_menu(&response, card);
-                    if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() { self.play(card); }
-                }
-            });
-        });
+        if !cards.is_empty() { self.section_row(ui, PICKS, &home::Shelf { title: "Sélection rapide".into(), cards }, false); }
+    }
+
+    fn pick(&mut self, ui: &mut Ui, card: &Card, width: f32) {
+        let (space, response) = ui.allocate_exact_size(vec2(width, 340.0), Sense::click());
+        if ui.is_rect_visible(space) {
+            self.cover_fill(ui, space, &card.image, 28.0);
+            shade(ui, space, 170.0, 28.0);
+            line(ui, pos2(space.left() + 20.0, space.bottom() - 76.0), width - 120.0, &card.title, bold(23.0), Color32::WHITE);
+            line(ui, pos2(space.left() + 20.0, space.bottom() - 44.0), width - 120.0, &card.subtitle, plain(14.5), Color32::from_white_alpha(200));
+            let c = space.right_bottom() - vec2(48.0, 48.0);
+            ui.painter().circle_filled(c, if response.hovered() { 34.0 } else { 32.0 }, self.accent());
+            look::draw(ui, Icon::Play, c, 28.0, Color32::WHITE);
+        }
+        self.card_menu(&response, card);
+        if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() { self.play(card); }
     }
 
     /** "Tout afficher": every card of a section, side by side. */
@@ -1230,6 +1235,7 @@ mod tests {
         let first = super::liked_first(picks.clone());
         assert_eq!((first.len(), first[0].uri.as_str()), (3, "spotify:collection:tracks"));
         assert_eq!(super::liked_first(first).len(), 3);
+        assert_eq!((super::fitted(1360.0, 440.0, 10.0), super::fitted(300.0, 440.0, 10.0)), ((1360.0 - 20.0) / 3.0, 300.0));
         let cut = super::crop(eframe::egui::vec2(100.0, 100.0), eframe::egui::vec2(200.0, 100.0));
         assert_eq!((cut.width(), cut.height()), (1.0, 0.5));
     }
