@@ -579,13 +579,13 @@ impl App {
     }
 
     fn memory_settings(&mut self, ui: &mut Ui, s: &State, accent: Color32) {
-        group(ui, "Limite de mémoire du lecteur", "Appliquée une minute après le lancement, le temps que le lecteur se charge. Plus elle est basse, plus le processeur et le disque travaillent. Si le son accroche, remontez-la.", |ui| {
+        group(ui, "Limite de mémoire du lecteur", "Appliquée en pause, une minute après le lancement. Pendant la musique, jamais moins de 200 Mo. Plus elle est basse, plus le processeur et le disque travaillent. Si le son accroche, remontez-la.", |ui| {
             for (i, cap) in CAPS.into_iter().enumerate() {
                 let label = if cap == 0 { "Aucune".to_string() } else { format!("{cap} Mo") };
                 if row(ui, i == 0, None, &label, "", End::Radio(self.settings.cap == cap), accent) { self.settings.cap = cap; }
             }
         });
-        group(ui, "En arrière-plan", "Réduit ou derrière une autre fenêtre : 120 Mo au plus en lecture, 60 en pause. Si le son accroche en jeu, désactivez.", |ui| {
+        group(ui, "En arrière-plan", "Réduit ou derrière une autre fenêtre et en pause : 60 Mo au plus. Pendant la musique, jamais moins de 200 Mo, pour que le titre suivant parte vite.", |ui| {
             switch(ui, true, &mut self.settings.light_behind, "Consommer moins", "La limite baisse tant que Melodix n’est pas devant", accent);
         });
         group(ui, "Allègement", "", |ui| {

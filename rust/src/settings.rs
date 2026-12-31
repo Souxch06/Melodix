@@ -37,11 +37,12 @@ pub fn faded_level(volume: f32, position: f64, duration: f64, fade: u32) -> f32 
     volume * down.min(up) as f32
 }
 
-/** The ceiling in force (MB, 0: none): the chosen one in front; behind, lower, and lower still in silence,
-    when nothing has to be read back. */
+/** The ceiling in force (MB, 0: none). While music plays it never goes under 200: squeezed harder, Chrome reads
+    each next song back from the disk and a skip waits for it. In silence, behind, it goes right down. */
 pub fn cap_now(cap: u32, behind: bool, paused: bool) -> u32 {
-    let lower = |most: u32| if cap == 0 { most } else { cap.min(most) };
-    match (behind, paused) { (false, _) => cap, (true, true) => lower(60), (true, false) => lower(120) }
+    if !paused { return if cap == 0 { 0 } else { cap.max(200) }; }
+    if !behind { return cap; }
+    if cap == 0 { 60 } else { cap.min(60) }
 }
 
 pub const CAPS: [u32; 5] = [0, 300, 200, 150, 100];
@@ -339,7 +340,7 @@ mod tests {
     #[test]
     fn the_ceiling_drops_behind() {
         let c = super::cap_now;
-        assert_eq!((c(200, false, false), c(200, true, false), c(200, true, true), c(0, false, true), c(0, true, false), c(100, true, false)), (200, 120, 60, 0, 120, 100));
+        assert_eq!((c(100, false, false), c(150, true, false), c(300, true, false), c(0, true, false), c(150, false, true), c(150, true, true), c(0, false, true), c(0, true, true)), (200, 200, 300, 0, 150, 60, 0, 60));
     }
 
     #[test]

@@ -583,6 +583,7 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
     // from the disk (49 s of processor in 60 measured), and the whole PC stutters with it.
     let born = Instant::now();
     let mut busy = Instant::now();
+    let mut preload = None::<Instant>;
     // Lightened as soon as the home page is in, again shortly after, then every half minute.
     // The ceiling in force, and when it was last shared out.
     let (mut capped, mut capped_at) = (0u32, Instant::now());
@@ -597,7 +598,7 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
             waiting => { if let Some(command) = waiting { held.push_front(command); } commands.try_recv() }
         };
         if let Ok(command) = &next {
-            let waited = matches!(command, Command::Change(..) | Command::Call("player.play", _)
+            let waited = matches!(command, Command::Change(..) | Command::Call("player.play" | "player.next" | "player.previous" | "player.resume" | "player.seek" | "queue.skipTo", _)
                 | Command::Fetch(Fetch::Tracks(..) | Fetch::Search | Fetch::Artist(_) | Fetch::Library(..) | Fetch::Home | Fetch::Category | Fetch::Discography(_) | Fetch::Queue | Fetch::News, _));
             if waited { busy = Instant::now() + Duration::from_secs(12); }
         }
@@ -654,6 +655,11 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
             Err(_) => {}
         }
         // Set when changed, and shared out again now and then: Chrome's processes come and go.
+        if preload.is_some_and(|at| Instant::now() > at) && ready && !state.lock().unwrap().paused {
+            preload = None;
+            calls += 1;
+            page.send("Runtime.evaluate", json!({ "expression": script(calls, "player.preloadNext", &json!({})) }))?;
+        }
         let loaded = born.elapsed() > Duration::from_secs(60) && Instant::now() > busy;
         let cap = if loaded { state.lock().unwrap().cap } else { 0 };
         // Loaded, it gets its usual turn back, so that music holds behind a game.
@@ -787,7 +793,11 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
                     apply(&mut s, &message);
                     s.uri != before
                 };
-                if changed { keep(&state.lock().unwrap()); }
+                if changed {
+                    keep(&state.lock().unwrap());
+                    busy = Instant::now() + Duration::from_secs(12);
+                    preload = Some(Instant::now() + Duration::from_secs(4));
+                }
                 repaint();
             } else if m["method"] == "Page.frameStartedLoading" && m["params"]["frameId"] == main_frame.as_str() {
                 ready = false;
