@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.5
+
+- 15 nouveaux thèmes : Melodix (Ocean, Forest, Sunset, Violet, Gold, AMOLED), Everforest, Kanagawa, Solarized, Ayu et One Dark.
+- « Mon thème » : composez cinq couleurs avec un aperçu, appliqué seulement quand vous le demandez (Apparence → Thèmes).
+- Couleur des boutons du lecteur au choix (Apparence → Thèmes).
+- Écran de lancement aux couleurs du thème ; un toucher le fait disparaître.
+
 ## 1.0.4
 
 - Récap Immersive : nouveau design avec podium des artistes et titre n°1 mis en avant.
