@@ -147,8 +147,11 @@ impl Covers {
         if !url.is_empty() && !self.textures.contains_key(url) {
             // Full: the pictures not drawn for the longest go, those on screen stay.
             if self.textures.len() >= KEPT {
-                let cut = stale(self.textures.values().map(|t| t.0).collect(), now);
-                self.textures.retain(|_, t| t.0 > cut);
+                // Enforce a real upper bound, even when many covers were touched in one frame.
+                if let Some(oldest) = self.textures.iter().min_by_key(|(_, entry)| entry.0).map(|(key, _)| key.clone()) {
+                    self.textures.remove(&oldest);
+                    self.tints.remove(&oldest);
+                }
             }
             self.textures.insert(url.to_string(), (now, None));
             match self.ask.try_send(url.to_string()) {
