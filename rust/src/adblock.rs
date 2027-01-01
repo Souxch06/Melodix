@@ -104,6 +104,17 @@ pub fn is_uspot_known_ad_audio_url(url: &str) -> bool {
         || (host == "adstudio-assets.spotifycdn.com" && path.starts_with("/audio/"))
 }
 
+/// Spotify media domains widened by uSpot while the panel-scoped ad-break detector is active.
+pub fn is_uspot_spotify_media_url(url: &str) -> bool {
+    let Some((scheme, rest)) = url.split_once("://") else { return false };
+    if scheme != "http" && scheme != "https" { return false; }
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    let host = authority.rsplit('@').next().unwrap_or("").split(':').next().unwrap_or("").to_ascii_lowercase();
+    host == "open.spotify.com" || host == "spotify.com" || host.ends_with(".spotify.com")
+        || host == "scdn.co" || host.ends_with(".scdn.co")
+        || host == "spotifycdn.com" || host.ends_with(".spotifycdn.com")
+}
+
 /// Chrome Fetch URL patterns for the same rules; no catch-all interception.
 pub fn patterns() -> Vec<Value> {
     let mut out = Vec::new();
@@ -196,6 +207,15 @@ mod tests {
         assert!(!is_uspot_known_ad_audio_url("https://i.scdn.co/image/cover"));
         assert!(!is_uspot_known_ad_audio_url("https://evil.example/mp3/abc"));
         assert!(!is_uspot_known_ad_audio_url("https://adstudio-assets.scdn.co.evil.example/audio/abc"));
+    }
+
+    #[test]
+    fn scopes_uspot_fallback_to_spotify_media_domains() {
+        assert!(is_uspot_spotify_media_url("https://open.spotify.com/audio/x"));
+        assert!(is_uspot_spotify_media_url("https://audio-ak.scdn.co/audio/x"));
+        assert!(is_uspot_spotify_media_url("https://audio4-fa.spotifycdn.com/audio/x"));
+        assert!(!is_uspot_spotify_media_url("https://evil.example/open.spotify.com/audio/x"));
+        assert!(!is_uspot_spotify_media_url("https://spotify.com.evil.example/audio/x"));
     }
 
     #[test]
