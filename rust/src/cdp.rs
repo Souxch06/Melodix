@@ -571,7 +571,7 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
     let mut page = Cdp::open(&socket)?;
     page.send("Runtime.enable", json!({}))?;
     page.send("Page.enable", json!({}))?;
-    // Intercept only known ad/tracker URLs and the playback-state response; never pause all traffic.
+    // Intercept only uSpot's explicit media and ad-host URL patterns; never pause all traffic.
     page.send("Fetch.enable", json!({ "patterns": crate::adblock::patterns() }))?;
     // Chrome loads no sound in a page nobody sees: the page is told it is in front.
     page.send("Emulation.setFocusEmulationEnabled", json!({ "enabled": true }))?;
