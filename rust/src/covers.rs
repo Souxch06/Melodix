@@ -113,7 +113,13 @@ impl Covers {
         for _ in 0..3 {
             let (asked, done, ctx) = (asked.clone(), finished.clone(), ctx.clone());
             std::thread::spawn(move || loop {
-                let Ok(url) = asked.lock().unwrap().recv() else { return };
+                let url = loop {
+                    match asked.lock().unwrap().try_recv() {
+                        Ok(url) => break url,
+                        Err(TryRecvError::Disconnected) => return,
+                        Err(TryRecvError::Empty) => std::thread::sleep(std::time::Duration::from_millis(2)),
+                    }
+                };
                 let picture = load(&url);
                 if done.send((url, picture)).is_ok() { ctx.request_repaint(); } else { return; }
             });
@@ -140,7 +146,6 @@ impl Covers {
             let (url, picture) = match next { Ok(item) => item, Err(TryRecvError::Empty | TryRecvError::Disconnected) => break };
             if let Some(picture) = picture {
                 self.uploaded.1 += picture.pixels.len();
-                self.tints.insert(url.clone(), mean(&picture));
                 self.failed.remove(&url);
                 if self.textures.len() >= KEPT {
                     if let Some(oldest) = self.textures.iter().min_by_key(|(_, entry)| entry.0).map(|(key, _)| key.clone()) {
@@ -148,6 +153,7 @@ impl Covers {
                         self.tints.remove(&oldest);
                     }
                 }
+                self.tints.insert(url.clone(), mean(&picture));
                 let texture = ctx.load_texture(&url, picture, egui::TextureOptions::LINEAR);
                 self.textures.insert(url, (now, Some(texture)));
             } else {
