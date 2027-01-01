@@ -1,0 +1,32 @@
+# Drives the real program on Windows: the icon by the clock, the cross, the widget, quitting.
+# The runner has no graphics card: Mesa's software OpenGL is put beside the program, for this test only.
+name: windows-ui-test
+on:
+  push:
+    branches: [fix/windows-features]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ui:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+      - run: cargo build --release
+        working-directory: rust
+      - name: Software OpenGL
+        shell: pwsh
+        run: |
+          Invoke-WebRequest https://github.com/pal1000/mesa-dist-win/releases/download/24.3.4/mesa3d-24.3.4-release-msvc.7z -OutFile mesa.7z
+          7z x mesa.7z -omesa x64/opengl32.dll x64/libgallium_wgl.dll | Out-Null
+          New-Item -ItemType Directory app | Out-Null
+          Copy-Item mesa/x64/*.dll, rust/target/release/melodix.exe app/
+      - name: Drive it
+        shell: pwsh
+        run: ./rust/tests/ui.ps1 -App "$PWD/app/melodix.exe" -Shots "$PWD/shots"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ui-shots
+          path: shots

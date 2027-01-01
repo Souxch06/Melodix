@@ -425,7 +425,7 @@ impl eframe::App for App {
         // A minimised window has next to no size: nothing to draw there, and nothing to lay out in it.
         let screen = ctx.screen_rect();
         if tray::away() || ctx.input(|i| i.viewport().minimized == Some(true)) || screen.width() < 200.0 || screen.height() < 100.0 {
-            if !s.paused { ctx.request_repaint_after(Duration::from_millis(2000)); }
+            if !s.paused || self.playing_item.is_some() { ctx.request_repaint_after(Duration::from_millis(2000)); }
             return;
         }
         // While the launch screen hides everything, the pages are not built; they are under it as it fades.
