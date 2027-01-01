@@ -576,7 +576,7 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
     page.send("Emulation.setFocusEmulationEnabled", json!({ "enabled": true }))?;
     page.send("Runtime.addBinding", json!({ "name": "__mspHostPost" }))?;
     // Port uSpot's page-world hook before the next navigation, and attach it to the current document too.
-    let uspot_script = format!("{}\\n{}", USPOT_RELAY, USPOT_HOOK);
+    let uspot_script = format!("{}\n{}", USPOT_RELAY, USPOT_HOOK);
     page.send("Page.addScriptToEvaluateOnNewDocument", json!({ "source": uspot_script }))?;
     page.send("Runtime.evaluate", json!({ "expression": uspot_script, "awaitPromise": false, "returnByValue": true }))?;
     let silent_mp4_b64 = USPOT_SILENT_MP4_B64.lines().collect::<String>();
