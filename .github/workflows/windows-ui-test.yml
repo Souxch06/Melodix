@@ -19,7 +19,7 @@ jobs:
         shell: pwsh
         run: |
           Invoke-WebRequest https://github.com/pal1000/mesa-dist-win/releases/download/24.3.4/mesa3d-24.3.4-release-msvc.7z -OutFile mesa.7z
-          7z x mesa.7z -omesa x64/opengl32.dll x64/libgallium_wgl.dll | Out-Null
+          7z x mesa.7z -omesa x64 | Out-Null
           New-Item -ItemType Directory app | Out-Null
           Copy-Item mesa/x64/*.dll, rust/target/release/melodix.exe app/
       - name: Drive it
