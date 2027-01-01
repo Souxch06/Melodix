@@ -1,0 +1,73 @@
+# Builds the Rust Windows app and adds it to a release, next to the APKs. Run by the "Android"
+# workflow once a tag's release exists, or by hand for a release already published.
+name: Windows release
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag, e.g. v1.0.5"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    env:
+      TAG: ${{ inputs.tag }}
+      # The branch the Windows app lives on.
+      SOURCE: perf/windows-rapide
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ env.SOURCE }}
+
+      - name: Version from the tag
+        id: version
+        shell: bash
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || { echo "::error::not a version tag: $TAG"; exit 1; }
+          sed -i "0,/^version = \".*\"/s//version = \"${TAG#v}\"/" rust/Cargo.toml
+          echo "number=${TAG#v}" >> "$GITHUB_OUTPUT"
+          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - run: cargo test --release
+        working-directory: rust
+
+      - run: cargo build --release
+        working-directory: rust
+
+      - name: Installer
+        shell: pwsh
+        working-directory: rust
+        env:
+          VERSION: ${{ steps.version.outputs.number }}
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          & $iscc "/DVersion=$env:VERSION" melodix.iss
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Copy-Item target/release/melodix.exe "dist/Melodix-$env:VERSION-Windows.exe"
+          Move-Item dist/Melodix-Rust-Setup.exe "dist/Melodix-$env:VERSION-Windows-Setup.exe"
+
+      - name: Add them to the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ steps.version.outputs.number }}
+          COMMIT: ${{ steps.version.outputs.commit }}
+        run: |
+          gh release upload "$TAG" "rust/dist/Melodix-$NUMBER-Windows.exe" "rust/dist/Melodix-$NUMBER-Windows-Setup.exe" --clobber
+          # GPL-3.0: the release says which source these two were built from.
+          gh release view "$TAG" --json body --jq .body > notes.md
+          if ! grep -q "$COMMIT" notes.md; then
+            printf '\nSource des fichiers Windows : https://github.com/%s/tree/%s/rust\n' "$GITHUB_REPOSITORY" "$COMMIT" >> notes.md
+            gh release edit "$TAG" --notes-file notes.md
+          fi

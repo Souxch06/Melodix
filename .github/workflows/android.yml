@@ -158,3 +158,12 @@ jobs:
           generate_release_notes: true
           # "v2.0.0-beta.1": a pre-release, offered only to beta builds.
           prerelease: ${{ contains(github.ref_name, '-') }}
+
+  # The Windows app joins the same release.
+  windows:
+    needs: release
+    permissions:
+      contents: write
+    uses: ./.github/workflows/windows-release.yml
+    with:
+      tag: ${{ github.ref_name }}
