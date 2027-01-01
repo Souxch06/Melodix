@@ -98,7 +98,7 @@ internal fun PlayerBar(api: MyspotiApi, onExpand: () -> Unit) {
                 }
             }
             if (playing != null) {
-                PlayerGlyph(if (likedCurrent) Glyphs.liked else Glyphs.like, "J’aime", active = likedCurrent) {
+                PlayerGlyph(if (likedCurrent) Glyphs.liked else Glyphs.like, "J’aime", active = likedCurrent, dot = likedCurrent) {
                     likes.toggle(playing.uri, !likedCurrent)
                 }
             }
@@ -120,6 +120,7 @@ internal fun PlayerBar(api: MyspotiApi, onExpand: () -> Unit) {
                     }
                 }
             }
+            if (wide) PlayerGlyph(Glyphs.mini, "Mini-lecteur", size = 22) { miniOpen = true }
         }
         if (st != null && playing != null) {
             val duration = playing.durationMs.coerceAtLeast(1)

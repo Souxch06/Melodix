@@ -24,12 +24,15 @@ dependencies {
     implementation(project(":api"))
     implementation(project(":api-spotify"))
     implementation(project(":host-cdp"))
+    implementation(project(":api-ytmusic"))
     implementation(compose.desktop.currentOs)
     implementation(compose.material3)
     implementation(compose.ui)
     implementation(compose.foundation)
     implementation(libs.coroutines.swing)
     implementation(libs.okhttp)
+    // Windows' own window calls, to keep the player's window off the taskbar (Apache-2.0).
+    implementation("net.java.dev.jna:jna-platform:5.17.0")
     // Decodes the Canvas clips. The jars hold native code, one per system.
     val os = System.getProperty("os.name")
     val fx = if (os.startsWith("Windows")) "win" else if (os.startsWith("Mac")) "mac" else "linux"
@@ -42,8 +45,10 @@ dependencies {
 
 tasks.test {
     useJUnitPlatform()
+    jvmArgs("-XX:TieredStopAtLevel=1")
+    maxHeapSize = "2g"
     // The reason of a failure in the build log, not only its class.
-    testLogging { exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
+    testLogging { exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL; showStandardStreams = System.getenv("CI") != null }
     // The tests keep their settings out of the real folder.
     environment("LOCALAPPDATA", layout.buildDirectory.dir("test-home").get().asFile.path)
 }
@@ -51,9 +56,14 @@ tasks.test {
 compose.desktop {
     application {
         mainClass = "com.melodix.desktop.MainKt"
+        // The quick compiler only: screens open and scroll smoothly from the first time, which matters
+        // more here than the speed of long computations (measured: playlists a third faster to draw).
+        jvmArgs += "-XX:TieredStopAtLevel=1"
+        // Melodix runs beside games: a small heap with the collector that costs least, given back to Windows when unused.
+        jvmArgs += listOf("-Xms16m", "-Xmx320m", "-XX:+UseSerialGC", "-XX:MinHeapFreeRatio=10", "-XX:MaxHeapFreeRatio=25", "-XX:ReservedCodeCacheSize=64m")
         nativeDistributions {
             // From :desktop:suggestRuntimeModules; the installed app runs on a cut-down Java.
-            modules("java.instrument", "jdk.unsupported", "jdk.httpserver")
+            modules("java.instrument", "java.management", "jdk.unsupported", "jdk.httpserver")
             targetFormats(
                 org.jetbrains.compose.desktop.application.dsl.TargetFormat.Msi,
                 org.jetbrains.compose.desktop.application.dsl.TargetFormat.Exe,

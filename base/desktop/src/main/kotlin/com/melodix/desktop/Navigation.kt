@@ -1,7 +1,9 @@
 package com.melodix.desktop
 
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.border
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.widthIn
@@ -33,12 +35,14 @@ import androidx.compose.ui.unit.sp
 
 /** The phone's translucent capsule (tab bar, mini player). */
 internal fun Modifier.barGlass(shape: Shape): Modifier =
-    clip(shape).background(Color(0xFF2C2C34).copy(alpha = 0.88f)).border(1.dp, Color.White.copy(alpha = 0.12f), shape)
+    if (classicLook) clip(RoundedCornerShape(8.dp)).background(Panel2)
+    else clip(shape).background(Color(0xFF2C2C34).copy(alpha = 0.88f)).border(1.dp, Color.White.copy(alpha = 0.12f), shape)
 
 
 /** The phone's floating tab bar: a pill, and the search circle beside it. */
 @Composable
 internal fun BottomBar(tab: Tab, onPick: (Tab) -> Unit) {
+    if (classicLook) return ClassicBottomBar(tab, onPick)
     Box(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 12.dp), contentAlignment = Alignment.Center) {
         Row(Modifier.widthIn(max = 540.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Row(Modifier.weight(1f).barGlass(CircleShape).padding(6.dp)) {
@@ -70,5 +74,25 @@ private fun TabItem(label: String, glyph: ImageVector, selected: Boolean, modifi
     ) {
         Image(glyph, null, Modifier.size(22.dp), colorFilter = ColorFilter.tint(color))
         Text(label, color = color, fontSize = 10.sp, lineHeight = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, modifier = Modifier.padding(top = 2.dp))
+    }
+}
+
+/** The Classic bar: docked, flat, every tab with its name, the chosen one in white. */
+@Composable
+private fun ClassicBottomBar(tab: Tab, onPick: (Tab) -> Unit) {
+    // Spread over a whole wide window, the tabs would be far apart.
+    Box(Modifier.fillMaxWidth().background(Bg).padding(top = 6.dp, bottom = 10.dp), contentAlignment = Alignment.Center) {
+    Row(Modifier.widthIn(max = 600.dp).fillMaxWidth()) {
+        for ((t, label, glyph) in listOf(
+            Triple(Tab.HOME, "Accueil", Glyphs.home), Triple(Tab.SEARCH, "Rechercher", Glyphs.search), Triple(Tab.LIBRARY, "Bibliothèque", Glyphs.library),
+            Triple(Tab.EFFECTS, "Effets", Glyphs.effects), Triple(Tab.SETTINGS, "Paramètres", Glyphs.settings),
+        )) {
+            val color = if (tab == t) TextPrimary else TextSecondary
+            Column(Modifier.weight(1f).selectable(tab == t, role = Role.Tab) { onPick(t) }.padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Image(glyph, null, Modifier.size(24.dp), colorFilter = ColorFilter.tint(color))
+                Text(label, color = color, fontSize = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1, modifier = Modifier.padding(top = 3.dp))
+            }
+        }
+    }
     }
 }

@@ -4,6 +4,8 @@ name: Windows
 on:
   push:
     branches: [windows]
+    # The Rust app has its own workflow: its changes need no Kotlin installer.
+    paths-ignore: ['rust/**', '.github/workflows/rust.yml']
   workflow_dispatch:
 
 permissions:
@@ -24,8 +26,8 @@ jobs:
           java-version: "21"
       - uses: gradle/actions/setup-gradle@v6
       - name: Installers
-        # CanvasTest only runs on Windows: it is where the video codecs have to work.
-        run: ./gradlew.bat :desktop:test --tests com.melodix.desktop.CanvasTest :desktop:createDistributable :desktop:packageDistributionForCurrentOS --no-daemon --console=plain
+        # These only run on Windows: it is where the video codecs and the windows have to work.
+        run: ./gradlew.bat :desktop:test --tests com.melodix.desktop.CanvasTest --tests com.melodix.desktop.HiddenWindowTest :desktop:createDistributable :desktop:packageDistributionForCurrentOS --no-daemon --console=plain
       - name: Smoke test
         shell: pwsh
         run: |
@@ -42,6 +44,27 @@ jobs:
           Copy-Item "$env:LOCALAPPDATA/MelodixData/desktop.log" smoke -ErrorAction SilentlyContinue
           if ($app.HasExited) { throw "Melodix closed by itself (exit $($app.ExitCode))" }
           Stop-Process -Id $app.Id -Force
+
+      - name: Memory
+        shell: pwsh
+        run: |
+          # Melodix's own processes (not the browser's), one minute after launch: with its memory options, then without.
+          $exe = Get-ChildItem desktop/build/compose -Recurse -Filter Melodix.exe | Where-Object FullName -match "binaries.main.app" | Select-Object -First 1
+          $cfg = Join-Path $exe.DirectoryName "app/Melodix.cfg"
+          $kept = Get-Content $cfg
+          function Measure-Melodix($label) {
+            Get-Process chrome, msedge -ErrorAction SilentlyContinue | Stop-Process -Force
+            Start-Process $exe.FullName
+            Start-Sleep -Seconds 60
+            $p = Get-Process Melodix
+            "MEMORY $label : {0:N0} MB" -f (($p | Measure-Object WorkingSet64 -Sum).Sum / 1MB)
+            $p | Stop-Process -Force
+            Start-Sleep -Seconds 5
+          }
+          Measure-Melodix "with the options"
+          $kept | Where-Object { $_ -notmatch '-Xm|UseSerialGC|HeapFreeRatio|ReservedCodeCacheSize' } | Set-Content $cfg
+          Measure-Melodix "without them"
+          $kept | Set-Content $cfg
 
       - name: Upgrade test
         shell: pwsh

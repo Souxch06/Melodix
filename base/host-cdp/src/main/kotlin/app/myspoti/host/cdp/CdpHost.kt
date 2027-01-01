@@ -68,11 +68,30 @@ class CdpHost private constructor(private val socket: WebSocket, private val lis
         })
     }
 
+    /** The address the tab is on now; null when it cannot tell. */
+    suspend fun url(): String? = runCatching {
+        send("Runtime.evaluate", buildJsonObject { put("expression", "location.href"); put("returnByValue", true) })["result"]
+            ?.jsonObject?.get("value")?.jsonPrimitive?.content
+    }.getOrNull()
+
+    /** "normal", "minimized"...; null when the tab cannot tell. */
+    suspend fun windowState(): String? = runCatching {
+        send("Browser.getWindowForTarget", buildJsonObject {})["bounds"]?.jsonObject?.get("windowState")?.jsonPrimitive?.content
+    }.getOrNull()
+
+    suspend fun navigate(url: String) { send("Page.navigate", buildJsonObject { put("url", url) }) }
+
     /** Signs the browser out of every site. */
     suspend fun clearCookies() { send("Network.clearBrowserCookies", buildJsonObject {}) }
 
     /** Closes the whole browser, which saves its session first. */
     suspend fun closeBrowser() { send("Browser.close", buildJsonObject {}) }
+
+    /** Done when the tab is gone: its window closed by the user, or the browser ended. */
+    val gone: kotlinx.coroutines.Deferred<Unit> = listener.gone
+
+    /** The page's own errors and warnings (a refused licence, a blocked play): for the log. */
+    val console: SharedFlow<String> = listener.console
 
     fun close() = socket.close(1000, null)
 
@@ -83,6 +102,8 @@ class CdpHost private constructor(private val socket: WebSocket, private val lis
         private val ids = AtomicInteger(0)
         private val pending = ConcurrentHashMap<Int, CompletableDeferred<JsonObject>>()
         val opened = CompletableDeferred<Unit>()
+        val gone = CompletableDeferred<Unit>()
+        val console = MutableSharedFlow<String>(extraBufferCapacity = 64)
         private val loads = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
         val pageLoads: SharedFlow<Unit> = loads
 
@@ -122,17 +143,38 @@ class CdpHost private constructor(private val socket: WebSocket, private val lis
                     webSocket.send(reply.toString())
                 }
                 "Page.loadEventFired" -> loads.tryEmit(Unit)
+                "Runtime.consoleAPICalled", "Runtime.exceptionThrown" -> consoleLine(params)?.let { console.tryEmit(it) }
             }
         }
 
         override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
             opened.completeExceptionally(t)
             pending.values.forEach { it.completeExceptionally(t) }
+            gone.complete(Unit)
+        }
+
+        override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+            webSocket.close(1000, null)
+            pending.values.forEach { it.completeExceptionally(IllegalStateException("the tab is closed")) }
+            gone.complete(Unit)
         }
     }
 
     companion object {
         const val BINDING = "__mspHostPost"
+
+        /** A console error or warning, or an uncaught exception, as one line; null for the rest. */
+        fun consoleLine(params: JsonObject): String? {
+            fun JsonObject.text(key: String) = (this[key] as? kotlinx.serialization.json.JsonPrimitive)?.content
+            (params["exceptionDetails"] as? JsonObject)?.let { d ->
+                val thrown = (d["exception"] as? JsonObject)?.text("description") ?: d.text("text") ?: return null
+                return "uncaught ${thrown.take(300)}"
+            }
+            val type = params.text("type")?.takeIf { it == "error" || it == "warning" } ?: return null
+            val words = (params["args"] as? kotlinx.serialization.json.JsonArray).orEmpty()
+                .mapNotNull { a -> (a as? JsonObject)?.let { it.text("value") ?: it.text("description") } }
+            return words.joinToString(" ").takeIf { it.isNotBlank() }?.let { "$type ${it.take(300)}" }
+        }
         private val json = Json { ignoreUnknownKeys = true }
 
         /** Attaches to the Web Player tab of the Chrome listening on [cdpUrl]. */
@@ -154,6 +196,9 @@ class CdpHost private constructor(private val socket: WebSocket, private val lis
             val host = CdpHost(socket, listener)
             host.send("Runtime.enable", buildJsonObject {})
             host.send("Page.enable", buildJsonObject {})
+            // The window stays out of sight, and Chrome loads no sound in a page nobody sees: the page is
+            // told it is in front (measured on Windows: without this, a minimised window stays silent).
+            host.send("Emulation.setFocusEmulationEnabled", buildJsonObject { put("enabled", true) })
             host.send("Runtime.addBinding", buildJsonObject { put("name", BINDING) })
             host.send("Fetch.enable", buildJsonObject {
                 put("patterns", buildJsonArray {
@@ -176,26 +221,42 @@ object CdpBrowser {
     private val json = Json { ignoreUnknownKeys = true }
     private val http = OkHttpClient.Builder().readTimeout(10, TimeUnit.SECONDS).build()
 
-    /** The names of the browser's cookies on [domain] (and its subdomains): names only, never their values. */
-    suspend fun cookieNames(cdpUrl: String, domain: String): Set<String> {
+    /** One command to the browser itself (no tab); its result. */
+    suspend fun call(cdpUrl: String, method: String, params: JsonObject = buildJsonObject {}): JsonObject {
         val version = withContext(Dispatchers.IO) {
             http.newCall(Request.Builder().url("$cdpUrl/json/version").build()).execute().use { it.body.string() }
         }
         val ws = json.parseToJsonElement(version).jsonObject["webSocketDebuggerUrl"]!!.jsonPrimitive.content
         val answer = kotlinx.coroutines.CompletableDeferred<String>()
         val socket = http.newWebSocket(Request.Builder().url(ws).build(), object : WebSocketListener() {
-            override fun onOpen(webSocket: WebSocket, response: Response) { webSocket.send("""{"id":1,"method":"Storage.getCookies"}""") }
+            override fun onOpen(webSocket: WebSocket, response: Response) {
+                webSocket.send(buildJsonObject { put("id", 1); put("method", method); put("params", params) }.toString())
+            }
             override fun onMessage(webSocket: WebSocket, text: String) { if (text.startsWith("{\"id\":1")) answer.complete(text) }
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) { answer.completeExceptionally(t) }
         })
         try {
-            val text = kotlinx.coroutines.withTimeout(10_000) { answer.await() }
-            val cookies = json.parseToJsonElement(text).jsonObject["result"]?.jsonObject?.get("cookies")?.jsonArray.orEmpty()
-            return cookies.mapNotNull { c ->
-                val o = c.jsonObject
-                val d = o["domain"]?.jsonPrimitive?.content?.trimStart('.') ?: return@mapNotNull null
-                if (d == domain || d.endsWith(".$domain")) o["name"]?.jsonPrimitive?.content else null
-            }.toSet()
+            val reply = json.parseToJsonElement(kotlinx.coroutines.withTimeout(10_000) { answer.await() }).jsonObject
+            return reply["result"]?.jsonObject ?: error("$method: ${reply["error"]}")
         } finally { socket.close(1000, null) }
+    }
+
+    /** A new window on [url] that is minimised from the start, in a browser that shows none. Its tab's id. */
+    suspend fun openMinimized(cdpUrl: String, url: String): String {
+        val tab = call(cdpUrl, "Target.createTarget", buildJsonObject { put("url", url); put("newWindow", true); put("windowState", "minimized"); put("left", -32000); put("top", -32000) })["targetId"]!!.jsonPrimitive.content
+        // Asked again: not every Chrome obeys at creation.
+        val window = call(cdpUrl, "Browser.getWindowForTarget", buildJsonObject { put("targetId", tab) })["windowId"]!!
+        call(cdpUrl, "Browser.setWindowBounds", buildJsonObject { put("windowId", window); put("bounds", buildJsonObject { put("windowState", "minimized") }) })
+        return tab
+    }
+
+    /** The names of the browser's cookies on [domain] (and its subdomains): names only, never their values. */
+    suspend fun cookieNames(cdpUrl: String, domain: String): Set<String> {
+        val cookies = call(cdpUrl, "Storage.getCookies")["cookies"]?.jsonArray.orEmpty()
+        return cookies.mapNotNull { c ->
+        val o = c.jsonObject
+        val d = o["domain"]?.jsonPrimitive?.content?.trimStart('.') ?: return@mapNotNull null
+        if (d == domain || d.endsWith(".$domain")) o["name"]?.jsonPrimitive?.content else null
+        }.toSet()
     }
 }

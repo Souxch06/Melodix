@@ -1,0 +1,38 @@
+name: chrome-memory
+# Measures what the player's Chrome costs with each option; run again when the options change.
+on:
+  push:
+    branches: [windows]
+    paths: ['.github/workflows/chrome-memory.yml']
+jobs:
+  measure:
+    runs-on: windows-latest
+    steps:
+      - name: Private memory of Chrome on the Web Player, one option at a time
+        shell: pwsh
+        run: |
+          $chrome = "C:/Program Files/Google/Chrome/Application/chrome.exe"
+          $base = '--no-first-run','--no-default-browser-check','--disable-extensions','--disable-sync','--disable-default-apps',
+            '--renderer-process-limit=2','--blink-settings=imagesEnabled=false','--disable-gpu','--window-position=-32000,-32000',
+            '--autoplay-policy=no-user-gesture-required','--disable-background-timer-throttling'
+          # Chrome or Edge, and what stays in memory once Windows has taken back the pages (EmptyWorkingSet).
+          Add-Type -Name Ws -Namespace Win -MemberDefinition '[DllImport("psapi.dll")] public static extern bool EmptyWorkingSet(IntPtr process);'
+          $browsers = [ordered]@{ chrome = $chrome; msedge = "${env:ProgramFiles(x86)}/Microsoft/Edge/Application/msedge.exe" }
+          function mem($name) { ((Get-Counter "\Process($name*)\Working Set - Private" -ErrorAction SilentlyContinue).CounterSamples | Measure-Object CookedValue -Sum).Sum / 1MB }
+          foreach ($round in 1,2,3) {
+            foreach ($name in $browsers.Keys) {
+              Get-Process chrome, msedge -ErrorAction SilentlyContinue | Stop-Process -Force
+              Start-Sleep 3
+              $dir = "$env:RUNNER_TEMP/p-$([guid]::NewGuid())"
+              $args = @("--user-data-dir=$dir") + $base + '--app=https://open.spotify.com/'
+              Start-Process $browsers[$name] -ArgumentList ($args | ForEach-Object { if ($_ -match ' ') { "`"$_`"" } else { $_ } })
+              Start-Sleep 45
+              $before = mem $name
+              Get-Process $name -ErrorAction SilentlyContinue | ForEach-Object { [void][Win.Ws]::EmptyWorkingSet($_.Handle) }
+              Start-Sleep 10
+              $soon = mem $name
+              Start-Sleep 110
+              $later = mem $name
+              "CHROMEMEM round {0}, {1}: before {2:N0} MB, 10 s after the trim {3:N0} MB, 2 min after {4:N0} MB" -f $round, $name, $before, $soon, $later
+            }
+          }
