@@ -613,6 +613,8 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
     // Local Web Player ads cannot be skipped reliably: mute only while the bridge reports an ad.
     let mut ad_muted = false;
     let mut last_ad_log = Instant::now() - Duration::from_secs(30);
+    // Last-resort next-track fallback when Spotify makes both advance and skip_next lead to an ad.
+    let mut pending_ad = None::<(String, String)>;
     let mut eased = true;
     loop {
         let next = match held.pop_front() {
@@ -787,6 +789,11 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
                     base64::engine::general_purpose::STANDARD.decode(body).ok()
                 } else { Some(body.as_bytes().to_vec()) };
                 let original = decoded.and_then(|bytes| String::from_utf8(bytes).ok());
+                if premium == Some(false) {
+                    if let Some(body) = original.as_deref() {
+                        if let Some(due) = crate::adblock::ad_ahead(body) { pending_ad = Some(due); }
+                    }
+                }
                 let rewritten = original.as_deref().map(|body| crate::adblock::without_ads(body, true));
                 if let Some(body) = rewritten.filter(|body| original.as_deref().is_some_and(|before| body != before)) {
                     headers.retain(|h| !h["name"].as_str().is_some_and(|n| n.eq_ignore_ascii_case("content-length") || n.eq_ignore_ascii_case("content-encoding")));
@@ -890,6 +897,21 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
                     }
                 }
                 if message["type"] == "state" {
+                    if premium == Some(false) && message["state"]["isPaused"] != true {
+                        if let Some((song, next)) = pending_ad.as_ref() {
+                            let current = message["state"]["track"]["uri"].as_str().unwrap_or_default();
+                            let duration = message["state"]["durationMs"].as_u64().unwrap_or(0);
+                            let position = message["state"]["positionMs"].as_u64().unwrap_or(0);
+                            let context = message["state"]["contextUri"].as_str().unwrap_or_default();
+                            if current == song && duration > position && duration - position <= 1500 && !context.is_empty() {
+                                let args = json!({ "contextUri": context, "trackUri": next });
+                                calls += 1;
+                                page.send("Runtime.evaluate", json!({ "expression": script(calls, "player.play", &args) }))?;
+                                log("publicité imminente : passage au prochain titre du contexte");
+                                pending_ad = None;
+                            }
+                        }
+                    }
                     let is_ad = message["state"]["track"]["kind"] == "ad" && premium == Some(false);
                     if is_ad != ad_muted {
                         calls += 1;
