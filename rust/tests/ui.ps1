@@ -87,8 +87,10 @@ try {
   # Quit from the icon's menu: its last entry.
   Tray 0x205; Start-Sleep 2
   Shot '6-menu'
-  foreach ($k in 0x23, 0x0D) { [W]::keybd_event($k, 0, 0, [UIntPtr]::Zero); [W]::keybd_event($k, 0, 2, [UIntPtr]::Zero); Start-Sleep -Milliseconds 300 }
-  Check "Quitter ends the program" ($p.WaitForExit(15000))
+  foreach ($k in 0x26, 0x0D) { [W]::keybd_event($k, 0, 0, [UIntPtr]::Zero); [W]::keybd_event($k, 0, 2, [UIntPtr]::Zero); Start-Sleep -Milliseconds 300 }
+  $gone = $p.WaitForExit(15000)
+  if (-not $gone) { Shot '7-still-there'; "AT still running: window $(if (Main) { 'shown' } else { 'none' })" }
+  Check "Quitter ends the program" $gone
 } finally {
   if (Test-Path $log) { Copy-Item $log "$Shots/rust.log"; Get-Content $log | Select-Object -Last 30 }
   if (-not $p.HasExited) { Stop-Process $p -Force }
