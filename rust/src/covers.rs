@@ -27,9 +27,9 @@ pub fn big(url: &str) -> String { if url.is_empty() { String::new() } else { for
 /** At 160 px a cover is 100 KB: about 20 MB at most. */
 const KEPT: usize = 200;
 
-type Done = Arc<Mutex<Receiver<(String, egui::ColorImage)>>>;
+type Done = Arc<Mutex<Receiver<(String, Option<egui::ColorImage>)>>>;
 
-pub struct Covers { ask: SyncSender<String>, done: Done, textures: HashMap<String, (u64, Option<egui::TextureHandle>)>, tints: HashMap<String, egui::Color32>, uploaded: (u64, usize) }
+pub struct Covers { ask: SyncSender<String>, done: Done, textures: HashMap<String, (u64, Option<egui::TextureHandle>)>, tints: HashMap<String, egui::Color32>, failed: HashMap<String, std::time::Instant>, uploaded: (u64, usize) }
 
 /** The frame up to which pictures are let go: the older half, never what was drawn in this frame or the last. */
 fn stale(mut used: Vec<u64>, now: u64) -> u64 {
@@ -107,19 +107,18 @@ fn shrink(bytes: &[u8], side: u32) -> Option<egui::ColorImage> {
 impl Covers {
     pub fn new(ctx: egui::Context) -> Covers {
         let (ask, asked) = sync_channel::<String>(8);
-        let (finished, done) = sync_channel::<(String, egui::ColorImage)>(8);
+        let (finished, done) = sync_channel::<(String, Option<egui::ColorImage>)>(8);
         let done = Arc::new(Mutex::new(done));
         std::thread::spawn(prune);
         for _ in 0..3 {
             let (asked, done, ctx) = (asked.clone(), finished.clone(), ctx.clone());
             std::thread::spawn(move || loop {
                 let Ok(url) = asked.lock().unwrap().recv() else { return };
-                if let Some(picture) = load(&url) {
-                    if done.send((url, picture)).is_ok() { ctx.request_repaint(); } else { return; }
-                }
+                let picture = load(&url);
+                if done.send((url, picture)).is_ok() { ctx.request_repaint(); } else { return; }
             });
         }
-        Covers { ask, done, textures: HashMap::new(), tints: HashMap::new(), uploaded: (0, 0) }
+        Covers { ask, done, textures: HashMap::new(), tints: HashMap::new(), failed: HashMap::new(), uploaded: (0, 0) }
     }
 
     /** Gives the pictures' memory back; they are fetched again when drawn. */
@@ -139,12 +138,20 @@ impl Covers {
         while !settled || self.uploaded.1 < 900_000 {
             let next = self.done.lock().unwrap().try_recv();
             let (url, picture) = match next { Ok(item) => item, Err(TryRecvError::Empty | TryRecvError::Disconnected) => break };
-            self.uploaded.1 += picture.pixels.len();
-            self.tints.insert(url.clone(), mean(&picture));
-            let texture = ctx.load_texture(&url, picture, egui::TextureOptions::LINEAR);
-            self.textures.insert(url, (now, Some(texture)));
+            if let Some(picture) = picture {
+                self.uploaded.1 += picture.pixels.len();
+                self.tints.insert(url.clone(), mean(&picture));
+                self.failed.remove(&url);
+                let texture = ctx.load_texture(&url, picture, egui::TextureOptions::LINEAR);
+                self.textures.insert(url, (now, Some(texture)));
+            } else {
+                // A failed download/decode must not leave a permanent empty placeholder.
+                self.textures.remove(&url);
+                self.failed.insert(url, std::time::Instant::now());
+            }
         }
-        if !url.is_empty() && !self.textures.contains_key(url) {
+        if !url.is_empty() && !self.textures.contains_key(url)
+            && self.failed.get(url).map_or(true, |at| at.elapsed() >= std::time::Duration::from_secs(15)) {
             // Full: the pictures not drawn for the longest go, those on screen stay.
             if self.textures.len() >= KEPT {
                 // Enforce a real upper bound, even when many covers were touched in one frame.
@@ -153,6 +160,7 @@ impl Covers {
                     self.tints.remove(&oldest);
                 }
             }
+            self.failed.remove(url);
             self.textures.insert(url.to_string(), (now, None));
             match self.ask.try_send(url.to_string()) {
                 Ok(()) => {},
