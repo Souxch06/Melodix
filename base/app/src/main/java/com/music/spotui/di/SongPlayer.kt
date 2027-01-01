@@ -2947,6 +2947,18 @@ object SongPlayer {
         }
     }
 
+    /** A shortcut's picture: its list starts at once, or pauses when it is the one playing. */
+    fun playOrPauseContext(uri: String) {
+        if (playing && _nowPlaying.value.contextUri == uri) return pause()
+        invalidateHandoff()
+        if (refusedWithoutAccountPlayer(null, "")) return
+        routeAsk.incrementAndGet(); routingState.value = null
+        LocalPlayer.stop()
+        cancelBurst()
+        intendPlaying()
+        transport { api.player.play(uri) }
+    }
+
     /** The list and the order of the last play that was not a smart shuffle's (null: the list's own). */
     @Volatile private var plainOrder: Pair<String, List<String>?>? = null
     /** The list a smart shuffle is playing as its own mixed order. */

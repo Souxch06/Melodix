@@ -1,5 +1,6 @@
 package com.music.spotui.ui.screens
 
+import com.music.spotui.ui.components.playsOnTap
 import com.music.spotui.ui.theme.tone
 import com.music.spotui.ui.theme.AppText
 import com.music.spotui.ui.theme.AppMuted
@@ -381,7 +382,7 @@ private fun HomeShortcutGrid(navController: NavController, items: List<HomeItem>
                             ,
                     ) {
                         GlideImage(
-                            modifier = Modifier.size(48.dp),
+                            modifier = Modifier.size(48.dp).playsOnTap(item),
                             contentScale = ContentScale.Crop,
                             model = item.imageUrl,
                             loading = placeholder(R.drawable.placeholder),
