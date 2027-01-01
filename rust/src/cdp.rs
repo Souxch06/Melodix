@@ -573,6 +573,8 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
     let pid = browser_pid(&address);
     if hidden { pid.into_iter().for_each(|p| { hide_windows(p); }); }
     let (mut ready, mut signed, mut calls) = (false, false, 0u64);
+    // Times Chrome answered with no session, while it was expected to have one.
+    let mut unsigned = 0;
     // What each pending question is for; home is asked again until it answers.
     let mut asked = std::collections::HashMap::<u64, Fetch>::new();
     let mut home_asked = None::<Instant>;
@@ -759,6 +761,16 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
                 if !signed {
                     state.lock().unwrap().status = "Connectez-vous dans la fenêtre Spotify".into();
                     repaint();
+                    unsigned += 1;
+                    // Hidden, that window can't be used: after a few answers (one alone could be early), Chrome is opened again in sight.
+                    if hidden && unsigned >= 3 {
+                        log("session Spotify absente : fenêtre de connexion ouverte");
+                        std::fs::remove_file(&marker)?;
+                        close_browser(&mut page)?;
+                        std::thread::sleep(Duration::from_secs(2));
+                        state.lock().unwrap().ready = false;
+                        return run(state, commands, held.pop_front(), repaint);
+                    }
                 }
             }
             if !ready && m["method"] == "Page.domContentEventFired" { tick = Instant::now() - Duration::from_secs(5); }
