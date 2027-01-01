@@ -2,7 +2,7 @@
 
 use eframe::egui;
 use std::collections::HashMap;
-use std::sync::mpsc::{channel, Sender};
+use std::sync::mpsc::{sync_channel, Receiver, SyncSender, TryRecvError, TrySendError};
 use std::sync::{Arc, Mutex};
 
 const SIDE: u32 = 220;
@@ -27,9 +27,9 @@ pub fn big(url: &str) -> String { if url.is_empty() { String::new() } else { for
 /** At 160 px a cover is 100 KB: about 20 MB at most. */
 const KEPT: usize = 200;
 
-type Done = Arc<Mutex<Vec<(String, egui::ColorImage)>>>;
+type Done = Arc<Mutex<Receiver<(String, egui::ColorImage)>>>;
 
-pub struct Covers { ask: Sender<String>, done: Done, textures: HashMap<String, (u64, Option<egui::TextureHandle>)>, tints: HashMap<String, egui::Color32>, uploaded: (u64, usize) }
+pub struct Covers { ask: SyncSender<String>, done: Done, textures: HashMap<String, (u64, Option<egui::TextureHandle>)>, tints: HashMap<String, egui::Color32>, uploaded: (u64, usize) }
 
 /** The frame up to which pictures are let go: the older half, never what was drawn in this frame or the last. */
 fn stale(mut used: Vec<u64>, now: u64) -> u64 {
@@ -106,16 +106,16 @@ fn shrink(bytes: &[u8], side: u32) -> Option<egui::ColorImage> {
 
 impl Covers {
     pub fn new(ctx: egui::Context) -> Covers {
-        let (ask, asked) = channel::<String>();
-        let (done, asked) = (Done::default(), Arc::new(Mutex::new(asked)));
+        let (ask, asked) = sync_channel::<String>(8);
+        let (finished, done) = sync_channel::<(String, egui::ColorImage)>(8);
+        let done = Arc::new(Mutex::new(done));
         std::thread::spawn(prune);
-        for _ in 0..5 {
-            let (asked, done, ctx) = (asked.clone(), done.clone(), ctx.clone());
+        for _ in 0..3 {
+            let (asked, done, ctx) = (asked.clone(), finished.clone(), ctx.clone());
             std::thread::spawn(move || loop {
                 let Ok(url) = asked.lock().unwrap().recv() else { return };
                 if let Some(picture) = load(&url) {
-                    done.lock().unwrap().push((url, picture));
-                    ctx.request_repaint();
+                    if done.send((url, picture)).is_ok() { ctx.request_repaint(); } else { return; }
                 }
             });
         }
@@ -137,13 +137,14 @@ impl Covers {
         let settled = ctx.input(|i| i.time) > 4.0;
         if self.uploaded.0 != now { self.uploaded = (now, 0); }
         while !settled || self.uploaded.1 < 900_000 {
-            let Some((url, picture)) = self.done.lock().unwrap().pop() else { break };
+            let next = self.done.lock().unwrap().try_recv();
+            let (url, picture) = match next { Ok(item) => item, Err(TryRecvError::Empty | TryRecvError::Disconnected) => break };
             self.uploaded.1 += picture.pixels.len();
             self.tints.insert(url.clone(), mean(&picture));
             let texture = ctx.load_texture(&url, picture, egui::TextureOptions::LINEAR);
             self.textures.insert(url, (now, Some(texture)));
         }
-        if !self.done.lock().unwrap().is_empty() { ctx.request_repaint(); }
+        if !matches!(self.done.lock().unwrap().try_recv(), Err(TryRecvError::Empty | TryRecvError::Disconnected)) { ctx.request_repaint(); }
         if !url.is_empty() && !self.textures.contains_key(url) {
             // Full: the pictures not drawn for the longest go, those on screen stay.
             if self.textures.len() >= KEPT {
@@ -151,7 +152,11 @@ impl Covers {
                 self.textures.retain(|_, t| t.0 > cut);
             }
             self.textures.insert(url.to_string(), (now, None));
-            let _ = self.ask.send(url.to_string());
+            match self.ask.try_send(url.to_string()) {
+                Ok(()) => {},
+                Err(TrySendError::Full(_)) => { self.textures.remove(url); },
+                Err(TrySendError::Disconnected(_)) => { self.textures.remove(url); },
+            }
         }
         let kept = self.textures.get_mut(url)?;
         kept.0 = now;
