@@ -45,6 +45,41 @@ pub fn premium_from_answer(answer: &Value) -> Option<bool> {
     Some(!ads)
 }
 
+/// If Spotify's next transition and skip both point at an ad, return the currently
+/// playing song and the real next song shown by the page. The caller must play that
+/// next song just before the current one ends; show_next is display-only, not a state target.
+pub fn ad_ahead(body: &str) -> Option<(String, String)> {
+    let root: Value = serde_json::from_str(body).ok()?;
+    let machine = root.get("state_machine")?;
+    let tracks = machine.get("tracks")?.as_array()?;
+    let states = machine.get("states")?.as_array()?;
+    let current = integer(root.get("updated_state_ref")?.get("state_index")?)?;
+    let track_at = |state: usize| -> Option<&Value> {
+        let index = integer(states.get(state)?.get("track")?)?;
+        tracks.get(index)
+    };
+    let is_ad = |state: usize| -> bool {
+        let Some(track) = track_at(state) else { return false };
+        track.get("content_type").and_then(Value::as_str) == Some("AD")
+            || track.get("metadata").is_some_and(|m| {
+                truthy_flag(m.get("is_advertisement"))
+                    || m.get("uri").and_then(Value::as_str).is_some_and(|u| u.starts_with("spotify:ad:"))
+                    || has_ad_id(m.get("ad_id"))
+            })
+    };
+    if is_ad(current) { return None; }
+    let transitions = states.get(current)?.get("transitions")?;
+    let advance = integer(transitions.get("advance")?.get("state_index")?)?;
+    if !is_ad(advance) { return None; }
+    let skip = integer(transitions.get("skip_next")?.get("state_index")?)?;
+    if !is_ad(skip) { return None; }
+    let shown = integer(transitions.get("show_next")?.get("state_index")?)?;
+    if is_ad(shown) { return None; }
+    let song = track_at(current)?.get("metadata")?.get("uri")?.as_str()?.to_owned();
+    let next = track_at(shown)?.get("metadata")?.get("uri")?.as_str()?.to_owned();
+    (!song.is_empty() && !next.is_empty()).then_some((song, next))
+}
+
 /// True only for a host/path explicitly present in page-filter.txt.
 pub fn is_blocked(url: &str) -> bool {
     let Some((scheme, rest)) = url.split_once("://") else { return false };
@@ -163,6 +198,20 @@ mod tests {
         let rewritten = without_ads(body, true);
         let value: Value = serde_json::from_str(&rewritten).unwrap();
         assert_eq!(value["state_machine"]["states"][0]["transitions"]["advance"]["state_index"], "2");
+    }
+
+    #[test]
+    fn finds_real_next_song_when_both_advance_and_skip_point_to_ad() {
+        let body = r#"{"updated_state_ref":{"state_index":0},"state_machine":{"tracks":[
+            {"content_type":"TRACK","metadata":{"uri":"spotify:track:current"}},
+            {"content_type":"AD","metadata":{"uri":"spotify:ad:break"}},
+            {"content_type":"TRACK","metadata":{"uri":"spotify:track:next"}}],
+            "states":[
+                {"track":0,"transitions":{"advance":{"state_index":1},"skip_next":{"state_index":1},"show_next":{"state_index":2}}},
+                {"track":1,"transitions":{}},
+                {"track":2,"transitions":{}}
+            ]}}"#;
+        assert_eq!(ad_ahead(body), Some(("spotify:track:current".into(), "spotify:track:next".into())));
     }
 
     #[test]
