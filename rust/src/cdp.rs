@@ -852,6 +852,35 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
                         } else {
                             page.send("Fetch.continueRequest", json!({ "requestId": request_id }))?;
                         }
+                    } else if premium == Some(false)
+                        && crate::adblock::is_uspot_host_ad_url(url)
+                        && !crate::adblock::is_uspot_static_asset(url) {
+                        let is_media = m["params"]["resourceType"].as_str() == Some("Media");
+                        if is_media && !silent_mp4_b64.is_empty() {
+                            page.send("Fetch.fulfillRequest", json!({
+                                "requestId": request_id,
+                                "responseCode": 200,
+                                "responseHeaders": [
+                                    { "name": "Content-Type", "value": "video/mp4" },
+                                    { "name": "Content-Length", "value": silent_mp4_len.to_string() },
+                                    { "name": "Cache-Control", "value": "no-store" }
+                                ],
+                                "body": silent_mp4_b64
+                            }))?;
+                        } else {
+                            // uSpot's instant/first-party host layers return an empty successful response for non-media.
+                            page.send("Fetch.fulfillRequest", json!({
+                                "requestId": request_id,
+                                "responseCode": 200,
+                                "responseHeaders": [
+                                    { "name": "Content-Type", "value": "text/plain; charset=utf-8" },
+                                    { "name": "Content-Length", "value": "0" },
+                                    { "name": "Cache-Control", "value": "no-store" }
+                                ],
+                                "body": ""
+                            }))?;
+                        }
+                        log(&format!("uSpot : hôte publicitaire bloqué ({}) : {}", if ad_break_active { "coupure pub" } else { "télémétrie" }, url.split('?').next().unwrap_or(url).chars().take(110).collect::<String>()));
                     } else if premium == Some(false) && crate::adblock::is_blocked(url) {
                         page.send("Fetch.failRequest", json!({ "requestId": request_id, "errorReason": "BlockedByClient" }))?;
                         log(&format!("publicité/traceur bloqué : {}", url.split('?').next().unwrap_or(url).chars().take(110).collect::<String>()));
