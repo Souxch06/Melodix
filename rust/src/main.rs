@@ -326,11 +326,17 @@ impl eframe::App for App {
             let scroll = self.scroll.get_or_insert(Scroll { wheel: began, last: began, moving: false, frames: 0, total: 0.0, worst: 0.0, ui: 0.0 });
             scroll.wheel = began;
         }
-        { let mut shared = self.state.lock().unwrap(); (shared.trim, shared.trim_playing) = (self.settings.trim, self.settings.trim_playing);
-            let behind = self.settings.light_behind && !self.mini && ctx.input(|i| i.viewport().minimized == Some(true) || i.viewport().focused == Some(false));
-            shared.cap = settings::cap_now(self.settings.cap, behind, shared.paused); }
+        let s = {
+            // One short critical section per frame: update the worker-facing settings and
+            // take the UI snapshot together instead of locking the same mutex twice.
+            let mut shared = self.state.lock().unwrap();
+            (shared.trim, shared.trim_playing) = (self.settings.trim, self.settings.trim_playing);
+            let behind = self.settings.light_behind && !self.mini
+                && ctx.input(|i| i.viewport().minimized == Some(true) || i.viewport().focused == Some(false));
+            shared.cap = settings::cap_now(self.settings.cap, behind, shared.paused);
+            shared.clone()
+        };
         history::PAUSED.store(self.settings.pause_history, std::sync::atomic::Ordering::Relaxed);
-        let s = self.state.lock().unwrap().clone();
         if usage::FRAMES.fetch_add(1, std::sync::atomic::Ordering::Relaxed) == 0 { usage::since_start("première image"); }
         let started = usage::times().1;
         usage::SCREEN_MS.store(started, std::sync::atomic::Ordering::Relaxed);
