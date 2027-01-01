@@ -1746,6 +1746,7 @@ dependencies = [
 name = "melodix"
 version = "1.0.6"
 dependencies = [
+ "base64",
  "eframe",
  "image",
  "serde_json",
