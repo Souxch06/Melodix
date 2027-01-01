@@ -159,6 +159,11 @@ fn shade(ui: &Ui, card: Rect, height: f32, radius: f32) {
     egui::Image::new((gradient.id(), vec2(1.0, 64.0))).corner_radius(bottom).paint_at(ui, at);
 }
 
+/** A tap on a tile's picture when its list is already the one in the player; None: start the list. */
+fn picture_tap(context: &str, paused: bool, uri: &str) -> Option<&'static str> {
+    (!context.is_empty() && plays(context, uri)).then_some(if paused { "player.resume" } else { "player.pause" })
+}
+
 /** Spotify's own grid does not always carry the liked songs: put first when missing, eight tiles kept. */
 pub fn liked_first(mut cards: Vec<Card>) -> Vec<Card> {
     if !cards.iter().any(|c| c.uri.contains(":collection")) {
@@ -747,7 +752,10 @@ impl App {
                     let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
                     if response.clicked() {
                         let there = response.interact_pointer_pos().is_some_and(|p| picture.contains(p)) && detail::opens(&card.uri);
-                        if !there { self.choose(card); } else if playing { self.call("player.pause", json!({})); } else { self.play(card); }
+                        if !there { self.choose(card); } else {
+                            let (context, paused) = { let s = self.state.lock().unwrap(); (s.context.clone(), s.paused) };
+                            match picture_tap(&context, paused, &card.uri) { Some(order) => self.call(order, json!({})), None => self.play(card) }
+                        }
                     }
                 }
             });
@@ -1841,6 +1849,15 @@ impl App {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_tile_picture_resumes_its_paused_list() {
+        let tap = super::picture_tap;
+        assert_eq!(tap("spotify:playlist:a", true, "spotify:playlist:a"), Some("player.resume"));
+        assert_eq!(tap("spotify:playlist:a", false, "spotify:playlist:a"), Some("player.pause"));
+        assert_eq!(tap("spotify:playlist:a", false, "spotify:playlist:b"), None);
+        assert_eq!(tap("", true, "spotify:playlist:a"), None);
+    }
+
     #[test]
     fn a_list_is_put_in_order() {
         let t = |title: &str, ms| crate::detail::Track { title: title.into(), ms, ..Default::default() };

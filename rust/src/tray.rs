@@ -32,6 +32,7 @@ mod window {
     const CLICKED: u32 = WM_APP + 1;
     static MAIN: AtomicIsize = AtomicIsize::new(0);
     static MAXIMISED: AtomicBool = AtomicBool::new(false);
+    static SHOWING: AtomicBool = AtomicBool::new(false);
     static CONTEXT: std::sync::OnceLock<egui::Context> = std::sync::OnceLock::new();
 
     fn wide(s: &str) -> Vec<u16> { s.encode_utf16().chain([0]).collect() }
@@ -87,6 +88,7 @@ mod window {
     }
 
     pub fn show() {
+        if crate::LEAVING.load(Relaxed) || SHOWING.swap(true, Relaxed) { return; }
         std::thread::spawn(|| {
             let window = MAIN.load(Relaxed) as HWND;
             if AWAY.load(Relaxed) && !window.is_null() {
@@ -97,6 +99,7 @@ mod window {
                 // SAFETY: a window of this program, or null which the calls refuse.
                 unsafe { if IsIconic(window) != 0 { ShowWindow(window, SW_RESTORE); } SetForegroundWindow(window); }
             }
+            SHOWING.store(false, Relaxed);
             if let Some(ctx) = CONTEXT.get() { ctx.request_repaint(); }
         });
     }
@@ -143,7 +146,25 @@ mod window {
             }
             return 0;
         }
+        // Windows' bar restarted and forgot every icon.
+        static RESTARTED: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+        if message == *RESTARTED.get_or_init(|| RegisterWindowMessageW(wide("TaskbarCreated").as_ptr())) {
+            THERE.store(add(window), Relaxed);
+            return 0;
+        }
         DefWindowProcW(window, message, w, l)
+    }
+
+    unsafe fn add(window: HWND) -> bool {
+        let program = GetModuleHandleW(std::ptr::null());
+        let mut icon: NOTIFYICONDATAW = std::mem::zeroed();
+        icon.cbSize = std::mem::size_of::<NOTIFYICONDATAW>() as u32;
+        (icon.hWnd, icon.uID, icon.uFlags, icon.uCallbackMessage) = (window, 1, NIF_ICON | NIF_MESSAGE | NIF_TIP, CLICKED);
+        // The program's own icon (build.rs), else Windows' default.
+        icon.hIcon = LoadIconW(program, 1 as *const u16);
+        if icon.hIcon.is_null() { icon.hIcon = LoadIconW(std::ptr::null_mut(), IDI_APPLICATION); }
+        for (slot, c) in icon.szTip.iter_mut().zip("Melodix".encode_utf16()) { *slot = c; }
+        Shell_NotifyIconW(NIM_ADD, &icon) != 0
     }
 
     /** The icon, and its messages read for as long as Melodix runs. */
@@ -159,21 +180,16 @@ mod window {
                 (kind.hInstance, kind.lpszClassName) = (program, class.as_ptr());
                 RegisterClassW(&kind);
                 let window = CreateWindowExW(0, class.as_ptr(), class.as_ptr(), 0, 0, 0, 0, 0, std::ptr::null_mut(), std::ptr::null_mut(), program, std::ptr::null());
-                let mut icon: NOTIFYICONDATAW = std::mem::zeroed();
-                icon.cbSize = std::mem::size_of::<NOTIFYICONDATAW>() as u32;
-                (icon.hWnd, icon.uID, icon.uFlags, icon.uCallbackMessage) = (window, 1, NIF_ICON | NIF_MESSAGE | NIF_TIP, CLICKED);
-                // The program's own icon (build.rs), else Windows' default.
-                icon.hIcon = LoadIconW(program, 1 as *const u16);
-                if icon.hIcon.is_null() { icon.hIcon = LoadIconW(std::ptr::null_mut(), IDI_APPLICATION); }
-                for (slot, c) in icon.szTip.iter_mut().zip("Melodix".encode_utf16()) { *slot = c; }
-                if Shell_NotifyIconW(NIM_ADD, &icon) == 0 { crate::cdp::log("icône près de l’horloge refusée : la croix ferme Melodix"); return; }
-                THERE.store(true, Relaxed);
+                // Refused (Windows' bar not up yet, say): the cross closes meanwhile, and the messages are still
+                // read, so the icon is put when the bar says it has started.
+                let there = add(window);
+                THERE.store(there, Relaxed);
+                crate::cdp::log(if there { "icône près de l’horloge posée" } else { "icône près de l’horloge refusée : la croix ferme Melodix" });
                 let mut message: MSG = std::mem::zeroed();
                 while GetMessageW(&mut message, std::ptr::null_mut(), 0, 0) > 0 {
                     TranslateMessage(&message);
                     DispatchMessageW(&message);
                 }
-                Shell_NotifyIconW(NIM_DELETE, &icon);
             }
         });
     }
