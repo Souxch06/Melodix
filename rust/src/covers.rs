@@ -142,6 +142,12 @@ impl Covers {
                 self.uploaded.1 += picture.pixels.len();
                 self.tints.insert(url.clone(), mean(&picture));
                 self.failed.remove(&url);
+                if self.textures.len() >= KEPT {
+                    if let Some(oldest) = self.textures.iter().min_by_key(|(_, entry)| entry.0).map(|(key, _)| key.clone()) {
+                        self.textures.remove(&oldest);
+                        self.tints.remove(&oldest);
+                    }
+                }
                 let texture = ctx.load_texture(&url, picture, egui::TextureOptions::LINEAR);
                 self.textures.insert(url, (now, Some(texture)));
             } else {
