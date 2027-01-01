@@ -49,6 +49,7 @@ $log = "$env:LOCALAPPDATA/MelodixData/rust.log"
 $p = Start-Process $App -PassThru -RedirectStandardError "$Shots/stderr.txt"
 try {
   Start-Sleep 25
+  if ($p.HasExited) { "AT exit code $($p.ExitCode) (0x{0:X8})" -f $p.ExitCode; Get-ChildItem (Split-Path $App) | ForEach-Object Name }
   Check "the program runs" (-not $p.HasExited)
   $main = Main
   Check "its window is shown" ($main -and -not [W]::Cloaked($main))
