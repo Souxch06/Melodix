@@ -2,6 +2,7 @@
 //! open their own page, and a search over all of them. Only what has an effect on a computer is here.
 
 use crate::cdp::{Command, Fetch};
+use crate::keys;
 use crate::look::{self, bold, line, lines, plain, Icon, faded, ink};
 use crate::pages::title;
 use crate::look::raised;
@@ -25,7 +26,7 @@ const PAGES: [(Sub, &str, Icon, &str, &str); 12] = [
     (Sub::Storage, "Données et performances", Icon::Disk, "Stockage", "Pochettes gardées sur ce PC"),
     (Sub::Behaviour, "Données et performances", Icon::Sliders, "Comportement", "Historique, recherches et diagnostic"),
     (Sub::Backup, "Application", Icon::Backup, "Sauvegarde et restauration", "Copier et remettre vos réglages"),
-    (Sub::Shortcuts, "Application", Icon::Keyboard, "Raccourcis clavier", "Piloter Melodix au clavier"),
+    (Sub::Shortcuts, "Application", Icon::Keyboard, "Raccourcis clavier", "Les voir et les changer"),
     (Sub::About, "Application", Icon::Info, "À propos", "Version, licence et code source"),
 ];
 
@@ -67,9 +68,6 @@ const INDEX: [(&str, Sub); 58] = [
     ("Raccourcis clavier", Sub::Shortcuts), ("Version et code source", Sub::About),
 ];
 
-const SHORTCUTS: [(&str, &str); 10] = [("Espace", "Lecture ou pause"), ("Ctrl + Gauche / Droite", "Titre précédent ou suivant"), ("Ctrl + Haut / Bas", "Volume"),
-    ("Ctrl + S", "Aléatoire"), ("Ctrl + R", "Répétition"), ("Ctrl + F", "Rechercher"), ("Ctrl + M", "Couper le son"), ("F11", "Plein écran sans barre de titre"),
-    ("Alt + Gauche, Échap", "Page précédente"), ("Clic droit", "Menu d’un titre ou d’une playlist")];
 
 /** What stands at a row's right. */
 enum End { Open, Switch(bool), Radio(bool), Value(String), Nothing }
@@ -354,9 +352,7 @@ impl App {
                     }
                 });
             }
-            Sub::Shortcuts => group(ui, "", "", |ui| for (i, (keys, what)) in SHORTCUTS.iter().enumerate() {
-                row(ui, i == 0, None, what, "", End::Value(keys.to_string()), accent);
-            }),
+            Sub::Shortcuts => self.shortcuts_settings(ui, accent),
             Sub::About => {
                 group(ui, "", "Melodix est un logiciel libre sous licence GPL-3.0, d’après Myspoti (github.com/kota-zo/myspoti). Sans lien avec Spotify.", |ui| {
                     row(ui, true, Some(Icon::Info), "Version", "Melodix pour Windows", End::Value(env!("CARGO_PKG_VERSION").to_string()), accent);
@@ -369,6 +365,43 @@ impl App {
                 });
             }
         }
+    }
+
+    /** Each shortcut, changed by clicking it and pressing the new keys. */
+    fn shortcuts_settings(&mut self, ui: &mut Ui, accent: Color32) {
+        if let Some(action) = self.capturing {
+            let pressed = ui.input(|i| i.events.iter().find_map(|e| match e { egui::Event::Key { key, pressed: true, repeat: false, modifiers, .. } => Some((*key, *modifiers)), _ => None }));
+            match pressed {
+                Some((egui::Key::Escape, _)) => self.capturing = None,
+                Some((egui::Key::Backspace | egui::Key::Delete, m)) if m.is_none() => { self.settings.keys[action].clear(); self.capturing = None; }
+                // Alt + ← goes back a page.
+                Some((egui::Key::ArrowLeft, m)) if m.alt => self.say("Alt + ← sert au retour"),
+                Some((key, modifiers)) => {
+                    let words = keys::words(modifiers, key);
+                    // One shortcut, one action: the former one loses it.
+                    if let Some(other) = self.settings.keys.iter().position(|k| *k == words).filter(|&o| o != action) {
+                        self.settings.keys[other].clear();
+                        self.say(&format!("Retiré de « {} »", keys::ACTIONS[other].0));
+                    }
+                    self.settings.keys[action] = words;
+                    self.capturing = None;
+                }
+                None => {}
+            }
+        }
+        group(ui, "", "Cliquez sur une ligne puis appuyez sur les touches. Échap annule, Suppr retire le raccourci.", |ui| {
+            for (i, (what, _)) in keys::ACTIONS.iter().enumerate() {
+                let waiting = self.capturing == Some(i);
+                let value = if waiting { "Appuyez sur les touches…".to_string() } else { keys::shown(&self.settings.keys[i]) };
+                if row(ui, i == 0, None, what, "", End::Value(value), accent) { self.capturing = if waiting { None } else { Some(i) }; }
+            }
+        });
+        group(ui, "Toujours les mêmes", "", |ui| {
+            row(ui, true, None, "Retour à la page précédente", "", End::Value("Alt + ← ou Échap".to_string()), accent);
+        });
+        group(ui, "", "", |ui| {
+            if row(ui, true, None, "Rétablir les raccourcis d’origine", "", End::Nothing, accent) { self.settings.keys = keys::defaults(); self.capturing = None; }
+        });
     }
 
     /** A word said under the song for a few seconds. */

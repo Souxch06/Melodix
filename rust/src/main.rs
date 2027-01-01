@@ -12,6 +12,7 @@ mod detail;
 mod extra;
 mod history;
 mod kept;
+mod keys;
 mod home;
 mod look;
 mod options;
@@ -165,6 +166,8 @@ pub struct App {
     icons: Vec<egui::TextureHandle>,
     /** The own theme being composed, not applied yet. */
     draft: Option<[u32; 5]>,
+    /** The shortcut whose new keys are awaited. */
+    capturing: Option<usize>,
     /** The panel under the account's picture, open, with the figures it shows. */
     profile_panel: Option<history::Stats>,
     /** The last songs and most heard artists, read from the history until a song changes. */
@@ -274,10 +277,10 @@ impl App {
     /** Alt+Left, the mouse's back button and Escape go to the page before.
         shortcut: pages are remembered, not their content: an older playlist page shows the latest one. */
     fn navigate(&mut self, ctx: &egui::Context) {
-        let (back, escape) = ctx.input(|i| (
+        let (back, escape) = if self.capturing.is_some() { (false, false) } else { ctx.input(|i| (
             i.pointer.button_pressed(egui::PointerButton::Extra1) || (i.modifiers.alt && i.key_pressed(egui::Key::ArrowLeft)),
             i.key_pressed(egui::Key::Escape),
-        ));
+        )) };
         if escape && self.profile_panel.is_some() { self.profile_panel = None; }
         else if (back || escape) && self.full { self.full = false; }
         else if (back || escape) && self.page == Page::Settings && self.sub.is_some() { self.sub = None; }
@@ -610,7 +613,7 @@ fn main() -> eframe::Result {
         let first = [Page::Home, Page::Library, Page::Search][settings.start_page.min(2)];
         let mut app = App {
             state, commands, worker: Some(worker), covers: covers::Covers::new(cc.egui_ctx.clone()), settings, settings_file,
-            page: first, term: String::new(), focus_search: false, library_asked: None, browse_asked: None, creating: false, filter: "", list: None, asked_more: None, lyrics_line: None, new_playlist: String::new(), deleting: None, stats: None, stats_days: 30, stats_section: 0, local: Default::default(), stations: Default::default(), station_words: String::new(), playing_item: None, ended: 0, was_paused: true, mini: false, full: false, facet: "", sleep: None, back: Page::Home, song: String::new(), checked: Default::default(), volume: 0.5, seeking: None, autostart: false, restored: false, history: Vec::new(), shown: first, find: String::new(), order: 0, library_az: false, library_find: String::new(), library_searching: false, typed_at: None, profile_panel: None, heard: None, news_asked: false, renaming: None, skipped: 0, stop_after: false, muted: None, folder_name: String::new(), library_paged: 0, search_kind: "", quiet_since: None, quitting: false, sub: None, query: String::new(), folder_input: String::new(), storage: None, confirm: false, profile_asked: false, cover_accent: None, fonts: None, icon_shown: usize::MAX, theme_file: String::new(), titled: String::new(), raised_window: false, fading: false, faded: None, section: None, playing: String::new(), suggested: String::new(), scroll: None, veil: Some((std::time::Instant::now(), 0)), splash: None, appearance_tab: 0, icons: Vec::new(), draft: None, picks: None, backup: String::new(),
+            page: first, term: String::new(), focus_search: false, library_asked: None, browse_asked: None, creating: false, filter: "", list: None, asked_more: None, lyrics_line: None, new_playlist: String::new(), deleting: None, stats: None, stats_days: 30, stats_section: 0, local: Default::default(), stations: Default::default(), station_words: String::new(), playing_item: None, ended: 0, was_paused: true, mini: false, full: false, facet: "", sleep: None, back: Page::Home, song: String::new(), checked: Default::default(), volume: 0.5, seeking: None, autostart: false, restored: false, history: Vec::new(), shown: first, find: String::new(), order: 0, library_az: false, library_find: String::new(), library_searching: false, typed_at: None, profile_panel: None, heard: None, news_asked: false, renaming: None, skipped: 0, stop_after: false, muted: None, folder_name: String::new(), library_paged: 0, search_kind: "", quiet_since: None, quitting: false, sub: None, query: String::new(), folder_input: String::new(), storage: None, confirm: false, profile_asked: false, cover_accent: None, fonts: None, icon_shown: usize::MAX, theme_file: String::new(), titled: String::new(), raised_window: false, fading: false, faded: None, section: None, playing: String::new(), suggested: String::new(), scroll: None, veil: Some((std::time::Instant::now(), 0)), splash: None, appearance_tab: 0, icons: Vec::new(), draft: None, capturing: None, picks: None, backup: String::new(),
         };
         app.apply_look(&cc.egui_ctx);
         if !app.settings.start_mini { app.splash = Some(Default::default()); }

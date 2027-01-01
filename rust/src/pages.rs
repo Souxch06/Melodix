@@ -1795,23 +1795,35 @@ impl App {
     }
 
     pub fn shortcuts(&mut self, ctx: &egui::Context, s: &State) {
+        // While one is being changed, none acts; leaving its page gives up the change.
+        if self.capturing.is_some() {
+            if self.page != Page::Settings || self.sub != Some(crate::options::Sub::Shortcuts) { self.capturing = None; }
+            return;
+        }
         // Not while a field is typed in.
         if ctx.wants_keyboard_input() { return; }
-        let pressed = |key| ctx.input(|i| i.key_pressed(key) && i.modifiers.command);
-        if ctx.input(|i| i.key_pressed(egui::Key::Space) && !i.modifiers.command) { self.play_or_stop(s); }
-        if pressed(egui::Key::ArrowRight) { self.skip(true); }
-        if pressed(egui::Key::ArrowLeft) { self.skip(false); }
-        // Alt+Left goes back a page: see navigate().
+        let done = |action: usize| {
+            let Some(((ctrl, alt, shift), key)) = self.settings.keys.get(action).and_then(|k| crate::keys::read(k)) else { return false };
+            ctx.input(|i| i.key_pressed(key) && i.modifiers.command == ctrl && i.modifiers.alt == alt && i.modifiers.shift == shift)
+        };
+        let pressed: Vec<usize> = (0..crate::keys::ACTIONS.len()).filter(|&a| done(a)).collect();
         let step = settings::STEPS[self.settings.step] as f32 / 100.0;
-        if pressed(egui::Key::ArrowUp) { self.set_volume(self.volume + step); }
-        if pressed(egui::Key::ArrowDown) { self.set_volume(self.volume - step); }
-        if pressed(egui::Key::S) { self.call("player.setShuffle", json!({ "on": !s.shuffle })); }
-        if pressed(egui::Key::R) { self.call("player.setRepeat", json!({ "mode": (s.repeat + 1) % 3 })); }
-        if pressed(egui::Key::F) { self.open(Page::Search); }
-        if pressed(egui::Key::M) { self.mute(); }
-        if ctx.input(|i| i.key_pressed(egui::Key::F11)) {
-            let full = ctx.input(|i| i.viewport().fullscreen == Some(true));
-            ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(!full));
+        for action in pressed {
+            match action {
+                0 => self.play_or_stop(s),
+                1 => self.skip(true),
+                2 => self.skip(false),
+                3 => self.set_volume(self.volume + step),
+                4 => self.set_volume(self.volume - step),
+                5 => self.call("player.setShuffle", json!({ "on": !s.shuffle })),
+                6 => self.call("player.setRepeat", json!({ "mode": (s.repeat + 1) % 3 })),
+                7 => self.open(Page::Search),
+                8 => self.mute(),
+                _ => {
+                    let full = ctx.input(|i| i.viewport().fullscreen == Some(true));
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(!full));
+                }
+            }
         }
     }
 }
