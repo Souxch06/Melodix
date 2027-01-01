@@ -906,10 +906,15 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
                             let position = message["state"]["positionMs"].as_u64().unwrap_or(0);
                             let context = message["state"]["contextUri"].as_str().unwrap_or_default();
                             if current == song && duration > position && duration - position <= 1500 && !context.is_empty() {
-                                let args = json!({ "contextUri": context, "trackUri": next });
-                                calls += 1;
-                                page.send("Runtime.evaluate", json!({ "expression": script(calls, "player.play", &args) }))?;
-                                log("publicité imminente : passage au prochain titre du contexte");
+                                if next.starts_with("spotify:track:") {
+                                    let args = json!({ "uri": next });
+                                    calls += 1;
+                                    orders.insert(calls, ("player.playAdTrack", args.clone(), 0));
+                                    page.send("Runtime.evaluate", json!({ "expression": script(calls, "player.playAdTrack", &args) }))?;
+                                    log("publicité imminente : lecture directe du prochain titre valide");
+                                } else {
+                                    log("publicité imminente : URI suivante non prise en charge, saut direct ignoré");
+                                }
                                 pending_ad = None;
                             }
                         }
@@ -919,19 +924,25 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
                         let context = message["state"]["contextUri"].as_str().unwrap_or_default();
                         let next = message["state"]["next"]["uri"].as_str().unwrap_or_default();
                         calls += 1;
-                        if !context.is_empty() && !next.is_empty() {
-                            let args = json!({ "contextUri": context, "trackUri": next });
-                            page.send("Runtime.evaluate", json!({ "expression": script(calls, "player.play", &args) }))?;
-                            log("publicité détectée : tentative de passage direct au prochain titre");
+                        if next.starts_with("spotify:track:") {
+                            let args = json!({ "uri": next });
+                            orders.insert(calls, ("player.playAdTrack", args.clone(), 0));
+                            page.send("Runtime.evaluate", json!({ "expression": script(calls, "player.playAdTrack", &args) }))?;
+                            log("publicité détectée : lecture directe du prochain titre valide");
+                        } else if !context.is_empty() {
+                            let args = json!({});
+                            orders.insert(calls, ("player.next", args.clone(), 0));
+                            page.send("Runtime.evaluate", json!({ "expression": script(calls, "player.next", &args) }))?;
+                            log("publicité détectée : URI suivante indisponible, tentative de saut standard");
                         } else {
-                            page.send("Runtime.evaluate", json!({ "expression": script(calls, "player.next", &json!({})) }))?;
-                            log("publicité détectée : tentative de passage au titre suivant");
+                            log("publicité détectée : aucun titre suivant valide, saut non envoyé");
                         }
                         last_ad_skip = Instant::now();
                     }
                     if is_ad != ad_muted {
                         calls += 1;
                         let args = if is_ad { json!({ "level": 0.0001 }) } else { json!({ "restore": true }) };
+                        orders.insert(calls, ("media.volume", args.clone(), 0));
                         page.send("Runtime.evaluate", json!({ "expression": script(calls, "media.volume", &args) }))?;
                         ad_muted = is_ad;
                         if last_ad_log.elapsed() > Duration::from_secs(10) {
