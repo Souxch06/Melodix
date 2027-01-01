@@ -9,7 +9,7 @@ pub const ACCENTS: [(&str, Option<[u8; 3]>); 6] = [("Automatique", None), ("Vert
 /** Name and page grey; none: black in Immersive, the dark grey in Classic. */
 pub const THEMES: [(&str, Option<u8>); 3] = [("Automatique", None), ("Noir", Some(0)), ("Gris foncé", Some(18))];
 /** The phone's built-in themes (BuiltInThemes.kt): name, then accent, background, cards, text, faded text. */
-pub const PRESETS: [(&str, [u32; 5]); 17] = [
+pub const PRESETS: [(&str, [u32; 5]); 32] = [
     ("Melodix", [0, 0, 0x1C1C1E, 0xFFFFFF, 0xAAAAAA]),
     ("Catppuccin Mocha", [0xCBA6F7, 0x1E1E2E, 0x313244, 0xCDD6F4, 0xA6ADC8]), ("Catppuccin Macchiato", [0xC6A0F6, 0x24273A, 0x363A4F, 0xCAD3F5, 0xA5ADCB]),
     ("Catppuccin Frappé", [0xCA9EE6, 0x303446, 0x414559, 0xC6D0F5, 0xA5ADCE]),
@@ -21,6 +21,21 @@ pub const PRESETS: [(&str, [u32; 5]); 17] = [
     ("Gruvbox Jaune", [0xFABD2F, 0x282828, 0x3C3836, 0xEBDBB2, 0xA89984]), ("Gruvbox Eau", [0x8EC07C, 0x282828, 0x3C3836, 0xEBDBB2, 0xA89984]),
     ("Gruvbox Orange", [0xFE8019, 0x282828, 0x3C3836, 0xEBDBB2, 0xA89984]),
     ("Tokyo Night", [0x7AA2F7, 0x1A1B26, 0x24283B, 0xC0CAF5, 0x9AA5CE]), ("Tokyo Night Storm", [0x7AA2F7, 0x24283B, 0x2F334D, 0xC0CAF5, 0x9AA5CE]),
+    ("Melodix Océan", [0x3CC8FF, 0x08131F, 0x11263A, 0xEAF4FF, 0x93AEC7]),
+    ("Melodix Forêt", [0x4ADE80, 0x0B1610, 0x15261C, 0xECF7EE, 0x95B3A0]),
+    ("Melodix Crépuscule", [0xFF8A5B, 0x1C0F14, 0x2E1A22, 0xFFF0EA, 0xC5A3A0]),
+    ("Melodix Violet", [0x9D7BFF, 0x120E22, 0x221B3D, 0xF1EDFF, 0xA79FCB]),
+    ("Melodix Or", [0xF5C542, 0x14110A, 0x242015, 0xF8F2E0, 0xB3A98A]),
+    ("Melodix Cyan AMOLED", [0x22D3EE, 0x000000, 0x121212, 0xFFFFFF, 0xA0A0A0]),
+    ("Everforest", [0xA7C080, 0x2D353B, 0x343F44, 0xD3C6AA, 0x9DA9A0]),
+    ("Everforest Sombre", [0x83C092, 0x272E33, 0x2E383C, 0xD3C6AA, 0x9DA9A0]),
+    ("Kanagawa Vague", [0x7E9CD8, 0x1F1F28, 0x2A2A37, 0xDCD7BA, 0xA6A69C]),
+    ("Kanagawa Dragon", [0x8BA4B0, 0x181616, 0x282727, 0xC5C9C5, 0xA6A69C]),
+    ("Solarized Bleu", [0x268BD2, 0x002B36, 0x073642, 0x93A1A1, 0x839496]),
+    ("Solarized Cyan", [0x2AA198, 0x002B36, 0x073642, 0x93A1A1, 0x839496]),
+    ("Ayu Mirage", [0xFFCC66, 0x1F2430, 0x2A303D, 0xCBCCC6, 0x8A9199]),
+    ("Ayu Nuit", [0xE6B450, 0x0B0E14, 0x131721, 0xBFBDB6, 0x8A9199]),
+    ("One Dark", [0x61AFEF, 0x282C34, 0x353B45, 0xABB2BF, 0x8B929E]),
 ];
 /** The window's icon: its name, and the colour of its waves (0: as drawn). */
 pub const ICONS: [(&str, u32); 6] = [("Melodix", 0), ("Rose", 0xFF4F7B), ("Bleu", 0x509BF5), ("Violet", 0xAF7AF6), ("Orange", 0xFF9E3D), ("Blanc", 0xF0F0F0)];
@@ -133,8 +148,6 @@ pub struct Settings {
     pub library_grid: bool,
     /** A lower ceiling on Chrome's memory while the window is behind or minimised. */
     pub light_behind: bool,
-    /** The launch screen's style, among the three of the mode in use (see splash::styles). */
-    pub splash: usize,
     /** No listen is written down. */
     pub pause_history: bool,
     /** Playlists and albums kept at the top of the library. */
@@ -146,7 +159,7 @@ pub struct Settings {
 }
 
 impl Default for Settings {
-    fn default() -> Self { Settings { folders: Vec::new(), classic: false, accent: 0, theme: 0, zoom: 1.0, keep_volume: true, volume: -1.0, resume: false, free_memory: false, keep_ready: false, trim: true, trim_playing: false, cap: 150, quality: 0, window: None, hidden: Vec::new(), searches: Vec::new(), pinned: Vec::new(), hidden_names: Vec::new(), lyrics_size: 1, lyrics_center: false, lyrics_offset: 0, pause_history: false, slider: 0, cover_scale: 100, handle: true, volume_bar: true, player_actions: true, dynamic_accent: false, hide_podcasts: false, preset: 0, shape: 0, bars: 0, font: 0, custom: String::new(), wallpaper: String::new(), mine: [0xFF4F7B, 0x101014, 0x1C1C1E, 0xFFFFFF, 0xAAAAAA], card_size: 1, compact: false, tab_labels: true, tiles: true, dim: 1, icon: 0, speed: 1, fade_sleep: true, start_page: 0, step: 1, lyrics_tint: true, lyrics_accent: false, title_song: true, on_top: false, hide_audiobooks: false, hide_dj: false, row_cover: true, row_heart: true, row_length: true, fade: 0, start_shuffle: false, start_repeat: 0, start_mini: false, library_grid: false, light_behind: true, splash: 0 } }
+    fn default() -> Self { Settings { folders: Vec::new(), classic: false, accent: 0, theme: 0, zoom: 1.0, keep_volume: true, volume: -1.0, resume: false, free_memory: false, keep_ready: false, trim: true, trim_playing: false, cap: 150, quality: 0, window: None, hidden: Vec::new(), searches: Vec::new(), pinned: Vec::new(), hidden_names: Vec::new(), lyrics_size: 1, lyrics_center: false, lyrics_offset: 0, pause_history: false, slider: 0, cover_scale: 100, handle: true, volume_bar: true, player_actions: true, dynamic_accent: false, hide_podcasts: false, preset: 0, shape: 0, bars: 0, font: 0, custom: String::new(), wallpaper: String::new(), mine: [0xFF4F7B, 0x101014, 0x1C1C1E, 0xFFFFFF, 0xAAAAAA], card_size: 1, compact: false, tab_labels: true, tiles: true, dim: 1, icon: 0, speed: 1, fade_sleep: true, start_page: 0, step: 1, lyrics_tint: true, lyrics_accent: false, title_song: true, on_top: false, hide_audiobooks: false, hide_dj: false, row_cover: true, row_heart: true, row_length: true, fade: 0, start_shuffle: false, start_repeat: 0, start_mini: false, library_grid: false, light_behind: true } }
 }
 
 impl Settings {
@@ -180,7 +193,11 @@ impl Settings {
             player_actions: v["playerActions"].as_bool().unwrap_or(true),
             dynamic_accent: v["dynamicAccent"].as_bool().unwrap_or(false),
             hide_podcasts: v["hidePodcasts"].as_bool().unwrap_or(false),
-            preset: index("preset", PRESETS.len() + 1),
+            preset: match v["preset"].as_u64() {
+                // "Mon thème" comes after the built-in ones: 17 of them before this was written down.
+                Some(i) if i == v["presets"].as_u64().unwrap_or(17) => PRESETS.len(),
+                _ => index("preset", PRESETS.len() + 1),
+            },
             shape: index("shape", 3),
             bars: index("bars", 3),
             font: index("font", 4),
@@ -212,7 +229,6 @@ impl Settings {
             start_mini: v["startMini"].as_bool().unwrap_or(false),
             library_grid: v["libraryGrid"].as_bool().unwrap_or(false),
             light_behind: v["lightBehind"].as_bool().unwrap_or(true),
-            splash: v["splash"].as_u64().map_or(0, |i| (i as usize).min(2)),
             classic: v["classic"].as_bool().unwrap_or(false),
             accent: index("accent", ACCENTS.len()),
             theme: index("theme", THEMES.len()),
@@ -265,12 +281,12 @@ impl Settings {
             "lyricsOffset": self.lyrics_offset, "pauseHistory": self.pause_history,
             "slider": self.slider, "coverScale": self.cover_scale, "handle": self.handle, "volumeBar": self.volume_bar, "playerActions": self.player_actions,
             "dynamicAccent": self.dynamic_accent, "hidePodcasts": self.hide_podcasts,
-            "preset": self.preset, "shape": self.shape, "bars": self.bars, "font": self.font, "custom": self.custom, "wallpaper": self.wallpaper,
+            "preset": self.preset, "presets": PRESETS.len(), "shape": self.shape, "bars": self.bars, "font": self.font, "custom": self.custom, "wallpaper": self.wallpaper,
             "mine": self.mine, "cardSize": self.card_size, "compact": self.compact, "tabLabels": self.tab_labels, "tiles": self.tiles, "dim": self.dim, "icon": self.icon,
             "speed": self.speed, "fadeSleep": self.fade_sleep, "startPage": self.start_page, "volumeStep": self.step, "lyricsTint": self.lyrics_tint,
             "lyricsAccent": self.lyrics_accent, "titleSong": self.title_song, "onTop": self.on_top,
             "hideAudiobooks": self.hide_audiobooks, "hideDj": self.hide_dj, "rowCover": self.row_cover, "rowHeart": self.row_heart, "rowLength": self.row_length,
-            "fade": self.fade, "startShuffle": self.start_shuffle, "startRepeat": self.start_repeat, "startMini": self.start_mini, "libraryGrid": self.library_grid, "lightBehind": self.light_behind, "splash": self.splash });
+            "fade": self.fade, "startShuffle": self.start_shuffle, "startRepeat": self.start_repeat, "startMini": self.start_mini, "libraryGrid": self.library_grid, "lightBehind": self.light_behind });
         v.to_string()
     }
 
@@ -323,6 +339,14 @@ pub fn set_start_with_windows(on: bool) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn my_theme_is_still_mine_after_themes_are_added() {
+        let read = |text: &str| super::Settings::read(serde_json::from_str(text).unwrap()).preset;
+        assert_eq!(read(r#"{"preset":17}"#), super::PRESETS.len());
+        assert_eq!(read(r#"{"preset":3}"#), 3);
+        assert_eq!(read(r#"{"preset":17,"presets":32}"#), 17);
+    }
+
     #[test]
     fn a_phone_theme_becomes_mine() {
         let mut s = super::Settings::default();
@@ -379,7 +403,7 @@ mod tests {
     #[test]
     fn settings_come_back_and_bad_values_are_left_out() {
         let file = std::env::temp_dir().join(format!("melodix-settings-{}.json", std::process::id()));
-        let s = Settings { folders: vec!["C:/x".into()], classic: true, accent: 2, theme: 1, zoom: 1.2, keep_volume: false, volume: 0.5, resume: true, free_memory: true, keep_ready: true, trim: false, trim_playing: true, cap: 100, quality: 2, window: Some([20.0, 30.0, 900.0, 600.0]), hidden: vec!["spotify:track:1".into()], searches: vec!["a".into()], pinned: vec!["spotify:album:1".into()], hidden_names: vec!["spotify:track:1\tT".into()], lyrics_size: 2, lyrics_center: true, lyrics_offset: -250, pause_history: true, slider: 2, cover_scale: 70, handle: false, volume_bar: false, player_actions: false, dynamic_accent: true, hide_podcasts: true, preset: 3, shape: 2, bars: 1, font: 3, custom: "#ff8800".into(), wallpaper: "C:/x.png".into(), mine: [1, 2, 3, 4, 5], card_size: 2, compact: true, tab_labels: false, tiles: false, dim: 2, icon: 3, speed: 4, fade_sleep: false, start_page: 2, step: 2, lyrics_tint: false, lyrics_accent: true, title_song: false, on_top: true, hide_audiobooks: true, hide_dj: true, row_cover: false, row_heart: false, row_length: false, fade: 6, start_shuffle: true, start_repeat: 2, start_mini: true, library_grid: true, light_behind: false, splash: 2 };
+        let s = Settings { folders: vec!["C:/x".into()], classic: true, accent: 2, theme: 1, zoom: 1.2, keep_volume: false, volume: 0.5, resume: true, free_memory: true, keep_ready: true, trim: false, trim_playing: true, cap: 100, quality: 2, window: Some([20.0, 30.0, 900.0, 600.0]), hidden: vec!["spotify:track:1".into()], searches: vec!["a".into()], pinned: vec!["spotify:album:1".into()], hidden_names: vec!["spotify:track:1\tT".into()], lyrics_size: 2, lyrics_center: true, lyrics_offset: -250, pause_history: true, slider: 2, cover_scale: 70, handle: false, volume_bar: false, player_actions: false, dynamic_accent: true, hide_podcasts: true, preset: 3, shape: 2, bars: 1, font: 3, custom: "#ff8800".into(), wallpaper: "C:/x.png".into(), mine: [1, 2, 3, 4, 5], card_size: 2, compact: true, tab_labels: false, tiles: false, dim: 2, icon: 3, speed: 4, fade_sleep: false, start_page: 2, step: 2, lyrics_tint: false, lyrics_accent: true, title_song: false, on_top: true, hide_audiobooks: true, hide_dj: true, row_cover: false, row_heart: false, row_length: false, fade: 6, start_shuffle: true, start_repeat: 2, start_mini: true, library_grid: true, light_behind: false };
         s.save(&file);
         assert_eq!(Settings::load(&file), s);
         assert_eq!(Settings::restore(&s.text()), Some(s.clone()));

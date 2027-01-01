@@ -1,5 +1,5 @@
 //! The launch screen: a page of Melodix over the window while the player gets ready.
-//! The mode (Immersive or Classic) picks the family of styles, the theme picks the colours.
+//! The mode (Immersive or Classic) and the theme pick its style and its colours.
 
 use std::time::{Duration, Instant};
 
@@ -11,26 +11,9 @@ use crate::{App, Command, State};
 /** The steps of a start, in order; `State::stage` is the one under way (see cdp::run). */
 const STEPS: [&str; 6] = ["Initialisation de Melodix", "Démarrage de Chrome", "Connexion à Spotify", "Initialisation du lecteur", "Chargement des données essentielles", "Préparation de l’interface"];
 const FADE: f32 = 0.35;
-/** How long a preview asked in the settings stays, and each of its steps. */
-const PREVIEW: f32 = 8.0;
-const PREVIEW_STEP: f32 = 1.2;
-
-/** The styles of each mode, by `Settings::splash`: name, and what it looks like. */
-pub fn styles(classic: bool) -> [(&'static str, &'static str); 3] {
-    if classic {
-        [("Bandeau", "Un dégradé en haut, une tuile pleine, une barre fine"), ("Vinyle", "Un disque qui tourne"), ("Minimal", "Le logo, le nom, un trait")]
-    } else {
-        [("Aurore", "Lumières douces et onde sonore"), ("Orbite", "Un anneau et des billes autour du logo, sur une carte de verre"), ("Spectre", "Un grand égaliseur sur toute la largeur")]
-    }
-}
 
 #[derive(Default)]
-pub struct Splash { pub leaving: Option<Instant>, logo: Option<(Color32, egui::TextureHandle)>, preview: Option<Instant> }
-
-impl Splash {
-    /** Shown from the settings, to choose a style: steps that go by on their own. */
-    pub fn preview() -> Splash { Splash { preview: Some(Instant::now()), ..Default::default() } }
-}
+pub struct Splash { pub leaving: Option<Instant>, logo: Option<(Color32, egui::TextureHandle)> }
 
 /** The player answers and there is a home page to show, kept from the last time or just read. */
 fn done(s: &State) -> bool { s.ready && s.home.is_some() }
@@ -215,12 +198,11 @@ fn foot(ui: &mut Ui, spot: Rect, label: &str, classic: bool, style: usize, accen
 impl App {
     pub fn splash_screen(&mut self, ctx: &egui::Context, s: &State) {
         let Some(splash) = &mut self.splash else { return };
-        let preview = splash.preview.map(|at| at.elapsed().as_secs_f32());
-        if splash.leaving.is_none() && preview.map_or_else(|| done(s), |age| age > PREVIEW) { splash.leaving = Some(Instant::now()); }
+        if splash.leaving.is_none() && done(s) { splash.leaving = Some(Instant::now()); }
         let alpha = splash.leaving.map_or(1.0, |at| 1.0 - at.elapsed().as_secs_f32() / FADE);
         if alpha <= 0.0 {
             self.splash = None;
-            if preview.is_none() { crate::usage::since_start("écran de lancement passé"); }
+            crate::usage::since_start("écran de lancement passé");
             ctx.request_repaint();
             return;
         }
@@ -231,10 +213,11 @@ impl App {
             if let Some(picture) = wave(accent) { splash.logo = Some((accent, ctx.load_texture("splash-logo", picture, egui::TextureOptions::LINEAR))); }
         }
         let logo = splash.logo.as_ref().map(|l| l.1.clone());
-        let now = match preview { Some(age) => ((age / PREVIEW_STEP) as usize).min(STEPS.len() - 1), None => step(s, splash.leaving.is_some()) };
-        let failed = s.status.strip_prefix("Erreur : ").filter(|_| preview.is_none());
-        let words = if preview.is_none() && s.status.starts_with("Connectez") { s.status.clone() } else { STEPS[now].to_string() };
-        let (classic, style) = (self.settings.classic, self.settings.splash);
+        let now = step(s, splash.leaving.is_some());
+        let failed = s.status.strip_prefix("Erreur : ");
+        let words = if s.status.starts_with("Connectez") { s.status.clone() } else { STEPS[now].to_string() };
+        // Each theme has its style; Melodix's own has the first.
+        let (classic, style) = (self.settings.classic, self.settings.preset % 3);
         let screen = ctx.screen_rect();
         let mut skip = false;
         let mut retry = false;
@@ -265,8 +248,7 @@ impl App {
             // The kept home page can be looked through while the player still starts.
             let rooted = !classic && style == 2;
             let at = if rooted { low + 44.0 } else { (screen.bottom() - 52.0).max(low + 32.0) };
-            let label = if preview.is_some() { "Fermer l’aperçu" } else { "Continuer sans attendre" };
-            skip = foot(ui, Rect::from_center_size(pos2(middle, at), vec2(264.0, 46.0)), label, classic, style, accent);
+            skip = foot(ui, Rect::from_center_size(pos2(middle, at), vec2(264.0, 46.0)), "Continuer sans attendre", classic, style, accent);
         });
         if retry {
             self.state.lock().unwrap().status = "Démarrage…".into();
@@ -294,7 +276,7 @@ impl App {
         let accent = self.accent();
         if self.settings.classic {
             // Flat, as the phone's Classic is; only the "Bandeau" has its band of colour.
-            if self.settings.splash == 0 {
+            if self.settings.preset % 3 == 0 {
                 let band = Rect::from_min_size(screen.min, vec2(screen.width(), screen.height() * 0.55));
                 let mut mesh = Mesh::default();
                 for (corner, colour) in [(band.left_top(), accent.gamma_multiply(0.45)), (band.right_top(), accent.gamma_multiply(0.45)), (band.right_bottom(), Color32::TRANSPARENT), (band.left_bottom(), Color32::TRANSPARENT)] {
