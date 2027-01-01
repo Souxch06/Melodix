@@ -872,17 +872,7 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
             if m["method"] == "Runtime.bindingCalled" {
                 let message: Value = serde_json::from_str(m["params"]["payload"].as_str().unwrap_or("")).unwrap_or_default();
                 if message["__uspot"] == 1 && message["kind"] == "ids" {
-                    let mut next = Vec::<String>::new();
-                    if let Some(values) = message["ids"].as_array() {
-                        for value in values.iter().take(32) {
-                            let Some(id) = value.as_str() else { continue };
-                            if (8..=128).contains(&id.len())
-                                && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
-                                && !next.iter().any(|seen| seen == id) {
-                                next.push(id.to_owned());
-                            }
-                        }
-                    }
+                    let next = crate::adblock::sanitize_ad_audio_ids(&message["ids"]);
                     if next != ad_audio_ids {
                         ad_audio_ids = next;
                         log(&format!("uSpot : {} identifiants audio publicitaires suivis", ad_audio_ids.len()));
