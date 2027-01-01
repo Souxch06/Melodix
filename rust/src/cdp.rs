@@ -654,14 +654,19 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
             Err(std::sync::mpsc::TryRecvError::Disconnected) => return Ok(false),
             Err(_) => {}
         }
+        // One short state snapshot feeds the player, memory and preload decisions below.
+        let (paused, cap_setting, trim, trim_playing) = {
+            let s = state.lock().unwrap();
+            (s.paused, s.cap, s.trim, s.trim_playing)
+        };
         // Set when changed, and shared out again now and then: Chrome's processes come and go.
-        if preload.is_some_and(|at| Instant::now() > at) && ready && !state.lock().unwrap().paused {
+        if preload.is_some_and(|at| Instant::now() > at) && ready && !paused {
             preload = None;
             calls += 1;
             page.send("Runtime.evaluate", json!({ "expression": script(calls, "player.preloadNext", &json!({})) }))?;
         }
         let loaded = born.elapsed() > Duration::from_secs(60) && Instant::now() > busy;
-        let cap = if loaded { state.lock().unwrap().cap } else { 0 };
+        let cap = if loaded { cap_setting } else { 0 };
         // Loaded, it gets its usual turn back, so that music holds behind a game.
         if (got_home || loaded) && eased { eased = false; pid.into_iter().for_each(usual_priority); }
         if got_home && hidden && (cap != capped || (cap != 0 && capped_at.elapsed() > Duration::from_secs(30))) {
@@ -673,8 +678,10 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
         }
         // Not while music plays, unless asked: what Chrome needs to play would only be paged out and read back.
         // Quiet, nothing is touched again: emptying often costs next to nothing.
-        let pause = Duration::from_secs(match trims { 0 => 1, 1 => 4, _ if state.lock().unwrap().paused => 10, _ => 30 });
-        let wanted = { let s = state.lock().unwrap(); s.trim && (s.paused || s.trim_playing) };
+        // Trimming is relatively expensive: space it out so Windows is not repeatedly asked
+        // to page Chrome's working set in and out while the player is idle.
+        let pause = Duration::from_secs(match trims { 0 => 5, 1 => 15, _ if paused => 30, _ => 60 });
+        let wanted = trim && (paused || trim_playing);
         if loaded && got_home && hidden && wanted && trimmed.elapsed() > pause {
             trimmed = Instant::now();
             if let Some(pid) = pid {
