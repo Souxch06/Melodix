@@ -244,31 +244,79 @@ impl App {
 
     pub fn stats_page(&mut self, ui: &mut Ui) {
         let accent = self.accent();
-        ui.vertical_centered(|ui| title(ui, "Ton récap", 32.0));
-        ui.add_space(10.0);
         let periods = [(30, "1 mois"), (365, "1 an"), (0, "Tout")];
         let on = periods.iter().position(|p| p.0 == self.stats_days).unwrap_or(1);
         let two = ui.available_width() >= crate::pages::TWO_PANES;
-        let width = if two { ui.available_width() } else { ui.available_width().min(720.0) };
-        let side = (ui.available_width() - width) / 2.0;
-        ui.horizontal(|ui| {
-            ui.add_space(side.max(0.0) + (width - 510.0).max(0.0) / 2.0);
-            if let Some(i) = look::segmented(ui, &periods.map(|p| p.1), on, accent) { self.stats_days = periods[i].0; self.stats = None; }
-        });
         // Read when the page is opened or the period changes, not at each frame.
         if self.stats.is_none() { self.stats = Some(history::stats(&history::read(&crate::cdp::home().join("listens.jsonl")), self.stats_days, now_ms())); }
         let stats = self.stats.clone().unwrap_or_default();
-        if stats.count == 0 { ui.add_space(20.0); ui.vertical_centered(|ui| note(ui, "Écoute un peu : tes titres et artistes préférés apparaîtront ici.")); return; }
+        let nothing = "Écoute un peu : tes titres et artistes préférés apparaîtront ici.";
+        if !two {
+            let width = ui.available_width().min(720.0);
+            let side = (ui.available_width() - width) / 2.0;
+            ui.vertical_centered(|ui| title(ui, "Ton récap", 32.0));
+            ui.add_space(10.0);
+            ui.horizontal(|ui| {
+                ui.add_space(side.max(0.0) + (width - 510.0).max(0.0) / 2.0);
+                if let Some(i) = look::segmented(ui, &periods.map(|p| p.1), on, accent) { self.stats_days = periods[i].0; self.stats = None; }
+            });
+            if stats.count == 0 { ui.add_space(20.0); ui.vertical_centered(|ui| note(ui, nothing)); return; }
+            ui.horizontal_top(|ui| {
+                ui.add_space(side.max(0.0));
+                ui.vertical(|ui| { ui.set_width(width); self.recap(ui, &stats, accent); self.highlights(ui, &stats, accent);
+                    for (name, list) in [("Artistes", &stats.artists), ("Titres", &stats.songs), ("Albums", &stats.albums)] { self.ranking(ui, name, list, accent); } });
+            });
+            return;
+        }
+        // As the settings: a panel on the left, what it picks on the right.
+        let tall = (ui.clip_rect().height() - if self.settings.classic { 16.0 } else { 100.0 }).max(200.0);
         ui.horizontal_top(|ui| {
-            ui.add_space(side.max(0.0));
-            if two {
-                let half = (width - 24.0) / 2.0;
-                ui.vertical(|ui| { ui.set_width(half); self.recap(ui, &stats, accent); });
-                ui.add_space(16.0);
-                ui.vertical(|ui| { ui.set_width(half); self.rankings(ui, &stats, accent); });
-            } else {
-                ui.vertical(|ui| { ui.set_width(width); self.recap(ui, &stats, accent); self.rankings(ui, &stats, accent); });
-            }
+            ui.vertical(|ui| {
+                ui.set_width(440.0);
+                egui::ScrollArea::vertical().id_salt("stats-list").max_height(tall).auto_shrink(false).show(ui, |ui| {
+                    ui.set_width(428.0);
+                    ui.horizontal(|ui| {
+                        if look::round(ui, Icon::Left, "Retour (Échap)", ink()) { self.go_back(); }
+                        ui.add_space(6.0);
+                        title(ui, "Ton récap", 32.0);
+                    });
+                    ui.add_space(10.0);
+                    if let Some(i) = look::segmented(ui, &periods.map(|p| p.1), on, accent) { self.stats_days = periods[i].0; self.stats = None; }
+                    ui.add_space(14.0);
+                    let sections = [(Icon::Stats, "Vue d’ensemble", format!("{} minutes d’écoute", stats.minutes)), (Icon::Person, "Artistes", stats.artists.first().map_or(String::new(), |r| r.name.clone())),
+                        (Icon::Note, "Titres", stats.songs.first().map_or(String::new(), |r| r.name.clone())), (Icon::Disk, "Albums", stats.albums.first().map_or(String::new(), |r| r.name.clone()))];
+                    egui::Frame::new().fill(raised()).corner_radius(20.0).show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        for (i, (icon, name, about)) in sections.into_iter().enumerate() {
+                            let (space, response) = ui.allocate_exact_size(vec2(ui.available_width(), 68.0), Sense::click());
+                            if response.hovered() { ui.painter().rect_filled(space.shrink2(vec2(4.0, 3.0)), 14.0, Color32::from_white_alpha(10)); }
+                            if self.stats_section == i { ui.painter().rect_filled(Rect::from_min_size(space.min + vec2(2.0, 12.0), vec2(4.0, 44.0)), 2.0, accent); }
+                            let disc = pos2(space.left() + 36.0, space.center().y);
+                            ui.painter().circle_filled(disc, 20.0, accent.gamma_multiply(0.18));
+                            look::draw(ui, icon, disc, 20.0, accent);
+                            line(ui, pos2(space.left() + 72.0, space.top() + 14.0), space.width() - 110.0, name, bold(16.0), ink());
+                            line(ui, pos2(space.left() + 72.0, space.top() + 40.0), space.width() - 110.0, &about, plain(13.0), faded());
+                            look::draw(ui, Icon::Chevron, pos2(space.right() - 22.0, space.center().y), 14.0, faded());
+                            if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() { self.stats_section = i; }
+                        }
+                    });
+                    ui.add_space(10.0);
+                    note(ui, "Calculé sur ce PC à partir de ce que Melodix a joué : rien n’est envoyé.");
+                });
+            });
+            ui.add_space(20.0);
+            ui.vertical(|ui| {
+                egui::ScrollArea::vertical().id_salt(("stats-part", self.stats_section)).max_height(tall).auto_shrink(false).show(ui, |ui| {
+                    ui.set_width(ui.available_width() - 12.0);
+                    if stats.count == 0 { ui.add_space(20.0); note(ui, nothing); return; }
+                    match self.stats_section {
+                        1 => self.ranking(ui, "Artistes", &stats.artists, accent),
+                        2 => self.ranking(ui, "Titres", &stats.songs, accent),
+                        3 => self.ranking(ui, "Albums", &stats.albums, accent),
+                        _ => { self.recap(ui, &stats, accent); self.highlights(ui, &stats, accent); }
+                    }
+                });
+            });
         });
     }
 
@@ -307,7 +355,8 @@ impl App {
         });
     }
 
-    fn rankings(&mut self, ui: &mut Ui, stats: &history::Stats, accent: Color32) {
+    /** The first artists and the first song. */
+    fn highlights(&mut self, ui: &mut Ui, stats: &history::Stats, accent: Color32) {
         let card = raised();
         if !self.settings.classic { self.podium(ui, &stats.artists); }
         else if let Some(first) = stats.artists.first() {
@@ -331,11 +380,13 @@ impl App {
             line(ui, space.min + vec2(116.0, 78.0), space.width() - 130.0, &format!("{} écoutes", song.count), plain(13.0), accent);
             if response.clicked() && !song.uri.is_empty() { self.call("player.play", json!({ "contextUri": song.uri })); }
         }
-        ui.add_space(4.0);
-        note(ui, "Calculé sur ce PC à partir de ce que Melodix a joué : rien n’est envoyé.");
-        for (name, list) in [("Artistes", &stats.artists), ("Titres", &stats.songs), ("Albums", &stats.albums)] {
-            ui.add_space(16.0);
-            title(ui, name, 20.0);
+    }
+
+    /** One ranked list: artists, songs or albums. */
+    fn ranking(&mut self, ui: &mut Ui, name: &str, list: &[history::Ranked], accent: Color32) {
+        let card = raised();
+        ui.add_space(16.0);
+        title(ui, name, 20.0);
             let most = list.first().map_or(1, |r| r.count).max(1) as f32;
             egui::Frame::new().fill(card).corner_radius(20.0).inner_margin(8.0).show(ui, |ui| {
                 ui.set_width(ui.available_width());
@@ -360,7 +411,6 @@ impl App {
                     }
                 }
             });
-        }
     }
 
     /** Second, first, third, each on its step. */

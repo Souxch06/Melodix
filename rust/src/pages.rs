@@ -456,7 +456,7 @@ impl App {
                 ui.add_space((room - width) / 2.0);
                 ui.vertical(|ui| {
                 ui.set_width(width);
-                let root = matches!(self.page, Page::Home | Page::Library | Page::Search) || (self.page == Page::Settings && (self.sub.is_none() || width >= TWO_PANES));
+                let root = matches!(self.page, Page::Home | Page::Library | Page::Search) || (self.page == Page::Settings && (self.sub.is_none() || width >= TWO_PANES)) || (self.page == Page::Stats && width >= TWO_PANES);
                 if self.page == Page::Lyrics && self.settings.lyrics_tint {
                     if let Some((id, size)) = self.covers.get(ui.ctx(), &crate::covers::backdrop(&s.image)).map(|p| (p.id(), p.size_vec2())) {
                         let screen = ui.ctx().screen_rect();
@@ -488,7 +488,7 @@ impl App {
                     Page::Discography => self.discography_page(ui, s),
                 }
                 // Two-pane settings scroll on their own and already stop above the bars.
-                if !(matches!(self.page, Page::Settings | Page::Queue | Page::Lyrics) && width >= TWO_PANES) { ui.add_space(if self.settings.classic { ROOM } else if ctx.screen_rect().width() >= 900.0 { ROOM + 80.0 } else { ROOM + 140.0 }); }
+                if !(matches!(self.page, Page::Settings | Page::Stats | Page::Queue | Page::Lyrics) && width >= TWO_PANES) { ui.add_space(if self.settings.classic { ROOM } else if ctx.screen_rect().width() >= 900.0 { ROOM + 80.0 } else { ROOM + 140.0 }); }
                 });
                 });
             });
