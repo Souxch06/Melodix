@@ -92,6 +92,18 @@ pub fn is_blocked(url: &str) -> bool {
     rules().iter().any(|rule| rule.matches(&host, path))
 }
 
+/// Exact audio-ad URL classes used by uSpot's uBlock-derived Spotify rules.
+pub fn is_uspot_known_ad_audio_url(url: &str) -> bool {
+    let Some((scheme, rest)) = url.split_once("://") else { return false };
+    if scheme != "http" && scheme != "https" { return false; }
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    let host = authority.rsplit('@').next().unwrap_or("").split(':').next().unwrap_or("").to_ascii_lowercase();
+    let path = rest.get(authority.len()..).unwrap_or("").split(['?', '#']).next().unwrap_or("/");
+    ((host.ends_with(".scdn.co") || host == "scdn.co") && (path.starts_with("/mp3/") || path.starts_with("/mp3-ad/")))
+        || (host == "adstudio-assets.scdn.co" && path.starts_with("/audio/"))
+        || (host == "adstudio-assets.spotifycdn.com" && path.starts_with("/audio/"))
+}
+
 /// Chrome Fetch URL patterns for the same rules; no catch-all interception.
 pub fn patterns() -> Vec<Value> {
     let mut out = Vec::new();
@@ -99,6 +111,10 @@ pub fn patterns() -> Vec<Value> {
         let suffix = rule.path.as_deref().unwrap_or("/");
         out.push(json!({ "urlPattern": format!("*://{}{}*", rule.host, suffix), "requestStage": "Request" }));
         out.push(json!({ "urlPattern": format!("*://*.{}{}*", rule.host, suffix), "requestStage": "Request" }));
+    }
+    // uSpot's media interception: only media resources on Spotify CDN/player hosts are paused.
+    for host in ["*.scdn.co", "*.spotifycdn.com", "*.spotify.com", "open.spotify.com"] {
+        out.push(json!({ "urlPattern": format!("*://{host}/*"), "resourceType": "Media", "requestStage": "Request" }));
     }
     // Inspect only the Web Player's track-playback state replies, as Android's HTTP relay does.
     out.push(json!({ "urlPattern": "*://*/track-playback/v1/devices/*/state*", "requestStage": "Response" }));
@@ -169,6 +185,17 @@ mod tests {
         assert_eq!(premium_from_answer(&json!({"data":{"me":{"account":{"product":"premium","attributes":{"ads":true}}}}})), Some(false));
         assert_eq!(premium_from_answer(&json!({"data":{"me":{"account":{"product":"premium","attributes":{}}}}})), None);
         assert_eq!(premium_from_answer(&json!({})), None);
+    }
+
+    #[test]
+    fn matches_uspot_uBlock_audio_ad_rules_without_matching_cover_art() {
+        assert!(is_uspot_known_ad_audio_url("https://audio-ak.scdn.co/mp3/abc"));
+        assert!(is_uspot_known_ad_audio_url("https://audio-ak.scdn.co/mp3-ad/abc"));
+        assert!(is_uspot_known_ad_audio_url("https://adstudio-assets.scdn.co/audio/abc"));
+        assert!(is_uspot_known_ad_audio_url("https://adstudio-assets.spotifycdn.com/audio/abc"));
+        assert!(!is_uspot_known_ad_audio_url("https://i.scdn.co/image/cover"));
+        assert!(!is_uspot_known_ad_audio_url("https://evil.example/mp3/abc"));
+        assert!(!is_uspot_known_ad_audio_url("https://adstudio-assets.scdn.co.evil.example/audio/abc"));
     }
 
     #[test]
