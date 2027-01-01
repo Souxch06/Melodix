@@ -36,13 +36,14 @@ fn tab_of(words: &str) -> usize {
     let w = words.to_lowercase();
     let has = |list: &[&str]| list.iter().any(|x| w.contains(x));
     if has(&["accentuation", "dynamique", "personnalisée"]) { 1 }
-    else if has(&["barre de lecture", "pochette du lecteur", "poignée", "volume", "boutons du bas"]) { 3 }
+    else if has(&["couleur des boutons", "barre de lecture", "pochette du lecteur", "poignée", "volume", "boutons du bas"]) { 3 }
     else if has(&["thème", "affichage immersif", "classique", "fond"]) && !has(&["taille"]) { 0 }
     else { 2 }
 }
 
 /** What the search finds: a setting's words and the page that holds it. */
-const INDEX: [(&str, Sub); 57] = [
+const INDEX: [(&str, Sub); 58] = [
+    ("Couleur des boutons du lecteur", Sub::Appearance),
     ("Mémoire en arrière-plan", Sub::Memory),
     ("Fondu entre les titres", Sub::Playback), ("Aléatoire et répétition à l’ouverture", Sub::Playback), ("Démarrer en mini-lecteur", Sub::Window),
     ("Masquer les livres audio", Sub::Appearance), ("Masquer le DJ", Sub::Appearance), ("Pochettes, cœurs et durées des listes", Sub::Appearance),
@@ -357,6 +358,7 @@ impl App {
         let s = &mut self.settings;
         (s.classic, s.accent, s.theme, s.zoom, s.preset, s.shape, s.bars, s.font, s.custom, s.wallpaper) = (d.classic, d.accent, d.theme, d.zoom, d.preset, d.shape, d.bars, d.font, d.custom, d.wallpaper);
         (s.slider, s.cover_scale, s.handle, s.volume_bar, s.player_actions, s.dynamic_accent) = (d.slider, d.cover_scale, d.handle, d.volume_bar, d.player_actions, d.dynamic_accent);
+        s.buttons = d.buttons;
         (s.mine, s.card_size, s.compact, s.tab_labels, s.tiles, s.dim, s.icon) = (d.mine, d.card_size, d.compact, d.tab_labels, d.tiles, d.dim, d.icon);
     }
 
@@ -526,6 +528,29 @@ impl App {
             });
         }
         _ => {
+            group(ui, "Couleur des boutons", "Boutons et barres du lecteur plein écran. Les textes restent blancs.", |ui| {
+                ui.add_space(12.0);
+                ui.horizontal_wrapped(|ui| {
+                    ui.add_space(16.0);
+                    let theme = ("Accent du thème", settings::BUTTONS_ACCENT);
+                    for (name, colour) in settings::BUTTONS.into_iter().chain([theme]) {
+                        let shown = if colour == settings::BUTTONS_ACCENT { accent } else { look::rgb(colour) };
+                        let (space, response) = ui.allocate_exact_size(vec2(44.0, 44.0), Sense::click());
+                        ui.painter().circle_filled(space.center(), 17.0, shown);
+                        if colour == settings::BUTTONS_ACCENT { ui.painter().text(space.center(), Align2::CENTER_CENTER, "A", bold(14.0), Color32::BLACK); }
+                        if self.settings.buttons == colour { ui.painter().circle_stroke(space.center(), 21.0, egui::Stroke::new(2.0_f32, ink())); }
+                        if response.on_hover_text(name).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() { self.settings.buttons = colour; }
+                    }
+                    // Any other colour, picked by hand.
+                    let c = if self.settings.buttons == settings::BUTTONS_ACCENT { 0xFFFFFF } else { self.settings.buttons };
+                    let mut rgb = [(c >> 16) as u8, (c >> 8) as u8, c as u8];
+                    ui.add_space(8.0);
+                    if ui.color_edit_button_srgb(&mut rgb).on_hover_text("Une autre couleur").changed() {
+                        self.settings.buttons = (rgb[0] as u32) << 16 | (rgb[1] as u32) << 8 | rgb[2] as u32;
+                    }
+                });
+                ui.add_space(12.0);
+            });
             group(ui, "Style de la barre de lecture", "", |ui| for (i, name) in ["Melodix", "Standard", "Ondulée", "Épaisse"].into_iter().enumerate() {
                 if row(ui, i == 0, None, name, "", End::Radio(self.settings.slider == i), accent) { self.settings.slider = i; }
             });
