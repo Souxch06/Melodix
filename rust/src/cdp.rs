@@ -571,8 +571,6 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
     let mut page = Cdp::open(&socket)?;
     page.send("Runtime.enable", json!({}))?;
     page.send("Page.enable", json!({}))?;
-    // Intercept only uSpot's explicit media and ad-host URL patterns; never pause all traffic.
-    page.send("Fetch.enable", json!({ "patterns": crate::adblock::patterns() }))?;
     // Chrome loads no sound in a page nobody sees: the page is told it is in front.
     page.send("Emulation.setFocusEmulationEnabled", json!({ "enabled": true }))?;
     page.send("Runtime.addBinding", json!({ "name": "__mspHostPost" }))?;
@@ -619,6 +617,8 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
     // Read the plan through Spotify GraphQL (the Android AccountPlan source of truth).
     let (mut premium_call, mut premium, mut premium_checked, mut premium_call_at) = (0u64, None::<bool>, Instant::now() - Duration::from_secs(61), Instant::now());
     let mut premium_logged = None::<bool>;
+    let mut fetch_enabled = false;
+    let mut unknown_plan_logged = false;
     // IDs collected by uSpot's page hook; only validated IDs are retained (max 32).
     let mut ad_audio_ids = Vec::<String>::new();
     let mut ad_break_active = false;
@@ -852,6 +852,11 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
                     premium = None;
                     premium_call = 0;
                     premium_logged = None;
+                    unknown_plan_logged = false;
+                    if fetch_enabled {
+                        page.send("Fetch.disable", json!({}))?;
+                        fetch_enabled = false;
+                    }
                     state.lock().unwrap().status = "Connectez-vous dans la fenêtre Spotify".into();
                     repaint();
                     unsigned += 1;
@@ -899,12 +904,35 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
                     if message["id"].as_u64() == Some(premium_call) && premium_call != 0 {
                         premium = crate::adblock::premium_from_answer(&message["value"]);
                         premium_call = 0;
-                        if let Some(is_premium) = premium {
-                            if premium_logged != Some(is_premium) {
-                                log(if is_premium { "bloqueur publicitaire désactivé : compte Premium" } else { "bloqueur publicitaire actif : compte gratuit" });
-                                premium_logged = Some(is_premium);
+                        match premium {
+                            Some(is_premium) => {
+                                unknown_plan_logged = false;
+                                let should_enable = !is_premium;
+                                if should_enable != fetch_enabled {
+                                    if should_enable {
+                                        page.send("Fetch.enable", json!({ "patterns": crate::adblock::patterns() }))?;
+                                    } else {
+                                        page.send("Fetch.disable", json!({}))?;
+                                    }
+                                    fetch_enabled = should_enable;
+                                }
+                                if premium_logged != Some(is_premium) {
+                                    log(if is_premium { "uSpot : règles réseau désactivées (compte Premium)" } else { "uSpot : règles réseau activées (compte gratuit)" });
+                                    premium_logged = Some(is_premium);
+                                }
                             }
-                        } else { log("forfait Spotify non déterminé : blocage en mode sûr (aucune requête refusée)"); }
+                            None => {
+                                if fetch_enabled {
+                                    page.send("Fetch.disable", json!({}))?;
+                                    fetch_enabled = false;
+                                }
+                                premium_logged = None;
+                                if !unknown_plan_logged {
+                                    log("uSpot : forfait Spotify inconnu, interception réseau désactivée par sécurité");
+                                    unknown_plan_logged = true;
+                                }
+                            }
+                        }
                     }
                     // A refusal is written down: it says why a page stays empty.
                     let order = message["id"].as_u64().and_then(|id| orders.remove(&id));
