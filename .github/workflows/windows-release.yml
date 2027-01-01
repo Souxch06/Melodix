@@ -22,8 +22,8 @@ jobs:
     runs-on: windows-latest
     env:
       TAG: ${{ inputs.tag }}
-      # The branch the Windows app lives on.
-      SOURCE: perf/windows-rapide
+      # Where the Windows app lives.
+      SOURCE: main
     steps:
       - uses: actions/checkout@v6
         with:

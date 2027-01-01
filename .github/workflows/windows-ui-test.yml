@@ -3,7 +3,8 @@
 name: windows-ui-test
 on:
   push:
-    branches: [fix/windows-features]
+    branches: [main]
+    paths: ['rust/**', '.github/workflows/windows-ui-test.yml']
   workflow_dispatch:
 permissions:
   contents: read
