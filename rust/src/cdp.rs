@@ -18,6 +18,9 @@ pub enum Fetch { Profile, Discography(String), News, Categories, Category, Home,
 pub enum Command { Call(&'static str, Value), Fetch(Fetch, Value), Change(Value, &'static str, &'static str), Audio(Option<String>), Sleep, SignOut, Quit, Retry }
 
 const BRIDGE: &str = include_str!("../../base/api-spotify/src/main/resources/bridge/player-bridge.js");
+const USPOT_HOOK: &str = include_str!("uspot-hook.js");
+const USPOT_RELAY: &str = include_str!("uspot-relay.js");
+const USPOT_SILENT_MP4_B64: &str = include_str!("uspot-noop-1s.mp4.b64");
 const PLAYER: &str = "https://open.spotify.com/";
 const KEPT_HOME: &str = "rust-home.json";
 const KEPT_SONG: &str = "rust-song.json";
@@ -572,6 +575,13 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
     // Chrome loads no sound in a page nobody sees: the page is told it is in front.
     page.send("Emulation.setFocusEmulationEnabled", json!({ "enabled": true }))?;
     page.send("Runtime.addBinding", json!({ "name": "__mspHostPost" }))?;
+    // Port uSpot's page-world hook before the next navigation, and attach it to the current document too.
+    let uspot_script = format!("{}\\n{}", USPOT_RELAY, USPOT_HOOK);
+    page.send("Page.addScriptToEvaluateOnNewDocument", json!({ "source": uspot_script }))?;
+    page.send("Runtime.evaluate", json!({ "expression": uspot_script, "awaitPromise": false, "returnByValue": true }))?;
+    let silent_mp4_b64 = USPOT_SILENT_MP4_B64.lines().collect::<String>();
+    let silent_mp4_padding = silent_mp4_b64.chars().rev().take_while(|c| *c == '=').count();
+    let silent_mp4_len = silent_mp4_b64.len().saturating_mul(3) / 4 - silent_mp4_padding;
     let pid = browser_pid(&address);
     if hidden { pid.into_iter().for_each(|p| { hide_windows(p); }); }
     let (mut ready, mut signed, mut calls) = (false, false, 0u64);
@@ -617,6 +627,8 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
     let mut last_ad_skip = Instant::now() - Duration::from_secs(10);
     // Last-resort next-track fallback when Spotify makes both advance and skip_next lead to an ad.
     let mut pending_ad = None::<(String, String)>;
+    // IDs collected by uSpot's page hook; only validated IDs are retained (max 32).
+    let mut ad_audio_ids = Vec::<String>::new();
     let mut eased = true;
     loop {
         let next = match held.pop_front() {
@@ -817,6 +829,26 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
                             let command = page.send("Fetch.getResponseBody", json!({ "requestId": request_id }))?;
                             response_bodies.insert(command, (request_id.to_owned(), m["params"]["responseStatusCode"].as_u64().unwrap_or(200), m["params"]["responseHeaders"].as_array().cloned().unwrap_or_default()));
                         } else { page.send("Fetch.continueResponse", json!({ "requestId": request_id }))?; }
+                    } else if premium == Some(false)
+                        && m["params"]["resourceType"].as_str() == Some("Media")
+                        && (crate::adblock::is_uspot_known_ad_audio_url(url)
+                            || ad_audio_ids.iter().any(|id| url.contains(id))) {
+                        // uSpot's exact uBlock-derived rules and page-hook IDs use its original silent MP4.
+                        if !silent_mp4_b64.is_empty() {
+                            page.send("Fetch.fulfillRequest", json!({
+                                "requestId": request_id,
+                                "responseCode": 200,
+                                "responseHeaders": [
+                                    { "name": "Content-Type", "value": "video/mp4" },
+                                    { "name": "Content-Length", "value": silent_mp4_len.to_string() },
+                                    { "name": "Cache-Control", "value": "no-store" }
+                                ],
+                                "body": silent_mp4_b64
+                            }))?;
+                            log(&format!("uSpot : audio publicitaire remplacé par le silence ({})", url.split('?').next().unwrap_or(url).chars().take(110).collect::<String>()));
+                        } else {
+                            page.send("Fetch.continueRequest", json!({ "requestId": request_id }))?;
+                        }
                     } else if premium == Some(false) && crate::adblock::is_blocked(url) {
                         page.send("Fetch.failRequest", json!({ "requestId": request_id, "errorReason": "BlockedByClient" }))?;
                         log(&format!("publicité/traceur bloqué : {}", url.split('?').next().unwrap_or(url).chars().take(110).collect::<String>()));
@@ -849,6 +881,27 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
             if m["id"] == probe && m["result"]["result"]["value"] == false { ready = false; }
             if m["method"] == "Runtime.bindingCalled" {
                 let message: Value = serde_json::from_str(m["params"]["payload"].as_str().unwrap_or("")).unwrap_or_default();
+                if message["__uspot"] == 1 && message["kind"] == "ids" {
+                    let mut next = Vec::<String>::new();
+                    if let Some(values) = message["ids"].as_array() {
+                        for value in values.iter().take(32) {
+                            let Some(id) = value.as_str() else { continue };
+                            if (8..=128).contains(&id.len())
+                                && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+                                && !next.iter().any(|seen| seen == id) {
+                                next.push(id.to_owned());
+                            }
+                        }
+                    }
+                    if next != ad_audio_ids {
+                        ad_audio_ids = next;
+                        log(&format!("uSpot : {} identifiants audio publicitaires suivis", ad_audio_ids.len()));
+                    }
+                } else if message["__uspot"] == 1 && message["kind"] == "log" {
+                    if let Some(line) = message["msg"].as_str() {
+                        log(&format!("uSpot : {}", line.chars().take(180).collect::<String>()));
+                    }
+                }
                 if message["type"] == "ready" {
                     if !ready && !got_home && !WOKEN.load(std::sync::atomic::Ordering::Relaxed) { crate::usage::since_start("lecteur prêt"); }
                     ready = true;
