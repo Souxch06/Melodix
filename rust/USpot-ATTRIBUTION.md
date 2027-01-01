@@ -14,8 +14,8 @@ integration and message relay are Melodix-specific adaptations.
 - The panel-scoped ad-break detector in `src/uspot-ad-break.js` is adapted
   from uSpot's `content_script.js`. Its selectors are credited upstream to
   Blockify (nfmlkliedggdodlbgghmmchhgckjoaml).
-- `src/uspot-noop-1s.mp4.b64` is the base64-encoded, byte-for-byte upstream
-  `noop-1s.mp4` asset from uSpot. uSpot identifies this file and the four
+- `src/uspot-noop-1s.mp4.b64` is the base64 representation of uSpot's upstream
+  `noop-1s.mp4`; decoding it produces bytes identical to the upstream asset. uSpot identifies this file and the four
   Spotify audio-ad URL rules as copied from uBlock Origin's bundled filter
   list / web-accessible resource (Copyright © Raymond Hill and contributors,
   GPLv3). The corresponding license is included at
