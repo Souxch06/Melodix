@@ -30,7 +30,8 @@
     try { window.postMessage({ __uspot: 1, kind: "break", active, reason: found ? found.reason : "ended" }, location.origin); } catch (_) {}
   }
   function start() {
-    const target = document.documentElement || document;
+    const target = document.body;
+    if (!target) return;
     const observer = new MutationObserver(() => {
       if (timer) clearTimeout(timer);
       timer = setTimeout(check, DEBOUNCE_MS);
@@ -38,6 +39,6 @@
     observer.observe(target, { childList: true, subtree: true, characterData: true, attributes: true });
     check();
   }
-  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start, { once: true });
-  else start();
+  if (document.body) start();
+  else document.addEventListener("DOMContentLoaded", start, { once: true });
 })();
