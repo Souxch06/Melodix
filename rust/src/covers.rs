@@ -2,8 +2,7 @@
 
 use eframe::egui;
 use std::collections::HashMap;
-use crossbeam_channel::{bounded, Sender, TrySendError};
-use std::sync::mpsc::{sync_channel, Receiver, TryRecvError};
+use std::sync::mpsc::{sync_channel, Receiver, SyncSender, TryRecvError, TrySendError};
 use std::sync::{Arc, Mutex};
 
 const SIDE: u32 = 220;
@@ -30,7 +29,7 @@ const KEPT: usize = 200;
 
 type Done = Arc<Mutex<Receiver<(String, Option<egui::ColorImage>)>>>;
 
-pub struct Covers { ask: Sender<String>, done: Done, textures: HashMap<String, (u64, Option<egui::TextureHandle>)>, tints: HashMap<String, egui::Color32>, failed: HashMap<String, std::time::Instant>, uploaded: (u64, usize) }
+pub struct Covers { ask: Vec<SyncSender<String>>, next_worker: usize, done: Done, textures: HashMap<String, (u64, Option<egui::TextureHandle>)>, tints: HashMap<String, egui::Color32>, failed: HashMap<String, std::time::Instant>, uploaded: (u64, usize) }
 
 /** The frame up to which pictures are let go: the older half, never what was drawn in this frame or the last. */
 fn stale(mut used: Vec<u64>, now: u64) -> u64 {
@@ -107,19 +106,21 @@ fn shrink(bytes: &[u8], side: u32) -> Option<egui::ColorImage> {
 
 impl Covers {
     pub fn new(ctx: egui::Context) -> Covers {
-        let (ask, asked) = bounded::<String>(8);
         let (finished, done) = sync_channel::<(String, Option<egui::ColorImage>)>(8);
         let done = Arc::new(Mutex::new(done));
         std::thread::spawn(prune);
+        let mut ask = Vec::with_capacity(3);
         for _ in 0..3 {
-            let (asked, done, ctx) = (asked.clone(), finished.clone(), ctx.clone());
+            let (worker, asked) = sync_channel::<String>(8);
+            ask.push(worker);
+            let (done, ctx) = (finished.clone(), ctx.clone());
             std::thread::spawn(move || loop {
                 let Ok(url) = asked.recv() else { return };
                 let picture = load(&url);
                 if done.send((url, picture)).is_ok() { ctx.request_repaint(); } else { return; }
             });
         }
-        Covers { ask, done, textures: HashMap::new(), tints: HashMap::new(), failed: HashMap::new(), uploaded: (0, 0) }
+        Covers { ask, next_worker: 0, done, textures: HashMap::new(), tints: HashMap::new(), failed: HashMap::new(), uploaded: (0, 0) }
     }
 
     /** Gives the pictures' memory back; they are fetched again when drawn. */
@@ -174,11 +175,16 @@ impl Covers {
             }
             self.failed.remove(url);
             self.textures.insert(url.to_string(), (now, None));
-            match self.ask.try_send(url.to_string()) {
-                Ok(()) => {},
-                Err(TrySendError::Full(_)) => { self.textures.remove(url); },
-                Err(TrySendError::Disconnected(_)) => { self.textures.remove(url); },
+            let mut sent = false;
+            for offset in 0..self.ask.len() {
+                let worker = (self.next_worker + offset) % self.ask.len();
+                match self.ask[worker].try_send(url.to_string()) {
+                    Ok(()) => { self.next_worker = (worker + 1) % self.ask.len(); sent = true; break; }
+                    Err(TrySendError::Full(_)) => continue,
+                    Err(TrySendError::Disconnected(_)) => continue,
+                }
             }
+            if !sent { self.textures.remove(url); }
         }
         let kept = self.textures.get_mut(url)?;
         kept.0 = now;
