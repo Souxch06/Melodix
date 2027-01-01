@@ -507,10 +507,12 @@ fn main() -> eframe::Result {
         if !cards.is_empty() { state.lock().unwrap().library = Some(Arc::new(cards)); }
     }
     let (commands, received) = channel();
+    let settings_file = cdp::home().join("rust-settings.json");
+    let settings = settings::Settings::load(&settings_file);
     let mut viewport = egui::ViewportBuilder::default().with_inner_size([1100.0, 720.0]).with_min_inner_size([760.0, 420.0]).with_title("Melodix (Rust)");
-    if let Some(icon) = app_icon(settings::Settings::load(&cdp::home().join("rust-settings.json")).icon) { viewport = viewport.with_icon(icon); }
+    if let Some(icon) = app_icon(settings.icon) { viewport = viewport.with_icon(icon); }
     // Only the place (it picks the screen): maximised once running, behind the veil (see `unveil`).
-    if let Some([x, y, ..]) = settings::Settings::load(&cdp::home().join("rust-settings.json")).window {
+    if let Some([x, y, ..]) = settings.window {
         viewport = viewport.with_position([x, y]);
     }
     let options = eframe::NativeOptions {
@@ -576,8 +578,6 @@ fn main() -> eframe::Result {
                 std::process::exit(0);
             }
         });
-        let settings_file = cdp::home().join("rust-settings.json");
-        let settings = settings::Settings::load(&settings_file);
         let first = [Page::Home, Page::Library, Page::Search][settings.start_page.min(2)];
         let mut app = App {
             state, commands, worker: Some(worker), covers: covers::Covers::new(cc.egui_ctx.clone()), settings, settings_file,

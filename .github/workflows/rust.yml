@@ -1,7 +1,7 @@
 name: rust
 on:
   push:
-    branches: [windows]
+    branches: [windows, perf/windows-rapide]
     paths: ['rust/**', '.github/workflows/rust.yml']
 jobs:
   build:
