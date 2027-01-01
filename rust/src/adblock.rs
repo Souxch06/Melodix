@@ -77,7 +77,7 @@ pub fn ad_ahead(body: &str) -> Option<(String, String)> {
     if is_ad(shown) { return None; }
     let song = track_at(current)?.get("metadata")?.get("uri")?.as_str()?.to_owned();
     let next = track_at(shown)?.get("metadata")?.get("uri")?.as_str()?.to_owned();
-    (!song.is_empty() && !next.is_empty()).then_some((song, next))
+    (song.starts_with("spotify:track:") && next.starts_with("spotify:track:")).then_some((song, next))
 }
 
 /// True only for a host/path explicitly present in page-filter.txt.
@@ -220,6 +220,21 @@ mod tests {
         assert_eq!(without_ads(body, false), body);
         let rewritten = without_ads(body, true);
         assert!(rewritten.contains("\"advance\":{\"state_index\":2}"), "{rewritten}");
+    }
+
+
+    #[test]
+    fn ad_ahead_rejects_non_track_uris_for_direct_ad_skip() {
+        let body = r#"{"updated_state_ref":{"state_index":0},"state_machine":{"tracks":[
+            {"content_type":"TRACK","metadata":{"uri":"spotify:track:current"}},
+            {"content_type":"AD","metadata":{"uri":"spotify:ad:break"}},
+            {"content_type":"EPISODE","metadata":{"uri":"spotify:episode:next"}}],
+            "states":[
+                {"track":0,"transitions":{"advance":{"state_index":1},"skip_next":{"state_index":1},"show_next":{"state_index":2}}},
+                {"track":1,"transitions":{}},
+                {"track":2,"transitions":{}}
+            ]}}"#;
+        assert_eq!(ad_ahead(body), None);
     }
 
     #[test]
