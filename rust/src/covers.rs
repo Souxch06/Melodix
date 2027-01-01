@@ -144,7 +144,6 @@ impl Covers {
             let texture = ctx.load_texture(&url, picture, egui::TextureOptions::LINEAR);
             self.textures.insert(url, (now, Some(texture)));
         }
-        if !matches!(self.done.lock().unwrap().try_recv(), Err(TryRecvError::Empty | TryRecvError::Disconnected)) { ctx.request_repaint(); }
         if !url.is_empty() && !self.textures.contains_key(url) {
             // Full: the pictures not drawn for the longest go, those on screen stay.
             if self.textures.len() >= KEPT {
