@@ -1,5 +1,7 @@
 package com.music.spotui.ui.components
 
+import com.music.spotui.data.entity.providerUri
+import androidx.compose.foundation.clickable
 import androidx.navigation.NavController
 import com.music.spotui.data.api.Api
 import com.music.spotui.data.entity.HomeItem
@@ -39,6 +41,16 @@ internal fun prefetchHomeShortcuts(shortcuts: List<HomeItem>?) {
         }
     }
     if (top.isNotEmpty()) ContextViewModel.prefetchSoon(top)
+}
+
+/** A tap on a shortcut's picture plays its list; where there is none to play, the tap stays the tile's. */
+internal fun androidx.compose.ui.Modifier.playsOnTap(item: HomeItem): androidx.compose.ui.Modifier {
+    val uri = when (item) {
+        is HomeItem.Playlist -> if (item.id == Api.HomeCache.LIKED_SONGS_ID) "spotify:collection:tracks" else item.providerUri().takeIf { item.id.isNotBlank() }
+        is HomeItem.Album -> item.providerUri().takeIf { item.id.isNotBlank() }
+        else -> null
+    }?.takeIf { it.startsWith("spotify:") } ?: return this
+    return clickable(onClickLabel = "Play") { SongPlayer.playOrPauseContext(uri) }
 }
 
 internal fun onHomeItemClick(navController: NavController, item: HomeItem) {

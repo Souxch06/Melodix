@@ -5,6 +5,7 @@
  */
 package com.music.spotui.ui.immersive.screens
 
+import com.music.spotui.ui.components.playsOnTap
 import com.music.spotui.ui.immersive.shell.immersiveHazeSource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -416,7 +417,7 @@ internal fun ShortcutGrid(navController: NavController, items: List<HomeItem>, p
                     ) {
                         ImmersiveCover(
                             url = item.imageUrl,
-                            modifier = Modifier.size(56.dp),
+                            modifier = Modifier.size(56.dp).playsOnTap(item),
                             shape = Immersive.CoverMedium,
                             border = false,
                         )
