@@ -114,7 +114,13 @@ impl Covers {
             std::thread::spawn(move || loop {
                 let Ok(url) = asked.lock().unwrap().recv() else { return };
                 if let Some(picture) = load(&url) {
-                    done.lock().unwrap().push((url, picture));
+                    let mut pending = done.lock().unwrap();
+                    // A fast network must not turn decoded, not-yet-uploaded covers into
+                    // an unbounded RAM queue while the UI is busy or minimised.
+                    const PENDING_LIMIT: usize = 8;
+                    if pending.len() >= PENDING_LIMIT { pending.remove(0); }
+                    pending.push((url, picture));
+                    drop(pending);
                     ctx.request_repaint();
                 }
             });
@@ -147,8 +153,17 @@ impl Covers {
         if !url.is_empty() && !self.textures.contains_key(url) {
             // Full: the pictures not drawn for the longest go, those on screen stay.
             if self.textures.len() >= KEPT {
-                let cut = stale(self.textures.values().map(|t| t.0).collect(), now);
-                self.textures.retain(|_, t| t.0 > cut);
+                // Enforce a hard bound even when many covers were touched in the same
+                // frame (the old median-age cutoff could leave the cache over its limit).
+                let mut oldest: Vec<_> = self.textures.iter()
+                    .map(|(key, (used, _))| (key.clone(), *used))
+                    .collect();
+                oldest.sort_unstable_by_key(|(_, used)| *used);
+                let remove = self.textures.len().saturating_sub(KEPT - 1);
+                for (key, _) in oldest.into_iter().take(remove) {
+                    self.textures.remove(&key);
+                    self.tints.remove(&key);
+                }
             }
             self.textures.insert(url.to_string(), (now, None));
             let _ = self.ask.send(url.to_string());
