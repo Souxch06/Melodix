@@ -525,10 +525,6 @@ fn main() -> eframe::Result {
         // A notch of the wheel goes further than egui's 40 points .
         cc.egui_ctx.options_mut(|o| o.line_scroll_speed = 90.0);
         let worker = std::thread::spawn(move || {
-            for _ in 0..200 {
-                if usage::FRAMES.load(std::sync::atomic::Ordering::Relaxed) > 0 { break; }
-                std::thread::sleep(Duration::from_millis(10));
-            }
             let mut first = None;
             loop {
                 match cdp::run(&shared, &received, first.take(), || ctx.request_repaint_after(Duration::from_millis(200))) {
