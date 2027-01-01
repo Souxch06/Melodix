@@ -115,6 +115,39 @@ pub fn is_uspot_spotify_media_url(url: &str) -> bool {
         || host == "spotifycdn.com" || host.ends_with(".spotifycdn.com")
 }
 
+const USPOT_FIRST_PARTY_AD_HOSTS: &[&str] = &[
+    "audio-ads.spotify.com", "ads-akp.spotify.com", "ads-fa.spotify.com",
+    "ads-fa.scdn.co", "mp3ad.scdn.co", "adstudio-assets.scdn.co",
+    "adstudio.spotify.com", "adeventtracker.spotify.com", "pixel.spotify.com",
+    "pixel-static.spotify.com", "aet.spotify.com",
+];
+const USPOT_INSTANT_AD_DOMAINS: &[&str] = &[
+    "doubleclick.net", "googlesyndication.com", "fastly-insights.com",
+    "sentry.io", "2mdn.net", "adxcel.com", "amillionads.com",
+];
+
+fn uspot_host(url: &str) -> Option<String> {
+    let (_, rest) = url.split_once("://")?;
+    let authority = rest.split(['/', '?', '#']).next()?;
+    Some(authority.rsplit('@').next()?.split(':').next()?.to_ascii_lowercase())
+}
+
+/// uSpot's built-in first-party and instant-mode ad/telemetry host rules.
+pub fn is_uspot_host_ad_url(url: &str) -> bool {
+    let Some(host) = uspot_host(url) else { return false };
+    USPOT_FIRST_PARTY_AD_HOSTS.iter().chain(USPOT_INSTANT_AD_DOMAINS.iter()).any(|domain| {
+        host == *domain || host.strip_suffix(domain).is_some_and(|prefix| prefix.ends_with('.'))
+    })
+}
+
+/// uSpot lets static assets through before applying its host lists.
+pub fn is_uspot_static_asset(url: &str) -> bool {
+    let path = url.split_once("://").map(|(_, rest)| rest).unwrap_or(url);
+    let path = path.split(['?', '#']).next().unwrap_or(path).to_ascii_lowercase();
+    [".js", ".mjs", ".css", ".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp", ".ico", ".woff", ".woff2", ".ttf", ".otf"]
+        .iter().any(|ext| path.ends_with(ext))
+}
+
 /// Chrome Fetch URL patterns for the same rules; no catch-all interception.
 pub fn patterns() -> Vec<Value> {
     let mut out = Vec::new();
@@ -126,6 +159,10 @@ pub fn patterns() -> Vec<Value> {
     // uSpot's media interception: only media resources on Spotify CDN/player hosts are paused.
     for host in ["*.scdn.co", "*.spotifycdn.com", "open.spotify.com"] {
         out.push(json!({ "urlPattern": format!("*://{host}/*"), "resourceType": "Media", "requestStage": "Request" }));
+    }
+    for host in USPOT_FIRST_PARTY_AD_HOSTS.iter().chain(USPOT_INSTANT_AD_DOMAINS.iter()) {
+        out.push(json!({ "urlPattern": format!("*://{host}/*"), "requestStage": "Request" }));
+        out.push(json!({ "urlPattern": format!("*://*.{host}/*"), "requestStage": "Request" }));
     }
     // Inspect only the Web Player's track-playback state replies, as Android's HTTP relay does.
     out.push(json!({ "urlPattern": "*://*/track-playback/v1/devices/*/state*", "requestStage": "Response" }));
@@ -216,6 +253,18 @@ mod tests {
         assert!(is_uspot_spotify_media_url("https://audio4-fa.spotifycdn.com/audio/x"));
         assert!(!is_uspot_spotify_media_url("https://evil.example/open.spotify.com/audio/x"));
         assert!(!is_uspot_spotify_media_url("https://spotify.com.evil.example/audio/x"));
+    }
+
+    #[test]
+    fn matches_uspot_builtin_host_lists_and_leaves_static_assets_alone() {
+        assert!(is_uspot_host_ad_url("https://pixel.spotify.com/collect"));
+        assert!(is_uspot_host_ad_url("https://sub.ads-fa.spotify.com/collect"));
+        assert!(is_uspot_host_ad_url("https://doubleclick.net/pagead/id"));
+        assert!(is_uspot_host_ad_url("https://sub.sentry.io/api/123"));
+        assert!(!is_uspot_host_ad_url("https://accounts.spotify.com/login"));
+        assert!(!is_uspot_host_ad_url("https://doubleclick.net.evil.example/a"));
+        assert!(is_uspot_static_asset("https://pixel.spotify.com/tracker.js?x=1"));
+        assert!(!is_uspot_static_asset("https://pixel.spotify.com/collect"));
     }
 
     #[test]
