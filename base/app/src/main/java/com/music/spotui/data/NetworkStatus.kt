@@ -25,24 +25,38 @@ object NetworkStatus {
     val available get() = reachability.available
     val checking: Boolean get() = initialized && available.value == null
     @Volatile private var initialized = false
+    private var connectivity: ConnectivityManager? = null
+
+    private fun report(network: Network?, caps: NetworkCapabilities?) {
+        reachability.update(network,
+            caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true,
+            caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true,
+            caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL) == true)
+    }
+
+    /**
+     * "Offline" is asked again of Android before being believed: during a hand-over, or for an app coming back
+     * from the background, it can give no network for a moment and send no event afterwards.
+     */
+    private fun recheck() {
+        if (available.value != false) return
+        val cm = connectivity ?: return
+        val network = cm.activeNetwork ?: return
+        report(network, cm.getNetworkCapabilities(network))
+    }
 
     fun init(context: Context) {
         if (initialized) return
         val cm = context.getSystemService(ConnectivityManager::class.java) ?: return
-        fun update(network: Network? = cm.activeNetwork, caps: NetworkCapabilities? = cm.getNetworkCapabilities(network)) {
-            reachability.update(network,
-                caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true,
-                caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true,
-                caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL) == true)
-        }
-        update()
+        connectivity = cm
+        cm.activeNetwork.let { report(it, cm.getNetworkCapabilities(it)) }
         cm.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
             // Android delivers capabilities immediately after onAvailable; querying here races it.
             override fun onAvailable(network: Network) = Unit
-            override fun onLost(network: Network) = update()
-            override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
-                if (network == cm.activeNetwork) update(network, caps)
-            }
+            override fun onLost(network: Network) = cm.activeNetwork.let { report(it, cm.getNetworkCapabilities(it)) }
+            // A default-network callback only speaks of the default one: comparing it with activeNetwork, which
+            // may lag or be null, dropped the news that the connection was back.
+            override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) = report(network, caps)
         })
         initialized = true
     }
@@ -50,16 +64,21 @@ object NetworkStatus {
     /** Unknown lasts at most three seconds; it must not skip streamed queue entries as offline. */
     fun isOnline(context: Context): Boolean {
         if (DataSaver.active) return false
+        recheck()
         if (initialized) return available.value != false
         val cm = context.getSystemService(ConnectivityManager::class.java) ?: return true
         return cm.getNetworkCapabilities(cm.activeNetwork)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
     }
 
-    suspend fun awaitOnline(): Boolean = !DataSaver.active && (!initialized || available.first { it != null } == true)
+    suspend fun awaitOnline(): Boolean {
+        recheck()
+        return !DataSaver.active && (!initialized || available.first { it != null } == true)
+    }
 
     /** Stop a screen's request as soon as the default connection is lost. */
     suspend fun <T> read(block: suspend () -> T): T {
         if (DataSaver.active) throw NoInternetConnection()
+        recheck()
         return if (initialized) reachability.read(block) else block()
     }
 
