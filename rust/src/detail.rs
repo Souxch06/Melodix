@@ -11,6 +11,8 @@ pub struct Track { pub uri: String, pub uid: String, pub title: String, pub arti
 pub struct Page { pub tracks: Vec<Track>, pub next: Option<usize> }
 
 const PAGE: usize = 100;
+/** The first page of a list is smaller, to be on screen sooner. */
+const FIRST: usize = 50;
 
 /** What a playlist says of itself: who made it, their picture, and its description. */
 #[derive(Default, Clone)]
@@ -55,14 +57,15 @@ pub fn parse_recommended(answer: &Value) -> Vec<Track> {
 pub fn opens(uri: &str) -> bool { uri.contains(":playlist:") || uri.contains(":album:") || uri.contains(":collection") || uri.contains(":show:") }
 
 pub fn request(uri: &str, offset: usize) -> Value {
+    let limit = if offset == 0 { FIRST } else { PAGE };
     if uri.contains(":show:") {
         query("queryPodcastEpisodes", json!({ "uri": uri, "offset": offset, "limit": 50, "includeEpisodeContentRatingsV2": true }))
     } else if uri.contains(":album:") {
-        query("getAlbum", json!({ "uri": uri, "locale": "", "offset": offset, "limit": PAGE }))
+        query("getAlbum", json!({ "uri": uri, "locale": "", "offset": offset, "limit": limit }))
     } else if uri.contains(":collection") {
-        query("fetchLibraryTracks", json!({ "offset": offset, "limit": PAGE }))
+        query("fetchLibraryTracks", json!({ "offset": offset, "limit": limit }))
     } else {
-        query("fetchPlaylistContents", json!({ "uri": uri, "offset": offset, "limit": PAGE, "includeEpisodeContentRatingsV2": true }))
+        query("fetchPlaylistContents", json!({ "uri": uri, "offset": offset, "limit": limit, "includeEpisodeContentRatingsV2": true }))
     }
 }
 

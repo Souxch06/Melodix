@@ -593,6 +593,7 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
     let born = Instant::now();
     let mut busy = Instant::now();
     let mut preload = None::<Instant>;
+    let mut list_asked = None::<Instant>;
     // Lightened as soon as the home page is in, again shortly after, then every half minute.
     // The ceiling in force, and when it was last shared out.
     let (mut capped, mut capped_at) = (0u32, Instant::now());
@@ -610,6 +611,7 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
             let waited = matches!(command, Command::Change(..) | Command::Call("player.play" | "player.next" | "player.previous" | "player.resume" | "player.seek" | "queue.skipTo", _)
                 | Command::Fetch(Fetch::Tracks(..) | Fetch::Search | Fetch::Artist(_) | Fetch::Library(..) | Fetch::Home | Fetch::Category | Fetch::Discography(_) | Fetch::Queue | Fetch::News, _));
             if waited { busy = Instant::now() + Duration::from_secs(12); }
+            if matches!(command, Command::Fetch(Fetch::Tracks(_, 0), _)) { list_asked.get_or_insert_with(Instant::now); }
         }
         match next {
             Ok(command) if !ready && !matches!(command, Command::Quit | Command::SignOut | Command::Sleep) => held.push_back(command),
@@ -797,6 +799,9 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
                         let _ = std::fs::write(home().join(KEPT_HOME), message["value"].to_string());
                     }
                     if let Some(what) = message["id"].as_u64().and_then(|id| asked.remove(&id)) {
+                        if matches!(what, Fetch::Tracks(_, 0)) {
+                            if let Some(at) = list_asked.take() { log(&format!("liste : premiers titres en {} ms", at.elapsed().as_millis())); }
+                        }
                         answer(&mut state.lock().unwrap(), what, message["ok"] == true, &message["value"]);
                     }
                 }
