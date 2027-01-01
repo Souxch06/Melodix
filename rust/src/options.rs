@@ -31,7 +31,8 @@ const PAGES: [(Sub, &str, Icon, &str, &str); 13] = [
 ];
 
 /** What the search finds: a setting's words and the page that holds it. */
-const INDEX: [(&str, Sub); 57] = [
+const INDEX: [(&str, Sub); 58] = [
+    ("Écran de lancement", Sub::Appearance),
     ("Mémoire en arrière-plan", Sub::Memory),
     ("Fondu entre les titres", Sub::Playback), ("Aléatoire et répétition à l’ouverture", Sub::Playback), ("Démarrer en mini-lecteur", Sub::Window),
     ("Masquer les livres audio", Sub::Appearance), ("Masquer le DJ", Sub::Appearance), ("Pochettes, cœurs et durées des listes", Sub::Appearance),
@@ -449,6 +450,12 @@ impl App {
     }
 
     fn appearance(&mut self, ui: &mut Ui, accent: Color32) {
+        group(ui, "Écran de lancement", "Trois styles pour le mode en cours (Immersif ou Classique) ; les couleurs suivent le thème.", |ui| {
+            for (i, (name, about)) in crate::splash::styles(self.settings.classic).into_iter().enumerate() {
+                if row(ui, i == 0, None, name, about, End::Radio(self.settings.splash == i), accent) { self.settings.splash = i; }
+            }
+            if row(ui, false, None, "Aperçu", "Le voir maintenant, quelques secondes", End::Nothing, accent) { self.splash = Some(crate::splash::Splash::preview()); }
+        });
         group(ui, "", "", |ui| {
             let label = if self.confirm { "Confirmer la réinitialisation" } else { "Réinitialiser l’apparence" };
             if row(ui, true, None, label, "Thèmes, couleurs et disposition comme au premier lancement", End::Nothing, accent) {
