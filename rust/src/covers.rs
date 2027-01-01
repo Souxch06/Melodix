@@ -29,7 +29,7 @@ const KEPT: usize = 200;
 /** Keep decoded CPU/GPU texture payloads below roughly 80 MiB. */
 const MAX_PIXELS: usize = 20 * 1024 * 1024;
 
-type Done = Arc<Mutex<Receiver<(String, Option<egui::ColorImage>)>>>;
+type Done = Arc<Mutex<Receiver<(String, Option<egui::ColorImage>, Option<egui::Color32>)>>>;
 
 pub struct Covers { ask: Vec<SyncSender<String>>, next_worker: usize, done: Done, textures: HashMap<String, (u64, Option<egui::TextureHandle>)>, tints: HashMap<String, egui::Color32>, failed: HashMap<String, std::time::Instant>, cached_pixels: usize, uploaded: (u64, usize) }
 
@@ -108,7 +108,7 @@ fn shrink(bytes: &[u8], side: u32) -> Option<egui::ColorImage> {
 
 impl Covers {
     pub fn new(ctx: egui::Context) -> Covers {
-        let (finished, done) = sync_channel::<(String, Option<egui::ColorImage>)>(8);
+        let (finished, done) = sync_channel::<(String, Option<egui::ColorImage>, Option<egui::Color32>)>(8);
         let done = Arc::new(Mutex::new(done));
         std::thread::spawn(prune);
         let mut ask = Vec::with_capacity(3);
@@ -119,7 +119,9 @@ impl Covers {
             std::thread::spawn(move || loop {
                 let Ok(url) = asked.recv() else { return };
                 let picture = load(&url);
-                if done.send((url, picture)).is_ok() { ctx.request_repaint(); } else { return; }
+                // Colour extraction touches every pixel; keep it off the UI thread too.
+                let tint = picture.as_ref().map(mean);
+                if done.send((url, picture, tint)).is_ok() { ctx.request_repaint(); } else { return; }
             });
         }
         Covers { ask, next_worker: 0, done, textures: HashMap::new(), tints: HashMap::new(), failed: HashMap::new(), cached_pixels: 0, uploaded: (0, 0) }
@@ -152,7 +154,7 @@ impl Covers {
         if self.uploaded.0 != now { self.uploaded = (now, 0); }
         while !settled || self.uploaded.1 < 900_000 {
             let next = self.done.lock().unwrap().try_recv();
-            let (url, picture) = match next { Ok(item) => item, Err(TryRecvError::Empty | TryRecvError::Disconnected) => break };
+            let (url, picture, tint) = match next { Ok(item) => item, Err(TryRecvError::Empty | TryRecvError::Disconnected) => break };
             if let Some(picture) = picture {
                 self.uploaded.1 += picture.pixels.len();
                 self.failed.remove(&url);
@@ -160,7 +162,7 @@ impl Covers {
                 while self.textures.len() >= KEPT || self.cached_pixels.saturating_add(pixels) > MAX_PIXELS {
                     if !self.evict_oldest() { break; }
                 }
-                self.tints.insert(url.clone(), mean(&picture));
+                if let Some(tint) = tint { self.tints.insert(url.clone(), tint); }
                 let texture = ctx.load_texture(&url, picture, egui::TextureOptions::LINEAR);
                 self.cached_pixels = self.cached_pixels.saturating_add(pixels);
                 self.textures.insert(url, (now, Some(texture)));
