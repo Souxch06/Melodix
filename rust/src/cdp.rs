@@ -582,7 +582,7 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
     page.send("Runtime.evaluate", json!({ "expression": uspot_script, "awaitPromise": false, "returnByValue": true }))?;
     let silent_mp4_b64 = USPOT_SILENT_MP4_B64.lines().collect::<String>();
     let silent_mp4_padding = silent_mp4_b64.chars().rev().take_while(|c| *c == '=').count();
-    let silent_mp4_len = silent_mp4_b64.len().saturating_mul(3) / 4 - silent_mp4_padding;
+    let silent_mp4_len = (silent_mp4_b64.len().saturating_mul(3) / 4).saturating_sub(silent_mp4_padding);
     let pid = browser_pid(&address);
     if hidden { pid.into_iter().for_each(|p| { hide_windows(p); }); }
     let (mut ready, mut signed, mut calls) = (false, false, 0u64);
@@ -961,6 +961,8 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
                 repaint();
             } else if m["method"] == "Page.frameStartedLoading" && m["params"]["frameId"] == main_frame.as_str() {
                 ready = false;
+                ad_break_active = false;
+                ad_audio_ids.clear();
             }
         }
     }
