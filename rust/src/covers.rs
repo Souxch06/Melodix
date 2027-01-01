@@ -2,7 +2,8 @@
 
 use eframe::egui;
 use std::collections::HashMap;
-use crossbeam_channel::{bounded, Receiver, Sender, TryRecvError, TrySendError};
+use crossbeam_channel::{bounded, Sender, TrySendError};
+use std::sync::mpsc::{sync_channel, Receiver, TryRecvError};
 use std::sync::{Arc, Mutex};
 
 const SIDE: u32 = 220;
