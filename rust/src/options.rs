@@ -372,8 +372,9 @@ impl App {
                 for (k, &(name, [a, background, cards, words, _])) in chunk.iter().enumerate() {
                     let i = row * across + k;
                     let (space, response) = ui.allocate_exact_size(vec2(width, 92.0), Sense::click());
-                    // Melodix's own has no colours of its own: those of the mode are shown.
-                    let (a, background, cards, words) = if i == 0 { (accent, Color32::BLACK, Color32::from_rgb(28, 28, 30), Color32::WHITE) } else { (look::rgb(a), look::rgb(background), look::rgb(cards), look::rgb(words)) };
+                    // Melodix's own has no colours in the list: the mode's, never those of the theme in use.
+                    let mine = if self.settings.classic { (Color32::from_rgb(30, 215, 96), Color32::from_gray(18)) } else { (Color32::from_rgb(255, 79, 123), Color32::BLACK) };
+                    let (a, background, cards, words) = if i == 0 { (mine.0, mine.1, Color32::from_rgb(28, 28, 30), Color32::WHITE) } else { (look::rgb(a), look::rgb(background), look::rgb(cards), look::rgb(words)) };
                     ui.painter().rect_filled(space, 16.0, background);
                     ui.painter().rect_filled(Rect::from_min_size(space.min + vec2(12.0, 12.0), vec2(width - 24.0, 34.0)), 9.0, cards);
                     ui.painter().circle_filled(space.min + vec2(29.0, 29.0), 9.0, a);
