@@ -159,12 +159,12 @@ fn shade(ui: &Ui, card: Rect, height: f32, radius: f32) {
     egui::Image::new((gradient.id(), vec2(1.0, 64.0))).corner_radius(bottom).paint_at(ui, at);
 }
 
-/** Spotify's own grid does not always carry the liked songs: put first when missing, eight tiles kept. */
 /** A tap on a tile's picture when its list is already the one in the player; None: start the list. */
 fn picture_tap(context: &str, paused: bool, uri: &str) -> Option<&'static str> {
     (!context.is_empty() && plays(context, uri)).then_some(if paused { "player.resume" } else { "player.pause" })
 }
 
+/** Spotify's own grid does not always carry the liked songs: put first when missing, eight tiles kept. */
 pub fn liked_first(mut cards: Vec<Card>) -> Vec<Card> {
     if !cards.iter().any(|c| c.uri.contains(":collection")) {
         let uri = "spotify:collection:tracks".to_string();

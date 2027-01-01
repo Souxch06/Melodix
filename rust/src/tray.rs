@@ -147,7 +147,11 @@ mod window {
             return 0;
         }
         // Windows' bar restarted and forgot every icon.
-        if message == RegisterWindowMessageW(wide("TaskbarCreated").as_ptr()) { add(window); return 0; }
+        static RESTARTED: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+        if message == *RESTARTED.get_or_init(|| RegisterWindowMessageW(wide("TaskbarCreated").as_ptr())) {
+            THERE.store(add(window), Relaxed);
+            return 0;
+        }
         DefWindowProcW(window, message, w, l)
     }
 
@@ -176,9 +180,11 @@ mod window {
                 (kind.hInstance, kind.lpszClassName) = (program, class.as_ptr());
                 RegisterClassW(&kind);
                 let window = CreateWindowExW(0, class.as_ptr(), class.as_ptr(), 0, 0, 0, 0, 0, std::ptr::null_mut(), std::ptr::null_mut(), program, std::ptr::null());
-                if !add(window) { crate::cdp::log("icône près de l’horloge refusée : la croix ferme Melodix"); return; }
-                crate::cdp::log("icône près de l’horloge posée");
-                THERE.store(true, Relaxed);
+                // Refused (Windows' bar not up yet, say): the cross closes meanwhile, and the messages are still
+                // read, so the icon is put when the bar says it has started.
+                let there = add(window);
+                THERE.store(there, Relaxed);
+                crate::cdp::log(if there { "icône près de l’horloge posée" } else { "icône près de l’horloge refusée : la croix ferme Melodix" });
                 let mut message: MSG = std::mem::zeroed();
                 while GetMessageW(&mut message, std::ptr::null_mut(), 0, 0) > 0 {
                     TranslateMessage(&message);

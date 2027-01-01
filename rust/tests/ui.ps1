@@ -31,8 +31,11 @@ function Check($what, $ok) { if ($ok) { "OK   $what" } else { "FAIL $what"; $scr
 function Shot($name) {
   $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
   $picture = New-Object System.Drawing.Bitmap $b.Width, $b.Height
-  [System.Drawing.Graphics]::FromImage($picture).CopyFromScreen(0, 0, 0, 0, $picture.Size)
+  $drawing = [System.Drawing.Graphics]::FromImage($picture)
+  $drawing.CopyFromScreen(0, 0, 0, 0, $picture.Size)
+  $drawing.Dispose()
   $picture.Save("$Shots/$name.png")
+  $picture.Dispose()
 }
 function Rect($h) { $r = New-Object W+RECT; [W]::GetWindowRect($h, [ref]$r) | Out-Null; $r }
 function Main { [W]::Of($p.Id) | Where-Object { [W]::IsWindowVisible($_) -and (Rect $_).R - (Rect $_).L -gt 100 } | Select-Object -First 1 }
