@@ -2,7 +2,7 @@
 
 use eframe::egui;
 use std::collections::HashMap;
-use std::sync::mpsc::{sync_channel, Receiver, SyncSender, TryRecvError, TrySendError};
+use crossbeam_channel::{bounded, Receiver, Sender, TryRecvError, TrySendError};
 use std::sync::{Arc, Mutex};
 
 const SIDE: u32 = 220;
@@ -29,7 +29,7 @@ const KEPT: usize = 200;
 
 type Done = Arc<Mutex<Receiver<(String, Option<egui::ColorImage>)>>>;
 
-pub struct Covers { ask: SyncSender<String>, done: Done, textures: HashMap<String, (u64, Option<egui::TextureHandle>)>, tints: HashMap<String, egui::Color32>, failed: HashMap<String, std::time::Instant>, uploaded: (u64, usize) }
+pub struct Covers { ask: Sender<String>, done: Done, textures: HashMap<String, (u64, Option<egui::TextureHandle>)>, tints: HashMap<String, egui::Color32>, failed: HashMap<String, std::time::Instant>, uploaded: (u64, usize) }
 
 /** The frame up to which pictures are let go: the older half, never what was drawn in this frame or the last. */
 fn stale(mut used: Vec<u64>, now: u64) -> u64 {
@@ -106,20 +106,14 @@ fn shrink(bytes: &[u8], side: u32) -> Option<egui::ColorImage> {
 
 impl Covers {
     pub fn new(ctx: egui::Context) -> Covers {
-        let (ask, asked) = sync_channel::<String>(8);
+        let (ask, asked) = bounded::<String>(8);
         let (finished, done) = sync_channel::<(String, Option<egui::ColorImage>)>(8);
         let done = Arc::new(Mutex::new(done));
         std::thread::spawn(prune);
         for _ in 0..3 {
             let (asked, done, ctx) = (asked.clone(), finished.clone(), ctx.clone());
             std::thread::spawn(move || loop {
-                let url = loop {
-                    match asked.lock().unwrap().try_recv() {
-                        Ok(url) => break url,
-                        Err(TryRecvError::Disconnected) => return,
-                        Err(TryRecvError::Empty) => std::thread::sleep(std::time::Duration::from_millis(2)),
-                    }
-                };
+                let Ok(url) = asked.recv() else { return };
                 let picture = load(&url);
                 if done.send((url, picture)).is_ok() { ctx.request_repaint(); } else { return; }
             });
