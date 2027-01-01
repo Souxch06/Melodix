@@ -122,7 +122,7 @@ impl Covers {
     }
 
     /** Gives the pictures' memory back; they are fetched again when drawn. */
-    pub fn clear(&mut self) { self.textures.clear(); self.tints.clear(); }
+    pub fn clear(&mut self) { self.textures.clear(); self.tints.clear(); self.failed.clear(); }
 
     pub fn count(&self) -> usize { self.textures.len() }
 
@@ -148,6 +148,11 @@ impl Covers {
                 // A failed download/decode must not leave a permanent empty placeholder.
                 self.textures.remove(&url);
                 self.failed.insert(url, std::time::Instant::now());
+                if self.failed.len() > KEPT {
+                    if let Some(oldest) = self.failed.iter().min_by_key(|(_, at)| **at).map(|(key, _)| key.clone()) {
+                        self.failed.remove(&oldest);
+                    }
+                }
             }
         }
         if !url.is_empty() && !self.textures.contains_key(url)
