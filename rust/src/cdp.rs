@@ -15,7 +15,7 @@ pub enum Fetch { Profile, Discography(String), News, Categories, Category, Home,
     /** A change: what to say once it is done. */
     Change(&'static str) }
 
-pub enum Command { Call(&'static str, Value), Fetch(Fetch, Value), Change(Value, &'static str, &'static str), Audio(Option<String>), Sleep, SignOut, Quit }
+pub enum Command { Call(&'static str, Value), Fetch(Fetch, Value), Change(Value, &'static str, &'static str), Audio(Option<String>), Sleep, SignOut, Quit, Retry }
 
 const BRIDGE: &str = include_str!("../../base/api-spotify/src/main/resources/bridge/player-bridge.js");
 const PLAYER: &str = "https://open.spotify.com/";
@@ -552,10 +552,16 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
     let mut held: std::collections::VecDeque<Command> = first.into_iter().collect();
     let marker = home().join("signed-in");
     let hidden = marker.exists();
+    state.lock().unwrap().stage = 1;
+    repaint();
     let address = launch(hidden)?;
+    state.lock().unwrap().stage = 2;
+    repaint();
     if !WOKEN.load(std::sync::atomic::Ordering::Relaxed) { crate::usage::since_start("Chrome lancé"); }
     let socket = page_socket(&address)?;
     if !WOKEN.load(std::sync::atomic::Ordering::Relaxed) { crate::usage::since_start("page de Spotify ouverte"); }
+    state.lock().unwrap().stage = 3;
+    repaint();
     // The page's own frame has the target's id: the small frames inside it are not a reload.
     let main_frame = socket.rsplit('/').next().unwrap_or_default().to_string();
     let mut page = Cdp::open(&socket)?;
@@ -648,6 +654,8 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
                 close_browser(&mut page)?;
                 return Err("déconnecté, relancez Melodix pour vous reconnecter".into());
             }
+            // Asked from the launch screen after a failure: this player is already running.
+            Ok(Command::Retry) => {}
             Ok(Command::Quit) => {
                 if let Some(l) = counter.finish() { crate::history::add(&history, &l); }
                 keep(&state.lock().unwrap());
@@ -761,6 +769,7 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
                     ready = true;
                     let mut s = state.lock().unwrap();
                     (s.ready, s.status) = (true, "Prêt : choisissez un titre".into());
+                    s.stage = s.stage.max(4);
                 }
                 if message["type"] == "result" {
                     // A refusal is written down: it says why a page stays empty.
@@ -782,6 +791,7 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
                     }
                     if message["id"].as_u64() == Some(home_id) && message["ok"] == true && crate::home::parse(&message["value"]).is_some() {
                         got_home = true;
+                        state.lock().unwrap().stage = 5;
                         trimmed = Instant::now();
                         crate::usage::since_start("accueil à jour");
                         let _ = std::fs::write(home().join(KEPT_HOME), message["value"].to_string());

@@ -19,6 +19,7 @@ mod pages;
 mod player;
 mod screens;
 mod settings;
+mod splash;
 mod usage;
 
 use cdp::Command;
@@ -30,6 +31,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 #[derive(Default, Clone)]
 pub struct State {
     pub status: String,
+    /** The step of the start under way, for the launch screen (splash.rs). */
+    pub stage: u8,
     pub title: String,
     pub artists: String,
     pub uri: String,
@@ -153,6 +156,7 @@ pub struct App {
     pub order: usize,
     pub library_az: bool,
     pub library_find: String,
+    splash: Option<splash::Splash>,
     /** The panel under the account's picture, open, with the figures it shows. */
     profile_panel: Option<history::Stats>,
     /** The last songs and most heard artists, read from the history until a song changes. */
@@ -400,13 +404,17 @@ impl eframe::App for App {
             if !s.paused { ctx.request_repaint_after(Duration::from_millis(2000)); }
             return;
         }
-        if self.mini { self.mini_page(ctx, &s); } else if self.full { self.full_player(ctx, &s); } else {
-            // The bars first: the page takes what they leave.
-            self.bars(ctx, &s);
-            self.central(ctx, &s);
+        // While the launch screen hides everything, the pages are not built; they are under it as it fades.
+        if !self.splash.as_ref().is_some_and(|x| x.leaving.is_none()) {
+            if self.mini { self.mini_page(ctx, &s); } else if self.full { self.full_player(ctx, &s); } else {
+                // The bars first: the page takes what they leave.
+                self.bars(ctx, &s);
+                self.central(ctx, &s);
+            }
+            self.profile_sheet(ctx, &s);
+            self.toast(ctx, &s);
         }
-        self.profile_sheet(ctx, &s);
-        self.toast(ctx, &s);
+        self.splash_screen(ctx, &s);
         if let Some(scroll) = &mut self.scroll {
             // Only the frames that follow each other: the page at rest is not drawn.
             if began.duration_since(scroll.wheel) < Duration::from_millis(150) {
@@ -552,8 +560,18 @@ fn main() -> eframe::Result {
                         s.home = None;
                         s.status = format!("Erreur : {e}");
                         cdp::log(&format!("erreur du lecteur : {e}"));
+                        drop(s);
                         ctx.request_repaint();
-                        return;
+                        // Nothing more until "Réessayer" is asked for, or the window closes.
+                        loop {
+                            match received.recv() {
+                                Ok(Command::Retry) => break,
+                                Ok(Command::Quit) | Err(_) => return,
+                                _ => {}
+                            }
+                        }
+                        let mut s = shared.lock().unwrap();
+                        (s.ready, s.home) = (false, cdp::kept_home().map(Arc::new));
                     }
                 }
             }
@@ -577,9 +595,10 @@ fn main() -> eframe::Result {
         let first = [Page::Home, Page::Library, Page::Search][settings.start_page.min(2)];
         let mut app = App {
             state, commands, worker: Some(worker), covers: covers::Covers::new(cc.egui_ctx.clone()), settings, settings_file,
-            page: first, term: String::new(), focus_search: false, library_asked: None, browse_asked: None, creating: false, filter: "", list: None, asked_more: None, lyrics_line: None, new_playlist: String::new(), deleting: None, stats: None, stats_days: 30, local: Default::default(), stations: Default::default(), station_words: String::new(), playing_item: None, ended: 0, was_paused: true, mini: false, full: false, facet: "", sleep: None, back: Page::Home, song: String::new(), checked: Default::default(), volume: 0.5, seeking: None, autostart: false, restored: false, history: Vec::new(), shown: first, find: String::new(), order: 0, library_az: false, library_find: String::new(), library_searching: false, typed_at: None, profile_panel: None, heard: None, news_asked: false, renaming: None, skipped: 0, stop_after: false, muted: None, folder_name: String::new(), library_paged: 0, search_kind: "", quiet_since: None, quitting: false, sub: None, query: String::new(), folder_input: String::new(), storage: None, confirm: false, profile_asked: false, cover_accent: None, fonts: None, icon_shown: usize::MAX, theme_file: String::new(), titled: String::new(), raised_window: false, fading: false, faded: None, section: None, playing: String::new(), suggested: String::new(), scroll: None, veil: Some((std::time::Instant::now(), 0)), picks: None, backup: String::new(),
+            page: first, term: String::new(), focus_search: false, library_asked: None, browse_asked: None, creating: false, filter: "", list: None, asked_more: None, lyrics_line: None, new_playlist: String::new(), deleting: None, stats: None, stats_days: 30, local: Default::default(), stations: Default::default(), station_words: String::new(), playing_item: None, ended: 0, was_paused: true, mini: false, full: false, facet: "", sleep: None, back: Page::Home, song: String::new(), checked: Default::default(), volume: 0.5, seeking: None, autostart: false, restored: false, history: Vec::new(), shown: first, find: String::new(), order: 0, library_az: false, library_find: String::new(), library_searching: false, typed_at: None, profile_panel: None, heard: None, news_asked: false, renaming: None, skipped: 0, stop_after: false, muted: None, folder_name: String::new(), library_paged: 0, search_kind: "", quiet_since: None, quitting: false, sub: None, query: String::new(), folder_input: String::new(), storage: None, confirm: false, profile_asked: false, cover_accent: None, fonts: None, icon_shown: usize::MAX, theme_file: String::new(), titled: String::new(), raised_window: false, fading: false, faded: None, section: None, playing: String::new(), suggested: String::new(), scroll: None, veil: Some((std::time::Instant::now(), 0)), splash: None, picks: None, backup: String::new(),
         };
         app.apply_look(&cc.egui_ctx);
+        if !app.settings.start_mini { app.splash = Some(Default::default()); }
         cdp::cloak(true);
         // Whatever happens, never a window that stays unseen.
         std::thread::spawn(|| { std::thread::sleep(Duration::from_secs(3)); cdp::cloak(false); });
