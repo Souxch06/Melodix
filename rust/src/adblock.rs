@@ -65,6 +65,22 @@ pub fn is_uspot_static_asset(url: &str) -> bool {
         .iter().any(|ext| path.ends_with(ext))
 }
 
+/// Validate and deduplicate ad-audio IDs from the upstream page hook (maximum 32).
+pub fn sanitize_ad_audio_ids(value: &Value) -> Vec<String> {
+    let Some(values) = value.as_array() else { return Vec::new() };
+    let mut out = Vec::new();
+    for value in values.iter().take(128) {
+        let Some(id) = value.as_str() else { continue };
+        if (8..=128).contains(&id.len())
+            && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+            && !out.iter().any(|seen| seen == id) {
+            out.push(id.to_owned());
+            if out.len() == 32 { break; }
+        }
+    }
+    out
+}
+
 /// CDP Fetch patterns corresponding to uSpot's built-in rules. No catch-all interception.
 pub fn patterns() -> Vec<Value> {
     let mut out = Vec::new();
@@ -128,6 +144,13 @@ mod tests {
         assert!(is_uspot_static_asset("https://pixel.spotify.com/meta.json"));
         assert!(!is_uspot_static_asset("https://pixel.spotify.com/collect"));
         assert!(!is_uspot_static_asset("https://pixel.spotify.com/image.webp"));
+    }
+
+    #[test]
+    fn sanitizes_ad_audio_ids_from_the_page_hook() {
+        let ids = sanitize_ad_audio_ids(&json!(["12345678", "bad id", "12345678", "abcdefgh_1", "x", 42, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-more-than-128-characters-abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"]));
+        assert_eq!(ids, vec!["12345678", "abcdefgh_1"]);
+        assert!(sanitize_ad_audio_ids(&json!(null)).is_empty());
     }
 
     #[test]
