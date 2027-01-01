@@ -37,8 +37,8 @@ pub fn is_uspot_known_ad_audio_url(url: &str) -> bool {
     let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
     let path = rest.get(authority.len()..).unwrap_or("/").split(['?', '#']).next().unwrap_or("/");
     ((host.ends_with(".scdn.co") || host == "scdn.co") && (path.starts_with("/mp3/") || path.starts_with("/mp3-ad/")))
-        || (host == "adstudio-assets.scdn.co" && path.starts_with("/audio/"))
-        || (host == "adstudio-assets.spotifycdn.com" && path.starts_with("/audio/"))
+        || ((host.ends_with(".spotifycdn.com") || host == "spotifycdn.com") && path.starts_with("/audio/"))
+        || host == "adstudio-assets.scdn.co"
 }
 
 /// Spotify media domains uSpot widens to during a detected ad break.
@@ -111,8 +111,8 @@ mod tests {
     fn matches_the_four_upstream_uBlock_audio_rules_only() {
         assert!(is_uspot_known_ad_audio_url("https://audio-ak.scdn.co/mp3/abc"));
         assert!(is_uspot_known_ad_audio_url("https://audio-ak.scdn.co/mp3-ad/abc"));
-        assert!(is_uspot_known_ad_audio_url("https://adstudio-assets.scdn.co/audio/abc"));
-        assert!(is_uspot_known_ad_audio_url("https://adstudio-assets.spotifycdn.com/audio/abc"));
+        assert!(is_uspot_known_ad_audio_url("https://adstudio-assets.scdn.co/any/path"));
+        assert!(is_uspot_known_ad_audio_url("https://audio4-fa.spotifycdn.com/audio/abc"));
         assert!(!is_uspot_known_ad_audio_url("https://i.scdn.co/image/cover"));
         assert!(!is_uspot_known_ad_audio_url("https://evil.example/mp3/abc"));
         assert!(!is_uspot_known_ad_audio_url("https://adstudio-assets.scdn.co.evil.example/audio/abc"));
