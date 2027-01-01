@@ -272,9 +272,9 @@ impl App {
         let tall = (ui.clip_rect().height() - if self.settings.classic { 16.0 } else { 100.0 }).max(200.0);
         ui.horizontal_top(|ui| {
             ui.vertical(|ui| {
-                ui.set_width(440.0);
+                ui.set_width(340.0);
                 egui::ScrollArea::vertical().id_salt("stats-list").max_height(tall).auto_shrink(false).show(ui, |ui| {
-                    ui.set_width(428.0);
+                    ui.set_width(328.0);
                     ui.horizontal(|ui| {
                         if look::round(ui, Icon::Left, "Retour (Échap)", ink()) { self.go_back(); }
                         ui.add_space(6.0);
