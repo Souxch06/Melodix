@@ -84,7 +84,7 @@ pub fn sanitize_ad_audio_ids(value: &Value) -> Vec<String> {
 /// CDP Fetch patterns corresponding to uSpot's built-in rules. No catch-all interception.
 pub fn patterns() -> Vec<Value> {
     let mut out = Vec::new();
-    for host in ["*.scdn.co", "*.spotifycdn.com", "open.spotify.com"] {
+    for host in ["*.scdn.co", "scdn.co", "*.spotifycdn.com", "spotifycdn.com", "open.spotify.com"] {
         out.push(json!({ "urlPattern": format!("*://{host}/*"), "resourceType": "Media", "requestStage": "Request" }));
     }
     for host in USPOT_FIRST_PARTY_AD_HOSTS.iter().chain(USPOT_INSTANT_AD_DOMAINS.iter()) {
