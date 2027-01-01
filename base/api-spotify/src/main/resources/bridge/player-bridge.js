@@ -367,6 +367,14 @@
         : { uri: a.contextUri };
       return need().player.play(context, {}, extra);
     },
+    // Ad recovery must not reuse a station/radio/collection context: Spotify may reject
+    // that context with "Unknown URI type". Start the validated track as its own context.
+    'player.playAdTrack': a => {
+      if (typeof a.uri !== 'string' || !/^spotify:track:[A-Za-z0-9]+$/.test(a.uri)) {
+        throw new Error('ad skip: invalid Spotify track URI');
+      }
+      return need().player.play({ uri: a.uri }, {}, {});
+    },
     'player.pause': () => need().player.pause(),
     'player.resume': () => need().player.resume(),
     'player.seek': a => need().player.seekTo(a.positionMs),
