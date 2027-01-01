@@ -7,6 +7,12 @@
 - Couleur des boutons du lecteur au choix (Apparence → Thèmes).
 - Écran de lancement aux couleurs du thème ; un toucher le fait disparaître.
 
+Windows (première publication de cette version, écrite en Rust) :
+- Fichiers `Melodix-1.0.5-Windows-Setup.exe` (installation) ou `Melodix-1.0.5-Windows.exe` (sans installation) ; Google Chrome ou Microsoft Edge est nécessaire.
+- Mêmes thèmes, « Mon thème » avec aperçu, récap, paramètres Apparence, raccourcis clavier modifiables et écran de lancement.
+- Les fichiers ne sont pas signés : Windows peut afficher un avertissement au premier lancement.
+- Code source (GPL-3.0) : https://github.com/Souxch06/Melodix/tree/4b898a7f5749468182ec314a87e80b1a7ef440b1/rust
+
 ## 1.0.4
 
 - Récap Immersive : nouveau design avec podium des artistes et titre n°1 mis en avant.
