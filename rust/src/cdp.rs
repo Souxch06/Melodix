@@ -578,6 +578,9 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
     let uspot_script = format!("{}\n{}\n{}", USPOT_RELAY, USPOT_AD_BREAK, USPOT_HOOK);
     page.send("Page.addScriptToEvaluateOnNewDocument", json!({ "source": uspot_script }))?;
     page.send("Runtime.evaluate", json!({ "expression": uspot_script, "awaitPromise": false, "returnByValue": true }))?;
+    // The target may already have an open Spotify WebSocket. Reload once so the upstream hook
+    // is present at document start, before Spotify creates its fetch/WebSocket clients.
+    page.send("Page.reload", json!({ "ignoreCache": false }))?;
     let silent_mp4_b64 = USPOT_SILENT_MP4_B64.lines().collect::<String>();
     let silent_mp4_padding = silent_mp4_b64.chars().rev().take_while(|c| *c == '=').count();
     let silent_mp4_len = (silent_mp4_b64.len().saturating_mul(3) / 4).saturating_sub(silent_mp4_padding);
