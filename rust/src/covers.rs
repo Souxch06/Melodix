@@ -107,7 +107,7 @@ fn shrink(bytes: &[u8], side: u32) -> Option<egui::ColorImage> {
 impl Covers {
     pub fn new(ctx: egui::Context) -> Covers {
         // A bounded queue prevents fast scrolling from retaining hundreds of stale URLs.
-        let (ask, asked) = sync_channel::<String>(24);
+        let (ask, asked) = sync_channel::<String>(8);
         let (done, asked) = (Done::default(), Arc::new(Mutex::new(asked)));
         std::thread::spawn(prune);
         // Three decoders keep memory use predictable while still loading covers in parallel.
@@ -117,10 +117,8 @@ impl Covers {
                 let Ok(url) = asked.lock().unwrap().recv() else { return };
                 if let Some(picture) = load(&url) {
                     let mut pending = done.lock().unwrap();
-                    // A fast network must not turn decoded, not-yet-uploaded covers into
-                    // an unbounded RAM queue while the UI is busy or minimised.
-                    const PENDING_LIMIT: usize = 8;
-                    if pending.len() >= PENDING_LIMIT { pending.remove(0); }
+                    // The request channel is bounded, so keeping every completed image here
+                    // preserves its placeholder and still bounds decoded memory while the UI is away.
                     pending.push((url, picture));
                     drop(pending);
                     ctx.request_repaint();
