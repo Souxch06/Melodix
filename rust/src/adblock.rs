@@ -52,7 +52,7 @@ pub fn is_uspot_spotify_media_url(url: &str) -> bool {
 pub fn is_uspot_host_ad_url(url: &str) -> bool {
     let Some(host) = host_from_url(url) else { return false };
     USPOT_FIRST_PARTY_AD_HOSTS.iter().chain(USPOT_INSTANT_AD_DOMAINS.iter()).any(|domain| {
-        host == *domain || host.strip_suffix(domain).is_some_and(|prefix| prefix.ends_with('.'))
+        host == *domain || host.strip_suffix(*domain).is_some_and(|prefix| prefix.ends_with('.'))
     })
 }
 
@@ -73,7 +73,7 @@ pub fn sanitize_ad_audio_ids(value: &Value) -> Vec<String> {
         let Some(id) = value.as_str() else { continue };
         if (8..=128).contains(&id.len())
             && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
-            && !out.iter().any(|seen| seen == id) {
+            && !out.iter().any(|seen| seen.as_str() == id) {
             out.push(id.to_owned());
             if out.len() == 32 { break; }
         }
