@@ -106,10 +106,12 @@ fn shrink(bytes: &[u8], side: u32) -> Option<egui::ColorImage> {
 
 impl Covers {
     pub fn new(ctx: egui::Context) -> Covers {
-        // A bounded queue prevents fast scrolling from retaining hundreds of stale URLs.\n        let (ask, asked) = sync_channel::<String>(24);
+        // A bounded queue prevents fast scrolling from retaining hundreds of stale URLs.
+        let (ask, asked) = sync_channel::<String>(24);
         let (done, asked) = (Done::default(), Arc::new(Mutex::new(asked)));
         std::thread::spawn(prune);
-        // Three decoders keep memory use predictable while still loading covers in parallel.\n        for _ in 0..3 {
+        // Three decoders keep memory use predictable while still loading covers in parallel.
+        for _ in 0..3 {
             let (asked, done, ctx) = (asked.clone(), done.clone(), ctx.clone());
             std::thread::spawn(move || loop {
                 let Ok(url) = asked.lock().unwrap().recv() else { return };
