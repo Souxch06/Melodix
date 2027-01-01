@@ -161,6 +161,8 @@ pub struct App {
     splash: Option<splash::Splash>,
     /** The tab open in the settings' "Apparence". */
     appearance_tab: usize,
+    /** The icons' pictures, for choosing one. */
+    icons: Vec<egui::TextureHandle>,
     /** The panel under the account's picture, open, with the figures it shows. */
     profile_panel: Option<history::Stats>,
     /** The last songs and most heard artists, read from the history until a song changes. */
@@ -453,6 +455,10 @@ impl eframe::App for App {
         // Chrome goes with Melodix: left open it would keep playing with no window to stop it.
         let _ = self.commands.send(Command::Quit);
         if let Some(w) = self.worker.take() { let _ = w.join(); }
+        // Last, once Chrome is closed. The new one finds this one leaving and waits for its place (see take_place).
+        if RESTART.load(std::sync::atomic::Ordering::Relaxed) {
+            if let Err(e) = std::env::current_exe().and_then(|exe| std::process::Command::new(exe).spawn()) { cdp::log(&format!("redémarrage impossible : {e}")); }
+        }
     }
 }
 
@@ -465,6 +471,9 @@ impl Scroll {
         format!("défilement : {} images, {:.0} ms en moyenne (interface {:.0} ms), la plus lente {:.0} ms, {textures} pochettes en mémoire", self.frames, each(self.total), each(self.ui), self.worst)
     }
 }
+
+/** Melodix is to open again once it has closed. */
+pub static RESTART: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /** The program is on its way out, its window already gone. */
 static LEAVING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -599,7 +608,7 @@ fn main() -> eframe::Result {
         let first = [Page::Home, Page::Library, Page::Search][settings.start_page.min(2)];
         let mut app = App {
             state, commands, worker: Some(worker), covers: covers::Covers::new(cc.egui_ctx.clone()), settings, settings_file,
-            page: first, term: String::new(), focus_search: false, library_asked: None, browse_asked: None, creating: false, filter: "", list: None, asked_more: None, lyrics_line: None, new_playlist: String::new(), deleting: None, stats: None, stats_days: 30, stats_section: 0, local: Default::default(), stations: Default::default(), station_words: String::new(), playing_item: None, ended: 0, was_paused: true, mini: false, full: false, facet: "", sleep: None, back: Page::Home, song: String::new(), checked: Default::default(), volume: 0.5, seeking: None, autostart: false, restored: false, history: Vec::new(), shown: first, find: String::new(), order: 0, library_az: false, library_find: String::new(), library_searching: false, typed_at: None, profile_panel: None, heard: None, news_asked: false, renaming: None, skipped: 0, stop_after: false, muted: None, folder_name: String::new(), library_paged: 0, search_kind: "", quiet_since: None, quitting: false, sub: None, query: String::new(), folder_input: String::new(), storage: None, confirm: false, profile_asked: false, cover_accent: None, fonts: None, icon_shown: usize::MAX, theme_file: String::new(), titled: String::new(), raised_window: false, fading: false, faded: None, section: None, playing: String::new(), suggested: String::new(), scroll: None, veil: Some((std::time::Instant::now(), 0)), splash: None, appearance_tab: 0, picks: None, backup: String::new(),
+            page: first, term: String::new(), focus_search: false, library_asked: None, browse_asked: None, creating: false, filter: "", list: None, asked_more: None, lyrics_line: None, new_playlist: String::new(), deleting: None, stats: None, stats_days: 30, stats_section: 0, local: Default::default(), stations: Default::default(), station_words: String::new(), playing_item: None, ended: 0, was_paused: true, mini: false, full: false, facet: "", sleep: None, back: Page::Home, song: String::new(), checked: Default::default(), volume: 0.5, seeking: None, autostart: false, restored: false, history: Vec::new(), shown: first, find: String::new(), order: 0, library_az: false, library_find: String::new(), library_searching: false, typed_at: None, profile_panel: None, heard: None, news_asked: false, renaming: None, skipped: 0, stop_after: false, muted: None, folder_name: String::new(), library_paged: 0, search_kind: "", quiet_since: None, quitting: false, sub: None, query: String::new(), folder_input: String::new(), storage: None, confirm: false, profile_asked: false, cover_accent: None, fonts: None, icon_shown: usize::MAX, theme_file: String::new(), titled: String::new(), raised_window: false, fading: false, faded: None, section: None, playing: String::new(), suggested: String::new(), scroll: None, veil: Some((std::time::Instant::now(), 0)), splash: None, appearance_tab: 0, icons: Vec::new(), picks: None, backup: String::new(),
         };
         app.apply_look(&cc.egui_ctx);
         if !app.settings.start_mini { app.splash = Some(Default::default()); }

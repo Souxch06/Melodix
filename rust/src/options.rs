@@ -478,6 +478,38 @@ impl App {
         p.rect_stroke(space, 16.0, egui::Stroke::new(1.0_f32, Color32::from_white_alpha(50)), egui::StrokeKind::Inside);
     }
 
+    /** Each icon shown as it is, and the restart that puts the chosen one everywhere. */
+    fn icon_choice(&mut self, ui: &mut Ui, accent: Color32) {
+        // Made once: the six pictures.
+        if self.icons.is_empty() {
+            self.icons = (0..ICONS.len()).filter_map(|i| {
+                let icon = crate::app_icon(i)?;
+                let picture = egui::ColorImage::from_rgba_unmultiplied([icon.width as usize, icon.height as usize], &icon.rgba);
+                Some(ui.ctx().load_texture(format!("icon-{i}"), picture, egui::TextureOptions::LINEAR))
+            }).collect();
+        }
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(10.0, 10.0);
+            for (i, &(name, _)) in ICONS.iter().enumerate() {
+                let (space, response) = ui.allocate_exact_size(vec2(112.0, 124.0), Sense::click());
+                let chosen = self.settings.icon == i;
+                ui.painter().rect_filled(space, 18.0, if response.hovered() { Color32::from_white_alpha(20) } else { raised() });
+                if chosen { ui.painter().rect_stroke(space, 18.0, egui::Stroke::new(2.5_f32, accent), egui::StrokeKind::Inside); }
+                if let Some(picture) = self.icons.get(i) { egui::Image::new(picture).corner_radius(14.0).paint_at(ui, Rect::from_center_size(pos2(space.center().x, space.top() + 52.0), vec2(72.0, 72.0))); }
+                ui.painter().text(pos2(space.center().x, space.bottom() - 18.0), Align2::CENTER_CENTER, name, if chosen { bold(13.0) } else { plain(13.0) }, ink());
+                if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() { self.settings.icon = i; }
+            }
+        });
+        ui.add_space(12.0);
+        if look::chip(ui, "Redémarrer Melodix", true, accent) {
+            self.settings.save(&self.settings_file);
+            crate::RESTART.store(true, std::sync::atomic::Ordering::Relaxed);
+            self.quitting = true;
+            ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+        }
+        ui.label(RichText::new("La musique s’arrête le temps du redémarrage. Le raccourci du bureau garde l’icône d’origine.").font(plain(12.0)).color(faded()));
+    }
+
     /** Everything about the looks, as on the phone, in four tabs. */
     fn appearance(&mut self, ui: &mut Ui, accent: Color32) {
         ui.add_space(8.0);
@@ -575,9 +607,10 @@ impl App {
                 switch(ui, true, &mut self.settings.row_cover, "Pochettes", "Devant chaque titre", accent);
                 switch(ui, false, &mut self.settings.row_heart, "Cœurs", "Pour aimer un titre depuis la liste", accent);
                 switch(ui, false, &mut self.settings.row_length, "Durées", "Au bout de chaque ligne", accent); });
-            group(ui, "Icône de l’application", "Celle de la fenêtre et de la barre des tâches ; le raccourci garde l’icône d’origine.", |ui| for (i, (name, _)) in ICONS.iter().enumerate() {
-                if row(ui, i == 0, None, name, "", End::Radio(self.settings.icon == i), accent) { self.settings.icon = i; }
-            });
+            ui.add_space(18.0);
+            ui.label(RichText::new("Icône de l’application").font(bold(14.0)).color(faded()));
+            ui.add_space(6.0);
+            self.icon_choice(ui, accent);
             group(ui, "", "", |ui| {
                 let label = if self.confirm { "Confirmer la réinitialisation" } else { "Réinitialiser l’apparence" };
                 if row(ui, true, None, label, "Thèmes, couleurs et disposition comme au premier lancement", End::Nothing, accent) {
