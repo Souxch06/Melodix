@@ -1,7 +1,7 @@
 name: rust
 on:
   push:
-    branches: [windows, perf/windows-rapide, fix/windows-rust-adblock-v2]
+    branches: [windows, perf/windows-rapide, fix/windows-uspot-port]
     paths: ['rust/**', '.github/workflows/rust.yml']
   pull_request:
     branches: [perf/windows-rapide]
