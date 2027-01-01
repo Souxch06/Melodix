@@ -2,7 +2,7 @@
 
 use eframe::egui;
 use std::collections::HashMap;
-use std::sync::mpsc::{channel, Sender};
+use std::sync::mpsc::{sync_channel, SyncSender, TrySendError};
 use std::sync::{Arc, Mutex};
 
 const SIDE: u32 = 220;
@@ -29,13 +29,7 @@ const KEPT: usize = 200;
 
 type Done = Arc<Mutex<Vec<(String, egui::ColorImage)>>>;
 
-pub struct Covers { ask: Sender<String>, done: Done, textures: HashMap<String, (u64, Option<egui::TextureHandle>)>, tints: HashMap<String, egui::Color32>, uploaded: (u64, usize) }
-
-/** The frame up to which pictures are let go: the older half, never what was drawn in this frame or the last. */
-fn stale(mut used: Vec<u64>, now: u64) -> u64 {
-    used.sort_unstable();
-    used.get(used.len() / 2).copied().unwrap_or(0).min(now.saturating_sub(2))
-}
+pub struct Covers { ask: SyncSender<String>, done: Done, textures: HashMap<String, (u64, Option<egui::TextureHandle>)>, tints: HashMap<String, egui::Color32>, uploaded: (u64, usize) }
 
 /** A picture's colour: the mean of its pixels. */
 fn mean(picture: &egui::ColorImage) -> egui::Color32 {
@@ -106,17 +100,18 @@ fn shrink(bytes: &[u8], side: u32) -> Option<egui::ColorImage> {
 
 impl Covers {
     pub fn new(ctx: egui::Context) -> Covers {
-        let (ask, asked) = channel::<String>();
+        // A bounded queue prevents fast scrolling from retaining hundreds of stale URLs.
+        let (ask, asked) = sync_channel::<String>(24);
         let (done, asked) = (Done::default(), Arc::new(Mutex::new(asked)));
         std::thread::spawn(prune);
+        // Five, so that a list's covers arrive quickly.
         for _ in 0..5 {
             let (asked, done, ctx) = (asked.clone(), done.clone(), ctx.clone());
             std::thread::spawn(move || loop {
                 let Ok(url) = asked.lock().unwrap().recv() else { return };
-                if let Some(picture) = load(&url) {
-                    done.lock().unwrap().push((url, picture));
-                    ctx.request_repaint();
-                }
+                if let Some(picture) = load(&url) { done.lock().unwrap().push((url, picture)); }
+                // After a failure too: a picture refused by the full queue is then asked again.
+                ctx.request_repaint();
             });
         }
         Covers { ask, done, textures: HashMap::new(), tints: HashMap::new(), uploaded: (0, 0) }
@@ -147,11 +142,24 @@ impl Covers {
         if !url.is_empty() && !self.textures.contains_key(url) {
             // Full: the pictures not drawn for the longest go, those on screen stay.
             if self.textures.len() >= KEPT {
-                let cut = stale(self.textures.values().map(|t| t.0).collect(), now);
-                self.textures.retain(|_, t| t.0 > cut);
+                // Enforce a hard bound even when many covers were touched in the same
+                // frame (the old median-age cutoff could leave the cache over its limit).
+                let mut oldest: Vec<_> = self.textures.iter()
+                    .map(|(key, (used, _))| (key.clone(), *used))
+                    .collect();
+                oldest.sort_unstable_by_key(|(_, used)| *used);
+                let remove = self.textures.len().saturating_sub(KEPT - 1);
+                for (key, _) in oldest.into_iter().take(remove) {
+                    self.textures.remove(&key);
+                    self.tints.remove(&key);
+                }
             }
             self.textures.insert(url.to_string(), (now, None));
-            let _ = self.ask.send(url.to_string());
+            // Never block the UI thread when the bounded worker queue is full.
+            // Remove the placeholder so a later frame can retry the request.
+            if let Err(TrySendError::Full(_)) = self.ask.try_send(url.to_string()) {
+                self.textures.remove(url);
+            }
         }
         let kept = self.textures.get_mut(url)?;
         kept.0 = now;
@@ -166,12 +174,6 @@ mod tests {
         assert_eq!(super::large("https://i.scdn.co/image/ab67616d00001e02abc"), "https://i.scdn.co/image/ab67616d0000b273abc");
         assert_eq!(super::big(""), "");
         assert!(super::big("https://x").starts_with("big:"));
-    }
-
-    #[test]
-    fn pictures_on_screen_are_never_let_go() {
-        assert_eq!(super::stale(vec![1, 2, 3, 4], 100), 3);
-        assert_eq!(super::stale(vec![9, 10, 10, 10], 10), 8);
     }
 
     #[test]
