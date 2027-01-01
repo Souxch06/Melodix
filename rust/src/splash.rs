@@ -2,7 +2,7 @@
 
 use std::time::{Duration, Instant};
 
-use eframe::egui::{self, pos2, vec2, Align2, Color32, Mesh, Rect, Sense, Shape, Ui};
+use eframe::egui::{self, pos2, vec2, Align2, Color32, Mesh, Rect, Sense, Shape, Stroke, Ui};
 
 use crate::look::{self, bold, faded, ink, plain, Icon};
 use crate::{App, Command, State};
@@ -111,10 +111,18 @@ impl App {
             y += 62.0;
             let connect = s.status.starts_with("Connectez");
             ui.painter().text(pos2(middle, y), Align2::CENTER_CENTER, if connect { s.status.as_str() } else { STEPS[now] }, plain(15.0), if connect { accent } else { faded() });
-            // The kept home page can be looked through while the player still starts: a quiet link, at the foot.
-            let link = Rect::from_center_size(pos2(middle, (screen.bottom() - 48.0).max(y + 44.0)), vec2(240.0, 32.0));
+            // The kept home page can be looked through while the player still starts.
+            let link = Rect::from_center_size(pos2(middle, (screen.bottom() - 64.0).max(y + 48.0)), vec2(264.0, 46.0));
             let touch = ui.interact(link, egui::Id::new("splash-skip"), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
-            ui.painter().text(link.center(), Align2::CENTER_CENTER, "Continuer sans attendre", plain(13.0), if touch.hovered() { ink() } else { faded().gamma_multiply(0.8) });
+            let near = ui.ctx().animate_bool_with_time(touch.id, touch.hovered(), 0.18);
+            let pill = link.expand(2.0 * near);
+            let round = look::corner(pill.height() / 2.0);
+            ui.painter().rect_filled(pill, round, accent.gamma_multiply(0.14 + 0.18 * near));
+            ui.painter().rect_stroke(pill, round, Stroke::new(1.2_f32, accent.gamma_multiply(0.5 + 0.5 * near)), egui::StrokeKind::Inside);
+            ui.painter().text(pos2(pill.center().x - 16.0, pill.center().y), Align2::CENTER_CENTER, "Continuer sans attendre", bold(14.0), ink());
+            let disc = pos2(pill.right() - 25.0 + 3.0 * near, pill.center().y);
+            ui.painter().circle_filled(disc, 14.0, accent);
+            look::draw(ui, Icon::Chevron, disc, 15.0, Color32::BLACK);
             skip = touch.clicked();
         });
         if retry {
