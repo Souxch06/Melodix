@@ -11,6 +11,7 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v6
+      # Includes the Windows Rust ad-blocker regression and edge-case tests.
       - run: cargo test --release -- --nocapture
         working-directory: rust
       - run: cargo build --release
