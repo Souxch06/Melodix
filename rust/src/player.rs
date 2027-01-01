@@ -16,7 +16,7 @@ fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
 impl App {
     /** A bar that is read and dragged: the value under the pointer in 0..1, and the one it was set to. */
     #[allow(clippy::too_many_arguments)]
-    fn slider(&mut self, ui: &mut Ui, ink: Color32, at: Rect, value: f32, thick: f32, knob: bool, id: &str, wavy: bool) -> (Option<f32>, Option<f32>) {
+    pub fn slider(&mut self, ui: &mut Ui, ink: Color32, at: Rect, value: f32, thick: f32, knob: bool, id: &str, wavy: bool) -> (Option<f32>, Option<f32>) {
         let touch = ui.interact(at.expand2(vec2(0.0, 10.0)), ui.id().with(id), Sense::click_and_drag()).on_hover_cursor(egui::CursorIcon::PointingHand);
         let pointed = touch.interact_pointer_pos().map(|p| ((p.x - at.left()) / at.width()).clamp(0.0, 1.0));
         let shown = pointed.unwrap_or(value).clamp(0.0, 1.0);

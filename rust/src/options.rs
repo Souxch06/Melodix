@@ -284,6 +284,9 @@ impl App {
                     switch(ui, false, &mut self.settings.on_top, "Toujours au premier plan", "Melodix reste au-dessus des autres fenêtres", accent);
                     switch(ui, false, &mut self.settings.start_mini, "Démarrer en mini-lecteur", "Une petite fenêtre dès que le lecteur est prêt", accent);
                 });
+                group(ui, "Widget de jeu", "Ctrl + Alt + M l’ouvre et le ferme, même pendant un jeu en fenêtre ou plein écran fenêtré. Il se déplace à la souris.", |ui| {
+                    if row(ui, true, None, "Ouvrir le widget", "Une petite fenêtre au-dessus des autres", End::Open, accent) { crate::widget::ASKED.store(true, std::sync::atomic::Ordering::Relaxed); }
+                });
                 group(ui, "Pas du volume au clavier", "Avec Ctrl + Haut ou Bas.", |ui| for (i, step) in STEPS.iter().enumerate() {
                     if row(ui, i == 0, None, &format!("{step} %"), "", End::Radio(self.settings.step == i), accent) { self.settings.step = i; }
                 });
@@ -398,6 +401,7 @@ impl App {
         });
         group(ui, "Toujours les mêmes", "", |ui| {
             row(ui, true, None, "Retour à la page précédente", "", End::Value("Alt + ← ou Échap".to_string()), accent);
+            row(ui, false, None, "Widget de jeu, même pendant un jeu", "", End::Value("Ctrl + Alt + M".to_string()), accent);
         });
         group(ui, "", "", |ui| {
             if row(ui, true, None, "Rétablir les raccourcis d’origine", "", End::Nothing, accent) { self.settings.keys = keys::defaults(); self.capturing = None; }

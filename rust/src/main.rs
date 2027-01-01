@@ -22,6 +22,7 @@ mod screens;
 mod settings;
 mod splash;
 mod usage;
+mod widget;
 
 use cdp::Command;
 use eframe::egui;
@@ -168,6 +169,9 @@ pub struct App {
     draft: Option<[u32; 5]>,
     /** The shortcut whose new keys are awaited. */
     capturing: Option<usize>,
+    /** The game widget is open; true: the window was minimised when it was asked for. */
+    widget: Option<bool>,
+    widget_at: Option<egui::Pos2>,
     /** The panel under the account's picture, open, with the figures it shows. */
     profile_panel: Option<history::Stats>,
     /** The last songs and most heard artists, read from the history until a song changes. */
@@ -295,7 +299,7 @@ impl App {
     }
 
     fn keep_window(&mut self, ctx: &egui::Context) {
-        if self.mini || self.veil.is_some() { return; }
+        if self.mini || self.widget.is_some() || self.veil.is_some() { return; }
         let zoom = ctx.zoom_factor();
         let seen = ctx.input(|i| {
             let v = i.viewport();
@@ -385,6 +389,7 @@ impl eframe::App for App {
             }
         }
         self.unveil(ctx);
+        if self.veil.is_none() && widget::ASKED.swap(false, std::sync::atomic::Ordering::Relaxed) { self.toggle_widget(ctx); }
         // Started with Windows: straight to the taskbar, where the player gets ready.
         if usage::FRAMES.load(std::sync::atomic::Ordering::Relaxed) == 1 && std::env::args().any(|a| a == "--reduit") {
             ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
@@ -393,7 +398,7 @@ impl eframe::App for App {
         self.fade_songs(ctx, &s);
         let wanted = if self.settings.title_song && !s.title.is_empty() { format!("{} — {} · Melodix", s.title, s.artists) } else { "Melodix (Rust)".to_string() };
         if wanted != self.titled { self.titled = wanted.clone(); ctx.send_viewport_cmd(egui::ViewportCommand::Title(wanted)); }
-        if !self.mini && self.raised_window != self.settings.on_top {
+        if !self.mini && self.widget.is_none() && self.raised_window != self.settings.on_top {
             self.raised_window = self.settings.on_top;
             ctx.send_viewport_cmd(egui::ViewportCommand::WindowLevel(if self.raised_window { egui::WindowLevel::AlwaysOnTop } else { egui::WindowLevel::Normal }));
         }
@@ -417,13 +422,15 @@ impl eframe::App for App {
         }
         // While the launch screen hides everything, the pages are not built; they are under it as it fades.
         if !self.splash.as_ref().is_some_and(|x| x.leaving.is_none()) {
-            if self.mini { self.mini_page(ctx, &s); } else if self.full { self.full_player(ctx, &s); } else {
+            if self.widget.is_some() { self.widget_page(ctx, &s); } else if self.mini { self.mini_page(ctx, &s); } else if self.full { self.full_player(ctx, &s); } else {
                 // The bars first: the page takes what they leave.
                 self.bars(ctx, &s);
                 self.central(ctx, &s);
             }
-            self.profile_sheet(ctx, &s);
-            self.toast(ctx, &s);
+            if self.widget.is_none() {
+                self.profile_sheet(ctx, &s);
+                self.toast(ctx, &s);
+            }
         }
         self.splash_screen(ctx, &s);
         if let Some(scroll) = &mut self.scroll {
@@ -594,6 +601,7 @@ fn main() -> eframe::Result {
                 }
             }
         });
+        widget::listen(cc.egui_ctx.clone());
         let window = cc.egui_ctx.clone();
         std::thread::spawn(move || for caller in alone.incoming().flatten() {
             let leaving = LEAVING.load(std::sync::atomic::Ordering::Relaxed);
@@ -613,7 +621,7 @@ fn main() -> eframe::Result {
         let first = [Page::Home, Page::Library, Page::Search][settings.start_page.min(2)];
         let mut app = App {
             state, commands, worker: Some(worker), covers: covers::Covers::new(cc.egui_ctx.clone()), settings, settings_file,
-            page: first, term: String::new(), focus_search: false, library_asked: None, browse_asked: None, creating: false, filter: "", list: None, asked_more: None, lyrics_line: None, new_playlist: String::new(), deleting: None, stats: None, stats_days: 30, stats_section: 0, local: Default::default(), stations: Default::default(), station_words: String::new(), playing_item: None, ended: 0, was_paused: true, mini: false, full: false, facet: "", sleep: None, back: Page::Home, song: String::new(), checked: Default::default(), volume: 0.5, seeking: None, autostart: false, restored: false, history: Vec::new(), shown: first, find: String::new(), order: 0, library_az: false, library_find: String::new(), library_searching: false, typed_at: None, profile_panel: None, heard: None, news_asked: false, renaming: None, skipped: 0, stop_after: false, muted: None, folder_name: String::new(), library_paged: 0, search_kind: "", quiet_since: None, quitting: false, sub: None, query: String::new(), folder_input: String::new(), storage: None, confirm: false, profile_asked: false, cover_accent: None, fonts: None, icon_shown: usize::MAX, theme_file: String::new(), titled: String::new(), raised_window: false, fading: false, faded: None, section: None, playing: String::new(), suggested: String::new(), scroll: None, veil: Some((std::time::Instant::now(), 0)), splash: None, appearance_tab: 0, icons: Vec::new(), draft: None, capturing: None, picks: None, backup: String::new(),
+            page: first, term: String::new(), focus_search: false, library_asked: None, browse_asked: None, creating: false, filter: "", list: None, asked_more: None, lyrics_line: None, new_playlist: String::new(), deleting: None, stats: None, stats_days: 30, stats_section: 0, local: Default::default(), stations: Default::default(), station_words: String::new(), playing_item: None, ended: 0, was_paused: true, mini: false, full: false, facet: "", sleep: None, back: Page::Home, song: String::new(), checked: Default::default(), volume: 0.5, seeking: None, autostart: false, restored: false, history: Vec::new(), shown: first, find: String::new(), order: 0, library_az: false, library_find: String::new(), library_searching: false, typed_at: None, profile_panel: None, heard: None, news_asked: false, renaming: None, skipped: 0, stop_after: false, muted: None, folder_name: String::new(), library_paged: 0, search_kind: "", quiet_since: None, quitting: false, sub: None, query: String::new(), folder_input: String::new(), storage: None, confirm: false, profile_asked: false, cover_accent: None, fonts: None, icon_shown: usize::MAX, theme_file: String::new(), titled: String::new(), raised_window: false, fading: false, faded: None, section: None, playing: String::new(), suggested: String::new(), scroll: None, veil: Some((std::time::Instant::now(), 0)), splash: None, appearance_tab: 0, icons: Vec::new(), draft: None, capturing: None, widget: None, widget_at: None, picks: None, backup: String::new(),
         };
         app.apply_look(&cc.egui_ctx);
         if !app.settings.start_mini { app.splash = Some(Default::default()); }
