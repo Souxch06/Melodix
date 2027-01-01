@@ -221,4 +221,48 @@ mod tests {
         let rewritten = without_ads(body, true);
         assert!(rewritten.contains("\"advance\":{\"state_index\":2}"), "{rewritten}");
     }
+
+    #[test]
+    fn ad_ahead_rejects_incomplete_or_unsafe_transitions() {
+        let cases = [
+            r#"{"updated_state_ref":{"state_index":0},"state_machine":{"tracks":[{"content_type":"TRACK"},{"content_type":"AD"},{"content_type":"TRACK"}],"states":[{"track":0,"transitions":{"advance":{"state_index":1},"skip_next":{"state_index":2},"show_next":{"state_index":2}}},{"track":1},{"track":2}]}}"#,
+            r#"{"updated_state_ref":{"state_index":1},"state_machine":{"tracks":[{"content_type":"TRACK"},{"content_type":"AD"},{"content_type":"TRACK"}],"states":[{"track":0,"transitions":{"advance":{"state_index":1},"skip_next":{"state_index":1},"show_next":{"state_index":2}}},{"track":1},{"track":2}]}}"#,
+            r#"{"updated_state_ref":{"state_index":0},"state_machine":{"tracks":[{"content_type":"TRACK"},{"content_type":"AD"}],"states":[{"track":0,"transitions":{"advance":{"state_index":1},"skip_next":{"state_index":1},"show_next":{"state_index":1}}},{"track":1}]}}"#,
+            r#"{"updated_state_ref":{"state_index":0},"state_machine":{"tracks":[{"content_type":"TRACK"},{"content_type":"AD"},{"content_type":"TRACK"}],"states":[{"track":0,"transitions":{"advance":{"state_index":1},"skip_next":{"state_index":1},"show_next":{"state_index":9}}},{"track":1},{"track":2}]}}"#,
+        ];
+        for body in cases { assert_eq!(ad_ahead(body), None); }
+        assert_eq!(ad_ahead("not-json"), None);
+    }
+
+    #[test]
+    fn rules_cover_subdomains_but_keep_path_prefixes_scoped() {
+        assert!(is_blocked("https://cdn.adstudio-assets.scdn.co/audio"));
+        assert!(is_blocked("https://spotifycdn.com/cdn/js/retargeting-pixels.js"));
+        assert!(!is_blocked("https://spotifycdn.com/cdn/js/player.js"));
+        assert!(!is_blocked("https://adstudio-assets.scdn.co.evil.example/audio"));
+        assert!(!is_blocked("file:///adstudio-assets.scdn.co/audio"));
+    }
+
+    #[test]
+    fn patterns_intercept_only_known_hosts_and_playback_state_responses() {
+        let patterns = patterns();
+        assert!(patterns.iter().any(|p| p["urlPattern"] == "*://adstudio-assets.scdn.co/*" && p["requestStage"] == "Request"));
+        assert!(patterns.iter().any(|p| p["urlPattern"] == "*://*.adstudio-assets.scdn.co/*"));
+        assert!(patterns.iter().any(|p| p["urlPattern"] == "*://*/track-playback/v1/devices/*/state*" && p["requestStage"] == "Response"));
+        assert!(!patterns.iter().any(|p| p["urlPattern"] == "*://*/*"));
+    }
+
+    #[test]
+    fn malformed_or_unrelated_playback_payloads_are_left_untouched() {
+        for body in ["", "not-json", r#"{"state_machine":{}}"#, r#"{"data":{"tracks":[]}}"#] {
+            assert_eq!(without_ads(body, true), body);
+        }
+    }
+
+    #[test]
+    fn premium_detection_is_case_and_whitespace_tolerant() {
+        assert_eq!(premium_from_answer(&json!({"data":{"me":{"account":{"product":" FREE "}}}})), Some(false));
+        assert_eq!(premium_from_answer(&json!({"data":{"me":{"account":{"product":"PREMIUM","attributes":{"ads":false}}}}})), Some(true));
+        assert_eq!(premium_from_answer(&json!({"data":{"me":{"account":{"product":"PREMIUM","attributes":{"ads":"false"}}}}})), None);
+    }
 }
