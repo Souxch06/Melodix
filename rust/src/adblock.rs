@@ -68,7 +68,7 @@ pub fn is_uspot_static_asset(url: &str) -> bool {
 /// Validate and deduplicate ad-audio IDs from the upstream page hook (maximum 32).
 pub fn sanitize_ad_audio_ids(value: &Value) -> Vec<String> {
     let Some(values) = value.as_array() else { return Vec::new() };
-    let mut out = Vec::new();
+    let mut out = Vec::<String>::new();
     for value in values.iter().take(128) {
         let Some(id) = value.as_str() else { continue };
         if (8..=128).contains(&id.len())
@@ -149,7 +149,7 @@ mod tests {
     #[test]
     fn sanitizes_ad_audio_ids_from_the_page_hook() {
         let ids = sanitize_ad_audio_ids(&json!(["12345678", "bad id", "12345678", "abcdefgh_1", "x", 42, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-more-than-128-characters-abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"]));
-        assert_eq!(ids, vec!["12345678", "abcdefgh_1"]);
+        assert_eq!(ids, vec!["12345678".to_owned(), "abcdefgh_1".to_owned()]);
         assert!(sanitize_ad_audio_ids(&json!(null)).is_empty());
     }
 
