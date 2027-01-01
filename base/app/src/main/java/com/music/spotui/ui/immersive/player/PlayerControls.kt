@@ -943,7 +943,7 @@ private fun ModeToggle(icon: Painter, contentDescription: String, active: Boolea
             .semantics { this.contentDescription = contentDescription },
         contentAlignment = Alignment.Center,
     ) {
-        val color = if (active) com.music.spotui.ui.theme.AppAccent else tint
+        val color = if (active) com.music.spotui.ui.theme.AppAccent else com.music.spotui.data.preferences.PlayerButtonColorPref.or(tint)
         Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(28.dp))
         if (active && dot) Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 2.dp).size(4.dp).background(color, CircleShape))
     }
@@ -1003,7 +1003,7 @@ private fun TransportGlyph(
             Icon(
                 painter = painterResource(res),
                 contentDescription = contentDescription,
-                tint = Color.White,
+                tint = com.music.spotui.data.preferences.PlayerButtonColorPref.or(Color.White),
                 modifier = Modifier
                     .size(size)
                     .graphicsLayer {
@@ -1028,7 +1028,7 @@ internal fun VolumeRow(volume: PlayerVolume) {
         Icon(
             Icons.AutoMirrored.Rounded.VolumeDown,
             contentDescription = stringResource(R.string.immersive_player_volume_down),
-            tint = LocalPlayerTint.current.copy(alpha = 0.5f),
+            tint = com.music.spotui.data.preferences.PlayerButtonColorPref.or(LocalPlayerTint.current).copy(alpha = 0.6f),
             modifier = Modifier.size(20.dp),
         )
         Spacer(Modifier.width(10.dp))
@@ -1044,7 +1044,7 @@ internal fun VolumeRow(volume: PlayerVolume) {
         Icon(
             Icons.AutoMirrored.Rounded.VolumeUp,
             contentDescription = stringResource(R.string.immersive_player_volume_up),
-            tint = LocalPlayerTint.current.copy(alpha = 0.5f),
+            tint = com.music.spotui.data.preferences.PlayerButtonColorPref.or(LocalPlayerTint.current).copy(alpha = 0.6f),
             modifier = Modifier.size(20.dp),
         )
     }
@@ -1082,7 +1082,7 @@ private fun BottomGlyph(
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = LocalPlayerTint.current.copy(alpha = if (highlighted) 1f else 0.84f),
+            tint = com.music.spotui.data.preferences.PlayerButtonColorPref.or(LocalPlayerTint.current).copy(alpha = if (highlighted) 1f else 0.84f),
             modifier = Modifier.size(25.dp),
         )
     }

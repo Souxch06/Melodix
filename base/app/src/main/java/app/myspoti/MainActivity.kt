@@ -220,6 +220,8 @@ class MainActivity : AppCompatActivity() {
                         if (com.music.spotui.data.api.UpdateChecker.isBeta || app.myspoti.engine.BuildConfig.DEBUG)
                             com.music.spotui.ui.components.BetaLogButton(
                                 androidx.compose.ui.Modifier.align(androidx.compose.ui.Alignment.BottomEnd))
+                        // Over the app while the player gets ready, once a start; never over a sign-in.
+                        if (!tv && !inPip && !showingLogin && entry == com.music.spotui.ui.screens.Entry.APP) com.music.spotui.ui.components.LaunchScreen()
                         // Picture-in-picture: the clip alone, over the app (which stays composed underneath,
                         // so coming back finds the same screen).
                         if (inPip) {

@@ -68,6 +68,9 @@ internal fun ThemesPage() {
         com.music.spotui.data.preferences.WallpaperTheme.match,
     ) { com.music.spotui.data.preferences.WallpaperTheme.setMatch(ctx, it) }
 
+    com.music.spotui.ui.components.PlayerButtonColourRow(AppText, AppMuted)
+    com.music.spotui.ui.components.OwnThemeComposer(AppText, AppMuted)
+
     Section(R.string.themes_section_pick)
     ThemeRow(
         title = stringResource(R.string.themes_default), detail = stringResource(R.string.themes_default_detail),

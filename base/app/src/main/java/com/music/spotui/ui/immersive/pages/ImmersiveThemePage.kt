@@ -58,6 +58,10 @@ internal fun ThemesPage(back: () -> Unit) {
                 ImmersiveChoiceRow(name, selected = ThemePref.scheme == name, onClick = { ThemePref.selectScheme(ctx, name) })
             }
         }
+        immersiveGroup("own") {
+            row { com.music.spotui.ui.components.OwnThemeComposer(Immersive.Text, Immersive.TextSecondary) }
+            row { com.music.spotui.ui.components.PlayerButtonColourRow(Immersive.Text, Immersive.TextSecondary) }
+        }
         immersiveGroup("add", headerRes = R.string.themes_section_add, footerRes = if (current == null || current.builtIn) R.string.themes_note else null) {
             row {
                 ImmersiveGroupRow(

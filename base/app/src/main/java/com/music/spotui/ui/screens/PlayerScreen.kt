@@ -1371,7 +1371,7 @@ fun PlayerFull(
                 com.music.spotui.ui.theme.AppAccent
             }
             else{
-                Color.White
+                com.music.spotui.data.preferences.PlayerButtonColorPref.or(Color.White)
             },
             // Smart shuffle has its own glyph (shuffle + sparkle), so it reads differently from plain shuffle.
             painter = painterResource(id = if (smartOn) R.drawable.ic_shuffle_smart_active else R.drawable.ic_player_shuffle),
@@ -1393,7 +1393,7 @@ fun PlayerFull(
                 .size(40.dp)
                 .graphicsLayer { translationX = prevKickX.value.dp.toPx() }
             ,
-            tint = Color.White,
+            tint = com.music.spotui.data.preferences.PlayerButtonColorPref.or(Color.White),
             painter = painterResource(id = R.drawable.ic_player_back),
             contentDescription = stringResource(R.string.np_content_desc_prev))
         androidx.compose.foundation.layout.Box(
@@ -1427,7 +1427,7 @@ fun PlayerFull(
                     }
                 }
                 .clip(CircleShape)
-                .background(Color.White)
+                .background(com.music.spotui.data.preferences.PlayerButtonColorPref.or(Color.White))
             ,
             contentAlignment = Alignment.Center
         ) {
@@ -1454,7 +1454,7 @@ fun PlayerFull(
                 .size(40.dp)
                 .graphicsLayer { translationX = nextKickX.value.dp.toPx() }
             ,
-            tint = Color.White,
+            tint = com.music.spotui.data.preferences.PlayerButtonColorPref.or(Color.White),
             painter = painterResource(id = R.drawable.ic_player_skip),
             contentDescription = stringResource(R.string.np_content_desc_next))
         Icon(
@@ -1472,7 +1472,7 @@ fun PlayerFull(
                 com.music.spotui.ui.theme.AppAccent
             }
             else{
-                Color.White
+                com.music.spotui.data.preferences.PlayerButtonColorPref.or(Color.White)
             },
             // The official loop with one arrow (drawn here: the old drawable was the two-arrow one).
             // Repeat once has the same loop with "1×" in it.

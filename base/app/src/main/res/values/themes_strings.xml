@@ -19,4 +19,15 @@
     <string name="themes_install_failed">Theme not installed: %1$s</string>
     <string name="themes_remove">Remove this theme</string>
     <string name="themes_note">A theme sets the accent, page, card and text colours, and can set the text size and hide parts of the app. An extension\'s look applies over it. Pages stay dark; the black background setting still wins, and a wallpaper still shows through. Installed themes are plain files: nothing in them runs.</string>
+    <string name="player_buttons_colour">Player button colour</string>
+    <string name="player_buttons_colour_detail">The buttons of the full player. ∅: the player\'s own.</string>
+    <string name="own_theme">My theme</string>
+    <string name="own_theme_detail">Five colours, seen below; nothing changes until you apply.</string>
+    <string name="own_theme_accent">Accent</string>
+    <string name="own_theme_background">Page</string>
+    <string name="own_theme_surface">Cards</string>
+    <string name="own_theme_text">Text</string>
+    <string name="own_theme_muted">Muted</string>
+    <string name="own_theme_apply">Apply my theme</string>
+    <string name="own_theme_from_current">Start from the current one</string>
 </resources>

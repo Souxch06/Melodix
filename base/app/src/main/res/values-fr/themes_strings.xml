@@ -17,4 +17,15 @@
     <string name="themes_install_failed">Thème non installé : %1$s</string>
     <string name="themes_remove">Supprimer ce thème</string>
     <string name="themes_note">Un thème définit les couleurs d’accentuation, de page, de cartes et de texte ; il peut aussi régler la taille du texte et masquer des parties de l’application. L’apparence d’une extension s’applique par-dessus. Les pages restent sombres ; le paramètre « fond noir » reste prioritaire et un fond d’écran reste visible. Les thèmes installés sont de simples fichiers : rien n’y est exécuté.</string>
+    <string name="player_buttons_colour">Couleur des boutons du lecteur</string>
+    <string name="player_buttons_colour_detail">Les boutons du lecteur plein écran. ∅ : ceux du lecteur.</string>
+    <string name="own_theme">Mon thème</string>
+    <string name="own_theme_detail">Cinq couleurs, visibles ci-dessous ; rien ne change avant d’appliquer.</string>
+    <string name="own_theme_accent">Accent</string>
+    <string name="own_theme_background">Fond</string>
+    <string name="own_theme_surface">Cartes</string>
+    <string name="own_theme_text">Texte</string>
+    <string name="own_theme_muted">Discret</string>
+    <string name="own_theme_apply">Appliquer mon thème</string>
+    <string name="own_theme_from_current">Partir du thème actuel</string>
 </resources>
