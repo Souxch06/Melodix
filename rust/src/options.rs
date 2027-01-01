@@ -363,7 +363,7 @@ impl App {
     }
 
     /** The themes as cards in their own colours. */
-    fn theme_grid(&mut self, ui: &mut Ui, accent: Color32) {
+    fn theme_grid(&mut self, ui: &mut Ui) {
         let across = ((ui.available_width() + 10.0) / 190.0).floor().max(2.0) as usize;
         let width = (ui.available_width() - 10.0 * (across - 1) as f32) / across as f32;
         for (row, chunk) in PRESETS.chunks(across).enumerate() {
@@ -406,7 +406,7 @@ impl App {
             ui.add_space(18.0);
             ui.label(RichText::new("Thème").font(bold(14.0)).color(faded()));
             ui.add_space(6.0);
-            self.theme_grid(ui, accent);
+            self.theme_grid(ui);
             let mine = PRESETS.len();
             group(ui, "Mon thème", "Choisissez vos couleurs, ou collez un fichier de thème du téléphone.", |ui| {
                 if row(ui, true, None, "Utiliser mon thème", "", End::Radio(self.settings.preset == mine), accent) {
