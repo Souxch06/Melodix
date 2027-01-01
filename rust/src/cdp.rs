@@ -608,7 +608,7 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
     // CDP command id -> paused track-playback response metadata.
     let mut response_bodies = std::collections::HashMap::<u64, (String, u64, Vec<Value>)>::new();
     // Read the plan through Spotify GraphQL (the Android AccountPlan source of truth).
-    let (mut premium_call, mut premium, mut premium_checked) = (0u64, None::<bool>, Instant::now() - Duration::from_secs(61));
+    let (mut premium_call, mut premium, mut premium_checked, mut premium_call_at) = (0u64, None::<bool>, Instant::now() - Duration::from_secs(61), Instant::now());
     let mut premium_logged = None::<bool>;
     // Local Web Player ads cannot be skipped reliably: mute only while the bridge reports an ad.
     let mut ad_muted = false;
@@ -747,10 +747,16 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
                 let _ = std::fs::write(&marker, "");
                 pid.into_iter().for_each(|p| { hide_windows(p); });
             }
+            if premium_call != 0 && premium_call_at.elapsed() > Duration::from_secs(20) {
+                premium_call = 0;
+                premium_checked = Instant::now() - Duration::from_secs(61);
+                log("accountAttributes sans réponse : nouvelle tentative");
+            }
             if signed && ready && premium_call == 0 && premium_checked.elapsed() >= Duration::from_secs(60) {
                 premium_checked = Instant::now();
                 calls += 1;
                 premium_call = calls;
+                premium_call_at = Instant::now();
                 let request = crate::home::query("accountAttributes", json!({}));
                 page.send("Runtime.evaluate", json!({ "expression": script(calls, "gql.query", &request) }))?;
             }
