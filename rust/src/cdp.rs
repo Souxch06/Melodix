@@ -567,6 +567,8 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
     let mut page = Cdp::open(&socket)?;
     page.send("Runtime.enable", json!({}))?;
     page.send("Page.enable", json!({}))?;
+    // Intercept only known ad/tracker URLs and the playback-state response; never pause all traffic.
+    page.send("Fetch.enable", json!({ "patterns": crate::adblock::patterns() }))?;
     // Chrome loads no sound in a page nobody sees: the page is told it is in front.
     page.send("Emulation.setFocusEmulationEnabled", json!({ "enabled": true }))?;
     page.send("Runtime.addBinding", json!({ "name": "__mspHostPost" }))?;
@@ -603,6 +605,14 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
     let (mut reported, mut before) = (Instant::now(), crate::usage::now());
     // The question "is the page script still there?" being answered.
     let mut probe = 0u64;
+    // CDP command id -> paused track-playback response metadata.
+    let mut response_bodies = std::collections::HashMap::<u64, (String, u64, Vec<Value>)>::new();
+    // Read the plan through Spotify GraphQL (the Android AccountPlan source of truth).
+    let (mut premium_call, mut premium, mut premium_checked) = (0u64, None::<bool>, Instant::now() - Duration::from_secs(61));
+    let mut premium_logged = None::<bool>;
+    // Local Web Player ads cannot be skipped reliably: mute only while the bridge reports an ad.
+    let mut ad_muted = false;
+    let mut last_ad_log = Instant::now() - Duration::from_secs(30);
     let mut eased = true;
     loop {
         let next = match held.pop_front() {
@@ -737,6 +747,13 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
                 let _ = std::fs::write(&marker, "");
                 pid.into_iter().for_each(|p| { hide_windows(p); });
             }
+            if signed && ready && premium_call == 0 && premium_checked.elapsed() >= Duration::from_secs(60) {
+                premium_checked = Instant::now();
+                calls += 1;
+                premium_call = calls;
+                let request = crate::home::query("accountAttributes", json!({}));
+                page.send("Runtime.evaluate", json!({ "expression": script(calls, "gql.query", &request) }))?;
+            }
         }
         while let Some(due) = again.iter().position(|a| ready && a.0 <= Instant::now()) {
             let (_, method, args, tries) = again.remove(due);
@@ -756,9 +773,48 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
             page.send("Runtime.evaluate", json!({ "expression": script(calls, "volume.get", &json!({})) }))?;
         }
         if let Some(m) = page.next()? {
+            if let Some((request_id, status, mut headers)) = m["id"].as_u64().and_then(|id| response_bodies.remove(&id)) {
+                let encoded = m["result"]["base64Encoded"].as_bool().unwrap_or(false);
+                let body = m["result"]["body"].as_str().unwrap_or("");
+                let decoded = if encoded {
+                    use base64::Engine as _;
+                    base64::engine::general_purpose::STANDARD.decode(body).ok()
+                } else { Some(body.as_bytes().to_vec()) };
+                let original = decoded.and_then(|bytes| String::from_utf8(bytes).ok());
+                let rewritten = original.as_deref().map(|body| crate::adblock::without_ads(body, true));
+                if let Some(body) = rewritten.filter(|body| original.as_deref().is_some_and(|before| body != before)) {
+                    headers.retain(|h| !h["name"].as_str().is_some_and(|n| n.eq_ignore_ascii_case("content-length") || n.eq_ignore_ascii_case("content-encoding")));
+                    use base64::Engine as _;
+                    let body = base64::engine::general_purpose::STANDARD.encode(body.as_bytes());
+                    page.send("Fetch.fulfillRequest", json!({ "requestId": request_id, "responseCode": status, "responseHeaders": headers, "body": body }))?;
+                    log("track-playback : transition publicitaire ignorée");
+                } else {
+                    page.send("Fetch.continueResponse", json!({ "requestId": request_id }))?;
+                }
+                continue;
+            }
+            if m["method"] == "Fetch.requestPaused" {
+                let request_id = m["params"]["requestId"].as_str().unwrap_or_default();
+                let url = m["params"]["request"]["url"].as_str().unwrap_or_default();
+                if !request_id.is_empty() {
+                    if m["params"]["responseStatusCode"].as_u64().is_some() && url.contains("/track-playback/v1/devices/") {
+                        if premium == Some(false) {
+                            let command = page.send("Fetch.getResponseBody", json!({ "requestId": request_id }))?;
+                            response_bodies.insert(command, (request_id.to_owned(), m["params"]["responseStatusCode"].as_u64().unwrap_or(200), m["params"]["responseHeaders"].as_array().cloned().unwrap_or_default()));
+                        } else { page.send("Fetch.continueResponse", json!({ "requestId": request_id }))?; }
+                    } else if premium == Some(false) && crate::adblock::is_blocked(url) {
+                        page.send("Fetch.failRequest", json!({ "requestId": request_id, "errorReason": "BlockedByClient" }))?;
+                        log(&format!("publicité/traceur bloqué : {}", url.split('?').next().unwrap_or(url).chars().take(110).collect::<String>()));
+                    } else { page.send("Fetch.continueRequest", json!({ "requestId": request_id }))?; }
+                }
+                continue;
+            }
             if cookie_id != 0 && m["id"] == cookie_id {
                 signed = m["result"]["cookies"].as_array().is_some_and(|c| c.iter().any(|c| c["name"] == "sp_dc"));
                 if !signed {
+                    premium = None;
+                    premium_call = 0;
+                    premium_logged = None;
                     state.lock().unwrap().status = "Connectez-vous dans la fenêtre Spotify".into();
                     repaint();
                     unsigned += 1;
@@ -786,6 +842,16 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
                     s.stage = s.stage.max(4);
                 }
                 if message["type"] == "result" {
+                    if message["id"].as_u64() == Some(premium_call) && premium_call != 0 {
+                        premium = crate::adblock::premium_from_answer(&message["value"]);
+                        premium_call = 0;
+                        if let Some(is_premium) = premium {
+                            if premium_logged != Some(is_premium) {
+                                log(if is_premium { "bloqueur publicitaire désactivé : compte Premium" } else { "bloqueur publicitaire actif : compte gratuit" });
+                                premium_logged = Some(is_premium);
+                            }
+                        } else { log("forfait Spotify non déterminé : blocage en mode sûr (aucune requête refusée)"); }
+                    }
                     // A refusal is written down: it says why a page stays empty.
                     let order = message["id"].as_u64().and_then(|id| orders.remove(&id));
                     if message["ok"] != true {
@@ -815,6 +881,19 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
                             if let Some(at) = list_asked.take() { log(&format!("liste : premiers titres en {} ms", at.elapsed().as_millis())); }
                         }
                         answer(&mut state.lock().unwrap(), what, message["ok"] == true, &message["value"]);
+                    }
+                }
+                if message["type"] == "state" {
+                    let is_ad = message["state"]["track"]["kind"] == "ad" && premium == Some(false);
+                    if is_ad != ad_muted {
+                        calls += 1;
+                        let args = if is_ad { json!({ "level": 0.0001 }) } else { json!({ "restore": true }) };
+                        page.send("Runtime.evaluate", json!({ "expression": script(calls, "media.volume", &args) }))?;
+                        ad_muted = is_ad;
+                        if last_ad_log.elapsed() > Duration::from_secs(10) {
+                            log(if is_ad { "publicité audio détectée : volume local coupé" } else { "publicité terminée : volume utilisateur restauré" });
+                            last_ad_log = Instant::now();
+                        }
                     }
                 }
                 let changed = {
