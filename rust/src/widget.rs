@@ -11,6 +11,8 @@ pub const SIZE: egui::Vec2 = vec2(400.0, 140.0);
 
 /** The shortcut was pressed, or the widget asked for from the settings. */
 pub static ASKED: AtomicBool = AtomicBool::new(false);
+/** Opened from beside the clock: closed, it goes back there. */
+pub static FROM_TRAY: AtomicBool = AtomicBool::new(false);
 
 /** Listens for the shortcut system-wide, for as long as Melodix runs. */
 #[cfg(windows)]
@@ -48,7 +50,8 @@ impl App {
             say(egui::ViewportCommand::InnerSize(size));
             say(egui::ViewportCommand::Maximized(true));
             say(egui::ViewportCommand::WindowLevel(egui::WindowLevel::Normal));
-            if was_minimised { say(egui::ViewportCommand::Minimized(true)); }
+            if FROM_TRAY.swap(false, std::sync::atomic::Ordering::Relaxed) { crate::tray::hide(); }
+            else if was_minimised { say(egui::ViewportCommand::Minimized(true)); }
         } else {
             let (minimised, monitor) = ctx.input(|i| (i.viewport().minimized == Some(true), i.viewport().monitor_size));
             self.widget = Some(minimised);

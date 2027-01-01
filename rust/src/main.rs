@@ -21,6 +21,7 @@ mod player;
 mod screens;
 mod settings;
 mod splash;
+mod tray;
 mod usage;
 mod widget;
 
@@ -378,18 +379,25 @@ impl eframe::App for App {
             if !self.settings.hidden.contains(&s.uri) { self.skipped = 0; }
             else if self.skipped < 5 { self.skipped += 1; self.skip(true); }
         }
-        if self.settings.keep_ready {
-            if !self.quitting && !REPLACED.load(std::sync::atomic::Ordering::Relaxed) && ctx.input(|i| i.viewport().close_requested()) {
-                ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-                // Closed is quiet: the music does not go on from a window that looks gone.
-                let now = self.state.lock().unwrap().clone();
-                if self.playing_item.is_some() { self.stop_item(); } else if !now.paused { self.call("player.pause", serde_json::json!({})); }
-                ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
-                self.settings.save(&self.settings_file);
-            }
+        // The cross: away next to the clock, the music going on. The widget open, it only closes that.
+        if self.settings.background && tray::there() && !self.quitting && !REPLACED.load(std::sync::atomic::Ordering::Relaxed) && ctx.input(|i| i.viewport().close_requested()) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            if self.widget.is_some() { self.toggle_widget(ctx); } else { tray::hide(); }
+            self.settings.save(&self.settings_file);
+        }
+        match tray::take() {
+            tray::PLAY => self.play_or_stop(&s),
+            tray::NEXT => self.skip(true),
+            tray::PREVIOUS => self.skip(false),
+            tray::QUIT => { self.quitting = true; ctx.send_viewport_cmd(egui::ViewportCommand::Close); }
+            _ => {}
         }
         self.unveil(ctx);
-        if self.veil.is_none() && widget::ASKED.swap(false, std::sync::atomic::Ordering::Relaxed) { self.toggle_widget(ctx); }
+        if self.veil.is_none() && widget::ASKED.load(std::sync::atomic::Ordering::Relaxed) {
+            // From beside the clock, the window comes back first, then turns into the widget.
+            if tray::away() { widget::FROM_TRAY.store(true, std::sync::atomic::Ordering::Relaxed); tray::show(); }
+            else { widget::ASKED.store(false, std::sync::atomic::Ordering::Relaxed); self.toggle_widget(ctx); }
+        }
         // Started with Windows: straight to the taskbar, where the player gets ready.
         if usage::FRAMES.load(std::sync::atomic::Ordering::Relaxed) == 1 && std::env::args().any(|a| a == "--reduit") {
             ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
@@ -416,7 +424,7 @@ impl eframe::App for App {
         self.keep_window(ctx);
         // A minimised window has next to no size: nothing to draw there, and nothing to lay out in it.
         let screen = ctx.screen_rect();
-        if ctx.input(|i| i.viewport().minimized == Some(true)) || screen.width() < 200.0 || screen.height() < 100.0 {
+        if tray::away() || ctx.input(|i| i.viewport().minimized == Some(true)) || screen.width() < 200.0 || screen.height() < 100.0 {
             if !s.paused { ctx.request_repaint_after(Duration::from_millis(2000)); }
             return;
         }
@@ -462,6 +470,7 @@ impl eframe::App for App {
 
     fn on_exit(&mut self, _: Option<&eframe::glow::Context>) {
         LEAVING.store(true, std::sync::atomic::Ordering::Relaxed);
+        tray::remove();
         cdp::hide_windows(std::process::id());
         self.settings.save(&self.settings_file);
         // Chrome goes with Melodix: left open it would keep playing with no window to stop it.
@@ -602,10 +611,12 @@ fn main() -> eframe::Result {
             }
         });
         widget::listen(cc.egui_ctx.clone());
+        tray::start(cc.egui_ctx.clone());
         let window = cc.egui_ctx.clone();
         std::thread::spawn(move || for caller in alone.incoming().flatten() {
             let leaving = LEAVING.load(std::sync::atomic::Ordering::Relaxed);
             if answer_caller(caller, leaving) {
+                tray::show();
                 window.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
                 window.send_viewport_cmd(egui::ViewportCommand::Focus);
                 window.request_repaint();

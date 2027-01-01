@@ -734,10 +734,21 @@ impl App {
                     ui.painter().rect_filled(space, round, if response.hovered() { Color32::from_rgb(48, 48, 52) } else { raised() });
                     self.picture(ui, Rect::from_min_size(space.min, vec2(56.0, 56.0)), &card.image, round);
                     let playing = plays(&self.playing, &card.uri);
+                    // The picture plays, its sign shown under the pointer; the rest of the tile opens.
+                    let picture = Rect::from_min_size(space.min, vec2(56.0, 56.0));
+                    let on_picture = detail::opens(&card.uri) && response.hover_pos().is_some_and(|p| picture.contains(p));
+                    if on_picture {
+                        ui.painter().rect_filled(picture, round, Color32::from_black_alpha(140));
+                        look::draw(ui, if playing { Icon::Pause } else { Icon::Play }, picture.center(), 24.0, Color32::WHITE);
+                    }
                     wrapped(ui, pos2(space.left() + 66.0, space.center().y), width - 74.0, &card.title, bold(13.5), if playing { self.accent() } else { ink() });
-                    if playing { self.playing_bars(ui, space.min + vec2(28.0, 28.0)); }
+                    if playing && !on_picture { self.playing_bars(ui, space.min + vec2(28.0, 28.0)); }
                     self.card_menu(&response, card);
-                    if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() { self.choose(card); }
+                    let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
+                    if response.clicked() {
+                        let there = response.interact_pointer_pos().is_some_and(|p| picture.contains(p)) && detail::opens(&card.uri);
+                        if !there { self.choose(card); } else if playing { self.call("player.pause", json!({})); } else { self.play(card); }
+                    }
                 }
             });
             ui.add_space(4.0);

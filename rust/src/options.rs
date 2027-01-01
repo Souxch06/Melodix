@@ -22,7 +22,7 @@ const PAGES: [(Sub, &str, Icon, &str, &str); 12] = [
     (Sub::Lyrics, "", Icon::Lyrics, "Paroles", "Taille, alignement et synchronisation"),
     (Sub::Account, "Compte et bibliothèque", Icon::Person, "Compte", "Connexion à Spotify"),
     (Sub::Library, "Compte et bibliothèque", Icon::Library, "Bibliothèque", "Dossiers de musique et titres masqués"),
-    (Sub::Memory, "Données et performances", Icon::Gauge, "Mémoire", "Limite, veille et lecteur prêt"),
+    (Sub::Memory, "Données et performances", Icon::Gauge, "Mémoire", "Limite, veille et arrière-plan"),
     (Sub::Storage, "Données et performances", Icon::Disk, "Stockage", "Pochettes gardées sur ce PC"),
     (Sub::Behaviour, "Données et performances", Icon::Sliders, "Comportement", "Historique, recherches et diagnostic"),
     (Sub::Backup, "Application", Icon::Backup, "Sauvegarde et restauration", "Copier et remettre vos réglages"),
@@ -791,13 +791,13 @@ impl App {
             if self.settings.trim { switch(ui, false, &mut self.settings.trim_playing, "Aussi pendant la musique", "Plus bas mais instable, et plus de processeur", accent); }
         });
         group(ui, "Lecteur", "", |ui| {
-            switch(ui, true, &mut self.settings.keep_ready, "Garder le lecteur prêt", "La croix met en pause et réduit Melodix : la lecture repart aussitôt", accent);
+            switch(ui, true, &mut self.settings.background, "Continuer en arrière-plan", "La croix range Melodix près de l’horloge ; la musique continue", accent);
             switch(ui, false, &mut self.settings.free_memory, "Mettre le lecteur en veille", "Après 10 minutes sans musique, Chrome est fermé", accent);
             if s.asleep { row(ui, false, None, "Le lecteur est en veille", "Lancez un titre pour le réveiller", End::Nothing, accent); }
             else if s.ready && s.paused && row(ui, false, None, "Libérer la mémoire maintenant", "Ferme Chrome jusqu’au prochain titre", End::Nothing, accent) {
                 let _ = self.commands.send(Command::Sleep);
             }
-            if self.settings.keep_ready && row(ui, false, None, "Quitter Melodix", "Ferme vraiment l’application", End::Nothing, accent) {
+            if self.settings.background && row(ui, false, None, "Quitter Melodix", "Ferme vraiment l’application", End::Nothing, accent) {
                 self.quitting = true;
                 ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
             }
