@@ -394,6 +394,90 @@ impl App {
         }
     }
 
+    /** The user's own theme: a small Melodix in its colours, and the five colours to pick. */
+    fn my_theme(&mut self, ui: &mut Ui, accent: Color32) {
+        let mine = PRESETS.len();
+        let on = self.settings.preset == mine;
+        let mut choose = false;
+        egui::Frame::new().fill(raised()).corner_radius(20.0).inner_margin(18.0).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = vec2(22.0, 16.0);
+                let (space, response) = ui.allocate_exact_size(vec2(300.0, 190.0), Sense::click());
+                self.theme_preview(ui, space);
+                if on { ui.painter().rect_stroke(space, 16.0, egui::Stroke::new(2.5_f32, accent), egui::StrokeKind::Outside); }
+                choose |= response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked();
+                ui.vertical(|ui| {
+                    ui.set_width(ui.available_width().max(300.0));
+                    ui.label(RichText::new(if on { "Mon thème est appliqué" } else { "Composez vos couleurs" }).font(bold(18.0)).color(ink()));
+                    ui.label(RichText::new("Cliquez sur une pastille pour la changer.").font(plain(13.0)).color(faded()));
+                    ui.add_space(10.0);
+                    ui.horizontal_wrapped(|ui| {
+                        for (i, name) in ["Accent", "Fond", "Cartes", "Texte", "Discret"].into_iter().enumerate() {
+                            ui.vertical(|ui| {
+                                ui.set_width(82.0);
+                                let c = self.settings.mine[i];
+                                let mut rgb = [(c >> 16) as u8, (c >> 8) as u8, c as u8];
+                                // The picker's button, made large.
+                                ui.spacing_mut().interact_size = vec2(82.0, 46.0);
+                                if ui.color_edit_button_srgb(&mut rgb).changed() {
+                                    self.settings.mine[i] = (rgb[0] as u32) << 16 | (rgb[1] as u32) << 8 | rgb[2] as u32;
+                                    choose = true;
+                                }
+                                ui.label(RichText::new(name).font(bold(13.0)).color(ink()));
+                                ui.label(RichText::new(format!("#{c:06X}")).font(plain(11.0)).color(faded()));
+                            });
+                        }
+                    });
+                    ui.add_space(12.0);
+                    ui.horizontal_wrapped(|ui| {
+                        if !on && look::chip(ui, "Utiliser mon thème", true, accent) { choose = true; }
+                        if look::chip(ui, "Partir du thème actuel", false, accent) {
+                            let of = |c: Color32| (c.r() as u32) << 16 | (c.g() as u32) << 8 | c.b() as u32;
+                            self.settings.mine = [accent, self.page_fill(), raised(), ink(), faded()].map(of);
+                            choose = true;
+                        }
+                    });
+                });
+            });
+            ui.add_space(14.0);
+            ui.horizontal(|ui| {
+                let room = ui.available_width() - if self.theme_file.is_empty() { 0.0 } else { 130.0 };
+                ui.add(egui::TextEdit::singleline(&mut self.theme_file).hint_text("Ou collez ici un thème du téléphone (.json)").margin(vec2(12.0, 10.0)).desired_width(room - 24.0));
+                if !self.theme_file.is_empty() && look::chip(ui, "Importer", true, accent) {
+                    if self.settings.import_theme(&self.theme_file) { self.theme_file.clear(); choose = true; self.say("Thème importé"); }
+                    else { self.say("Ce texte n’est pas un thème"); }
+                }
+            });
+        });
+        if choose {
+            (self.settings.preset, self.settings.accent, self.settings.theme, self.settings.dynamic_accent) = (mine, 0, 0, false);
+            self.settings.custom.clear();
+        }
+    }
+
+    /** A page of Melodix in small, in the five colours of the user's theme. */
+    fn theme_preview(&self, ui: &Ui, space: Rect) {
+        let [accent, background, cards, words, quiet] = self.settings.mine.map(look::rgb);
+        let p = ui.painter();
+        let at = |x: f32, y: f32, w: f32, h: f32| Rect::from_min_size(space.min + vec2(x, y), vec2(w, h));
+        p.rect_filled(space, 16.0, background);
+        p.text(space.min + vec2(16.0, 14.0), Align2::LEFT_TOP, "Bonsoir", bold(17.0), words);
+        for i in 0..3 {
+            let x = 16.0 + 92.0 * i as f32;
+            p.rect_filled(at(x, 46.0, 84.0, 84.0), 10.0, cards);
+            p.circle_filled(space.min + vec2(x + 42.0, 82.0), 20.0, accent.gamma_multiply(if i == 0 { 1.0 } else { 0.4 }));
+            p.rect_filled(at(x + 10.0, 110.0, 48.0, 5.0), 2.5, words);
+            p.rect_filled(at(x + 10.0, 119.0, 34.0, 4.0), 2.0, quiet);
+        }
+        p.rect_filled(at(12.0, 140.0, 276.0, 38.0), 19.0, cards);
+        p.circle_filled(space.min + vec2(32.0, 159.0), 12.0, accent);
+        p.rect_filled(at(52.0, 151.0, 100.0, 5.0), 2.5, words);
+        p.rect_filled(at(52.0, 162.0, 66.0, 4.0), 2.0, accent);
+        look::draw(ui, Icon::Play, space.min + vec2(266.0, 159.0), 16.0, words);
+        p.rect_stroke(space, 16.0, egui::Stroke::new(1.0_f32, Color32::from_white_alpha(50)), egui::StrokeKind::Inside);
+    }
+
     /** Everything about the looks, as on the phone, in four tabs. */
     fn appearance(&mut self, ui: &mut Ui, accent: Color32) {
         ui.add_space(8.0);
@@ -407,36 +491,10 @@ impl App {
             ui.label(RichText::new("Thème").font(bold(14.0)).color(faded()));
             ui.add_space(6.0);
             self.theme_grid(ui);
-            let mine = PRESETS.len();
-            group(ui, "Mon thème", "Choisissez vos couleurs, ou collez un fichier de thème du téléphone.", |ui| {
-                if row(ui, true, None, "Utiliser mon thème", "", End::Radio(self.settings.preset == mine), accent) {
-                    (self.settings.preset, self.settings.accent, self.settings.theme, self.settings.dynamic_accent) = (mine, 0, 0, false);
-                    self.settings.custom.clear();
-                }
-                for (i, name) in ["Accentuation", "Fond", "Cartes", "Texte", "Texte secondaire"].into_iter().enumerate() {
-                    ui.add_space(8.0);
-                    ui.horizontal(|ui| {
-                        ui.add_space(16.0);
-                        let c = self.settings.mine[i];
-                        let mut rgb = [(c >> 16) as u8, (c >> 8) as u8, c as u8];
-                        if ui.color_edit_button_srgb(&mut rgb).changed() {
-                            self.settings.mine[i] = (rgb[0] as u32) << 16 | (rgb[1] as u32) << 8 | rgb[2] as u32;
-                            self.settings.preset = mine;
-                        }
-                        ui.label(RichText::new(name).font(plain(16.0)).color(ink()));
-                    });
-                }
-                ui.add_space(10.0);
-                ui.horizontal(|ui| {
-                    ui.add_space(14.0);
-                    ui.add(egui::TextEdit::singleline(&mut self.theme_file).hint_text("Collez ici un thème (.json)").margin(vec2(12.0, 9.0)).desired_width(ui.available_width() - 28.0));
-                });
-                ui.add_space(12.0);
-                if !self.theme_file.is_empty() && row(ui, false, None, "Importer ce thème", "", End::Open, accent) {
-                    if self.settings.import_theme(&self.theme_file) { self.theme_file.clear(); self.say("Thème importé"); }
-                    else { self.say("Ce texte n’est pas un thème"); }
-                }
-            });
+            ui.add_space(18.0);
+            ui.label(RichText::new("Mon thème").font(bold(14.0)).color(faded()));
+            ui.add_space(6.0);
+            self.my_theme(ui, accent);
             group(ui, "Fond", "", |ui| for (i, (name, _)) in THEMES.iter().enumerate() {
                 if row(ui, i == 0, None, name, "", End::Radio(self.settings.theme == i), accent) { self.settings.theme = i; }
             });
