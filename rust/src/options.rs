@@ -11,13 +11,12 @@ use eframe::egui::{self, pos2, vec2, Align2, Color32, Rect, RichText, Sense, Ui}
 use serde_json::json;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Sub { Window, Themes, Appearance, Playback, Lyrics, Account, Library, Storage, Memory, Behaviour, Backup, Shortcuts, About }
+pub enum Sub { Window, Appearance, Playback, Lyrics, Account, Library, Storage, Memory, Behaviour, Backup, Shortcuts, About }
 
 /** The pages: its group on the hub ("" for the tiles), icon, name and what it holds. */
-const PAGES: [(Sub, &str, Icon, &str, &str); 13] = [
+const PAGES: [(Sub, &str, Icon, &str, &str); 12] = [
     (Sub::Window, "Personnalisation", Icon::Shrink, "Fenêtre et démarrage", "Page d’ouverture, barre des tâches et clavier"),
-    (Sub::Themes, "Personnalisation", Icon::Palette, "Thèmes", "Couleurs, boutons, barres, police et fond d’écran"),
-    (Sub::Appearance, "", Icon::Palette, "Apparence", "Affichage, fond, couleur et taille"),
+    (Sub::Appearance, "", Icon::Palette, "Apparence", "Thèmes, couleurs, disposition et lecteur"),
     (Sub::Playback, "", Icon::Note, "Lecture", "Qualité, volume, démarrage et minuterie"),
     (Sub::Lyrics, "", Icon::Lyrics, "Paroles", "Taille, alignement et synchronisation"),
     (Sub::Account, "Compte et bibliothèque", Icon::Person, "Compte", "Connexion à Spotify"),
@@ -30,6 +29,18 @@ const PAGES: [(Sub, &str, Icon, &str, &str); 13] = [
     (Sub::About, "Application", Icon::Info, "À propos", "Version, licence et code source"),
 ];
 
+const APPEARANCE: [&str; 4] = ["Thèmes", "Couleurs", "Disposition", "Lecteur"];
+
+/** The tab of the looks that holds the setting the search found. */
+fn tab_of(words: &str) -> usize {
+    let w = words.to_lowercase();
+    let has = |list: &[&str]| list.iter().any(|x| w.contains(x));
+    if has(&["accentuation", "dynamique", "personnalisée"]) { 1 }
+    else if has(&["barre de lecture", "pochette du lecteur", "poignée", "volume", "boutons du bas"]) { 3 }
+    else if has(&["thème", "affichage immersif", "classique", "fond"]) && !has(&["taille"]) { 0 }
+    else { 2 }
+}
+
 /** What the search finds: a setting's words and the page that holds it. */
 const INDEX: [(&str, Sub); 57] = [
     ("Mémoire en arrière-plan", Sub::Memory),
@@ -38,10 +49,10 @@ const INDEX: [(&str, Sub); 57] = [
     ("Exporter l’historique", Sub::Behaviour),
     ("Page ouverte au lancement", Sub::Window), ("Titre dans la barre des tâches", Sub::Window), ("Toujours au premier plan", Sub::Window),
     ("Pas du volume au clavier", Sub::Window), ("Vitesse des podcasts", Sub::Playback), ("Couleur des paroles", Sub::Lyrics),
-    ("Mon thème et couleurs", Sub::Themes), ("Importer un thème", Sub::Themes), ("Taille des pochettes d’accueil", Sub::Themes),
-    ("Listes compactes et onglets", Sub::Themes), ("Icône de l’application", Sub::Themes), ("Réinitialiser l’apparence", Sub::Appearance),
-    ("Thèmes Catppuccin, Dracula, Nord", Sub::Themes), ("Forme des boutons", Sub::Themes), ("Style des barres", Sub::Themes),
-    ("Police d’écriture", Sub::Themes), ("Couleur personnalisée", Sub::Themes), ("Fond d’écran", Sub::Themes),
+    ("Mon thème et couleurs", Sub::Appearance), ("Importer un thème", Sub::Appearance), ("Taille des pochettes d’accueil", Sub::Appearance),
+    ("Listes compactes et onglets", Sub::Appearance), ("Icône de l’application", Sub::Appearance), ("Réinitialiser l’apparence", Sub::Appearance),
+    ("Thèmes Catppuccin, Dracula, Nord", Sub::Appearance), ("Forme des boutons", Sub::Appearance), ("Style des barres", Sub::Appearance),
+    ("Police d’écriture", Sub::Appearance), ("Couleur personnalisée", Sub::Appearance), ("Fond d’écran", Sub::Appearance),
     ("Couleurs dynamiques", Sub::Appearance), ("Style de la barre de lecture", Sub::Appearance), ("Taille de la pochette", Sub::Appearance),
     ("Barre de volume et boutons du lecteur", Sub::Appearance), ("Masquer les podcasts", Sub::Appearance),
     ("Affichage Immersif ou Classique", Sub::Appearance), ("Fond noir ou gris", Sub::Appearance), ("Couleur d’accentuation", Sub::Appearance),
@@ -171,7 +182,7 @@ impl App {
             if found.is_empty() { ui.add_space(12.0); ui.label(RichText::new("Aucun paramètre trouvé.").color(faded())); return; }
             group(ui, "", "", |ui| for (i, (name, sub)) in found.iter().enumerate() {
                 let page = PAGES.iter().find(|p| p.0 == *sub).map_or("", |p| p.3);
-                if row(ui, i == 0, None, name, page, End::Open, accent) { self.open_sub(*sub); }
+                if row(ui, i == 0, None, name, page, End::Open, accent) { self.appearance_tab = tab_of(name); self.open_sub(*sub); }
             });
             return;
         }
@@ -243,7 +254,6 @@ impl App {
         title(ui, name, 28.0);
         match sub {
             Sub::Appearance => self.appearance(ui, accent),
-            Sub::Themes => self.themes(ui, accent),
             Sub::Window => {
                 group(ui, "Page ouverte au lancement", "", |ui| for (i, name) in ["Accueil", "Bibliothèque", "Recherche"].into_iter().enumerate() {
                     if row(ui, i == 0, None, name, "", End::Radio(self.settings.start_page == i), accent) { self.settings.start_page = i; }
@@ -341,104 +351,6 @@ impl App {
     /** A word said under the song for a few seconds. */
     pub fn say(&self, words: &str) { self.state.lock().unwrap().notice = Some((words.to_string(), std::time::Instant::now())); }
 
-    fn themes(&mut self, ui: &mut Ui, accent: Color32) {
-        group(ui, "Thème", "Les thèmes du téléphone. La couleur d’accentuation « A » suit celle du thème.", |ui| {
-            for (i, (name, [a, background, cards, ..])) in PRESETS.iter().enumerate() {
-                if row(ui, i == 0, None, name, "", End::Radio(self.settings.preset == i), accent) {
-                    self.settings.preset = i;
-                    (self.settings.accent, self.settings.theme, self.settings.dynamic_accent) = (0, 0, false);
-                    self.settings.custom.clear();
-                }
-                // Three dots that show it.
-                if i > 0 {
-                    let at = pos2(ui.min_rect().right() - 76.0, ui.min_rect().bottom() - 26.0);
-                    for (k, colour) in [*background, *cards, *a].into_iter().enumerate() {
-                        ui.painter().circle(at - vec2(22.0 * (2 - k) as f32, 0.0), 9.0, look::rgb(colour), egui::Stroke::new(1.0_f32, Color32::from_white_alpha(60)));
-                    }
-                }
-            }
-        });
-        let mine = PRESETS.len();
-        group(ui, "Mon thème", "Choisissez vos couleurs, ou collez un fichier de thème du téléphone.", |ui| {
-            if row(ui, true, None, "Utiliser mon thème", "", End::Radio(self.settings.preset == mine), accent) {
-                (self.settings.preset, self.settings.accent, self.settings.theme, self.settings.dynamic_accent) = (mine, 0, 0, false);
-                self.settings.custom.clear();
-            }
-            for (i, name) in ["Accentuation", "Fond", "Cartes", "Texte", "Texte secondaire"].into_iter().enumerate() {
-                ui.add_space(8.0);
-                ui.horizontal(|ui| {
-                    ui.add_space(16.0);
-                    let c = self.settings.mine[i];
-                    let mut rgb = [(c >> 16) as u8, (c >> 8) as u8, c as u8];
-                    if ui.color_edit_button_srgb(&mut rgb).changed() {
-                        self.settings.mine[i] = (rgb[0] as u32) << 16 | (rgb[1] as u32) << 8 | rgb[2] as u32;
-                        self.settings.preset = mine;
-                    }
-                    ui.label(RichText::new(name).font(plain(16.0)).color(ink()));
-                });
-            }
-            ui.add_space(10.0);
-            ui.horizontal(|ui| {
-                ui.add_space(14.0);
-                ui.add(egui::TextEdit::singleline(&mut self.theme_file).hint_text("Collez ici un thème (.json)").margin(vec2(12.0, 9.0)).desired_width(ui.available_width() - 28.0));
-            });
-            ui.add_space(12.0);
-            if !self.theme_file.is_empty() && row(ui, false, None, "Importer ce thème", "", End::Open, accent) {
-                if self.settings.import_theme(&self.theme_file) { self.theme_file.clear(); self.say("Thème importé"); }
-                else { self.say("Ce texte n’est pas un thème"); }
-            }
-        });
-        group(ui, "Forme des boutons et des cartes", "", |ui| for (i, name) in ["Rondes", "Arrondies", "Carrées"].into_iter().enumerate() {
-            if row(ui, i == 0, None, name, "", End::Radio(self.settings.shape == i), accent) { self.settings.shape = i; }
-        });
-        group(ui, "Style des barres", "", |ui| for (i, name) in ["Verre", "Pleines", "Contour"].into_iter().enumerate() {
-            if row(ui, i == 0, None, name, "", End::Radio(self.settings.bars == i), accent) { self.settings.bars = i; }
-        });
-        group(ui, "Accueil et listes", "", |ui| {
-            for (i, name) in ["Petites pochettes", "Pochettes moyennes", "Grandes pochettes"].into_iter().enumerate() {
-                if row(ui, i == 0, None, name, "", End::Radio(self.settings.card_size == i), accent) { self.settings.card_size = i; }
-            }
-            switch(ui, false, &mut self.settings.tiles, "Raccourcis en haut de l’accueil", "Les petites tuiles sous la salutation", accent);
-            switch(ui, false, &mut self.settings.compact, "Listes compactes", "Plus de lignes à l’écran dans la bibliothèque", accent);
-            switch(ui, false, &mut self.settings.tab_labels, "Noms sous les onglets", "Accueil, Bibliothèque, Paramètres", accent);
-        });
-        group(ui, "Icône de l’application", "Celle de la fenêtre et de la barre des tâches ; le raccourci garde l’icône d’origine.", |ui| for (i, (name, _)) in ICONS.iter().enumerate() {
-            if row(ui, i == 0, None, name, "", End::Radio(self.settings.icon == i), accent) { self.settings.icon = i; }
-        });
-        group(ui, "Police d’écriture", "", |ui| for (i, name) in ["Celle de l’affichage", "Inter", "Manrope", "Police de Windows"].into_iter().enumerate() {
-            if row(ui, i == 0, None, name, "", End::Radio(self.settings.font == i), accent) { self.settings.font = i; }
-        });
-        group(ui, "Couleur personnalisée", "Un code comme #ff8800. Vide : la couleur du thème.", |ui| {
-            ui.add_space(12.0);
-            ui.horizontal(|ui| {
-                ui.add_space(14.0);
-                ui.add(egui::TextEdit::singleline(&mut self.settings.custom).hint_text("#rrggbb").margin(vec2(12.0, 9.0)).desired_width(200.0));
-                if let Some(colour) = settings::hex(&self.settings.custom) {
-                    let (space, _) = ui.allocate_exact_size(vec2(34.0, 34.0), Sense::hover());
-                    ui.painter().circle_filled(space.center(), 14.0, look::rgb(colour));
-                }
-            });
-            ui.add_space(12.0);
-        });
-        group(ui, "Fond d’écran", "Une image de votre PC derrière les pages, assombrie pour que le texte reste lisible.", |ui| {
-            ui.add_space(12.0);
-            ui.horizontal(|ui| {
-                ui.add_space(14.0);
-                let field = ui.add(egui::TextEdit::singleline(&mut self.folder_input).hint_text("Chemin d’une image (JPG, PNG), puis Entrée").margin(vec2(12.0, 9.0)).desired_width(ui.available_width() - 28.0));
-                if field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
-                    let path = self.folder_input.trim().trim_matches('"').to_string();
-                    if std::path::Path::new(&path).is_file() { self.settings.wallpaper = path; self.folder_input.clear(); self.say("Fond d’écran choisi"); }
-                    else { self.say("Cette image n’existe pas"); }
-                }
-            });
-            ui.add_space(12.0);
-            for (i, name) in ["Fond d’écran visible", "Assombri", "Très assombri"].into_iter().enumerate() {
-                if row(ui, false, None, name, "", End::Radio(self.settings.dim == i), accent) { self.settings.dim = i; }
-            }
-            if !self.settings.wallpaper.is_empty() && row(ui, false, None, "Retirer le fond d’écran", &self.settings.wallpaper.clone(), End::Nothing, accent) { self.settings.wallpaper.clear(); }
-        });
-    }
-
     /** The looks as at the first start; what is not about looks stays. */
     fn reset_look(&mut self) {
         let d = settings::Settings::default();
@@ -448,58 +360,185 @@ impl App {
         (s.mine, s.card_size, s.compact, s.tab_labels, s.tiles, s.dim, s.icon) = (d.mine, d.card_size, d.compact, d.tab_labels, d.tiles, d.dim, d.icon);
     }
 
-    fn appearance(&mut self, ui: &mut Ui, accent: Color32) {
-        group(ui, "", "", |ui| {
-            let label = if self.confirm { "Confirmer la réinitialisation" } else { "Réinitialiser l’apparence" };
-            if row(ui, true, None, label, "Thèmes, couleurs et disposition comme au premier lancement", End::Nothing, accent) {
-                if self.confirm { self.confirm = false; self.reset_look(); self.say("Apparence réinitialisée"); }
-                else { self.confirm = true; }
-            }
-        });
-        group(ui, "Affichage", "", |ui| for (i, (classic, name, detail)) in [(false, "Immersif", "Barres flottantes, noir profond"), (true, "Classique", "Barres fixes, gris et vert")].into_iter().enumerate() {
-            if row(ui, i == 0, None, name, detail, End::Radio(self.settings.classic == classic), accent) { self.settings.classic = classic; }
-        });
-        group(ui, "Fond", "", |ui| for (i, (name, _)) in THEMES.iter().enumerate() {
-            if row(ui, i == 0, None, name, "", End::Radio(self.settings.theme == i), accent) { self.settings.theme = i; }
-        });
-        group(ui, "Couleur d’accentuation", "", |ui| {
-            ui.add_space(14.0);
+    /** The themes as cards in their own colours. */
+    fn theme_grid(&mut self, ui: &mut Ui, accent: Color32) {
+        let across = ((ui.available_width() + 10.0) / 190.0).floor().max(2.0) as usize;
+        let width = (ui.available_width() - 10.0 * (across - 1) as f32) / across as f32;
+        for (row, chunk) in PRESETS.chunks(across).enumerate() {
             ui.horizontal(|ui| {
-                ui.add_space(16.0);
-                for (i, (name, colour)) in ACCENTS.iter().enumerate() {
-                    let shown = colour.map_or(if self.settings.classic { Color32::from_rgb(30, 215, 96) } else { Color32::from_rgb(255, 79, 123) }, |[r, g, b]| Color32::from_rgb(r, g, b));
-                    let (space, response) = ui.allocate_exact_size(vec2(44.0, 44.0), Sense::click());
-                    ui.painter().circle_filled(space.center(), 17.0, shown);
-                    if i == 0 { ui.painter().text(space.center(), Align2::CENTER_CENTER, "A", bold(14.0), Color32::BLACK); }
-                    if self.settings.accent == i { ui.painter().circle_stroke(space.center(), 21.0, egui::Stroke::new(2.0_f32, ink())); }
-                    if response.on_hover_text(*name).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() { self.settings.accent = i; }
+                ui.spacing_mut().item_spacing.x = 10.0;
+                for (k, &(name, [a, background, cards, words, _])) in chunk.iter().enumerate() {
+                    let i = row * across + k;
+                    let (space, response) = ui.allocate_exact_size(vec2(width, 92.0), Sense::click());
+                    // Melodix's own has no colours of its own: those of the mode are shown.
+                    let (a, background, cards, words) = if i == 0 { (accent, Color32::BLACK, Color32::from_rgb(28, 28, 30), Color32::WHITE) } else { (look::rgb(a), look::rgb(background), look::rgb(cards), look::rgb(words)) };
+                    ui.painter().rect_filled(space, 16.0, background);
+                    ui.painter().rect_filled(Rect::from_min_size(space.min + vec2(12.0, 12.0), vec2(width - 24.0, 34.0)), 9.0, cards);
+                    ui.painter().circle_filled(space.min + vec2(29.0, 29.0), 9.0, a);
+                    ui.painter().rect_filled(Rect::from_min_size(space.min + vec2(46.0, 26.0), vec2((width - 72.0).max(10.0), 6.0)), 3.0, words.gamma_multiply(0.5));
+                    line(ui, space.min + vec2(12.0, 60.0), width - 24.0, name, bold(13.0), words);
+                    let chosen = self.settings.preset == i;
+                    let edge = if chosen { egui::Stroke::new(2.5_f32, a) } else { egui::Stroke::new(1.0_f32, Color32::from_white_alpha(if response.hovered() { 110 } else { 40 })) };
+                    ui.painter().rect_stroke(space, 16.0, edge, egui::StrokeKind::Inside);
+                    if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                        self.settings.preset = i;
+                        (self.settings.accent, self.settings.theme, self.settings.dynamic_accent) = (0, 0, false);
+                        self.settings.custom.clear();
+                    }
                 }
             });
-            ui.add_space(14.0);
-        });
-        group(ui, "Couleurs dynamiques", "", |ui| { switch(ui, true, &mut self.settings.dynamic_accent, "Suivre la pochette", "La couleur d’accentuation vient du titre en cours", accent); });
-        group(ui, "Style de la barre de lecture", "", |ui| for (i, name) in ["Melodix", "Standard", "Ondulée", "Épaisse"].into_iter().enumerate() {
-            if row(ui, i == 0, None, name, "", End::Radio(self.settings.slider == i), accent) { self.settings.slider = i; }
-        });
-        group(ui, "Taille de la pochette du lecteur", "", |ui| for (i, (percent, name)) in [(100, "Grande"), (85, "Moyenne"), (70, "Petite")].into_iter().enumerate() {
-            if row(ui, i == 0, None, name, "", End::Radio(self.settings.cover_scale == percent), accent) { self.settings.cover_scale = percent; }
-        });
-        group(ui, "Lecteur", "", |ui| {
-            switch(ui, true, &mut self.settings.handle, "Afficher la poignée", "En haut du lecteur, en affichage Immersif", accent);
-            switch(ui, false, &mut self.settings.volume_bar, "Barre de volume", "Sous les commandes du lecteur", accent);
-            switch(ui, false, &mut self.settings.player_actions, "Boutons du bas", "Paroles, appareils, file d’attente et mini-lecteur", accent);
-        });
-        group(ui, "Accueil", "", |ui| { switch(ui, true, &mut self.settings.hide_podcasts, "Masquer les podcasts", "Retire les émissions et épisodes de l’accueil", accent);
-            switch(ui, false, &mut self.settings.hide_audiobooks, "Masquer les livres audio", "Sur l’accueil", accent);
-            switch(ui, false, &mut self.settings.hide_dj, "Masquer le DJ", "Retire le DJ de Spotify de l’accueil", accent);
-        });
-        group(ui, "Listes de titres", "", |ui| {
-            switch(ui, true, &mut self.settings.row_cover, "Pochettes", "Devant chaque titre", accent);
-            switch(ui, false, &mut self.settings.row_heart, "Cœurs", "Pour aimer un titre depuis la liste", accent);
-            switch(ui, false, &mut self.settings.row_length, "Durées", "Au bout de chaque ligne", accent); });
-        group(ui, "Taille de l’affichage", "", |ui| for (i, (zoom, name)) in [(0.8, "Très petite"), (0.9, "Petite"), (1.0, "Normale"), (1.2, "Grande")].into_iter().enumerate() {
-            if row(ui, i == 0, None, name, "", End::Radio(self.settings.zoom == zoom), accent) { self.settings.zoom = zoom; }
-        });
+            ui.add_space(6.0);
+        }
+    }
+
+    /** Everything about the looks, as on the phone, in four tabs. */
+    fn appearance(&mut self, ui: &mut Ui, accent: Color32) {
+        ui.add_space(8.0);
+        if let Some(tab) = look::segmented(ui, &APPEARANCE, self.appearance_tab, accent) { self.appearance_tab = tab; self.confirm = false; }
+        match self.appearance_tab {
+        0 => {
+            group(ui, "Affichage", "", |ui| for (i, (classic, name, detail)) in [(false, "Immersif", "Barres flottantes, noir profond"), (true, "Classique", "Barres fixes, gris et vert")].into_iter().enumerate() {
+                if row(ui, i == 0, None, name, detail, End::Radio(self.settings.classic == classic), accent) { self.settings.classic = classic; }
+            });
+            ui.add_space(18.0);
+            ui.label(RichText::new("Thème").font(bold(14.0)).color(faded()));
+            ui.add_space(6.0);
+            self.theme_grid(ui, accent);
+            let mine = PRESETS.len();
+            group(ui, "Mon thème", "Choisissez vos couleurs, ou collez un fichier de thème du téléphone.", |ui| {
+                if row(ui, true, None, "Utiliser mon thème", "", End::Radio(self.settings.preset == mine), accent) {
+                    (self.settings.preset, self.settings.accent, self.settings.theme, self.settings.dynamic_accent) = (mine, 0, 0, false);
+                    self.settings.custom.clear();
+                }
+                for (i, name) in ["Accentuation", "Fond", "Cartes", "Texte", "Texte secondaire"].into_iter().enumerate() {
+                    ui.add_space(8.0);
+                    ui.horizontal(|ui| {
+                        ui.add_space(16.0);
+                        let c = self.settings.mine[i];
+                        let mut rgb = [(c >> 16) as u8, (c >> 8) as u8, c as u8];
+                        if ui.color_edit_button_srgb(&mut rgb).changed() {
+                            self.settings.mine[i] = (rgb[0] as u32) << 16 | (rgb[1] as u32) << 8 | rgb[2] as u32;
+                            self.settings.preset = mine;
+                        }
+                        ui.label(RichText::new(name).font(plain(16.0)).color(ink()));
+                    });
+                }
+                ui.add_space(10.0);
+                ui.horizontal(|ui| {
+                    ui.add_space(14.0);
+                    ui.add(egui::TextEdit::singleline(&mut self.theme_file).hint_text("Collez ici un thème (.json)").margin(vec2(12.0, 9.0)).desired_width(ui.available_width() - 28.0));
+                });
+                ui.add_space(12.0);
+                if !self.theme_file.is_empty() && row(ui, false, None, "Importer ce thème", "", End::Open, accent) {
+                    if self.settings.import_theme(&self.theme_file) { self.theme_file.clear(); self.say("Thème importé"); }
+                    else { self.say("Ce texte n’est pas un thème"); }
+                }
+            });
+            group(ui, "Fond", "", |ui| for (i, (name, _)) in THEMES.iter().enumerate() {
+                if row(ui, i == 0, None, name, "", End::Radio(self.settings.theme == i), accent) { self.settings.theme = i; }
+            });
+            group(ui, "Fond d’écran", "Une image de votre PC derrière les pages, assombrie pour que le texte reste lisible.", |ui| {
+                ui.add_space(12.0);
+                ui.horizontal(|ui| {
+                    ui.add_space(14.0);
+                    let field = ui.add(egui::TextEdit::singleline(&mut self.folder_input).hint_text("Chemin d’une image (JPG, PNG), puis Entrée").margin(vec2(12.0, 9.0)).desired_width(ui.available_width() - 28.0));
+                    if field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                        let path = self.folder_input.trim().trim_matches('"').to_string();
+                        if std::path::Path::new(&path).is_file() { self.settings.wallpaper = path; self.folder_input.clear(); self.say("Fond d’écran choisi"); }
+                        else { self.say("Cette image n’existe pas"); }
+                    }
+                });
+                ui.add_space(12.0);
+                for (i, name) in ["Fond d’écran visible", "Assombri", "Très assombri"].into_iter().enumerate() {
+                    if row(ui, false, None, name, "", End::Radio(self.settings.dim == i), accent) { self.settings.dim = i; }
+                }
+                if !self.settings.wallpaper.is_empty() && row(ui, false, None, "Retirer le fond d’écran", &self.settings.wallpaper.clone(), End::Nothing, accent) { self.settings.wallpaper.clear(); }
+            });
+        }
+        1 => {
+            group(ui, "Couleur d’accentuation", "", |ui| {
+                ui.add_space(14.0);
+                ui.horizontal(|ui| {
+                    ui.add_space(16.0);
+                    for (i, (name, colour)) in ACCENTS.iter().enumerate() {
+                        let shown = colour.map_or(if self.settings.classic { Color32::from_rgb(30, 215, 96) } else { Color32::from_rgb(255, 79, 123) }, |[r, g, b]| Color32::from_rgb(r, g, b));
+                        let (space, response) = ui.allocate_exact_size(vec2(44.0, 44.0), Sense::click());
+                        ui.painter().circle_filled(space.center(), 17.0, shown);
+                        if i == 0 { ui.painter().text(space.center(), Align2::CENTER_CENTER, "A", bold(14.0), Color32::BLACK); }
+                        if self.settings.accent == i { ui.painter().circle_stroke(space.center(), 21.0, egui::Stroke::new(2.0_f32, ink())); }
+                        if response.on_hover_text(*name).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() { self.settings.accent = i; }
+                    }
+                });
+                ui.add_space(14.0);
+            });
+            group(ui, "Couleurs dynamiques", "", |ui| { switch(ui, true, &mut self.settings.dynamic_accent, "Suivre la pochette", "La couleur d’accentuation vient du titre en cours", accent); });
+            group(ui, "Couleur personnalisée", "Un code comme #ff8800. Vide : la couleur du thème.", |ui| {
+                ui.add_space(12.0);
+                ui.horizontal(|ui| {
+                    ui.add_space(14.0);
+                    ui.add(egui::TextEdit::singleline(&mut self.settings.custom).hint_text("#rrggbb").margin(vec2(12.0, 9.0)).desired_width(200.0));
+                    if let Some(colour) = settings::hex(&self.settings.custom) {
+                        let (space, _) = ui.allocate_exact_size(vec2(34.0, 34.0), Sense::hover());
+                        ui.painter().circle_filled(space.center(), 14.0, look::rgb(colour));
+                    }
+                });
+                ui.add_space(12.0);
+            });
+        }
+        2 => {
+            group(ui, "Forme des boutons et des cartes", "", |ui| for (i, name) in ["Rondes", "Arrondies", "Carrées"].into_iter().enumerate() {
+                if row(ui, i == 0, None, name, "", End::Radio(self.settings.shape == i), accent) { self.settings.shape = i; }
+            });
+            group(ui, "Style des barres", "", |ui| for (i, name) in ["Verre", "Pleines", "Contour"].into_iter().enumerate() {
+                if row(ui, i == 0, None, name, "", End::Radio(self.settings.bars == i), accent) { self.settings.bars = i; }
+            });
+            group(ui, "Police d’écriture", "", |ui| for (i, name) in ["Celle de l’affichage", "Inter", "Manrope", "Police de Windows"].into_iter().enumerate() {
+                if row(ui, i == 0, None, name, "", End::Radio(self.settings.font == i), accent) { self.settings.font = i; }
+            });
+            group(ui, "Taille de l’affichage", "", |ui| for (i, (zoom, name)) in [(0.8, "Très petite"), (0.9, "Petite"), (1.0, "Normale"), (1.2, "Grande")].into_iter().enumerate() {
+                if row(ui, i == 0, None, name, "", End::Radio(self.settings.zoom == zoom), accent) { self.settings.zoom = zoom; }
+            });
+            group(ui, "Accueil et listes", "", |ui| {
+                for (i, name) in ["Petites pochettes", "Pochettes moyennes", "Grandes pochettes"].into_iter().enumerate() {
+                    if row(ui, i == 0, None, name, "", End::Radio(self.settings.card_size == i), accent) { self.settings.card_size = i; }
+                }
+                switch(ui, false, &mut self.settings.tiles, "Raccourcis en haut de l’accueil", "Les petites tuiles sous la salutation", accent);
+                switch(ui, false, &mut self.settings.compact, "Listes compactes", "Plus de lignes à l’écran dans la bibliothèque", accent);
+                switch(ui, false, &mut self.settings.tab_labels, "Noms sous les onglets", "Accueil, Bibliothèque, Paramètres", accent);
+            });
+            group(ui, "Accueil", "", |ui| { switch(ui, true, &mut self.settings.hide_podcasts, "Masquer les podcasts", "Retire les émissions et épisodes de l’accueil", accent);
+                switch(ui, false, &mut self.settings.hide_audiobooks, "Masquer les livres audio", "Sur l’accueil", accent);
+                switch(ui, false, &mut self.settings.hide_dj, "Masquer le DJ", "Retire le DJ de Spotify de l’accueil", accent);
+            });
+            group(ui, "Listes de titres", "", |ui| {
+                switch(ui, true, &mut self.settings.row_cover, "Pochettes", "Devant chaque titre", accent);
+                switch(ui, false, &mut self.settings.row_heart, "Cœurs", "Pour aimer un titre depuis la liste", accent);
+                switch(ui, false, &mut self.settings.row_length, "Durées", "Au bout de chaque ligne", accent); });
+            group(ui, "Icône de l’application", "Celle de la fenêtre et de la barre des tâches ; le raccourci garde l’icône d’origine.", |ui| for (i, (name, _)) in ICONS.iter().enumerate() {
+                if row(ui, i == 0, None, name, "", End::Radio(self.settings.icon == i), accent) { self.settings.icon = i; }
+            });
+            group(ui, "", "", |ui| {
+                let label = if self.confirm { "Confirmer la réinitialisation" } else { "Réinitialiser l’apparence" };
+                if row(ui, true, None, label, "Thèmes, couleurs et disposition comme au premier lancement", End::Nothing, accent) {
+                    if self.confirm { self.confirm = false; self.reset_look(); self.say("Apparence réinitialisée"); }
+                    else { self.confirm = true; }
+                }
+            });
+        }
+        _ => {
+            group(ui, "Style de la barre de lecture", "", |ui| for (i, name) in ["Melodix", "Standard", "Ondulée", "Épaisse"].into_iter().enumerate() {
+                if row(ui, i == 0, None, name, "", End::Radio(self.settings.slider == i), accent) { self.settings.slider = i; }
+            });
+            group(ui, "Taille de la pochette du lecteur", "", |ui| for (i, (percent, name)) in [(100, "Grande"), (85, "Moyenne"), (70, "Petite")].into_iter().enumerate() {
+                if row(ui, i == 0, None, name, "", End::Radio(self.settings.cover_scale == percent), accent) { self.settings.cover_scale = percent; }
+            });
+            group(ui, "Lecteur", "", |ui| {
+                switch(ui, true, &mut self.settings.handle, "Afficher la poignée", "En haut du lecteur, en affichage Immersif", accent);
+                switch(ui, false, &mut self.settings.volume_bar, "Barre de volume", "Sous les commandes du lecteur", accent);
+                switch(ui, false, &mut self.settings.player_actions, "Boutons du bas", "Paroles, appareils, file d’attente et mini-lecteur", accent);
+            });
+        }
+        }
     }
 
     fn playback(&mut self, ui: &mut Ui, accent: Color32) {
