@@ -613,6 +613,8 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
     // Local Web Player ads cannot be skipped reliably: mute only while the bridge reports an ad.
     let mut ad_muted = false;
     let mut last_ad_log = Instant::now() - Duration::from_secs(30);
+    // Skip an ad as soon as the Web Player reports it, instead of only muting it.
+    let mut last_ad_skip = Instant::now() - Duration::from_secs(10);
     // Last-resort next-track fallback when Spotify makes both advance and skip_next lead to an ad.
     let mut pending_ad = None::<(String, String)>;
     let mut eased = true;
@@ -913,6 +915,20 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
                         }
                     }
                     let is_ad = message["state"]["track"]["kind"] == "ad" && premium == Some(false);
+                    if is_ad && last_ad_skip.elapsed() >= Duration::from_secs(3) {
+                        let context = message["state"]["contextUri"].as_str().unwrap_or_default();
+                        let next = message["state"]["next"]["uri"].as_str().unwrap_or_default();
+                        calls += 1;
+                        if !context.is_empty() && !next.is_empty() {
+                            let args = json!({ "contextUri": context, "trackUri": next });
+                            page.send("Runtime.evaluate", json!({ "expression": script(calls, "player.play", &args) }))?;
+                            log("publicité détectée : tentative de passage direct au prochain titre");
+                        } else {
+                            page.send("Runtime.evaluate", json!({ "expression": script(calls, "player.next", &json!({})) }))?;
+                            log("publicité détectée : tentative de passage au titre suivant");
+                        }
+                        last_ad_skip = Instant::now();
+                    }
                     if is_ad != ad_muted {
                         calls += 1;
                         let args = if is_ad { json!({ "level": 0.0001 }) } else { json!({ "restore": true }) };
