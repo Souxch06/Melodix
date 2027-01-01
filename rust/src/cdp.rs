@@ -20,6 +20,7 @@ pub enum Command { Call(&'static str, Value), Fetch(Fetch, Value), Change(Value,
 const BRIDGE: &str = include_str!("../../base/api-spotify/src/main/resources/bridge/player-bridge.js");
 const USPOT_HOOK: &str = include_str!("uspot-hook.js");
 const USPOT_RELAY: &str = include_str!("uspot-relay.js");
+const USPOT_AD_BREAK: &str = include_str!("uspot-ad-break.js");
 const USPOT_SILENT_MP4_B64: &str = include_str!("uspot-noop-1s.mp4.b64");
 const PLAYER: &str = "https://open.spotify.com/";
 const KEPT_HOME: &str = "rust-home.json";
@@ -576,7 +577,7 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
     page.send("Emulation.setFocusEmulationEnabled", json!({ "enabled": true }))?;
     page.send("Runtime.addBinding", json!({ "name": "__mspHostPost" }))?;
     // Port uSpot's page-world hook before the next navigation, and attach it to the current document too.
-    let uspot_script = format!("{}\n{}", USPOT_RELAY, USPOT_HOOK);
+    let uspot_script = format!("{}\n{}\n{}", USPOT_RELAY, USPOT_AD_BREAK, USPOT_HOOK);
     page.send("Page.addScriptToEvaluateOnNewDocument", json!({ "source": uspot_script }))?;
     page.send("Runtime.evaluate", json!({ "expression": uspot_script, "awaitPromise": false, "returnByValue": true }))?;
     let silent_mp4_b64 = USPOT_SILENT_MP4_B64.lines().collect::<String>();
@@ -629,6 +630,7 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
     let mut pending_ad = None::<(String, String)>;
     // IDs collected by uSpot's page hook; only validated IDs are retained (max 32).
     let mut ad_audio_ids = Vec::<String>::new();
+    let mut ad_break_active = false;
     let mut eased = true;
     loop {
         let next = match held.pop_front() {
@@ -832,7 +834,8 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
                     } else if premium == Some(false)
                         && m["params"]["resourceType"].as_str() == Some("Media")
                         && (crate::adblock::is_uspot_known_ad_audio_url(url)
-                            || ad_audio_ids.iter().any(|id| url.contains(id))) {
+                            || ad_audio_ids.iter().any(|id| url.contains(id))
+                            || (ad_break_active && crate::adblock::is_uspot_spotify_media_url(url))) {
                         // uSpot's exact uBlock-derived rules and page-hook IDs use its original silent MP4.
                         if !silent_mp4_b64.is_empty() {
                             page.send("Fetch.fulfillRequest", json!({
@@ -896,6 +899,12 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
                     if next != ad_audio_ids {
                         ad_audio_ids = next;
                         log(&format!("uSpot : {} identifiants audio publicitaires suivis", ad_audio_ids.len()));
+                    }
+                } else if message["__uspot"] == 1 && message["kind"] == "break" {
+                    let active = message["active"].as_bool().unwrap_or(false);
+                    if active != ad_break_active {
+                        ad_break_active = active;
+                        log(if active { "uSpot : coupure publicitaire détectée dans le panneau Spotify" } else { "uSpot : fin de la coupure publicitaire" });
                     }
                 } else if message["__uspot"] == 1 && message["kind"] == "log" {
                     if let Some(line) = message["msg"].as_str() {
