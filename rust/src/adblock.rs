@@ -110,7 +110,7 @@ pub fn is_uspot_spotify_media_url(url: &str) -> bool {
     if scheme != "http" && scheme != "https" { return false; }
     let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
     let host = authority.rsplit('@').next().unwrap_or("").split(':').next().unwrap_or("").to_ascii_lowercase();
-    host == "open.spotify.com" || host == "spotify.com" || host.ends_with(".spotify.com")
+    host == "open.spotify.com"
         || host == "scdn.co" || host.ends_with(".scdn.co")
         || host == "spotifycdn.com" || host.ends_with(".spotifycdn.com")
 }
@@ -124,7 +124,7 @@ pub fn patterns() -> Vec<Value> {
         out.push(json!({ "urlPattern": format!("*://*.{}{}*", rule.host, suffix), "requestStage": "Request" }));
     }
     // uSpot's media interception: only media resources on Spotify CDN/player hosts are paused.
-    for host in ["*.scdn.co", "*.spotifycdn.com", "*.spotify.com", "open.spotify.com"] {
+    for host in ["*.scdn.co", "*.spotifycdn.com", "open.spotify.com"] {
         out.push(json!({ "urlPattern": format!("*://{host}/*"), "resourceType": "Media", "requestStage": "Request" }));
     }
     // Inspect only the Web Player's track-playback state replies, as Android's HTTP relay does.
