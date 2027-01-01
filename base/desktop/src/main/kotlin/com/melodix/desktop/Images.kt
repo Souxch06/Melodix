@@ -1,5 +1,7 @@
 package com.melodix.desktop
 
+import androidx.compose.ui.graphics.asSkiaBitmap
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -22,7 +24,7 @@ import java.net.URL
 
 
 /** Covers already decoded: scrolling and going back show them at once. */
-internal val covers: MutableMap<String, ImageBitmap> = java.util.Collections.synchronizedMap(CoverMemory(96L shl 20))
+internal val covers: MutableMap<String, ImageBitmap> = java.util.Collections.synchronizedMap(CoverMemory(48L shl 20))
 
 /** The covers least recently shown leave once the decoded pictures weigh more than [maxBytes]. */
 internal class CoverMemory(private val maxBytes: Long) : LinkedHashMap<String, ImageBitmap>(64, 0.75f, true) {
@@ -123,4 +125,25 @@ internal suspend fun accentFrom(picture: ImageBitmap) = withContext(Dispatchers.
     accentFrom(IntArray((picture.height / step) * (picture.width / step)) { i ->
         all[(i / (picture.width / step)) * step * picture.width + (i % (picture.width / step)) * step]
     })
+}
+
+/**
+ * The cover's colours as a soft background: a 12-pixel copy of it stretched. A real blur of a whole
+ * window is worked out again at every frame, and made the full player stutter (measured: 3 times slower).
+ */
+@Composable
+internal fun CoverWash(url: String?, modifier: Modifier = Modifier) {
+    var wash by remember(url) { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(url) { wash = url?.takeIf { it.isNotBlank() }?.let { loadCover(it) }?.let { withContext(Dispatchers.Default) { shrink(it, 12) } } }
+    wash?.let { Image(it, null, modifier, contentScale = ContentScale.Crop, filterQuality = FilterQuality.High) }
+}
+
+/** [picture] averaged down to [side] by [side] pixels. */
+internal fun shrink(picture: ImageBitmap, side: Int): ImageBitmap {
+    val surface = org.jetbrains.skia.Surface.makeRasterN32Premul(side, side)
+    val image = org.jetbrains.skia.Image.makeFromBitmap(picture.asSkiaBitmap())
+    surface.canvas.drawImageRect(image, org.jetbrains.skia.Rect.makeWH(image.width.toFloat(), image.height.toFloat()),
+        org.jetbrains.skia.Rect.makeWH(side.toFloat(), side.toFloat()),
+        org.jetbrains.skia.FilterMipmap(org.jetbrains.skia.FilterMode.LINEAR, org.jetbrains.skia.MipmapMode.LINEAR), null, true)
+    return surface.makeImageSnapshot().toComposeImageBitmap()
 }

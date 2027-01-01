@@ -1,5 +1,6 @@
 package com.melodix.desktop
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -34,8 +35,12 @@ import javax.swing.UIManager
 @Composable
 internal fun LibraryExtras() {
     val nav = LocalNav.current
-    MediaRow(null, "Fichiers locaux", "La musique de vos dossiers", { nav.open(DesktopRoute.Page("local-files") { LocalFilesScreen(it) }) }, cover = { Sleeve(null, SourceGlyphs.note, 52) })
-    MediaRow(null, "Radio en direct", "Les stations du monde entier", { nav.open(DesktopRoute.Page("radio") { RadioScreen(it) }) }, cover = { Sleeve(null, SourceGlyphs.radio, 52) })
+    // A column of its own: the three rows share one item of the library, where they would be drawn on top of each other.
+    Column {
+        MediaRow(null, "Fichiers locaux", "La musique de vos dossiers", { nav.open(DesktopRoute.Page("local-files") { LocalFilesScreen(it) }) }, cover = { Sleeve(null, SourceGlyphs.note, 52) })
+        MediaRow(null, "Radio en direct", "Les stations du monde entier", { nav.open(DesktopRoute.Page("radio") { RadioScreen(it) }) }, cover = { Sleeve(null, SourceGlyphs.radio, 52) })
+        YtmEntry()
+    }
 }
 
 /** Asks for one or more folders, in Windows' own look. */

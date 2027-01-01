@@ -560,6 +560,18 @@
     'library.add': a => need().library.add({ uris: a.uris }),
     'library.remove': a => need().library.remove({ uris: a.uris }),
 
+    // The "Recommended songs" under a playlist, asked as the page itself asks them.
+    'playlist.recommend': async a => {
+      const t = await need().token.getToken();
+      const r = await fetch('https://spclient.wg.spotify.com/playlistextender/extendp/', {
+        method: 'POST',
+        headers: { authorization: 'Bearer ' + t.accessToken, 'content-type': 'application/json', 'app-platform': 'WebPlayer' },
+        body: JSON.stringify({ playlistURI: a.uri, trackSkipIDs: a.skip, numResults: 10 }),
+      });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return (await r.json()).recommendedTracks;
+    },
+
     // Generic access to the page's services (PlaylistAPI, RootlistAPI, ShowAPI, ConnectAPI...).
     // Typed wrappers live on the host side; this keeps the bridge small.
     'service.list': () => {

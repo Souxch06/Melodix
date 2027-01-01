@@ -3,6 +3,7 @@
 // (album/artist/track), playlists, podcasts, users and extras (lyrics/canvas/credits/radio).
 package com.melodix.desktop
 
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -172,7 +173,7 @@ internal class Likes(private val api: MyspotiApi, private val scope: CoroutineSc
         private set
 
     suspend fun fetch(tracks: List<Track>) {
-        val got = runCatching { api.library.contains(tracks.map { it.uri }) }.getOrNull() ?: return
+        val got = runCatching { if (tracks.all { it.uri.isYtm() }) ytm.liked(tracks) else api.library.contains(tracks.map { it.uri }) }.getOrNull() ?: return
         uris = uris + tracks.filterIndexed { i, _ -> got.getOrNull(i) == true }.map { it.uri }
     }
 
@@ -181,7 +182,7 @@ internal class Likes(private val api: MyspotiApi, private val scope: CoroutineSc
     fun toggle(uri: Uri, on: Boolean) {
         uris = if (on) uris + uri else uris - uri
         scope.launch {
-            runCatching { if (on) api.library.add(listOf(uri)) else api.library.remove(listOf(uri)) }.onFailure {
+            runCatching { if (uri.isYtm()) ytm.like(uri, on) else if (on) api.library.add(listOf(uri)) else api.library.remove(listOf(uri)) }.onFailure {
                 uris = if (on) uris - uri else uris + uri
                 notice = "Impossible de modifier vos titres likés."
             }
@@ -199,7 +200,7 @@ internal fun DesktopImage(url: String?, modifier: Modifier = Modifier) = CardIma
 @Composable
 internal fun TrackRowFull(
     track: Track, playing: Boolean, onPlay: () -> Unit, number: Int? = null, onRemove: (() -> Unit)? = null,
-    menuItems: List<Pair<String, () -> Unit>> = emptyList(), selected: Boolean? = null, handle: Modifier? = null,
+    menuItems: List<Pair<String, () -> Unit>> = emptyList(), selected: Boolean? = null, handle: Modifier? = null, addedBy: String? = null,
 ) {
     val likes = LocalNav.current.likes
     val liked = track.uri in likes.uris
@@ -213,12 +214,15 @@ internal fun TrackRowFull(
             }
         }
     }
-    MediaRow(cover, track.name, track.artists.joinToString(", ") { it.name }, onPlay, playing = playing, number = number, cover = picked, track = track, onRemove = onRemove, menuItems = menuItems) {
+    val dim = if (isHidden(track.uri)) Modifier.alpha(0.4f) else Modifier
+    Box(dim) {
+    MediaRow(cover, track.name, track.artists.joinToString(", ") { it.name } + if (addedBy != null) " · ajouté par $addedBy" else "", { playAnyway = track.uri; onPlay() }, playing = playing, number = number, cover = picked, track = track, onRemove = onRemove, menuItems = menuItems) {
         IconButton(onClick = { likes.toggle(track.uri, !liked) }) {
             Image(if (liked) Glyphs.liked else Glyphs.like, if (liked) "Retirer des titres likés" else "Liker", Modifier.size(18.dp), colorFilter = ColorFilter.tint(if (liked) Accent else TextSecondary))
         }
         Text(formatMs(track.durationMs), color = TextSecondary, fontSize = 12.sp)
         if (handle != null) DragHandle(handle)
+    }
     }
 }
 

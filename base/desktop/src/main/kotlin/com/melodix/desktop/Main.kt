@@ -4,6 +4,14 @@
 // are and changes nothing in the Android app.
 package com.melodix.desktop
 
+import androidx.compose.ui.ExperimentalComposeUiApi
+import kotlinx.coroutines.launch
+import androidx.compose.ui.window.WindowPosition
+import androidx.compose.foundation.draganddrop.dragAndDropTarget
+import androidx.compose.ui.draganddrop.dragData
+import androidx.compose.ui.draganddrop.DragData
+import androidx.compose.ui.draganddrop.DragAndDropTarget
+import androidx.compose.ui.draganddrop.DragAndDropEvent
 import kotlinx.coroutines.delay
 import androidx.compose.ui.window.WindowPlacement
 import androidx.compose.foundation.shape.CircleShape
@@ -58,25 +66,49 @@ internal enum class Tab { HOME, SEARCH, LIBRARY, EFFECTS, SETTINGS }
 
 /** The signed-in window's shortcuts; null on the other screens. */
 internal var appKeys: ((KeyEvent) -> Boolean)? = null
+/** Ctrl+L, set by the signed-in screen, which holds the likes. */
+private var likedKey: (String) -> Unit = {}
 
 private var windowWidth by pref("window.width", 1280)
 private var windowHeight by pref("window.height", 860)
+private var windowX by pref("window.x", Int.MIN_VALUE)
+private var windowY by pref("window.y", Int.MIN_VALUE)
+private var windowMaximized by pref("window.maximized", false)
+
+/** The kept place, only while a screen still shows it: a second screen may have been unplugged. */
+internal fun keptPlace(x: Int, y: Int, screens: List<java.awt.Rectangle>): Boolean =
+    screens.any { it.contains(x + 100, y + 20) }
+
+private fun startPosition(): WindowPosition {
+    val screens = java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().screenDevices.map { it.defaultConfiguration.bounds }
+    return if (keptPlace(windowX, windowY, screens)) WindowPosition(windowX.dp, windowY.dp) else WindowPosition.PlatformDefault
+}
 
 fun main() {
     var showAsked by mutableStateOf(0)
     val instance = SingleInstance(DesktopPaths.home)
     if (!instance.claim { showAsked++ }) return
+    // What no screen showed still reaches the report.
+    Thread.setDefaultUncaughtExceptionHandler { thread, e -> appLog("plantage (${thread.name}) : ${e.stackTraceToString()}") }
     application {
         val session = remember { DesktopSession() }
-        LaunchedEffect(Unit) { session.start() }
+        LaunchedEffect(Unit) {
+        Runtime.getRuntime().addShutdownHook(Thread { session.close() })
+        session.start()
+    }
         val stage by session.stage.collectAsState()
         val error by session.error.collectAsState()
         val api by session.api.collectAsState()
         var shown by remember { mutableStateOf(true) }
         var frame by remember { mutableStateOf<java.awt.Window?>(null) }
-        val windowState = rememberWindowState(width = windowWidth.coerceIn(400, 8000).dp, height = windowHeight.coerceIn(400, 8000).dp)
+        val windowState = rememberWindowState(width = windowWidth.coerceIn(400, 8000).dp, height = windowHeight.coerceIn(400, 8000).dp,
+            position = remember { startPosition() }, placement = if (windowMaximized) WindowPlacement.Maximized else WindowPlacement.Floating)
         fun quit() {
-            if (windowState.placement == WindowPlacement.Floating) { windowWidth = windowState.size.width.value.toInt(); windowHeight = windowState.size.height.value.toInt() }
+            windowMaximized = windowState.placement == WindowPlacement.Maximized
+            if (windowState.placement == WindowPlacement.Floating) {
+                windowWidth = windowState.size.width.value.toInt(); windowHeight = windowState.size.height.value.toInt()
+                (windowState.position as? WindowPosition.Absolute)?.let { windowX = it.x.value.toInt(); windowY = it.y.value.toInt() }
+            }
             instance.closing()
             listenCounter.on(null, System.currentTimeMillis())
             currentPlayer?.let { p -> kotlinx.coroutines.runBlocking { saveVolume(p) } }
@@ -86,18 +118,25 @@ fun main() {
         LaunchedEffect(showAsked) {
             if (showAsked == 0) return@LaunchedEffect
             shown = true
+            miniOpen = false
             windowState.isMinimized = false
             delay(100)
             // Windows only lets the program in front give its place: on top for an instant, then back to normal.
             frame?.apply { isAlwaysOnTop = true; toFront(); requestFocus(); isAlwaysOnTop = false }
         }
         Background(onShow = { showAsked++ }, onQuit = ::quit)
+        LaunchedEffect(Unit) { while (true) { delay(60_000); appLog(memoryLine()) } }
+        // Out of sight (a game in front): what is no longer used goes back to Windows now, not at the next collection.
+        LaunchedEffect(shown, miniOpen, windowState.isMinimized) {
+            if (!shown || miniOpen || windowState.isMinimized) { delay(3_000); System.gc() }
+        }
+        if (miniOpen && currentPlayer != null) MiniPlayerWindow()
 
         MaterialTheme(colorScheme = melodixScheme, typography = melodixType) {
             Window(
                 onKeyEvent = { appKeys?.invoke(it) == true },
                 onCloseRequest = { if (closeToTray && isTraySupported) shown = false else quit() },
-                visible = shown,
+                visible = shown && !(miniOpen && currentPlayer != null),
                 title = "Melodix",
                 icon = appIcon(),
                 state = windowState,
@@ -112,7 +151,7 @@ fun main() {
                             else -> SplashScreen(note = when (stage) {
                                 SessionStage.STARTING_CHROME -> "Ouverture de Chrome…"
                                 SessionStage.WAITING_SIGN_IN -> "En attente du lecteur web…\nConnectez-vous dans la petite fenêtre qui s’est ouverte :\nelle se rangera toute seule."
-                                SessionStage.CONNECTING -> "Connexion…"
+                                SessionStage.CONNECTING -> "Démarrage du lecteur Spotify…\nLa première fois, cela peut prendre une minute."
                                 else -> "Chargement…"
                             })
                         }
@@ -154,6 +193,7 @@ internal fun ErrorScreen(message: String, onRetry: () -> Unit) {
 }
 
 
+@OptIn(ExperimentalComposeUiApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 internal fun AppRoot(account: MyspotiApi, onSignOut: () -> Unit = {}, onLanguage: () -> Unit = {}, onQuit: () -> Unit = {}) {
     val scope = rememberCoroutineScope()
@@ -201,14 +241,41 @@ internal fun AppRoot(account: MyspotiApi, onSignOut: () -> Unit = {}, onLanguage
                 e.key == Key.Spacebar -> { scope.act { if (api.player.state.value?.isPaused == false) api.player.pause() else api.player.resume() }; true }
                 e.isCtrlPressed && e.key == Key.DirectionRight -> { scope.act { api.player.next() }; true }
                 e.isCtrlPressed && e.key == Key.DirectionLeft -> { scope.act { api.player.previous() }; true }
+                e.isCtrlPressed && (e.key == Key.DirectionUp || e.key == Key.DirectionDown) -> {
+                    val step = if (e.key == Key.DirectionUp) 0.05 else -0.05
+                    scope.act { api.player.setVolume((api.player.volume() + step).coerceIn(0.0, 1.0)) }; true
+                }
+                e.isCtrlPressed && e.key == Key.S -> { scope.act { api.player.setShuffle(api.player.state.value?.shuffle != true) }; true }
+                e.isCtrlPressed && e.key == Key.R -> {
+                    scope.act {
+                        api.player.setRepeat(when (api.player.state.value?.repeat) { app.myspoti.api.Repeat.CONTEXT -> app.myspoti.api.Repeat.TRACK; app.myspoti.api.Repeat.TRACK -> app.myspoti.api.Repeat.OFF; else -> app.myspoti.api.Repeat.CONTEXT })
+                    }; true
+                }
+                e.isCtrlPressed && e.key == Key.L -> { api.player.state.value?.item?.let { likedKey(it.uri) }; true }
+                e.isCtrlPressed && e.key == Key.M -> { miniOpen = true; true }
                 else -> false
             }
         }
         onDispose { appKeys = null; currentPlayer = null }
     }
     val likes = remember(api) { Likes(api, scope) }
+    likedKey = { likes.toggle(it, it !in likes.uris) }
+    // Folders and audio files dragged onto the window join the PC's music.
+    val drop = remember {
+        object : DragAndDropTarget {
+            override fun onDrop(event: DragAndDropEvent): Boolean {
+                val files = (event.dragData() as? DragData.FilesList)?.let { droppedAudio(it.readFiles()) }.orEmpty()
+                if (files.isEmpty()) return false
+                LocalLibrary.add(files)
+                scope.launch { LocalLibrary.scan() }
+                notice = "Ajouté à vos fichiers locaux"
+                return true
+            }
+        }
+    }
     CompositionLocalProvider(LocalNav provides Nav(api, likes, scope) { open(it) }) {
-    Box(Modifier.fillMaxSize()) {
+    PlaybackExtras(api)
+    Box(Modifier.fillMaxSize().dragAndDropTarget(shouldStartDragAndDrop = { true }, target = drop)) {
         WallpaperLayer()
         Box(Modifier.fillMaxSize()) {
                 when (val r = route) {

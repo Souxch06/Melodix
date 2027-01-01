@@ -48,16 +48,20 @@ internal val Themes = listOf(
 
 private var themeName by pref("theme", Black.name)
 
+/** The phone's two looks; Classic has Spotify's flat greys, the green accent, Manrope and docked bars. */
+internal var classicLook by pref("look.classic", false)
+private val plainClassic get() = classicLook && currentTheme === Black
+
 internal val currentTheme: Theme get() = Themes.firstOrNull { it.name == themeName } ?: Black
 
 /** A theme brings its own accent; the black one follows the cover again. */
 internal fun chooseTheme(theme: Theme) { themeName = theme.name; chooseAccent(theme.accent) }
 
-internal val Bg: Color get() = currentTheme.bg
+internal val Bg: Color get() = if (plainClassic) Color(0xFF121212) else currentTheme.bg
 
-internal val Panel: Color get() = currentTheme.panel
+internal val Panel: Color get() = if (plainClassic) Color(0xFF181818) else currentTheme.panel
 
-internal val Panel2: Color get() = currentTheme.panel2
+internal val Panel2: Color get() = if (plainClassic) Color(0xFF2A2A2A) else currentTheme.panel2
 
 /** The same five colours as the phone's icons. */
 internal val Accents = listOf(0xFF1ED760, 0xFF509BF5, 0xFFAF7AF6, 0xFFF573A0, 0xFFFF9E3D).map { Color(it) }
@@ -83,7 +87,7 @@ internal val chosenAccent: Color? get() = accentArgb.takeIf { it != 0 }?.let { C
 /** The playing cover's colour (see [accentFrom]). */
 internal var coverAccent by mutableStateOf<Color?>(null)
 
-internal val Accent: Color get() = chosenAccent?.let(::legible) ?: coverAccent ?: Color(0xFFFF4F7B)
+internal val Accent: Color get() = chosenAccent?.let(::legible) ?: if (classicLook) Accents[0] else coverAccent ?: Color(0xFFFF4F7B)
 
 internal fun chooseAccent(color: Color?) { accentArgb = color?.toArgb() ?: 0 }
 
@@ -117,11 +121,19 @@ private val Inter = FontFamily(listOf(400, 500, 600, 700).map {
     Font("inter.ttf", FontWeight(it), variationSettings = FontVariation.Settings(FontVariation.weight(it)))
 })
 
-internal val melodixType = Typography().run {
-    copy(
-        bodyLarge = TextStyle(fontFamily = Inter, fontSize = 16.sp),
-        labelLarge = TextStyle(fontFamily = Inter, fontSize = 14.sp, fontWeight = FontWeight.Medium),
-    )
+/** Manrope, the phone's Classic typeface (SIL Open Font License, base/licenses/Manrope-OFL.txt). */
+private val Manrope = FontFamily(listOf(400, 500, 600, 700, 800).map {
+    Font("app_sans.ttf", FontWeight(it), variationSettings = FontVariation.Settings(FontVariation.weight(it)))
+})
+
+internal val melodixType: Typography get() {
+    val family = if (systemFont) FontFamily.Default else if (classicLook) Manrope else Inter
+    return Typography().run {
+        copy(
+            bodyLarge = TextStyle(fontFamily = family, fontSize = 16.sp),
+            labelLarge = TextStyle(fontFamily = family, fontSize = 14.sp, fontWeight = FontWeight.Medium),
+        )
+    }
 }
 
 /** What a page leaves free at its end: the mini player and the tab bar float over it. */

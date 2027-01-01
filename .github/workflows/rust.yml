@@ -1,0 +1,42 @@
+name: rust
+on:
+  push:
+    branches: [windows, perf/windows-rapide]
+    paths: ['rust/**', '.github/workflows/rust.yml']
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v6
+      - run: cargo test --release -- --nocapture
+        working-directory: rust
+      - run: cargo build --release
+        working-directory: rust
+      - name: Start it and measure its memory
+        shell: pwsh
+        run: |
+          $app = Start-Process rust/target/release/melodix.exe -PassThru -RedirectStandardError err.txt
+          Start-Sleep -Seconds 60
+          if ($app.HasExited) { "RUSTMEM: the app closed by itself (exit $($app.ExitCode))"; Get-Content err.txt | ForEach-Object { "RUSTERR: $_" } }
+          else { "RUSTMEM: {0:N0} MB" -f ((Get-Process -Id $app.Id).WorkingSet64 / 1MB); Stop-Process -Id $app.Id -Force }
+      - name: Build the installer, then install and uninstall it
+        shell: pwsh
+        working-directory: rust
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          $version = (Select-String -Path Cargo.toml -Pattern '^version *= *"(.+)"').Matches[0].Groups[1].Value
+          & $iscc "/DVersion=$version" melodix.iss
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $app = "$env:LOCALAPPDATA\Programs\MelodixRust"
+          Start-Process dist/Melodix-Rust-Setup.exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait
+          if (-not (Test-Path "$app\melodix.exe")) { throw "the installer put nothing in $app" }
+          Start-Process "$app\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES' -Wait
+          Start-Sleep -Seconds 5
+          if (Test-Path "$app\melodix.exe") { throw "the program stayed after uninstalling" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: melodix-rust
+          path: |
+            rust/target/release/melodix.exe
+            rust/dist/Melodix-Rust-Setup.exe

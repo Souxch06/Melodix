@@ -47,6 +47,7 @@ internal fun AlbumScreen(api: MyspotiApi, uri: Uri, onBack: () -> Unit) {
     var album by remember(uri) { mutableStateOf<Album?>(null) }
     var tracks by remember(uri) { mutableStateOf<List<Track>?>(null) }
     var others by remember(uri) { mutableStateOf(emptyList<Album>()) }
+    var similar by remember(uri) { mutableStateOf(emptyList<Album>()) }
     var error by remember(uri) { mutableStateOf<String?>(null) }
     var complete by remember(uri) { mutableStateOf(false) }
     var saved by remember(uri) { mutableStateOf(false) }
@@ -58,6 +59,7 @@ internal fun AlbumScreen(api: MyspotiApi, uri: Uri, onBack: () -> Unit) {
             saved = runCatching { api.library.contains(listOf(uri)).firstOrNull() == true }.getOrDefault(false)
             loadPages({ api.catalog.albumTracks(uri, offset = it, limit = 200) }) { tracks = tracks.orEmpty() + it; nav.likes.fetch(it) }
             complete = true
+            tracks?.firstOrNull()?.let { first -> similar = runCatching { api.catalog.similarAlbums(first.uri, 12) }.getOrDefault(emptyList()).filter { it.uri != uri } }
             a.artists.firstOrNull()?.uri?.takeIf { it.isNotBlank() }?.let { artist ->
                 others = runCatching { api.catalog.discography(artist, limit = 30).items }.getOrDefault(emptyList()).filter { it.uri != uri }.take(12)
             }
@@ -97,14 +99,20 @@ internal fun AlbumScreen(api: MyspotiApi, uri: Uri, onBack: () -> Unit) {
                 (listOfNotNull(a.releaseDate?.let(::longDate), a.label) + a.copyrights).forEach { Text(it, color = TextSecondary, fontSize = 12.sp) }
             }
         }
-        if (others.isNotEmpty()) item {
-            SectionTitle("Autres sorties de ${artist?.name}")
-            FlowRow(Modifier.padding(horizontal = Gutter), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                others.forEach { o ->
-                    CoverTile(o.images.best(300)?.url, o.name, listOfNotNull(o.releaseDate?.take(4), kindName(o.type)).joinToString(" · "),
-                        Modifier.width(150.dp).clip(TileShape).clickable { nav.open(DesktopRoute.AlbumDetail(o.uri)) })
-                }
-            }
+        if (others.isNotEmpty()) item { AlbumTiles("Autres sorties de ${artist?.name}", others) }
+        if (similar.isNotEmpty()) item { AlbumTiles("Dans le même esprit", similar) }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AlbumTiles(title: String, albums: List<Album>) {
+    val nav = LocalNav.current
+    SectionTitle(title)
+    FlowRow(Modifier.padding(horizontal = Gutter), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        albums.forEach { o ->
+            CoverTile(o.images.best(300)?.url, o.name, listOfNotNull(o.releaseDate?.take(4), kindName(o.type)).joinToString(" · "),
+                Modifier.width(150.dp).clip(TileShape).clickable { nav.open(DesktopRoute.AlbumDetail(o.uri)) })
         }
     }
 }

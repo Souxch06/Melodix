@@ -4,6 +4,9 @@
 // then lives in the profile folder and the app reuses it on later runs.
 package com.melodix.desktop
 
+import kotlinx.coroutines.runBlocking
+import java.net.URL
+import app.myspoti.host.cdp.CdpBrowser
 import java.io.File
 import java.net.ServerSocket
 
@@ -67,6 +70,8 @@ fun findBrowser(): String? {
 }
 
 private val portFile = File(DesktopPaths.home, "browser-port.txt")
+/** Written once an account is connected: the next starts keep the sign-in window out of sight. */
+internal val signedInMarker = File(DesktopPaths.home, "signed-in")
 private var browserProcess: Process? = null
 
 /** After it was asked to close: the profile is free again (or the browser is made to let go). */
@@ -79,11 +84,16 @@ internal fun awaitBrowserExit() {
 }
 
 private fun answers(port: Int): Boolean = runCatching {
-    val conn = java.net.URL("http://127.0.0.1:$port/json/version").openConnection() as java.net.HttpURLConnection
+    val conn = URL("http://127.0.0.1:$port/json/version").openConnection() as java.net.HttpURLConnection
     conn.connectTimeout = 1_000
     conn.readTimeout = 1_000
     conn.responseCode == 200 && "webSocketDebuggerUrl" in conn.inputStream.bufferedReader().readText()
 }.getOrDefault(false)
+
+/** What the player's browser can do without; [hidden], nobody sees its page, so no pictures and no graphics process either. */
+internal fun lightFlags(hidden: Boolean): List<String> =
+    listOf("--disable-extensions", "--disable-sync", "--disable-default-apps", "--renderer-process-limit=2") +
+        if (hidden) listOf("--blink-settings=imagesEnabled=false", "--disable-gpu") else emptyList()
 
 /**
  * Starts the browser with [DesktopPaths.chromeProfile] and a free debug port, already on the
@@ -95,6 +105,7 @@ fun launchBrowser(): String {
     // Still open from a Melodix that was killed: a second one on the same profile would never answer.
     portFile.takeIf { it.isFile }?.let { runCatching { it.readText().trim().toInt() }.getOrNull() }?.let { if (answers(it)) return "http://127.0.0.1:$it" }
     val port = freePort()
+    val hidden = signedInMarker.exists()
     val args = listOf(
         browser,
         "--user-data-dir=${DesktopPaths.chromeProfile.absolutePath}",
@@ -106,26 +117,42 @@ fun launchBrowser(): String {
         // but the flag is what keeps the endpoint reachable at all on current builds.
         "--remote-allow-origins=*",
         "--window-size=520,760",
+        // Born off the screen when nobody has to see it: it showed for an instant before it was hidden.
+        if (hidden) "--window-position=-32000,-32000" else "--window-position=120,80",
         // A bare window (no tabs, no address bar): it looks like part of Melodix and is only
         // used to sign in, then minimised. It keeps playing there, so no background throttling.
         "--disable-background-timer-throttling",
         "--disable-backgrounding-occluded-windows",
         "--disable-renderer-backgrounding",
+        // Windows' own "this window is hidden" test, and the slowing of timers that follows it.
+        "--disable-features=CalculateNativeWinOcclusion,IntensiveWakeUpThrottling",
         // Melodix's own sound starts in a page nobody clicks in.
         "--autoplay-policy=no-user-gesture-required",
         // The language of Spotify's own titles (greeting, shelves).
         "--lang=${spotifyLanguage.ifEmpty { java.util.Locale.getDefault().toLanguageTag() }}",
-        "--app=https://open.spotify.com/",
-    )
+        // Signed in before: there is nothing to ask, so no window is born on screen (one is made minimised below).
+        if (hidden) "--no-startup-window" else "--app=$PLAYER_URL",
+    ) + lightFlags(hidden)
     browserProcess = ProcessBuilder(args).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start()
     // Wait until the debugging endpoint answers, so CdpHost.connect finds its tab at once.
     val deadline = System.currentTimeMillis() + 30_000
     while (System.currentTimeMillis() < deadline) {
         if (answers(port)) {
             runCatching { portFile.writeText("$port") }
-            return "http://127.0.0.1:$port"
+            val endpoint = "http://127.0.0.1:$port"
+            if (hidden) { openHidden(endpoint); runBlocking { hidePlayerWindow(endpoint) } }
+            return endpoint
         }
         Thread.sleep(250)
     }
     error("Chrome est ouvert mais ne répond pas. Fermez les fenêtres Chrome de Melodix et réessayez.")
+}
+
+private const val PLAYER_URL = "https://open.spotify.com/"
+
+/** The player's window, minimised; waits until its tab is listed, so none is opened a second time. */
+private fun openHidden(endpoint: String) {
+    runBlocking { CdpBrowser.openMinimized(endpoint, PLAYER_URL) }
+    val until = System.currentTimeMillis() + 5_000
+    while (System.currentTimeMillis() < until && PLAYER_URL !in URL("$endpoint/json/list").readText()) Thread.sleep(100)
 }

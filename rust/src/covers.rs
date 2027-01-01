@@ -1,0 +1,184 @@
+//! Covers: fetched off the screen's thread, shrunk to the size they are drawn at, kept while in use.
+
+use eframe::egui;
+use std::collections::HashMap;
+use std::sync::mpsc::{sync_channel, SyncSender, TrySendError};
+use std::sync::{Arc, Mutex};
+
+const SIDE: u32 = 220;
+/** Drawn larger than this, a cover is fetched and kept at [BIG_SIDE]. */
+pub const SMALL: f32 = 240.0;
+const BIG_SIDE: u32 = 640;
+const BIG: &str = "big:";
+const BACK: &str = "back:";
+const WIDE: &str = "wide:";
+
+/** Under which name [url] is asked for to fill the window's width. */
+pub fn banner(url: &str) -> String { if url.is_empty() { String::new() } else { format!("{WIDE}{url}") } }
+
+/** Under which name the player's page for [url] is asked for (see backdrop.rs). */
+pub fn backdrop(url: &str) -> String { if url.is_empty() { String::new() } else { format!("{BACK}{url}") } }
+
+/** Spotify's own address of the 640 px picture, from that of a smaller one. */
+pub fn large(url: &str) -> String { url.replace("ab67616d00001e02", "ab67616d0000b273").replace("ab67616d00004851", "ab67616d0000b273") }
+
+/** Under which name the large version of [url] is asked for. */
+pub fn big(url: &str) -> String { if url.is_empty() { String::new() } else { format!("{BIG}{}", large(url)) } }
+/** At 160 px a cover is 100 KB: about 20 MB at most. */
+const KEPT: usize = 200;
+
+type Done = Arc<Mutex<Vec<(String, egui::ColorImage)>>>;
+
+pub struct Covers { ask: SyncSender<String>, done: Done, textures: HashMap<String, (u64, Option<egui::TextureHandle>)>, tints: HashMap<String, egui::Color32>, uploaded: (u64, usize) }
+
+/** A picture's colour: the mean of its pixels. */
+fn mean(picture: &egui::ColorImage) -> egui::Color32 {
+    let n = picture.pixels.len().max(1) as u64;
+    let sum = picture.pixels.iter().fold([0u64; 3], |s, p| [s[0] + p.r() as u64, s[1] + p.g() as u64, s[2] + p.b() as u64]);
+    egui::Color32::from_rgb((sum[0] / n) as u8, (sum[1] / n) as u8, (sum[2] / n) as u8)
+}
+
+/** Where the covers are kept between runs. */
+pub fn folder() -> std::path::PathBuf { crate::cdp::home().join("covers") }
+
+/** Bytes and number of the covers kept. */
+pub fn size() -> (u64, usize) {
+    std::fs::read_dir(folder()).into_iter().flatten().flatten().filter_map(|f| f.metadata().ok()).fold((0, 0), |(bytes, files), m| (bytes + m.len(), files + 1))
+}
+
+/** A file name that stays the same from one version to the next. */
+fn name(url: &str) -> String { format!("{:016x}", url.bytes().fold(0xcbf29ce484222325u64, |h, b| (h ^ b as u64).wrapping_mul(0x100000001b3))) }
+
+/** Past 800 covers, the oldest half goes. */
+fn prune() {
+    let mut files: Vec<_> = std::fs::read_dir(folder()).into_iter().flatten().flatten()
+        .filter_map(|f| Some((f.metadata().ok()?.modified().ok()?, f.path()))).collect();
+    if files.len() <= 800 { return; }
+    files.sort();
+    for (_, path) in files.iter().take(files.len() - 400) { let _ = std::fs::remove_file(path); }
+}
+
+/** One for all the covers: a connection kept open saves a greeting per picture. */
+fn agent() -> &'static ureq::Agent {
+    static AGENT: std::sync::OnceLock<ureq::Agent> = std::sync::OnceLock::new();
+    AGENT.get_or_init(|| ureq::AgentBuilder::new().max_idle_connections_per_host(6).build())
+}
+
+fn load(asked: &str) -> Option<egui::ColorImage> {
+    // A picture of the computer's, for behind the pages.
+    if let Some(path) = asked.strip_prefix("wall:") { return std::fs::read(path).ok().and_then(|b| shrink(&b, 1920)); }
+    if let Some(url) = asked.strip_prefix(WIDE) {
+        let mut bytes = Vec::new();
+        let kept = folder().join(name(url));
+        if let Some(picture) = std::fs::read(&kept).ok().and_then(|b| shrink(&b, 1600)) { return Some(picture); }
+        std::io::Read::read_to_end(&mut std::io::Read::take(agent().get(url).timeout(std::time::Duration::from_secs(10)).call().ok()?.into_reader(), 4 << 20), &mut bytes).ok()?;
+        let picture = shrink(&bytes, 1600)?;
+        let _ = std::fs::create_dir_all(folder()).and_then(|_| std::fs::write(kept, &bytes));
+        return Some(picture);
+    }
+    let back = asked.strip_prefix(BACK);
+    let (url, side) = back.map_or_else(|| asked.strip_prefix(BIG).map_or((asked, SIDE), |u| (u, BIG_SIDE)), |u| (u, SIDE));
+    let made = |bytes: &[u8]| if back.is_some() { page(bytes) } else { shrink(bytes, side) };
+    let kept = folder().join(name(url));
+    if let Some(picture) = std::fs::read(&kept).ok().and_then(|b| made(&b)) { return Some(picture); }
+    let mut bytes = Vec::new();
+    std::io::Read::read_to_end(&mut std::io::Read::take(agent().get(url).timeout(std::time::Duration::from_secs(10)).call().ok()?.into_reader(), 4 << 20), &mut bytes).ok()?;
+    let picture = made(&bytes)?;
+    let _ = std::fs::create_dir_all(folder()).and_then(|_| std::fs::write(kept, &bytes));
+    Some(picture)
+}
+
+fn page(bytes: &[u8]) -> Option<egui::ColorImage> {
+    let cover = image::load_from_memory(bytes).ok()?.thumbnail(SIDE, SIDE).to_rgba8();
+    Some(egui::ColorImage::from_rgba_unmultiplied([crate::backdrop::WIDE, crate::backdrop::HIGH], &crate::backdrop::paint(&cover)))
+}
+
+fn shrink(bytes: &[u8], side: u32) -> Option<egui::ColorImage> {
+    let small = image::load_from_memory(bytes).ok()?.thumbnail(side, side).to_rgba8();
+    Some(egui::ColorImage::from_rgba_unmultiplied([small.width() as usize, small.height() as usize], small.as_raw()))
+}
+
+impl Covers {
+    pub fn new(ctx: egui::Context) -> Covers {
+        // A bounded queue prevents fast scrolling from retaining hundreds of stale URLs.
+        let (ask, asked) = sync_channel::<String>(24);
+        let (done, asked) = (Done::default(), Arc::new(Mutex::new(asked)));
+        std::thread::spawn(prune);
+        // Five, so that a list's covers arrive quickly.
+        for _ in 0..5 {
+            let (asked, done, ctx) = (asked.clone(), done.clone(), ctx.clone());
+            std::thread::spawn(move || loop {
+                let Ok(url) = asked.lock().unwrap().recv() else { return };
+                if let Some(picture) = load(&url) { done.lock().unwrap().push((url, picture)); }
+                // After a failure too: a picture refused by the full queue is then asked again.
+                ctx.request_repaint();
+            });
+        }
+        Covers { ask, done, textures: HashMap::new(), tints: HashMap::new(), uploaded: (0, 0) }
+    }
+
+    /** Gives the pictures' memory back; they are fetched again when drawn. */
+    pub fn clear(&mut self) { self.textures.clear(); self.tints.clear(); }
+
+    pub fn count(&self) -> usize { self.textures.len() }
+
+    pub fn tint(&self, url: &str) -> Option<egui::Color32> { self.tints.get(url).copied() }
+
+    /** The cover at [url] if it is here; asked for otherwise. */
+    pub fn get(&mut self, ctx: &egui::Context, url: &str) -> Option<&egui::TextureHandle> {
+        let now = ctx.cumulative_pass_nr();
+        // Not at launch: pictures arriving in waves there look like flickering. Later, only so many pixels a
+        // frame: a whole row of large ones sent to the graphics card at once makes the scrolling hitch.
+        let settled = ctx.input(|i| i.time) > 4.0;
+        if self.uploaded.0 != now { self.uploaded = (now, 0); }
+        while !settled || self.uploaded.1 < 900_000 {
+            let Some((url, picture)) = self.done.lock().unwrap().pop() else { break };
+            self.uploaded.1 += picture.pixels.len();
+            self.tints.insert(url.clone(), mean(&picture));
+            let texture = ctx.load_texture(&url, picture, egui::TextureOptions::LINEAR);
+            self.textures.insert(url, (now, Some(texture)));
+        }
+        if !self.done.lock().unwrap().is_empty() { ctx.request_repaint(); }
+        if !url.is_empty() && !self.textures.contains_key(url) {
+            // Full: the pictures not drawn for the longest go, those on screen stay.
+            if self.textures.len() >= KEPT {
+                // Enforce a hard bound even when many covers were touched in the same
+                // frame (the old median-age cutoff could leave the cache over its limit).
+                let mut oldest: Vec<_> = self.textures.iter()
+                    .map(|(key, (used, _))| (key.clone(), *used))
+                    .collect();
+                oldest.sort_unstable_by_key(|(_, used)| *used);
+                let remove = self.textures.len().saturating_sub(KEPT - 1);
+                for (key, _) in oldest.into_iter().take(remove) {
+                    self.textures.remove(&key);
+                    self.tints.remove(&key);
+                }
+            }
+            self.textures.insert(url.to_string(), (now, None));
+            // Never block the UI thread when the bounded worker queue is full.
+            // Remove the placeholder so a later frame can retry the request.
+            if let Err(TrySendError::Full(_)) = self.ask.try_send(url.to_string()) {
+                self.textures.remove(url);
+            }
+        }
+        let kept = self.textures.get_mut(url)?;
+        kept.0 = now;
+        kept.1.as_ref()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_large_cover_is_asked_for_by_its_own_address() {
+        assert_eq!(super::large("https://i.scdn.co/image/ab67616d00001e02abc"), "https://i.scdn.co/image/ab67616d0000b273abc");
+        assert_eq!(super::big(""), "");
+        assert!(super::big("https://x").starts_with("big:"));
+    }
+
+    #[test]
+    fn a_cover_keeps_its_file_name() {
+        assert_eq!(super::name("a"), "af63dc4c8601ec8c");
+        assert_ne!(super::name("a"), super::name("b"));
+    }
+}

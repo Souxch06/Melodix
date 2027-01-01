@@ -1,5 +1,7 @@
 package com.melodix.desktop
 
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -36,7 +38,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
@@ -70,8 +71,8 @@ internal fun FullPlayer(api: MyspotiApi, onClose: () -> Unit) {
     // Clicks must not reach the page underneath.
     BoxWithConstraints(Modifier.fillMaxSize().clickable(indication = null, interactionSource = remember { MutableInteractionSource() }) {}.background(Bg)) {
         val wide = maxWidth >= 900.dp
-        // The cover, blurred across the window, gives the background its colours.
-        CardImage(item?.imageUrl, Modifier.fillMaxSize().blur(90.dp))
+        // The cover's colours behind everything.
+        if (playerColours) CoverWash(item?.imageUrl, Modifier.fillMaxSize())
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.5f)))
         Column(Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             RoundIcon(PlayerIcons.down, "Fermer le lecteur", onClick = onClose)
@@ -95,7 +96,7 @@ internal fun FullPlayer(api: MyspotiApi, onClose: () -> Unit) {
                 RoundIcon(PlayerIcons.lyrics, "Paroles", panel == PlayerPanel.LYRICS) { toggle(PlayerPanel.LYRICS) }
                 RoundIcon(PlayerIcons.devices, "Appareils", panel == PlayerPanel.DEVICES) { toggle(PlayerPanel.DEVICES) }
                 RoundIcon(PlayerIcons.queue, "File d’attente", panel == PlayerPanel.QUEUE) { toggle(PlayerPanel.QUEUE) }
-                SleepButton(api.player) { label, active, open -> RoundIcon(MoreGlyphs.timer, label, active, open) }
+                SleepButton(api.player) { label, active, open -> RoundIcon(MoreGlyphs.timer, label, active, onClick = open) }
                 if (item.isSpoken) SpeedButton(api.player, state?.speed ?: 1.0)
                 else RoundIcon(MoreGlyphs.people, "Jam") { onClose(); nav.open(JamPage) }
             }
@@ -128,7 +129,10 @@ private fun Controls(api: MyspotiApi, onClose: () -> Unit, modifier: Modifier) {
 
     Column(modifier, verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
         val canvas = canvasFrame(api, item.uri)
+        // As on the phone, the cover draws back while the song is paused.
+        val scale by animateFloatAsState(if (animateCover && !reduceMotion && st.isPaused) 0.9f else 1f)
         val sleeve = Modifier.weight(1f, fill = false).aspectRatio(if (canvas == null) 1f else 9f / 16f, matchHeightConstraintsFirst = canvas != null)
+            .graphicsLayer { scaleX = scale; scaleY = scale }
             .shadow(24.dp, RoundedCornerShape(18.dp)).clip(RoundedCornerShape(18.dp))
         if (canvas == null) CardImage(item.imageUrl, sleeve) else Image(canvas, null, sleeve, contentScale = ContentScale.Crop)
         Spacer(Modifier.height(20.dp))
@@ -138,7 +142,7 @@ private fun Controls(api: MyspotiApi, onClose: () -> Unit, modifier: Modifier) {
                 Text(item.artists.joinToString(", ") { it.name }, color = Color.White.copy(alpha = 0.7f), fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.clickable(enabled = item.artists.firstOrNull()?.uri?.isNotBlank() == true) { onClose(); nav.open(DesktopRoute.ArtistDetail(item.artists.first().uri)) })
             }
-            RoundIcon(if (liked) Glyphs.liked else Glyphs.like, if (liked) "Retirer de vos titres likés" else "J’aime", liked) {
+            RoundIcon(if (liked) Glyphs.liked else Glyphs.like, if (liked) "Retirer de vos titres likés" else "J’aime", liked, solid = liked) {
                 nav.likes.toggle(item.uri, !liked)
             }
             Spacer(Modifier.width(10.dp))
@@ -171,7 +175,7 @@ private fun Controls(api: MyspotiApi, onClose: () -> Unit, modifier: Modifier) {
                 }
             }
         }
-        volume?.let { v -> VolumeRow(v.toFloat(), Modifier.padding(top = 8.dp)) { api.player.setVolume(it.toDouble()) } }
+        if (playerVolumeBar) volume?.let { v -> VolumeRow(v.toFloat(), Modifier.padding(top = 8.dp)) { api.player.setVolume(it.toDouble()) } }
     }
 }
 
@@ -194,12 +198,12 @@ private fun SpeedButton(player: Player, speed: Double) {
 }
 
 @Composable
-private fun RoundIcon(glyph: ImageVector, label: String, active: Boolean = false, onClick: () -> Unit) {
+private fun RoundIcon(glyph: ImageVector, label: String, active: Boolean = false, solid: Boolean = false, onClick: () -> Unit) {
     Box(
-        Modifier.clip(CircleShape).background(Color.White.copy(alpha = if (active) 0.22f else 0.08f)).clickable { onClick() }.padding(10.dp)
+        Modifier.clip(CircleShape).background(if (solid) Accent else Color.White.copy(alpha = if (active) 0.22f else 0.08f)).clickable { onClick() }.padding(10.dp)
             .semantics { contentDescription = label },
     ) {
-        Image(glyph, null, Modifier.size(20.dp), colorFilter = ColorFilter.tint(Color.White))
+        Image(glyph, null, Modifier.size(20.dp), colorFilter = ColorFilter.tint(if (solid) Color.Black else Color.White))
     }
 }
 

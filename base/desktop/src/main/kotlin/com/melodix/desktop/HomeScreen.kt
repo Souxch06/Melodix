@@ -137,7 +137,7 @@ internal fun HomeContent(
     loading: Boolean = false,
     avatar: String? = null,
 ) {
-    val shelves = feed?.shelves.orEmpty().filter { it.items.isNotEmpty() }
+    val shelves = feed?.shelves.orEmpty().map { s -> s.copy(items = s.items.filterNot(::leftOut)) }.filter { it.items.isNotEmpty() }
     // As on the phone: the untitled shelf the web home starts with is the shortcut grid.
     val grid = shelves.firstOrNull()?.takeIf { it.title.isNullOrBlank() }
     val carousels = if (grid == null) shelves else shelves.drop(1)
@@ -207,6 +207,7 @@ private fun ProfileButton(avatar: String?) {
             MenuItem("Activité des amis") { open(friendsPage) }
             MenuItem("Écoutés récemment") { open(DesktopRoute.Recents) }
             MenuItem("Vos épisodes") { open(savedEpisodesPage) }
+            MenuItem("Nouveaux épisodes") { open(newEpisodesPage) }
             MenuItem("Mix à plusieurs") { open(blendPage) }
             privateSession?.let { on ->
                 MenuItem(if (on) "Quitter la session privée" else "Session privée") {
@@ -272,4 +273,16 @@ private fun Shortcut(title: String, modifier: Modifier, onClick: () -> Unit, cov
             maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(horizontal = 10.dp),
         )
     }
+}
+
+internal var hideDj by pref("home.hideDj", false)
+internal var hidePodcasts by pref("home.hidePodcasts", false)
+internal var hideAudiobooks by pref("home.hideAudiobooks", false)
+
+/** What the user chose not to see on Home, as on the phone. */
+internal fun leftOut(card: MediaCard) = when (card.kind) {
+    MediaKind.SHOW, MediaKind.EPISODE -> hidePodcasts
+    MediaKind.AUDIOBOOK, MediaKind.CHAPTER -> hideAudiobooks
+    MediaKind.PLAYLIST -> hideDj && (card.uri.endsWith(":37i9dQZF1EYkqdzj48dyYq") || card.title.trim().equals("DJ", ignoreCase = true))
+    else -> false
 }

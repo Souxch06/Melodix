@@ -140,6 +140,16 @@ internal fun scrub(line: String): String = line
     .replace(Regex("""(?i)(token|cookie|sp_dc|password|authorization)(["']?\s*[:= ]\s*["']?)[^\s,;"']+"""), "$1$2[masqué]")
     .replace(Regex("""[A-Za-z0-9_\-.%]{40,}"""), "[masqué]")
 
+/** What Melodix's memory is made of: Java's own objects, Java's machinery, and the pictures and videos held outside both. */
+internal fun memoryLine(): String {
+    val bean = java.lang.management.ManagementFactory.getMemoryMXBean()
+    fun mb(bytes: Long) = bytes shr 20
+    val buffers = java.lang.management.ManagementFactory.getPlatformMXBeans(java.lang.management.BufferPoolMXBean::class.java).sumOf { it.memoryUsed }
+    val pictures = synchronized(covers) { covers.values.sumOf { 4L * it.width * it.height } }
+    return "mémoire : tas ${mb(bean.heapMemoryUsage.used)}/${mb(bean.heapMemoryUsage.committed)} Mo (max ${mb(bean.heapMemoryUsage.max)}), " +
+        "hors tas ${mb(bean.nonHeapMemoryUsage.committed)} Mo, tampons ${mb(buffers)} Mo, pochettes ${mb(pictures)} Mo, Canvas ${if (canvasEnabled) "activé" else "désactivé"}"
+}
+
 internal fun writeReport(dir: File = DesktopPaths.home): File {
     val log = File(dir, "desktop.log").takeIf { it.isFile }?.readLines().orEmpty()
     return File(dir, "rapport-melodix.txt").apply {
@@ -147,6 +157,7 @@ internal fun writeReport(dir: File = DesktopPaths.home): File {
             appendLine("Melodix ${appVersion ?: "(développement)"}")
             for (p in listOf("os.name", "os.version", "os.arch", "java.version")) appendLine("$p : ${System.getProperty(p)}")
             appendLine("navigateur : ${findBrowser()?.substringAfterLast('/') ?: "aucun"}")
+            appendLine(memoryLine())
             appendLine("\nDernières lignes du journal :")
             log.takeLast(400).forEach { appendLine(scrub(it)) }
         })
@@ -230,6 +241,7 @@ internal fun ApplicationScope.Background(onShow: () -> Unit, onQuit: () -> Unit)
         Item("Précédent", enabled = item != null) { player?.let { p -> scope.act { p.previous() } } }
         Item("Suivant", enabled = item != null) { player?.let { p -> scope.act { p.next() } } }
         Separator()
+        Item("Mini-lecteur", enabled = player != null) { miniOpen = true }
         Item("Ouvrir", onClick = onShow)
         Item("Quitter", onClick = onQuit)
     }
@@ -241,17 +253,22 @@ internal val listenCounter = ListenCounter { if (!pauseHistory) listenHistory.ad
 internal suspend fun restorePlayback(api: MyspotiApi, player: DesktopPlayer) {
     runCatching { api.devices.refresh() }
     playsHere = { api.devices.devices.value.none { it.active && !it.local } }
+    volumeRestored = false
+    val since = System.currentTimeMillis()
+    // The player takes a volume only once it holds something: before that it answers "No such device".
+    val last = player.spotify.state.filter { it?.item != null }.first()
     if (keepVolume && savedVolume >= 0f && playsHere()) runCatching { player.spotify.setVolume(savedVolume.toDouble()) }
-    if (resumeOnStart) {
-        val last = withTimeoutOrNull(10_000) { player.spotify.state.filter { it?.item != null }.first() }
-        if (last?.isPaused == true && playsHere()) runCatching { player.spotify.resume() }
-    }
+    volumeRestored = true
+    // Not long after the start: music that began minutes later would be a surprise.
+    if (resumeOnStart && System.currentTimeMillis() - since < 30_000 && last?.isPaused == true && playsHere()) runCatching { player.spotify.resume() }
     // Read at each song and pause: a PC switched off keeps it nearly right.
     player.spotify.state.map { it?.item?.uri to it?.isPaused }.distinctUntilChanged().collect { saveVolume(player) }
 }
 
 private var playsHere: () -> Boolean = { true }
+private var volumeRestored = false
 
 internal suspend fun saveVolume(player: DesktopPlayer) {
-    if (keepVolume && playsHere()) withTimeoutOrNull(2_000) { runCatching { savedVolume = player.spotify.volume().toFloat() } }
+    // Never before the kept volume is back: the player's own would overwrite it.
+    if (keepVolume && volumeRestored && playsHere()) withTimeoutOrNull(2_000) { runCatching { savedVolume = player.spotify.volume().toFloat() } }
 }

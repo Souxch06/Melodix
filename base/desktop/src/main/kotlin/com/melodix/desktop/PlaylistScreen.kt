@@ -131,6 +131,14 @@ internal fun PlaylistScreen(
         }
     }
     LaunchedEffect(tracks) { drag.settle() }
+    // Shared with others: each row says who added it, as the phone does.
+    var adders by remember(uri) { mutableStateOf(emptyMap<String, String>()) }
+    LaunchedEffect(uri) {
+        adders = runCatching {
+            val crew = api.playlists.members(uri).associate { it.username to it.name }
+            if (crew.size < 2) emptyMap() else adderNames(api.playlists.addedBy(uri), crew)
+        }.getOrDefault(emptyMap())
+    }
 
     val p = playlist
     val list = tracks
@@ -244,6 +252,7 @@ internal fun PlaylistScreen(
                         },
                         onRemove = if (canEdit && track.uid != null) { { remove(listOf(track)) } } else null,
                         menuItems = menu, selected = picked?.let { id in it }, handle = if (canMove) drag.handle(id) else null,
+                        addedBy = track.uid?.let { adders[it] } ?: adders[track.uri],
                     )
                 }
             }
@@ -355,5 +364,14 @@ private fun AddSongsPanel(api: MyspotiApi, inside: Set<Uri>, onDismiss: () -> Un
                 }
             }
         }
+    }
+}
+
+/** Who added what, by row and, for rows Spotify gives no id, by song. */
+internal fun adderNames(rows: List<app.myspoti.api.RowAdder>, crew: Map<String, String>): Map<String, String> = buildMap {
+    for (r in rows) {
+        val name = crew[r.username] ?: continue
+        if (r.rowUid.isNotBlank()) put(r.rowUid, name)
+        putIfAbsent(r.trackUri, name)
     }
 }
