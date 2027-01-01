@@ -149,6 +149,7 @@ fn launch(hidden: bool) -> Result<String> {
         .args(if hidden { &["--window-position=-32000,-32000", "--blink-settings=imagesEnabled=false", "--disable-gpu"][..] } else { &["--window-position=120,80"][..] })
         .arg(format!("--app={PLAYER}{}", if hidden { "preferences" } else { "" }))
         .spawn()?;
+    if !WOKEN.load(std::sync::atomic::Ordering::Relaxed) { crate::usage::since_start("Chrome démarré"); }
     // Hidden as soon as it appears, and again each time it comes back, for as long as that Chrome runs.
     if hidden {
         std::thread::spawn(move || {
@@ -165,7 +166,9 @@ fn launch(hidden: bool) -> Result<String> {
     let address = format!("http://127.0.0.1:{port}");
     let until = Instant::now() + Duration::from_secs(30);
     while Instant::now() < until {
-        if get(&format!("{address}/json/version")).is_ok() { return Ok(address); }
+        // Windows takes about two seconds to refuse a port nobody listens on yet: asked briefly first.
+        if std::net::TcpStream::connect_timeout(&([127, 0, 0, 1], port).into(), Duration::from_millis(100)).is_ok()
+            && get(&format!("{address}/json/version")).is_ok() { return Ok(address); }
         std::thread::sleep(Duration::from_millis(40));
     }
     Err("Chrome ne répond pas : fermez l'autre Melodix puis réessayez".into())
