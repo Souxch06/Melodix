@@ -64,5 +64,56 @@ object BuiltInThemes {
             ),
             default = "Night",
         ),
+        "melodix-nights" to ThemeSpec(
+            name = "Melodix Nights", author = "Melodix", description = "Deep coloured nights made for Melodix.",
+            schemes = linkedMapOf(
+                "Ocean" to scheme("#3CC8FF", "#08131F", "#11263A", "#EAF4FF", "#93AEC7"),
+                "Forest" to scheme("#4ADE80", "#0B1610", "#15261C", "#ECF7EE", "#95B3A0"),
+                "Sunset" to scheme("#FF8A5B", "#1C0F14", "#2E1A22", "#FFF0EA", "#C5A3A0"),
+                "Violet" to scheme("#9D7BFF", "#120E22", "#221B3D", "#F1EDFF", "#A79FCB"),
+                "Gold" to scheme("#F5C542", "#14110A", "#242015", "#F8F2E0", "#B3A98A"),
+                "AMOLED" to scheme("#22D3EE", "#000000", "#121212", "#FFFFFF", "#A0A0A0"),
+            ),
+            default = "Ocean",
+        ),
+        "everforest" to ThemeSpec(
+            name = "Everforest", author = "sainnhe", description = "A green, comfortable palette.",
+            schemes = linkedMapOf(
+                "Medium" to scheme("#A7C080", "#2D353B", "#343F44", "#D3C6AA", "#9DA9A0"),
+                "Hard" to scheme("#83C092", "#272E33", "#2E383C", "#D3C6AA", "#9DA9A0"),
+            ),
+            default = "Medium",
+        ),
+        "kanagawa" to ThemeSpec(
+            name = "Kanagawa", author = "rebelot", description = "The colours of Hokusai's wave.",
+            schemes = linkedMapOf(
+                "Wave" to scheme("#7E9CD8", "#1F1F28", "#2A2A37", "#DCD7BA", "#A6A69C"),
+                "Dragon" to scheme("#8BA4B0", "#181616", "#282727", "#C5C9C5", "#A6A69C"),
+            ),
+            default = "Wave",
+        ),
+        "solarized" to ThemeSpec(
+            name = "Solarized", author = "Ethan Schoonover", description = "The classic precision palette, dark.",
+            schemes = linkedMapOf(
+                "Blue" to scheme("#268BD2", "#002B36", "#073642", "#93A1A1", "#839496"),
+                "Cyan" to scheme("#2AA198", "#002B36", "#073642", "#93A1A1", "#839496"),
+            ),
+            default = "Blue",
+        ),
+        "ayu" to ThemeSpec(
+            name = "Ayu", author = "dempfi", description = "Warm accents on calm darks.",
+            schemes = linkedMapOf(
+                "Mirage" to scheme("#FFCC66", "#1F2430", "#2A303D", "#CBCCC6", "#8A9199"),
+                "Dark" to scheme("#E6B450", "#0B0E14", "#131721", "#BFBDB6", "#8A9199"),
+            ),
+            default = "Mirage",
+        ),
+        "one-dark" to ThemeSpec(
+            name = "One Dark", author = "Atom", description = "The editor theme known by all.",
+            schemes = linkedMapOf(
+                "Blue" to scheme("#61AFEF", "#282C34", "#353B45", "#ABB2BF", "#8B929E"),
+            ),
+            default = "Blue",
+        ),
     )
 }
