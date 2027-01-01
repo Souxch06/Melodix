@@ -2,7 +2,7 @@
 
 use eframe::egui;
 use std::collections::HashMap;
-use std::sync::mpsc::{channel, Sender};
+use std::sync::mpsc::{sync_channel, SyncSender, TrySendError};
 use std::sync::{Arc, Mutex};
 
 const SIDE: u32 = 220;
@@ -29,7 +29,7 @@ const KEPT: usize = 200;
 
 type Done = Arc<Mutex<Vec<(String, egui::ColorImage)>>>;
 
-pub struct Covers { ask: Sender<String>, done: Done, textures: HashMap<String, (u64, Option<egui::TextureHandle>)>, tints: HashMap<String, egui::Color32>, uploaded: (u64, usize) }
+pub struct Covers { ask: SyncSender<String>, done: Done, textures: HashMap<String, (u64, Option<egui::TextureHandle>)>, tints: HashMap<String, egui::Color32>, uploaded: (u64, usize) }
 
 /** The frame up to which pictures are let go: the older half, never what was drawn in this frame or the last. */
 fn stale(mut used: Vec<u64>, now: u64) -> u64 {
@@ -106,10 +106,10 @@ fn shrink(bytes: &[u8], side: u32) -> Option<egui::ColorImage> {
 
 impl Covers {
     pub fn new(ctx: egui::Context) -> Covers {
-        let (ask, asked) = channel::<String>();
+        // A bounded queue prevents fast scrolling from retaining hundreds of stale URLs.\n        let (ask, asked) = sync_channel::<String>(24);
         let (done, asked) = (Done::default(), Arc::new(Mutex::new(asked)));
         std::thread::spawn(prune);
-        for _ in 0..5 {
+        // Three decoders keep memory use predictable while still loading covers in parallel.\n        for _ in 0..3 {
             let (asked, done, ctx) = (asked.clone(), done.clone(), ctx.clone());
             std::thread::spawn(move || loop {
                 let Ok(url) = asked.lock().unwrap().recv() else { return };
@@ -166,7 +166,11 @@ impl Covers {
                 }
             }
             self.textures.insert(url.to_string(), (now, None));
-            let _ = self.ask.send(url.to_string());
+            // Never block the UI thread when the bounded worker queue is full.
+            // Remove the placeholder so a later frame can retry the request.
+            if let Err(TrySendError::Full(_)) = self.ask.try_send(url.to_string()) {
+                self.textures.remove(url);
+            }
         }
         let kept = self.textures.get_mut(url)?;
         kept.0 = now;
