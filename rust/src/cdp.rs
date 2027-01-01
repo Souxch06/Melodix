@@ -65,7 +65,7 @@ impl Cdp {
     fn open(url: &str) -> Result<Cdp> {
         let (socket, _) = tungstenite::connect(url)?;
         // A short read timeout: the same thread also takes the buttons' orders.
-        if let MaybeTlsStream::Plain(tcp) = socket.get_ref() { tcp.set_read_timeout(Some(Duration::from_millis(100)))?; }
+        if let MaybeTlsStream::Plain(tcp) = socket.get_ref() { tcp.set_read_timeout(Some(Duration::from_millis(150)))?; }
         Ok(Cdp { socket, id: 0, seen: (0, 0) })
     }
 
@@ -688,7 +688,7 @@ pub fn run(state: &Mutex<State>, commands: &Receiver<Command>, first: Option<Com
         }
         // Not while music plays, unless asked: what Chrome needs to play would only be paged out and read back.
         // Quiet, nothing is touched again: emptying often costs next to nothing.
-        let pause = Duration::from_secs(match trims { 0 => 1, 1 => 4, _ if state.lock().unwrap().paused => 10, _ => 30 });
+        let pause = Duration::from_secs(match trims { 0 => 1, 1 => 4, _ if state.lock().unwrap().paused => 30, _ => 60 });
         let wanted = { let s = state.lock().unwrap(); s.trim && (s.paused || s.trim_playing) };
         if loaded && got_home && hidden && wanted && trimmed.elapsed() > pause {
             trimmed = Instant::now();
