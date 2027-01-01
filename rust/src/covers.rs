@@ -26,10 +26,12 @@ pub fn large(url: &str) -> String { url.replace("ab67616d00001e02", "ab67616d000
 pub fn big(url: &str) -> String { if url.is_empty() { String::new() } else { format!("{BIG}{}", large(url)) } }
 /** At 160 px a cover is 100 KB: about 20 MB at most. */
 const KEPT: usize = 200;
+/** Keep decoded CPU/GPU texture payloads below roughly 80 MiB. */
+const MAX_PIXELS: usize = 20 * 1024 * 1024;
 
 type Done = Arc<Mutex<Receiver<(String, Option<egui::ColorImage>)>>>;
 
-pub struct Covers { ask: Vec<SyncSender<String>>, next_worker: usize, done: Done, textures: HashMap<String, (u64, Option<egui::TextureHandle>)>, tints: HashMap<String, egui::Color32>, failed: HashMap<String, std::time::Instant>, uploaded: (u64, usize) }
+pub struct Covers { ask: Vec<SyncSender<String>>, next_worker: usize, done: Done, textures: HashMap<String, (u64, Option<egui::TextureHandle>)>, tints: HashMap<String, egui::Color32>, failed: HashMap<String, std::time::Instant>, cached_pixels: usize, uploaded: (u64, usize) }
 
 /** The frame up to which pictures are let go: the older half, never what was drawn in this frame or the last. */
 fn stale(mut used: Vec<u64>, now: u64) -> u64 {
@@ -120,11 +122,22 @@ impl Covers {
                 if done.send((url, picture)).is_ok() { ctx.request_repaint(); } else { return; }
             });
         }
-        Covers { ask, next_worker: 0, done, textures: HashMap::new(), tints: HashMap::new(), failed: HashMap::new(), uploaded: (0, 0) }
+        Covers { ask, next_worker: 0, done, textures: HashMap::new(), tints: HashMap::new(), failed: HashMap::new(), cached_pixels: 0, uploaded: (0, 0) }
     }
 
     /** Gives the pictures' memory back; they are fetched again when drawn. */
-    pub fn clear(&mut self) { self.textures.clear(); self.tints.clear(); self.failed.clear(); }
+    pub fn clear(&mut self) { self.textures.clear(); self.tints.clear(); self.failed.clear(); self.cached_pixels = 0; }
+
+    /** Evict the least recently used texture and keep the accounting exact. */
+    fn evict_oldest(&mut self) -> bool {
+        let Some(oldest) = self.textures.iter().min_by_key(|(_, entry)| entry.0).map(|(key, _)| key.clone()) else { return false };
+        if let Some((_, Some(texture))) = self.textures.remove(&oldest) {
+            let [width, height] = texture.size();
+            self.cached_pixels = self.cached_pixels.saturating_sub(width.saturating_mul(height));
+        }
+        self.tints.remove(&oldest);
+        true
+    }
 
     pub fn count(&self) -> usize { self.textures.len() }
 
@@ -143,14 +156,13 @@ impl Covers {
             if let Some(picture) = picture {
                 self.uploaded.1 += picture.pixels.len();
                 self.failed.remove(&url);
-                if self.textures.len() >= KEPT {
-                    if let Some(oldest) = self.textures.iter().min_by_key(|(_, entry)| entry.0).map(|(key, _)| key.clone()) {
-                        self.textures.remove(&oldest);
-                        self.tints.remove(&oldest);
-                    }
+                let pixels = picture.pixels.len();
+                while self.textures.len() >= KEPT || self.cached_pixels.saturating_add(pixels) > MAX_PIXELS {
+                    if !self.evict_oldest() { break; }
                 }
                 self.tints.insert(url.clone(), mean(&picture));
                 let texture = ctx.load_texture(&url, picture, egui::TextureOptions::LINEAR);
+                self.cached_pixels = self.cached_pixels.saturating_add(pixels);
                 self.textures.insert(url, (now, Some(texture)));
             } else {
                 // A failed download/decode must not leave a permanent empty placeholder.
@@ -166,12 +178,9 @@ impl Covers {
         if !url.is_empty() && !self.textures.contains_key(url)
             && self.failed.get(url).map_or(true, |at| at.elapsed() >= std::time::Duration::from_secs(15)) {
             // Full: the pictures not drawn for the longest go, those on screen stay.
-            if self.textures.len() >= KEPT {
-                // Enforce a real upper bound, even when many covers were touched in one frame.
-                if let Some(oldest) = self.textures.iter().min_by_key(|(_, entry)| entry.0).map(|(key, _)| key.clone()) {
-                    self.textures.remove(&oldest);
-                    self.tints.remove(&oldest);
-                }
+            while self.textures.len() >= KEPT {
+                // Placeholders have no pixel cost; only the item-count bound applies here.
+                if !self.evict_oldest() { break; }
             }
             self.failed.remove(url);
             self.textures.insert(url.to_string(), (now, None));
