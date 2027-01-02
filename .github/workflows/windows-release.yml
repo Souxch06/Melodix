@@ -22,7 +22,7 @@ jobs:
     runs-on: windows-latest
     env:
       TAG: ${{ inputs.tag }}
-      SOURCE: main
+      SOURCE: ${{ inputs.tag }}
     steps:
       - uses: actions/checkout@v6
         with:
