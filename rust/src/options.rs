@@ -286,6 +286,7 @@ impl App {
                 });
                 group(ui, "Widget de jeu", "Ctrl + Alt + M l’ouvre et le ferme, même pendant un jeu en fenêtre ou plein écran fenêtré. Il se déplace à la souris.", |ui| {
                     if row(ui, true, None, "Ouvrir le widget", "Une petite fenêtre au-dessus des autres", End::Open, accent) { crate::widget::ASKED.store(true, std::sync::atomic::Ordering::Relaxed); }
+                    switch(ui, false, &mut self.settings.widget_line, "Widget sur une ligne", "Sans la pochette : titre, artiste et boutons", accent);
                 });
                 group(ui, "Pas du volume au clavier", "Avec Ctrl + Haut ou Bas.", |ui| for (i, step) in STEPS.iter().enumerate() {
                     if row(ui, i == 0, None, &format!("{step} %"), "", End::Radio(self.settings.step == i), accent) { self.settings.step = i; }

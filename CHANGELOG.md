@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.7
+
+Windows :
+- Widget de jeu : option « Widget sur une ligne » (Paramètres), sans la pochette, avec titre, artiste et boutons.
+
 ## 1.0.6
 
 - Accueil : toucher l’image d’un raccourci lance sa liste ; le reste de la tuile l’ouvre.

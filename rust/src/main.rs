@@ -425,7 +425,7 @@ impl eframe::App for App {
         self.keep_window(ctx);
         // A minimised window has next to no size: nothing to draw there, and nothing to lay out in it.
         let screen = ctx.screen_rect();
-        if tray::away() || ctx.input(|i| i.viewport().minimized == Some(true)) || screen.width() < 200.0 || screen.height() < 100.0 {
+        if tray::away() || ctx.input(|i| i.viewport().minimized == Some(true)) || screen.width() < 200.0 || screen.height() < 100.0 && self.widget.is_none() {
             if !s.paused || self.playing_item.is_some() { ctx.request_repaint_after(Duration::from_millis(2000)); }
             return;
         }
