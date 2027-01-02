@@ -38,7 +38,7 @@ mod window {
     fn wide(s: &str) -> Vec<u16> { s.encode_utf16().chain([0]).collect() }
 
     /** This program's window in sight. */
-    fn main_window() -> HWND {
+    pub fn main_window() -> HWND {
         unsafe extern "system" fn each(window: HWND, found: LPARAM) -> BOOL {
             let mut owner = 0;
             GetWindowThreadProcessId(window, &mut owner);
@@ -104,7 +104,7 @@ mod window {
         });
     }
 
-    fn ask(what: u8) {
+    pub fn ask(what: u8) {
         ASKED.store(what, Relaxed);
         if let Some(ctx) = CONTEXT.get() { ctx.request_repaint(); }
     }
@@ -210,7 +210,7 @@ mod window {
     }
 }
 #[cfg(windows)]
-pub use window::{hide, remove, show, start};
+pub use window::{ask, hide, main_window, remove, show, start};
 
 #[cfg(not(windows))]
 pub fn start(_: egui::Context) {}

@@ -3,6 +3,7 @@
 ## 1.0.7
 
 Windows :
+- Barre des tâches : boutons précédent, lecture ou pause et suivant sous l’aperçu de la fenêtre.
 - Au lancement, un message prévient qu’une nouvelle version est disponible, avec le lien pour la télécharger.
 - Widget de jeu personnalisable (Paramètres) : carte ou une seule ligne, et au choix pochette, artiste, précédent et suivant, cœur, volume, barre de progression.
 

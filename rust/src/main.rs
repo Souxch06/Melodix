@@ -22,6 +22,7 @@ mod player;
 mod screens;
 mod settings;
 mod splash;
+mod thumbbar;
 mod tray;
 mod update;
 mod usage;
@@ -394,6 +395,7 @@ impl eframe::App for App {
             tray::QUIT => { self.quitting = true; ctx.send_viewport_cmd(egui::ViewportCommand::Close); }
             _ => {}
         }
+        thumbbar::update(ctx, self.now(&s).2);
         self.unveil(ctx);
         if self.veil.is_none() && widget::ASKED.load(std::sync::atomic::Ordering::Relaxed) {
             // From beside the clock, the window comes back first, then turns into the widget.
