@@ -1,5 +1,5 @@
 # Builds and tests every push / pull request. A tag publishes both platforms.
-# workflow_dispatch accepts a version and publishes Android + Windows in one run.
+# A manual run on main with a tag publishes both too; with the tag left empty it only builds and tests.
 name: Android
 
 on:
@@ -10,9 +10,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "New release tag (for example v1.0.6)"
-        required: true
-        default: "v1.0.6"
+        description: "Release tag to publish, e.g. v1.0.6 (empty: build and test only)"
+        required: false
+        default: ""
         type: string
 
 permissions:
@@ -65,8 +65,8 @@ jobs:
           retention-days: 14
 
   release:
-    # A manual launch is an explicit publish request. Tag pushes keep the existing safety switch.
-    if: ${{ github.event_name == 'workflow_dispatch' || (startsWith(github.ref, 'refs/tags/v') && vars.PUBLISH_RELEASES == 'true') }}
+    # A manual run publishes only when a tag is given, and only from main. Tag pushes keep the safety switch.
+    if: ${{ (github.event_name == 'workflow_dispatch' && inputs.tag != '' && github.ref == 'refs/heads/main') || (startsWith(github.ref, 'refs/tags/v') && vars.PUBLISH_RELEASES == 'true') }}
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -81,18 +81,6 @@ jobs:
       - name: Validate release tag
         working-directory: .
         run: python3 tools/check_tag.py "$RELEASE_TAG"
-
-      # Manual runs create the tag on the exact commit tested by this workflow.
-      - name: Create release tag for manual run
-        if: ${{ github.event_name == 'workflow_dispatch' }}
-        working-directory: .
-        run: |
-          if git ls-remote --exit-code --tags origin "refs/tags/$RELEASE_TAG" >/dev/null 2>&1; then
-            echo "::error::Tag $RELEASE_TAG already exists. Choose a new version."
-            exit 1
-          fi
-          git tag -a "$RELEASE_TAG" -m "Melodix $RELEASE_TAG" "$GITHUB_SHA"
-          git push origin "$RELEASE_TAG"
 
       - uses: actions/setup-java@v6
         with:
@@ -146,6 +134,23 @@ jobs:
             "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$apk"
             "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$apk" | grep "package: name='com.melodix.app'"
           done
+
+      # Created only once the APKs are built and verified. Running again on the same commit finds its own
+      # tag and goes on; a tag on another commit stops the run.
+      - name: Create release tag for manual run
+        if: ${{ github.event_name == 'workflow_dispatch' }}
+        working-directory: .
+        run: |
+          # The commit a tag points at: its peeled line for an annotated tag, else its only line.
+          AT="$(git ls-remote origin "refs/tags/$RELEASE_TAG" "refs/tags/$RELEASE_TAG^{}" | tail -n 1 | cut -f 1)"
+          if [ -n "$AT" ] && [ "$AT" != "$GITHUB_SHA" ]; then
+            echo "::error::Tag $RELEASE_TAG already exists on another commit ($AT). Choose a new version."
+            exit 1
+          fi
+          git tag -l "$RELEASE_TAG" | grep -q . || git -c user.name="github-actions[bot]" \
+            -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            tag -a "$RELEASE_TAG" -m "Melodix $RELEASE_TAG" "$GITHUB_SHA"
+          [ -n "$AT" ] || git push origin "refs/tags/$RELEASE_TAG"
 
       - name: Release notes
         run: |
