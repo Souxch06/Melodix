@@ -41,6 +41,8 @@ pub const PRESETS: [(&str, [u32; 5]); 32] = [
 pub const ICONS: [(&str, u32); 6] = [("Melodix", 0), ("Rose", 0xFF4F7B), ("Bleu", 0x509BF5), ("Violet", 0xAF7AF6), ("Orange", 0xFF9E3D), ("Blanc", 0xF0F0F0)];
 pub const SPEEDS: [f32; 6] = [0.8, 1.0, 1.2, 1.5, 1.75, 2.0];
 pub const STEPS: [u32; 3] = [2, 5, 10];
+/** The widget's opacity away from the mouse, in percent. */
+pub const WIDGET_ALPHAS: [u8; 4] = [100, 80, 60, 40];
 /** The level to play at [position] of a song [duration] long (ms) with [fade] seconds of fade: going down
     over the last ones, coming up over half as long at the start. */
 pub fn faded_level(volume: f32, position: f64, duration: f64, fade: u32) -> f32 {
@@ -113,6 +115,13 @@ pub struct Settings {
     pub widget_like: bool,
     pub widget_volume: bool,
     pub widget_progress: bool,
+    pub widget_time: bool,
+    pub widget_modes: bool,
+    pub widget_lyrics: bool,
+    /** How see-through the widget is while the mouse is elsewhere: a place in [WIDGET_ALPHAS]. */
+    pub widget_fade: usize,
+    /** Where the widget was last dragged to. */
+    pub widget_at: Option<[f32; 2]>,
     pub player_actions: bool,
     /** The accent follows the cover playing. */
     pub dynamic_accent: bool,
@@ -177,7 +186,7 @@ pub struct Settings {
 }
 
 impl Default for Settings {
-    fn default() -> Self { Settings { folders: Vec::new(), classic: false, accent: 0, theme: 0, zoom: 1.0, keep_volume: true, volume: -1.0, resume: false, free_memory: false, background: true, trim: true, trim_playing: false, cap: 150, quality: 0, window: None, hidden: Vec::new(), searches: Vec::new(), pinned: Vec::new(), hidden_names: Vec::new(), lyrics_size: 1, lyrics_center: false, lyrics_offset: 0, pause_history: false, slider: 0, cover_scale: 100, handle: true, volume_bar: true, widget_line: false, widget_cover: true, widget_artist: true, widget_skip: true, widget_like: true, widget_volume: true, widget_progress: true, player_actions: true, dynamic_accent: false, hide_podcasts: false, preset: 0, shape: 0, bars: 0, font: 0, custom: String::new(), wallpaper: String::new(), mine: [0xFF4F7B, 0x101014, 0x1C1C1E, 0xFFFFFF, 0xAAAAAA], card_size: 1, compact: false, tab_labels: true, tiles: true, dim: 1, icon: 0, speed: 1, fade_sleep: true, start_page: 0, step: 1, lyrics_tint: true, lyrics_accent: false, title_song: true, on_top: false, hide_audiobooks: false, hide_dj: false, row_cover: true, row_heart: true, row_length: true, fade: 0, start_shuffle: false, start_repeat: 0, start_mini: false, library_grid: false, light_behind: true, buttons: 0xFFFFFF, keys: crate::keys::defaults() } }
+    fn default() -> Self { Settings { folders: Vec::new(), classic: false, accent: 0, theme: 0, zoom: 1.0, keep_volume: true, volume: -1.0, resume: false, free_memory: false, background: true, trim: true, trim_playing: false, cap: 150, quality: 0, window: None, hidden: Vec::new(), searches: Vec::new(), pinned: Vec::new(), hidden_names: Vec::new(), lyrics_size: 1, lyrics_center: false, lyrics_offset: 0, pause_history: false, slider: 0, cover_scale: 100, handle: true, volume_bar: true, widget_line: false, widget_cover: true, widget_artist: true, widget_skip: true, widget_like: true, widget_volume: true, widget_progress: true, widget_time: false, widget_modes: false, widget_lyrics: false, widget_fade: 0, widget_at: None, player_actions: true, dynamic_accent: false, hide_podcasts: false, preset: 0, shape: 0, bars: 0, font: 0, custom: String::new(), wallpaper: String::new(), mine: [0xFF4F7B, 0x101014, 0x1C1C1E, 0xFFFFFF, 0xAAAAAA], card_size: 1, compact: false, tab_labels: true, tiles: true, dim: 1, icon: 0, speed: 1, fade_sleep: true, start_page: 0, step: 1, lyrics_tint: true, lyrics_accent: false, title_song: true, on_top: false, hide_audiobooks: false, hide_dj: false, row_cover: true, row_heart: true, row_length: true, fade: 0, start_shuffle: false, start_repeat: 0, start_mini: false, library_grid: false, light_behind: true, buttons: 0xFFFFFF, keys: crate::keys::defaults() } }
 }
 
 impl Settings {
@@ -215,6 +224,12 @@ impl Settings {
             widget_like: v["widgetLike"].as_bool().unwrap_or(true),
             widget_volume: v["widgetVolume"].as_bool().unwrap_or(true),
             widget_progress: v["widgetProgress"].as_bool().unwrap_or(true),
+            widget_time: v["widgetTime"].as_bool().unwrap_or(false),
+            widget_modes: v["widgetModes"].as_bool().unwrap_or(false),
+            widget_lyrics: v["widgetLyrics"].as_bool().unwrap_or(false),
+            widget_fade: v["widgetFade"].as_u64().map_or(0, |i| (i as usize).min(WIDGET_ALPHAS.len() - 1)),
+            // Far off every screen (a minimised window's place): left out.
+            widget_at: v["widgetAt"][0].as_f64().zip(v["widgetAt"][1].as_f64()).filter(|(x, y)| x.abs() < 10000.0 && y.abs() < 10000.0).map(|(x, y)| [x as f32, y as f32]),
             player_actions: v["playerActions"].as_bool().unwrap_or(true),
             dynamic_accent: v["dynamicAccent"].as_bool().unwrap_or(false),
             hide_podcasts: v["hidePodcasts"].as_bool().unwrap_or(false),
@@ -306,7 +321,7 @@ impl Settings {
         let v = json!({ "folders": self.folders, "classic": self.classic, "accent": self.accent, "theme": self.theme, "zoom": self.zoom, "keepVolume": self.keep_volume,
             "volume": self.volume, "resume": self.resume, "freeMemory": self.free_memory, "background": self.background, "trim": self.trim, "trimPlaying": self.trim_playing, "limit": self.cap, "quality": self.quality, "window": self.window, "hidden": self.hidden, "searches": self.searches, "pinned": self.pinned, "hiddenNames": self.hidden_names, "lyricsSize": self.lyrics_size, "lyricsCenter": self.lyrics_center,
             "lyricsOffset": self.lyrics_offset, "pauseHistory": self.pause_history,
-            "slider": self.slider, "coverScale": self.cover_scale, "handle": self.handle, "volumeBar": self.volume_bar, "widgetLine": self.widget_line, "widgetCover": self.widget_cover, "widgetArtist": self.widget_artist, "widgetSkip": self.widget_skip, "widgetLike": self.widget_like, "widgetVolume": self.widget_volume, "widgetProgress": self.widget_progress, "playerActions": self.player_actions,
+            "slider": self.slider, "coverScale": self.cover_scale, "handle": self.handle, "volumeBar": self.volume_bar, "widgetLine": self.widget_line, "widgetCover": self.widget_cover, "widgetArtist": self.widget_artist, "widgetSkip": self.widget_skip, "widgetLike": self.widget_like, "widgetVolume": self.widget_volume, "widgetProgress": self.widget_progress, "widgetTime": self.widget_time, "widgetModes": self.widget_modes, "widgetLyrics": self.widget_lyrics, "widgetFade": self.widget_fade, "widgetAt": self.widget_at, "playerActions": self.player_actions,
             "dynamicAccent": self.dynamic_accent, "hidePodcasts": self.hide_podcasts,
             "preset": self.preset, "presets": PRESETS.len(), "shape": self.shape, "bars": self.bars, "font": self.font, "custom": self.custom, "wallpaper": self.wallpaper,
             "mine": self.mine, "cardSize": self.card_size, "compact": self.compact, "tabLabels": self.tab_labels, "tiles": self.tiles, "dim": self.dim, "icon": self.icon,
@@ -430,7 +445,7 @@ mod tests {
     #[test]
     fn settings_come_back_and_bad_values_are_left_out() {
         let file = std::env::temp_dir().join(format!("melodix-settings-{}.json", std::process::id()));
-        let s = Settings { folders: vec!["C:/x".into()], classic: true, accent: 2, theme: 1, zoom: 1.2, keep_volume: false, volume: 0.5, resume: true, free_memory: true, background: false, trim: false, trim_playing: true, cap: 100, quality: 2, window: Some([20.0, 30.0, 900.0, 600.0]), hidden: vec!["spotify:track:1".into()], searches: vec!["a".into()], pinned: vec!["spotify:album:1".into()], hidden_names: vec!["spotify:track:1\tT".into()], lyrics_size: 2, lyrics_center: true, lyrics_offset: -250, pause_history: true, slider: 2, cover_scale: 70, handle: false, volume_bar: false, widget_line: true, widget_cover: false, widget_artist: false, widget_skip: false, widget_like: false, widget_volume: false, widget_progress: false, player_actions: false, dynamic_accent: true, hide_podcasts: true, preset: 3, shape: 2, bars: 1, font: 3, custom: "#ff8800".into(), wallpaper: "C:/x.png".into(), mine: [1, 2, 3, 4, 5], card_size: 2, compact: true, tab_labels: false, tiles: false, dim: 2, icon: 3, speed: 4, fade_sleep: false, start_page: 2, step: 2, lyrics_tint: false, lyrics_accent: true, title_song: false, on_top: true, hide_audiobooks: true, hide_dj: true, row_cover: false, row_heart: false, row_length: false, fade: 6, start_shuffle: true, start_repeat: 2, start_mini: true, library_grid: true, light_behind: false, buttons: 0x509BF5, keys: ["Alt+P", "", "Ctrl+Left", "Ctrl+Up", "Ctrl+Down", "Ctrl+S", "Ctrl+R", "Ctrl+F", "Ctrl+M", "F11"].map(String::from).to_vec() };
+        let s = Settings { folders: vec!["C:/x".into()], classic: true, accent: 2, theme: 1, zoom: 1.2, keep_volume: false, volume: 0.5, resume: true, free_memory: true, background: false, trim: false, trim_playing: true, cap: 100, quality: 2, window: Some([20.0, 30.0, 900.0, 600.0]), hidden: vec!["spotify:track:1".into()], searches: vec!["a".into()], pinned: vec!["spotify:album:1".into()], hidden_names: vec!["spotify:track:1\tT".into()], lyrics_size: 2, lyrics_center: true, lyrics_offset: -250, pause_history: true, slider: 2, cover_scale: 70, handle: false, volume_bar: false, widget_line: true, widget_cover: false, widget_artist: false, widget_skip: false, widget_like: false, widget_volume: false, widget_progress: false, widget_time: true, widget_modes: true, widget_lyrics: true, widget_fade: 2, widget_at: Some([1500.0, 40.0]), player_actions: false, dynamic_accent: true, hide_podcasts: true, preset: 3, shape: 2, bars: 1, font: 3, custom: "#ff8800".into(), wallpaper: "C:/x.png".into(), mine: [1, 2, 3, 4, 5], card_size: 2, compact: true, tab_labels: false, tiles: false, dim: 2, icon: 3, speed: 4, fade_sleep: false, start_page: 2, step: 2, lyrics_tint: false, lyrics_accent: true, title_song: false, on_top: true, hide_audiobooks: true, hide_dj: true, row_cover: false, row_heart: false, row_length: false, fade: 6, start_shuffle: true, start_repeat: 2, start_mini: true, library_grid: true, light_behind: false, buttons: 0x509BF5, keys: ["Alt+P", "", "Ctrl+Left", "Ctrl+Up", "Ctrl+Down", "Ctrl+S", "Ctrl+R", "Ctrl+F", "Ctrl+M", "F11"].map(String::from).to_vec() };
         s.save(&file);
         assert_eq!(Settings::load(&file), s);
         assert_eq!(Settings::restore(&s.text()), Some(s.clone()));

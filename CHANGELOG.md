@@ -5,7 +5,8 @@
 Windows :
 - Barre des tâches : boutons précédent, lecture ou pause et suivant sous l’aperçu de la fenêtre.
 - Au lancement, un message prévient qu’une nouvelle version est disponible, avec le lien pour la télécharger.
-- Widget de jeu personnalisable (Paramètres) : carte ou une seule ligne, et au choix pochette, artiste, précédent et suivant, cœur, volume, barre de progression.
+- Widget de jeu personnalisable (Paramètres) : carte ou une seule ligne, et au choix pochette, artiste, précédent et suivant, cœur, volume, barre de progression, temps, aléatoire et répétition, ligne de paroles.
+- Widget : clic sur la barre pour avancer, molette pour le volume, double-clic pour rouvrir Melodix, position retenue, transparence quand la souris est ailleurs.
 
 ## 1.0.6
 

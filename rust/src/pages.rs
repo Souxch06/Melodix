@@ -594,7 +594,7 @@ impl App {
         self.ask_lyrics(s);
     }
 
-    fn ask_lyrics(&self, s: &State) {
+    pub fn ask_lyrics(&self, s: &State) {
         let (uri, title, artists, state) = (s.uri.clone(), s.title.clone(), s.artists.clone(), self.state.clone());
         if uri.is_empty() { return; }
         std::thread::spawn(move || {

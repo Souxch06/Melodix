@@ -6,7 +6,7 @@ use crate::keys;
 use crate::look::{self, bold, line, lines, plain, Icon, faded, ink};
 use crate::pages::title;
 use crate::look::raised;
-use crate::settings::{self, ACCENTS, CAPS, ICONS, PRESETS, QUALITIES, SPEEDS, STEPS, THEMES};
+use crate::settings::{self, ACCENTS, CAPS, ICONS, PRESETS, QUALITIES, SPEEDS, STEPS, THEMES, WIDGET_ALPHAS};
 use crate::{App, Page, State};
 use eframe::egui::{self, pos2, vec2, Align2, Color32, Rect, RichText, Sense, Ui};
 use serde_json::json;
@@ -292,7 +292,15 @@ impl App {
                     switch(ui, false, &mut self.settings.widget_skip, "Précédent et suivant", "Autour du bouton de lecture", accent);
                     switch(ui, false, &mut self.settings.widget_like, "Cœur", "Pour aimer le titre", accent);
                     switch(ui, false, &mut self.settings.widget_volume, "Volume", "La barre et le bouton muet", accent);
-                    switch(ui, false, &mut self.settings.widget_progress, "Barre de progression", "Le trait en bas du widget", accent);
+                    switch(ui, false, &mut self.settings.widget_progress, "Barre de progression", "Le trait en bas du widget, cliquez dessus pour avancer", accent);
+                    switch(ui, false, &mut self.settings.widget_time, "Temps", "Écoulé et durée du titre", accent);
+                    switch(ui, false, &mut self.settings.widget_modes, "Aléatoire et répétition", "Deux boutons de plus", accent);
+                    switch(ui, false, &mut self.settings.widget_lyrics, "Paroles", "La ligne chantée sous le widget", accent);
+                    if row(ui, false, None, "Replacer le widget", "En haut à droite de l’écran", End::Open, accent) { self.settings.widget_at = None; }
+                });
+                group(ui, "Transparence du widget", "Quand la souris n’est pas dessus. La molette sur le widget règle le volume, un double-clic rouvre Melodix.", |ui| for (i, alpha) in WIDGET_ALPHAS.iter().enumerate() {
+                    let name = if *alpha == 100 { "Aucune".to_string() } else { format!("{} %", 100 - alpha) };
+                    if row(ui, i == 0, None, &name, "", End::Radio(self.settings.widget_fade == i), accent) { self.settings.widget_fade = i; }
                 });
                 group(ui, "Pas du volume au clavier", "Avec Ctrl + Haut ou Bas.", |ui| for (i, step) in STEPS.iter().enumerate() {
                     if row(ui, i == 0, None, &format!("{step} %"), "", End::Radio(self.settings.step == i), accent) { self.settings.step = i; }
