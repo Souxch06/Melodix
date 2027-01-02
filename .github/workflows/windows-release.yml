@@ -1,5 +1,5 @@
-# Builds the Rust Windows app and adds it to a release, next to the APKs. Run by the "Android"
-# workflow once a tag's release exists, or by hand for a release already published.
+# Builds the Rust Windows app and adds it to a release, next to the APKs.
+# The Windows application source of truth is main.
 name: Windows release
 
 on:
@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag, e.g. v1.0.5"
+        description: "Release tag, e.g. v1.0.6"
         required: true
 
 permissions:
@@ -22,8 +22,7 @@ jobs:
     runs-on: windows-latest
     env:
       TAG: ${{ inputs.tag }}
-      # The branch the Windows app lives on.
-      SOURCE: perf/windows-rapide
+      SOURCE: main
     steps:
       - uses: actions/checkout@v6
         with:
@@ -65,7 +64,6 @@ jobs:
           COMMIT: ${{ steps.version.outputs.commit }}
         run: |
           gh release upload "$TAG" "rust/dist/Melodix-$NUMBER-Windows.exe" "rust/dist/Melodix-$NUMBER-Windows-Setup.exe" --clobber
-          # GPL-3.0: the release says which source these two were built from.
           gh release view "$TAG" --json body --jq .body > notes.md
           if ! grep -q "$COMMIT" notes.md; then
             printf '\nSource des fichiers Windows : https://github.com/%s/tree/%s/rust\n' "$GITHUB_REPOSITORY" "$COMMIT" >> notes.md
