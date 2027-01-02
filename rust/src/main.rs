@@ -23,6 +23,7 @@ mod screens;
 mod settings;
 mod splash;
 mod tray;
+mod update;
 mod usage;
 mod widget;
 
@@ -439,6 +440,7 @@ impl eframe::App for App {
             if self.widget.is_none() {
                 self.profile_sheet(ctx, &s);
                 self.toast(ctx, &s);
+                if !self.mini { self.update_notice(ctx); }
             }
         }
         self.splash_screen(ctx, &s);
@@ -612,6 +614,7 @@ fn main() -> eframe::Result {
             }
         });
         widget::listen(cc.egui_ctx.clone());
+        update::check(cc.egui_ctx.clone());
         tray::start(cc.egui_ctx.clone());
         let window = cc.egui_ctx.clone();
         std::thread::spawn(move || for caller in alone.incoming().flatten() {

@@ -3,6 +3,7 @@
 ## 1.0.7
 
 Windows :
+- Au lancement, un message prévient qu’une nouvelle version est disponible, avec le lien pour la télécharger.
 - Widget de jeu personnalisable (Paramètres) : carte ou une seule ligne, et au choix pochette, artiste, précédent et suivant, cœur, volume, barre de progression.
 
 ## 1.0.6
