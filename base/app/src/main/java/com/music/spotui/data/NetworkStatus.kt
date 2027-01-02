@@ -25,7 +25,7 @@ object NetworkStatus {
     val available get() = reachability.available
     val checking: Boolean get() = initialized && available.value == null
     @Volatile private var initialized = false
-    private var connectivity: ConnectivityManager? = null
+    @Volatile private var connectivity: ConnectivityManager? = null
 
     private fun report(network: Network?, caps: NetworkCapabilities?) {
         reachability.update(network,
@@ -42,7 +42,10 @@ object NetworkStatus {
         if (available.value != false) return
         val cm = connectivity ?: return
         val network = cm.activeNetwork ?: return
-        report(network, cm.getNetworkCapabilities(network))
+        val caps = cm.getNetworkCapabilities(network)
+        // Only ever towards online: a reading overtaken by a callback must not bring "offline" back.
+        if (caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) != true) return
+        report(network, caps)
     }
 
     fun init(context: Context) {
