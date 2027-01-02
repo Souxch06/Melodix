@@ -8,6 +8,10 @@ on:
       tag:
         type: string
         required: true
+      # The commit to build: a draft release has no tag yet.
+      ref:
+        type: string
+        required: false
   workflow_dispatch:
     inputs:
       tag:
@@ -19,10 +23,12 @@ permissions:
 
 jobs:
   windows:
+    # Same guard as the Android release: run by hand only from main, and never with publishing off.
+    if: ${{ vars.PUBLISH_RELEASES == 'true' && ((github.event_name == 'workflow_dispatch' && inputs.tag != '' && github.ref == 'refs/heads/main') || startsWith(github.ref, 'refs/tags/v')) }}
     runs-on: windows-latest
     env:
       TAG: ${{ inputs.tag }}
-      SOURCE: ${{ inputs.tag }}
+      SOURCE: ${{ inputs.ref || inputs.tag }}
     steps:
       - uses: actions/checkout@v6
         with:
