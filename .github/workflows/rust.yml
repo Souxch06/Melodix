@@ -16,13 +16,30 @@ jobs:
         working-directory: rust
       - run: cargo build --release
         working-directory: rust
+      # The runner has no graphics card: without Mesa's software OpenGL beside it, the program cannot start.
+      - name: Software OpenGL
+        shell: pwsh
+        run: |
+          Invoke-WebRequest https://github.com/pal1000/mesa-dist-win/releases/download/24.3.4/mesa3d-24.3.4-release-msvc.7z -OutFile mesa.7z
+          7z x mesa.7z -omesa x64 | Out-Null
+          New-Item -ItemType Directory app | Out-Null
+          Copy-Item mesa/x64/*.dll, rust/target/release/melodix.exe app/
       - name: Start it and measure its memory
         shell: pwsh
         run: |
-          $app = Start-Process rust/target/release/melodix.exe -PassThru -RedirectStandardError err.txt
+          $app = Start-Process app/melodix.exe -PassThru -RedirectStandardError err.txt
           Start-Sleep -Seconds 60
-          if ($app.HasExited) { "RUSTMEM: the app closed by itself (exit $($app.ExitCode))"; Get-Content err.txt | ForEach-Object { "RUSTERR: $_" } }
-          else { "RUSTMEM: {0:N0} MB" -f ((Get-Process -Id $app.Id).WorkingSet64 / 1MB); Stop-Process -Id $app.Id -Force }
+          if ($app.HasExited) { Get-Content err.txt; throw "the app closed by itself (exit $($app.ExitCode))" }
+          "RUSTMEM: {0:N0} MB (software OpenGL)" -f ((Get-Process -Id $app.Id).WorkingSet64 / 1MB)
+          Stop-Process -Id $app.Id -Force
+      - name: Drive the window, the icon by the clock and the widget
+        shell: pwsh
+        run: ./rust/tests/ui.ps1 -App "$PWD/app/melodix.exe" -Shots "$PWD/shots"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ui-shots
+          path: shots
       - name: Build the installer, then install and uninstall it
         shell: pwsh
         working-directory: rust
