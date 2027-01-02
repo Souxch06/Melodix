@@ -1,11 +1,11 @@
 name: rust
 on:
   push:
-    branches: [windows, perf/windows-rapide, fix/windows-uspot-port]
-    paths: ['rust/**', '.github/workflows/rust.yml']
+    branches: [main, windows, perf/windows-rapide, fix/windows-uspot-port]
+    paths: ['rust/**', '.github/workflows/rust.yml', '.github/workflows/windows-release.yml']
   pull_request:
-    branches: [perf/windows-rapide]
-    paths: ['rust/**', '.github/workflows/rust.yml']
+    branches: [main, perf/windows-rapide]
+    paths: ['rust/**', '.github/workflows/rust.yml', '.github/workflows/windows-release.yml']
 jobs:
   build:
     runs-on: windows-latest
