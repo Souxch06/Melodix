@@ -24,7 +24,8 @@ def allowed(job, switch, event, ref, tag):
     """Evaluates a job's `if:`, translated from GitHub's expression syntax."""
     expr = job["if"].strip().removeprefix("${{").removesuffix("}}")
     expr = expr.replace("&&", " and ").replace("||", " or ")
-    names = {"vars.PUBLISH_RELEASES": switch, "github.event_name": event, "github.ref": ref, "inputs.tag": tag}
+    names = {"vars.PUBLISH_RELEASES": switch, "github.event_name": event, "github.ref": ref, "inputs.tag": tag,
+             "needs.build.outputs.published": ""}
     for name, value in names.items():
         expr = re.sub(re.escape(name) + r"\b", lambda _: repr(value), expr)
     return eval(expr.strip(), {"startsWith": str.startswith})
@@ -86,7 +87,7 @@ class Retry(unittest.TestCase):
 
     def run_step(self, script, fail=""):
         env = dict(os.environ, PATH=f"{self.dir}:{os.environ['PATH']}", STATE=str(self.dir),
-                   LOG=str(self.dir / "log"), FAIL=fail, RELEASE_TAG=TAG, GITHUB_SHA=SHA)
+                   LOG=str(self.dir / "log"), GITHUB_OUTPUT=str(self.dir / "output"), FAIL=fail, RELEASE_TAG=TAG, GITHUB_SHA=SHA)
         return subprocess.run(["bash", "-eo", "pipefail", "-c", script], cwd=self.dir, env=env,
                               capture_output=True).returncode
 
@@ -106,6 +107,23 @@ class Retry(unittest.TestCase):
         for job in list(ANDROID.values()) + list(WINDOWS.values()):
             for s in job.get("steps", []):
                 self.assertNotRegex(s.get("run", ""), r"git (push|tag -a)|git .*\btag -a")
+
+    def test_tag_of_a_release_published_by_hand_is_not_published_again(self):
+        check = step(ANDROID["build"], "Already published?")
+        output = self.dir / "output"
+        files = "".join(f"Melodix-1.0.6-{n}\n" for n in
+                        ("ARMv8.apk", "ARMv7.apk", "universal.apk", "TV.apk", "Windows.exe", "Windows-Setup.exe"))
+        for draft, assets, done in (("false", files, True), ("true", files, False),
+                                    ("false", "", False), (None, "", False)):
+            with self.subTest(draft=draft, assets=bool(assets)):
+                output.write_text("")
+                (self.dir / "assets").write_text(assets)
+                (self.dir / "release").unlink(missing_ok=True)
+                if draft:
+                    (self.dir / "release").write_text(draft + "\n")
+                self.assertEqual(self.run_step(check), 0)
+                self.assertEqual("published=true" in output.read_text(), done)
+        self.assertIn("needs.build.outputs.published != 'true'", ANDROID["release"]["if"])
 
     def test_published_release_or_tag_elsewhere_is_refused(self):
         draft = step(ANDROID["release"], "Create the draft release")
