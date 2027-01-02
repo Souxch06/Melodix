@@ -1,5 +1,5 @@
-# Builds and tests every push / pull request; a "v*" tag publishes signed APKs (arm64-v8a, armeabi-v7a)
-# as a GitHub release (the app's update check reads those releases).
+# Builds and tests every push / pull request. A tag publishes both platforms, when PUBLISH_RELEASES is true.
+# A manual run on main with a tag publishes both too; with the tag left empty it only builds and tests.
 name: Android
 
 on:
@@ -8,9 +8,24 @@ on:
     tags: ["v*"]
   pull_request:
   workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to publish, e.g. v1.0.6 (empty: build and test only)"
+        required: false
+        default: ""
+        type: string
+      draft_only:
+        description: "Stop at the draft release: check its files, then publish it yourself"
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
+
+# One release run per version at a time: a second one would replace the first one's draft.
+concurrency:
+  group: android-${{ inputs.tag || (github.ref_type == 'tag' && github.ref_name) || github.run_id }}
 
 defaults:
   run:
@@ -33,9 +48,10 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v6
 
-      # Unit tests of every module that has them: the Android modules (app, host-android) run
-      # testDebugUnitTest, the JVM modules (extensions, api-spotify, host-cdp) run test.
-      # The live tests in host-cdp skip themselves without a browser to drive.
+      - name: Release workflow tests
+        working-directory: .
+        run: python3 tools/test_release_workflow.py
+
       - name: Unit tests
         run: ./gradlew :app:testDebugUnitTest :host-android:testDebugUnitTest :extensions:test :api-spotify:test :host-cdp:test
 
@@ -62,15 +78,22 @@ jobs:
           retention-days: 14
 
   release:
-    if: startsWith(github.ref, 'refs/tags/v') && vars.PUBLISH_RELEASES == 'true'
+    # A manual run publishes only when a tag is given, and only from main. Tag pushes keep the safety switch.
+    if: ${{ vars.PUBLISH_RELEASES == 'true' && ((github.event_name == 'workflow_dispatch' && inputs.tag != '' && github.ref == 'refs/heads/main') || startsWith(github.ref, 'refs/tags/v')) }}
     needs: build
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    env:
+      RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
     steps:
       - uses: actions/checkout@v7
         with:
-          fetch-depth: 0  # the previous tag, for a beta's notes
+          fetch-depth: 0
+
+      - name: Validate release tag
+        working-directory: .
+        run: python3 tools/check_tag.py "$RELEASE_TAG"
 
       - uses: actions/setup-java@v6
         with:
@@ -83,14 +106,6 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v6
 
-      # Strict semver tags, so Obtainium and the app compare versions right: "v2.2.1-beta.1" (a beta
-      # of the next version, above the last stable) or "v2.2.1". See tools/check_tag.py.
-      - name: Tag format
-        working-directory: .
-        run: python3 tools/check_tag.py "$GITHUB_REF_NAME"
-
-      # Melodix releases are signed with the Melodix key. No lineage rotation:
-      # the Melodix key signs directly, so installed Melodix builds update in place.
       - name: Signing material
         env:
           RELEASE_KEYSTORE: ${{ secrets.MELODIX_RELEASE_KEYSTORE_BASE64 }}
@@ -112,18 +127,15 @@ jobs:
           } > keystore/keystore.properties
           chmod 600 keystore/*
 
-      - name: Release APK
+      - name: Build signed Android APKs
         run: |
-          VERSION="${GITHUB_REF_NAME#v}"
+          VERSION="${RELEASE_TAG#v}"
           IFS=. read -r MAJOR MINOR PATCH <<< "$VERSION"
           if [[ "$VERSION" == *-* ]]; then
             VERSION_CODE="$((1000 + GITHUB_RUN_NUMBER))"
           else
             VERSION_CODE="$((MAJOR * 100000 + MINOR * 1000 + PATCH))"
           fi
-          # One build, every APK (ABI splits), same versionCode, named by :app:collectApks:
-          # Melodix-<version>-ARMv8.apk, -ARMv7.apk, -universal.apk, -TV.apk (betas: Melodix-Beta-...).
-          # The app's update check picks this phone's one (UpdateChecker.apkAsset).
           ./gradlew assembleRelease :app:collectApks \
             -PappVersionName="$VERSION" \
             -PappVersionCode="$VERSION_CODE" \
@@ -136,34 +148,70 @@ jobs:
             "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$apk" | grep "package: name='com.melodix.app'"
           done
 
-      # This version's section of CHANGELOG.md becomes the release description.
       - name: Release notes
         run: |
-          VERSION="${GITHUB_REF_NAME#v}"
+          VERSION="${RELEASE_TAG#v}"
           awk -v v="$VERSION" '$0 == "## " v {f=1; next} /^## / && f {exit} f' ../CHANGELOG.md > release-notes.md
-          # A beta without its own section: the CHANGELOG lines added since the previous tag,
-          # else (first beta) the section of the version it leads to.
-          PREVIOUS="$(git describe --tags --abbrev=0 "$GITHUB_REF_NAME^" 2>/dev/null || true)"
+          PREVIOUS="$(git describe --tags --abbrev=0 HEAD^ 2>/dev/null || true)"
           if [ ! -s release-notes.md ] && [ "$VERSION" != "${VERSION%%-*}" ] && [ -n "$PREVIOUS" ]; then
-            git diff "$PREVIOUS" "$GITHUB_REF_NAME" -- ../CHANGELOG.md | grep '^+- ' | sed 's/^+//' > release-notes.md || true
+            git diff "$PREVIOUS" HEAD -- ../CHANGELOG.md | grep '^+- ' | sed 's/^+//' > release-notes.md || true
           fi
           [ -s release-notes.md ] || awk -v v="${VERSION%%-*}" '$0 == "## " v {f=1; next} /^## / && f {exit} f' ../CHANGELOG.md > release-notes.md
           [ -s release-notes.md ] || echo "See the commits since the previous release." > release-notes.md
           cat release-notes.md
 
-      - uses: softprops/action-gh-release@v3
-        with:
-          files: base/app/build/release-apks/*.apk
-          body_path: base/release-notes.md
-          generate_release_notes: true
-          # "v2.0.0-beta.1": a pre-release, offered only to beta builds.
-          prerelease: ${{ contains(github.ref_name, '-') }}
+      # A draft creates no tag: GitHub makes it when the draft is published, once every file is there.
+      # A failed run therefore leaves only a draft, which the next run replaces.
+      - name: Create the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          AT="$(git ls-remote origin "refs/tags/$RELEASE_TAG" "refs/tags/$RELEASE_TAG^{}" | tail -n 1 | cut -f 1)"
+          if [ -n "$AT" ] && [ "$AT" != "$GITHUB_SHA" ]; then
+            echo "::error::Tag $RELEASE_TAG already exists on another commit ($AT). Choose a new version."
+            exit 1
+          fi
+          DRAFT="$(gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft 2>/dev/null || true)"
+          if [ "$DRAFT" = false ]; then
+            echo "::error::Release $RELEASE_TAG is already published. Choose a new version."
+            exit 1
+          fi
+          if [ "$DRAFT" = true ]; then gh release delete "$RELEASE_TAG" --yes; fi
+          PRERELEASE=false
+          if [[ "$RELEASE_TAG" == *-* ]]; then PRERELEASE=true; fi
+          gh release create "$RELEASE_TAG" app/build/release-apks/*.apk --draft --target "$GITHUB_SHA" \
+            --title "Melodix ${RELEASE_TAG#v}" --notes-file release-notes.md --generate-notes --prerelease="$PRERELEASE"
 
-  # The Windows app joins the same release.
+  # The Windows Rust app is built from the same commit and added to the draft.
   windows:
     needs: release
     permissions:
       contents: write
     uses: ./.github/workflows/windows-release.yml
     with:
-      tag: ${{ github.ref_name }}
+      tag: ${{ inputs.tag || github.ref_name }}
+      ref: ${{ github.sha }}
+
+  # The only step that makes anything public, and the one that creates the tag.
+  publish:
+    needs: windows
+    if: ${{ !inputs.draft_only }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+    steps:
+      - name: Publish the draft with its four APKs and two Windows files
+        working-directory: .
+        run: |
+          VERSION="${RELEASE_TAG#v}"
+          APP=Melodix
+          if [[ "$VERSION" == *-beta* ]]; then APP=Melodix-Beta; fi
+          ASSETS="$(gh release view "$RELEASE_TAG" --json assets --jq '.assets[].name')"
+          for name in "$APP-$VERSION-"{ARMv8,ARMv7,universal,TV}.apk "Melodix-$VERSION-Windows"{,-Setup}.exe; do
+            grep -qxF "$name" <<< "$ASSETS" || { echo "::error::$name is missing from the draft"; exit 1; }
+          done
+          gh release edit "$RELEASE_TAG" --draft=false

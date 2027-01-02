@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.0.6
+
+- Accueil : toucher l’image d’un raccourci lance sa liste ; le reste de la tuile l’ouvre.
+- Correction : l’application ne reste plus bloquée sur « pas d’internet » après un changement de réseau.
+
+Windows :
+- Blocage des publicités Spotify pour les comptes gratuits (repris d’uSpot).
+- La croix range Melodix à côté de l’horloge et la musique continue ; on quitte depuis l’icône.
+- Widget de jeu, ouvert et fermé par Ctrl + Alt + M depuis n’importe où.
+- Accueil : l’image d’une tuile lance la lecture, le reste l’ouvre ; une liste en pause reprend.
+- Les fichiers locaux continuent de s’enchaîner quand la fenêtre est cachée.
+- Fichiers `Melodix-1.0.6-Windows-Setup.exe` (installation) ou `Melodix-1.0.6-Windows.exe` (sans installation) ; Google Chrome ou Microsoft Edge est nécessaire.
+- Les fichiers ne sont pas signés : Windows peut afficher un avertissement au premier lancement.
+
 ## 1.0.5
 
 - 15 nouveaux thèmes : Melodix (Ocean, Forest, Sunset, Violet, Gold, AMOLED), Everforest, Kanagawa, Solarized, Ayu et One Dark.
