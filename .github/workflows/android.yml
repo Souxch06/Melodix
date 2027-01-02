@@ -170,6 +170,7 @@ jobs:
           files: base/app/build/release-apks/*.apk
           body_path: base/release-notes.md
           generate_release_notes: true
+          overwrite_files: true
           prerelease: ${{ contains(inputs.tag || github.ref_name, '-') }}
 
   # The Windows Rust app is built from the same exact tag and added to this release.
