@@ -3,7 +3,7 @@
 ## 1.0.7
 
 Windows :
-- Widget de jeu : option « Widget sur une ligne » (Paramètres), sans la pochette, avec titre, artiste et boutons.
+- Widget de jeu personnalisable (Paramètres) : carte ou une seule ligne, et au choix pochette, artiste, précédent et suivant, cœur, volume, barre de progression.
 
 ## 1.0.6
 
